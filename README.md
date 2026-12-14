@@ -8,7 +8,7 @@
 Run several chats side by side, send one prompt to all of them, compare the answers, or put several models
 in a single group chat and let them talk to each other.
 
-[Download for Windows](https://github.com/Houchen181/parallax/releases/latest) ·
+[Download for Windows](https://github.com/LMPrado-DZ23/parallax/releases/latest) ·
 [Try it in your browser](https://houchen181.github.io/parallax/) ·
 [Add it to Claude or Codex](#use-parallax-in-claude-and-codex) ·
 [Report an issue](https://github.com/Houchen181/parallax/issues)
@@ -59,7 +59,7 @@ in a single group chat and let them talk to each other.
 ### Windows desktop app
 
 Download `Parallax-Setup-<version>.exe` from the
-[latest release](https://github.com/Houchen181/parallax/releases/latest) and run it. The installer isn't
+[latest release](https://github.com/LMPrado-DZ23/parallax/releases/latest) and run it. The installer isn't
 code-signed yet, so Windows SmartScreen may warn you. Choose **More info → Run anyway**.
 
 ### Web version
@@ -183,11 +183,11 @@ All of them are optional, and they're stored in your system's secure storage. To
 
 ### Claude Desktop
 
-1. Download `Parallax-<version>.mcpb` from the [latest release](https://github.com/Houchen181/parallax/releases/latest).
-2. Open it with Claude Desktop by double-clicking it. The Microsoft Store version of Claude for Windows doesn't
+1. Build the extension with `npm run pack:mcpb` (this fork publishes only the Windows installer in its releases).
+2. Open the generated `Parallax-<version>.mcpb` in Claude Desktop by double-clicking it. The Microsoft Store version of Claude for Windows doesn't
    open `.mcpb` files from Explorer, so with that version run this in a terminal instead:
    ```powershell
-   claude-desktop "$HOME\Downloads\Parallax-0.4.2.mcpb"
+   claude-desktop "$HOME\Downloads\Parallax-0.4.3.mcpb"
    ```
    Change the file name to match the one you downloaded.
 3. Click **Install**, then enter the API keys you want in the extension's settings. You can also add keys later
@@ -369,9 +369,9 @@ scripts/         Dev runner, build helpers, mock server, icon generator
 
 ### Releasing
 
-Push a tag such as `v0.4.0`. GitHub Actions builds the installer and the Claude Desktop extension on Windows
-and attaches both to the release. Every push to `main` runs the tests, checks that the committed plugin bundle
-is up to date, and deploys the web version to GitHub Pages.
+Push a tag such as `v0.4.3`. GitHub Actions builds the Windows installer, writes its SHA-256 checksum and
+attaches both to the release. Pull requests run the tests, check that the committed plugin bundle is up to
+date and build the web version; this fork does not deploy the website to GitHub Pages.
 
 ## License
 

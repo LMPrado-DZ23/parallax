@@ -165,9 +165,9 @@ do Claude.ai, não lê `~/.claude/.credentials.json` e não intermedeia token.
 | Card em Ajustes com versão, login e **fonte real** | feito — mostra `api_key`/`ANTHROPIC_API_KEY` quando for o caso |
 | Proteção contra travamento | feito — watchdog de 240 s e mensagem específica para a precedência da chave |
 | Isolamento do CLI | feito — `--safe-mode` (sem hooks, plugins ou CLAUDE.md do usuário), `--tools ""`, `--strict-mcp-config`, sem `--bare` |
-| Smoke real (A4) | **BLOCKED**: nesta máquina `claude auth status` responde `authMethod: api_key`, com a chave em `~/.claude/settings.json`; nesse modo o CLI trava. Trocar para a assinatura exige `claude auth login` após remover a chave. |
+| Smoke real (A4) | **PASS** no build cujo código é o de `e379127` (ver "Resultado da homologação" abaixo); reconfirmado no build 0.4.3 publicado |
 
-Testes: `src/main/claude-code.test.ts` (11), `readiness` (5, inclui plano Claude sem chave).
+Testes: `src/main/claude-code.test.ts` (12), `readiness` (5, inclui plano Claude sem chave).
 
 ### Resultado da homologação (14/12/2026)
 
@@ -189,7 +189,7 @@ Evidências: `parallax-build/smoke-claude-card.txt`, `smoke-claude-chat.txt`,
 (+ prints `smoke-claude-*.png`). Todas recapturadas no build cujo código é o de `e379127`; os
 commits posteriores só tocaram documentação.
 
-Suíte no mesmo commit: **148 testes, 0 falhas, 0 pulados**; `typecheck` exit 0; `lint` (oxlint) 0 erros/0 avisos.
+Suíte no commit da release 0.4.3: **154 testes, 0 falhas, 0 pulados**; `typecheck` exit 0; `lint` (oxlint) 0 erros/0 avisos.
 
 **Status: PASS** para "Claude via Claude Code oficial", separado do OAuth da Claude Platform.
 
@@ -251,7 +251,7 @@ as mesmas funções (`groupTurns`) cobertas por `group9.test.ts`.
 
 ```
 npm run typecheck                  # exit 0
-node node_modules/vitest/vitest.mjs run   # 132 passed, 0 skipped
+node node_modules/vitest/vitest.mjs run   # 154 passed, 0 skipped
 npx vitest run src/main/oauth.test.ts src/renderer/src/lib/group9.test.ts
 npm run build && npx asar pack ... # instala em %LOCALAPPDATA%\Programs\Parallax
 ```
@@ -261,4 +261,4 @@ não consegue gravar em `%TEMP%` nesta máquina (Acesso negado).
 
 ## Estado do push
 
-Alterações locais na branch `oauth-v1`. Nada em `main`.
+`oauth-v1` foi publicada e integrada à `main` do fork na release 0.4.3 (tag `v0.4.3`).
