@@ -1,5 +1,5 @@
 import { memo, useState } from 'react'
-import { Brain, ChevronRight, GitCompareArrows, Paperclip, Pencil, RotateCcw, Star, TriangleAlert, Info } from 'lucide-react'
+import { Brain, ChevronRight, GitCompareArrows, Paperclip, Pencil, RotateCcw, Sparkles, Star, TriangleAlert, Info } from 'lucide-react'
 import { editAndResend, regenerate } from '../lib/engine'
 import { metricParts } from '../lib/format'
 import { openExternal } from '../lib/platform'
@@ -168,7 +168,16 @@ function AssistantMessage({
         {message.reasoning && <Reasoning text={message.reasoning} live={streaming && !message.content} />}
 
         {message.content ? (
-          <Markdown text={message.content} />
+          message.kind === 'synthesis' ? (
+            <div className="rounded-xl border border-accent/40 bg-accent-soft/50 px-3 py-2.5">
+              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-accent uppercase">
+                <Sparkles className="size-3" /> Síntese final
+              </div>
+              <Markdown text={message.content} />
+            </div>
+          ) : (
+            <Markdown text={message.content} />
+          )
         ) : streaming ? (
           !message.reasoning && <TypingDots />
         ) : null}

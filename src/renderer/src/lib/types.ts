@@ -82,6 +82,8 @@ export interface Message {
   attachment?: { name: string; fileCount: number; omitted: number; truncated?: boolean }
   /** Extra context sent with the message (the attachment digest). Never rendered in the bubble. */
   context?: string
+  /** A closing synthesis produced by "Sintetizar", not a regular debate turn. */
+  kind?: 'synthesis'
   participantId?: string
   /** Snapshot of the model that wrote an assistant message. */
   model?: ModelRef & { label: string }

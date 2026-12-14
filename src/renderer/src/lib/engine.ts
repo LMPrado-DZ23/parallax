@@ -147,6 +147,27 @@ async function respond(sessionId: string, options: RespondOptions) {
   }
 }
 
+/**
+ * One extra closing turn: the chosen seat reads the whole debate and returns a
+ * single consolidated answer. Turn order, rounds and the engine are untouched.
+ */
+export function synthesize(sessionId: string, participantId?: string): void {
+  const state = store()
+  const session = state.sessions[sessionId]
+  if (!session || session.kind !== 'group' || controllers.has(sessionId)) return
+  const participant =
+    session.participants.find((p) => p.id === participantId && !p.muted) ?? session.participants.find((p) => !p.muted)
+  if (!participant) return
+  const controller = begin(sessionId)
+  void (async () => {
+    try {
+      await generate(sessionId, participant, controller.signal, undefined, { synthesis: true })
+    } finally {
+      end(sessionId, controller)
+    }
+  })()
+}
+
 function shuffle<T>(items: T[]): T[] {
   const out = [...items]
   for (let i = out.length - 1; i > 0; i--) {
@@ -196,7 +217,20 @@ function describeError(err: unknown): string {
   return String(err)
 }
 
-async function generate(sessionId: string, participant: Participant, signal: AbortSignal, broadcastId?: string) {
+const SYNTHESIS_RULES = [
+  'Você está encerrando um debate entre várias IAs.',
+  'Leia todas as falas anteriores e entregue SOMENTE a versão final consolidada, em Markdown.',
+  'Não repita o debate, não resuma quem disse o quê e não fale em nome dos outros participantes.',
+  'Incorpore as melhores contribuições e resolva as divergências; se algo continuar em aberto, diga em uma linha.',
+].join(' ')
+
+async function generate(
+  sessionId: string,
+  participant: Participant,
+  signal: AbortSignal,
+  broadcastId?: string,
+  options: { synthesis?: boolean } = {},
+) {
   const state = store()
   const session = state.sessions[sessionId]
   if (!session) return
@@ -212,6 +246,7 @@ async function generate(sessionId: string, participant: Participant, signal: Abo
     model: { providerId: participant.providerId, modelId: participant.modelId, label: participant.name },
     status: 'streaming',
     broadcastId,
+    ...(options.synthesis ? { kind: 'synthesis' as const } : {}),
   })
 
   const problem = providerProblem(state, provider)
@@ -233,7 +268,9 @@ async function generate(sessionId: string, participant: Participant, signal: Abo
       {
         provider,
         model: findModel(provider, participant.modelId),
-        system: systemPromptFor(session, participant, state.settings),
+        system: options.synthesis
+          ? [systemPromptFor(session, participant, state.settings), SYNTHESIS_RULES].filter(Boolean).join('\n\n')
+          : systemPromptFor(session, participant, state.settings),
         messages: group ? groupTurns(session, participant, history) : chatTurns(history),
         temperature: state.settings.temperature,
         maxOutputTokens: state.settings.maxOutputTokens,

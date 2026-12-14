@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, FastForward, Paperclip, Square, X } from 'lucide-react'
+import { ArrowUp, FastForward, Paperclip, Sparkles, Square, X } from 'lucide-react'
 import type { AttachmentInfo } from '../../../shared/bridge'
-import { continueGroup, sendPrompt, stop } from '../lib/engine'
+import { continueGroup, sendPrompt, stop, synthesize } from '../lib/engine'
 import { openExternal } from '../lib/platform'
 import { CHATGPT_USAGE_URL } from '../lib/providers/chatgpt'
 import type { Session } from '../lib/types'
@@ -195,14 +195,24 @@ export function Composer() {
               </span>
             )}
             {groupTargets.length > 0 && busy.length === 0 && (
-              <button
-                type="button"
-                title="Deixe os modelos conversarem por mais uma rodada"
-                onClick={() => groupTargets.forEach(continueGroup)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-xs text-muted hover:bg-hover hover:text-fg"
-              >
-                <FastForward className="size-3.5" /> Continuar
-              </button>
+              <>
+                <button
+                  type="button"
+                  title="Deixe os modelos conversarem por mais uma rodada"
+                  onClick={() => groupTargets.forEach(continueGroup)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-xs text-muted hover:bg-hover hover:text-fg"
+                >
+                  <FastForward className="size-3.5" /> Continuar
+                </button>
+                <button
+                  type="button"
+                  title="Peça a um participante a versão final consolidada do debate"
+                  onClick={() => synthesize(groupTargets[0])}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-xs text-muted hover:bg-hover hover:text-fg"
+                >
+                  <Sparkles className="size-3.5" /> Sintetizar
+                </button>
+              </>
             )}
             {busy.length > 0 ? (
               <button
