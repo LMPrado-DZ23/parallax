@@ -46,36 +46,15 @@ export function sanitizeExternal(text: string, limit = 300): string {
 }
 
 /**
- * Streams text through the redactor while holding back a short tail, so a
- * credential split across two chunks is still seen whole. Call flush() at the end.
+ * Buffers a whole turn and emits it already redacted. Streaming slice by slice
+ * cannot be made safe: a credential like `Bearer <token>` spans a space, so any
+ * earlier cut can emit its prefix and leave the value unrecognisable.
  */
-export function createRedactingEmitter(
-  emit: (text: string) => void,
-  hold = 48,
-  maxHold = 4096,
-): { push(text: string): void; flush(): void } {
+export function createRedactingEmitter(emit: (text: string) => void): { push(text: string): void; flush(): void } {
   let held = ''
-  const release = () => {
-    if (held.length > maxHold) {
-      // Pathological run without any boundary: release it redacted rather than
-      // holding memory forever.
-      emit(redactSecrets(held))
-      held = ''
-      return
-    }
-    if (held.length <= hold) return
-    let cut = held.length - hold
-    // Never cut inside a token: step back to the previous whitespace, so a
-    // credential that starts in the held tail is never split across emits.
-    while (cut > 0 && !/\s/.test(held[cut - 1] ?? '')) cut--
-    if (cut <= 0) return
-    emit(redactSecrets(held.slice(0, cut)))
-    held = held.slice(cut)
-  }
   return {
     push(text: string) {
       held += text
-      release()
     },
     flush() {
       if (!held) return
