@@ -14,6 +14,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { ClaudeCodeEvent, ClaudeCodeStatus, ClaudeCodeTurn } from '../shared/bridge'
+import { sanitizeExternal } from './redact'
 
 export interface ClaudeDetection {
   /** Absolute path to the executable we spawn (never a shell). */
@@ -170,7 +171,10 @@ export function parseClaudeLine(line: string): ClaudeEvent[] {
       })
     }
     if (json.is_error) {
-      const message = typeof json.result === 'string' ? json.result : 'O Claude Code retornou um erro.'
+      const message =
+        typeof json.result === 'string'
+          ? sanitizeExternal(json.result)
+          : 'O Claude Code retornou um erro.'
       events.push({ type: 'error', message })
       return events
     }
@@ -195,7 +199,8 @@ export function describeClaudeFailure(stderr: string, code: number | null): stri
   if (text.includes('model') && (text.includes('not found') || text.includes('unavailable'))) {
     return 'Este modelo não está disponível para a sua assinatura.'
   }
-  const trimmed = stderr.trim().split('\n').slice(-3).join(' ').slice(0, 300)
+  // stderr is third-party text: redact before it reaches the UI.
+  const trimmed = sanitizeExternal(stderr.trim().split('\n').slice(-3).join(' '))
   return trimmed || `O Claude Code falhou (código ${code ?? 'desconhecido'}).`
 }
 

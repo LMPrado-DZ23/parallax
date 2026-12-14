@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
+import { existsSync } from 'node:fs'
 import {
   BrowserWindow,
   Menu,
@@ -106,8 +107,30 @@ function createOAuthConnections(): OAuthConnections {
 // ---------------------------------------------------------------------------
 
 function isTrustedSender(event: IpcMainInvokeEvent): boolean {
-  const url = event.senderFrame?.url ?? ''
-  return devServerUrl ? url.startsWith(devServerUrl) : url.startsWith('file://')
+  const raw = event.senderFrame?.url ?? ''
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return false
+  }
+  if (devServerUrl) {
+    // Exact origin, never a prefix: http://localhost:5173.evil must not pass.
+    try {
+      return url.origin === new URL(devServerUrl).origin
+    } catch {
+      return false
+    }
+  }
+  // Production: only our own bundled index.html, by exact path.
+  if (url.protocol !== 'file:') return false
+  try {
+    const expected = join(__dirname, '../renderer/index.html').replace(/\\/g, '/').toLowerCase()
+    const actual = decodeURIComponent(url.pathname).replace(/\\/g, '/').toLowerCase()
+    return actual === expected || actual === `/${expected}`
+  } catch {
+    return false
+  }
 }
 
 function handle(channel: string, fn: (event: IpcMainInvokeEvent, ...args: never[]) => unknown) {
@@ -291,6 +314,11 @@ async function openExternalSafe(url: string) {
 function openClaudeTerminal(command: string): void {
   const found = claudeCode.detect()
   if (!found) throw new Error('Claude Code não encontrado nesta máquina.')
+  // The path came from PATH/env: never let a crafted name break out of the
+  // terminal command we hand to the shell.
+  if (!isAbsolute(found.path) || !existsSync(found.path) || /["'`$;&|<>^\n\r]/.test(found.path)) {
+    throw new Error('O caminho do Claude Code não é seguro para abrir um terminal. Rode `claude auth login` manualmente.')
+  }
   const line = `"${found.path}" ${command}`
   if (process.platform === 'win32') {
     spawn('cmd.exe', ['/c', 'start', 'Parallax — Claude Code', 'cmd.exe', '/k', line], {

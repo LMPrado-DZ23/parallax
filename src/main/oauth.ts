@@ -18,6 +18,7 @@ import type { AddressInfo } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Sealed } from './chatgpt'
+import { sanitizeExternal } from './redact'
 import type { OAuthConnectionInfo, OAuthConnectResult } from '../shared/bridge'
 
 const PREFERRED_PORT = 1456
@@ -348,7 +349,11 @@ export class OAuthConnections {
 
       const error = callback.get('error')
       if (error === 'access_denied') return { status: 'declined' }
-      if (error) return { status: 'error', message: `A autorização falhou: ${callback.get('error_description') ?? error}` }
+    if (error) {
+      // Provider text is untrusted: it can echo codes or tokens back.
+      const detail = sanitizeExternal(callback.get('error_description') ?? '', 200)
+      return { status: 'error', message: `A autorização falhou: ${detail || sanitizeExternal(error, 60)}` }
+    }
 
       const code = callback.get('code')
       if (!code) return { status: 'error', message: 'A autorização não retornou um código.' }
@@ -541,7 +546,7 @@ export class OAuthConnections {
     }
     if (!res.ok) {
       const code = json.error ?? String(res.status)
-      const detail = json.error_description ?? text.slice(0, 200)
+    const detail = sanitizeExternal(json.error_description ?? text, 200)
       throw new OAuthFlowError(code, `Falha na autorização de ${connector.label} (${code}): ${String(detail)}`)
     }
     const usable = connector.flavour === 'openrouter' ? typeof json.key === 'string' : typeof json.access_token === 'string'
