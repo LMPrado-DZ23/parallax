@@ -76,10 +76,21 @@ describe('systemPromptFor', () => {
     expect(prompt).toContain(long)
   })
 
-  it('adds group instructions with the roster', () => {
+  it('usa a instrução de grupo em português, com o elenco e a crítica explícita', () => {
     const prompt = systemPromptFor(group([]), alice, settings)!
-    expect(prompt).toContain('You are "Claude Opus 5.5"')
-    expect(prompt).toContain('The other AI participants are: GPT.')
+    expect(prompt).toContain('Você é "Claude Opus 5.5"')
+    expect(prompt).toContain('As outras IAs participantes são: GPT.')
+    expect(prompt).toContain('faça uma crítica concreta à resposta anterior')
+  })
+
+  it('deixa o dono substituir a instrução do grupo', () => {
+    const custom = {
+      ...settings,
+      group: { ...settings.group, instructions: 'Responda em tópicos curtos.' },
+    } as Settings
+    const prompt = systemPromptFor(group([]), alice, custom)!
+    expect(prompt).toContain('Responda em tópicos curtos.')
+    expect(prompt).not.toContain('faça uma crítica concreta à resposta anterior')
   })
 })
 

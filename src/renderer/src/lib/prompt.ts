@@ -5,25 +5,36 @@ import type { GroupSettings, Message, Participant, Session, Settings } from './t
 const usable = (m: Message) => m.content.trim().length > 0 && m.status !== 'error' && m.status !== 'refused'
 
 /** The settings a system prompt depends on (the plugin passes just these). */
-export type PromptSettings = Pick<Settings, 'defaultSystemPrompt'> & { group: Pick<GroupSettings, 'announceRoster'> }
+export type PromptSettings = Pick<Settings, 'defaultSystemPrompt'> & {
+  group: Pick<GroupSettings, 'announceRoster' | 'instructions'>
+}
+
+/** The built-in ask; the user can replace it in Ajustes → Grupo. */
+export const DEFAULT_GROUP_INSTRUCTIONS =
+  'Construa sobre o que os outros disseram, discorde quando fizer sentido e faça uma crítica concreta à resposta anterior: ' +
+  'o que está fraco, o que falta e o que você mudaria. Seja direto e específico, sem elogio automático.'
 
 export function systemPromptFor(session: Session, participant: Participant, settings: PromptSettings): string | undefined {
   const parts = [
     (session.systemPrompt ?? '').trim() || settings.defaultSystemPrompt.trim(),
     (participant.systemPrompt ?? '').trim(),
   ].filter(Boolean)
-  if (session.kind === 'group') parts.push(groupInstructions(session, participant, settings.group.announceRoster))
+  if (session.kind === 'group') parts.push(groupInstructions(session, participant, settings.group))
   return parts.length ? parts.join('\n\n') : undefined
 }
 
-function groupInstructions(session: Session, me: Participant, announceRoster: boolean): string {
+function groupInstructions(
+  session: Session,
+  me: Participant,
+  options: Pick<GroupSettings, 'announceRoster' | 'instructions'>,
+): string {
   const others = session.participants.filter((p) => p.id !== me.id && !p.muted).map((p) => p.name)
-  const roster = announceRoster && others.length ? ` The other AI participants are: ${others.join(', ')}.` : ''
+  const roster = options.announceRoster && others.length ? ` As outras IAs participantes são: ${others.join(', ')}.` : ''
   return (
-    `You are "${me.name}", one of several AI assistants in a group chat with a human user.${roster} ` +
-    'Messages from everyone else start with the speaker\'s name in square brackets, for example "[User]: ...". ' +
-    `Reply only as ${me.name}, without a name prefix, and never write lines for the other participants. ` +
-    'Build on, question or disagree with what the others said. Keep replies focused and conversational.'
+    `Você é "${me.name}", uma de várias IAs numa conversa em grupo com uma pessoa usuária.${roster} ` +
+    'As mensagens de todo mundo começam com o nome de quem falou entre colchetes, por exemplo "[Usuário]: ...". ' +
+    `Responda apenas como ${me.name}, sem prefixo de nome, e nunca escreva falas dos outros participantes. ` +
+    ((options.instructions ?? '').trim() || DEFAULT_GROUP_INSTRUCTIONS)
   )
 }
 

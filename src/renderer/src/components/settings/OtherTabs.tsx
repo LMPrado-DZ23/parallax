@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, Download, ExternalLink, Upload } from 'lucide-react'
 import { downloadJson } from '../../lib/format'
+import { DEFAULT_GROUP_INSTRUCTIONS } from '../../lib/prompt'
 import { REPO_URL, bridge, openExternal, runtime } from '../../lib/platform'
 import type { Session, SpeakingOrder, Theme, ProviderConfig } from '../../lib/types'
 import { exportSnapshot, modelLabel, useStore } from '../../store'
@@ -101,10 +102,32 @@ export function GroupTab() {
       <SettingRow title="Informar aos modelos quem está na conversa" description="Acrescenta a lista dos outros participantes às instruções de cada modelo.">
         <Switch label="Anunciar participantes" checked={group.announceRoster} onChange={(v) => update({ announceRoster: v })} />
       </SettingRow>
+      <SettingRow
+        title="Instrução do grupo"
+        description="O que cada IA deve fazer ao falar no debate. Vazio usa o texto padrão em português."
+      >
+        <div className="w-full space-y-2">
+          <textarea
+            value={group.instructions ?? ''}
+            onChange={(event) => update({ instructions: event.target.value })}
+            placeholder={DEFAULT_GROUP_INSTRUCTIONS}
+            rows={3}
+            className={cn(inputClass, 'w-full resize-y leading-relaxed')}
+          />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-subtle">
+              {(group.instructions ?? '').length.toLocaleString('pt-BR')} caracteres
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => update({ instructions: undefined })} disabled={!group.instructions}>
+              Restaurar padrão
+            </Button>
+          </div>
+        </div>
+      </SettingRow>
       <div className="mt-4 rounded-xl border border-line bg-sidebar px-4 py-3 text-[13px] leading-relaxed text-muted">
-        Every model sees the whole conversation. Its own earlier replies are sent as its turns, and everything else is labelled with
-        the speaker, like <span className="font-mono">[Usuário]: …</span> or <span className="font-mono">[Claude Opus 5.5]: …</span>.
-        Start a message with <span className="font-mono">@name</span> to hear from one model only.
+        Todo modelo vê a conversa inteira. As respostas anteriores dele vão como turnos dele, e o resto chega com o nome de quem falou,
+        como <span className="font-mono">[Usuário]: …</span> ou <span className="font-mono">[Claude Opus 5.5]: …</span>. Comece uma
+        mensagem com <span className="font-mono">@nome</span> para ouvir só um modelo.
       </div>
     </div>
   )

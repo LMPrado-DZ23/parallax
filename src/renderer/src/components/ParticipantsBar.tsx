@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Plus, SlidersHorizontal, Trash2, VolumeX, Volume2, Replace } from 'lucide-react'
 import { handleFor } from '../lib/prompt'
+import { ROLE_PRESETS } from '../lib/roles'
 import type { Participant, Session, SpeakingOrder } from '../lib/types'
 import { modelLabel, useStore } from '../store'
 import { ModelPicker } from './ModelPicker'
@@ -52,6 +53,19 @@ function ParticipantEditor({
         </label>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-muted">Persona ou instruções extras</span>
+          <div className="mb-1.5 flex flex-wrap gap-1">
+            {ROLE_PRESETS.map((role) => (
+              <button
+                key={role.id}
+                type="button"
+                title={role.prompt}
+                onClick={() => update(session.id, participant.id, { systemPrompt: role.prompt })}
+                className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted hover:bg-hover hover:text-fg"
+              >
+                {role.label}
+              </button>
+            ))}
+          </div>
           <textarea
             className={cn(inputClass, 'min-h-20 resize-y')}
             placeholder="ex.: Você é um revisor criterioso que procura falhas nas respostas dos outros."

@@ -140,6 +140,8 @@ export interface GroupSettings {
   order: SpeakingOrder
   /** Tell each model who else is in the room. */
   announceRoster: boolean
+  /** Extra rules appended to the group instruction; empty uses the built-in text. */
+  instructions?: string
 }
 
 export interface Settings {
