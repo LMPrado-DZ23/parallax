@@ -92,6 +92,26 @@ describe('systemPromptFor', () => {
     expect(prompt).toContain('Responda em tópicos curtos.')
     expect(prompt).not.toContain('faça uma crítica concreta à resposta anterior')
   })
+
+  it('soma mestre, conversa e persona, nessa ordem', () => {
+    const custom = { ...settings, defaultSystemPrompt: 'MESTRE' } as Settings
+    const withConversation = { ...group([]), systemPrompt: 'CONVERSA' }
+    const prompt = systemPromptFor(withConversation, { ...alice, systemPrompt: 'PERSONA' }, custom)!
+    const master = prompt.indexOf('MESTRE')
+    const conversation = prompt.indexOf('CONVERSA')
+    const persona = prompt.indexOf('PERSONA')
+    expect(master).toBeGreaterThanOrEqual(0)
+    expect(conversation).toBeGreaterThan(master)
+    expect(persona).toBeGreaterThan(conversation)
+  })
+
+  it('a conversa pode ignorar a mestre sem perder a própria instrução', () => {
+    const custom = { ...settings, defaultSystemPrompt: 'MESTRE' } as Settings
+    const withConversation = { ...group([]), systemPrompt: 'CONVERSA', ignoreMaster: true }
+    const prompt = systemPromptFor(withConversation, alice, custom)!
+    expect(prompt).not.toContain('MESTRE')
+    expect(prompt).toContain('CONVERSA')
+  })
 })
 
 describe('stripSpeakerPrefix', () => {

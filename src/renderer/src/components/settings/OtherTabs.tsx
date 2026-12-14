@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, Download, ExternalLink, Upload } from 'lucide-react'
 import { downloadJson } from '../../lib/format'
-import { DEFAULT_GROUP_INSTRUCTIONS } from '../../lib/prompt'
+import { DEFAULT_GROUP_INSTRUCTIONS, DEFAULT_MASTER_PROMPT } from '../../lib/prompt'
 import { REPO_URL, bridge, openExternal, runtime } from '../../lib/platform'
 import type { Session, SpeakingOrder, Theme, ProviderConfig } from '../../lib/types'
 import { exportSnapshot, modelLabel, useStore } from '../../store'
@@ -220,25 +220,29 @@ export function GeneralTab() {
         />
       </SettingRow>
       <div className="pt-4">
-        <div className="text-sm font-medium">Instruções padrão</div>
-        <p className="mb-2 mt-0.5 text-[13px] text-muted">Um prompt de sistema para toda conversa que não tenha o próprio.</p>
+        <div className="text-sm font-medium">Instrução mestre</div>
+        <p className="mb-2 mt-0.5 text-[13px] text-muted">
+          Vale em toda conversa, chat, grupo, síntese e no MCP. As camadas somam: mestre → instrução da conversa → persona do
+          participante → regras do grupo. Uma conversa pode ignorar a mestre nas opções dela.
+        </p>
         <textarea
           value={settings.defaultSystemPrompt}
           onChange={(e) => update({ defaultSystemPrompt: e.target.value })}
-          placeholder="ex.: Seja conciso. Use unidades métricas."
+          placeholder={DEFAULT_MASTER_PROMPT}
           className={cn(inputClass, 'min-h-24 resize-y')}
         />
         <div className="mt-1 flex items-center justify-between gap-3 text-[11px]">
-          <span className="text-subtle">
-            Sem limite no Parallax; a referência de 32.768 caracteres é a que o Claude usa como orientação.
-          </span>
-          <span
-            className={cn(
-              'shrink-0 font-mono',
-              settings.defaultSystemPrompt.length > 32768 ? 'text-warn' : 'text-subtle',
-            )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => update({ defaultSystemPrompt: DEFAULT_MASTER_PROMPT })}
+            disabled={settings.defaultSystemPrompt === DEFAULT_MASTER_PROMPT}
           >
-            {settings.defaultSystemPrompt.length.toLocaleString('pt-BR')} / 32.768
+            Usar sugestão
+          </Button>
+          <span className="shrink-0 font-mono text-subtle">
+            {settings.defaultSystemPrompt.length.toLocaleString('pt-BR')} caracteres · ~
+            {Math.ceil(settings.defaultSystemPrompt.length / 4).toLocaleString('pt-BR')} tokens
           </span>
         </div>
       </div>

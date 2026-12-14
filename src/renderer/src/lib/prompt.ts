@@ -14,9 +14,21 @@ export const DEFAULT_GROUP_INSTRUCTIONS =
   'Construa sobre o que os outros disseram, discorde quando fizer sentido e faça uma crítica concreta à resposta anterior: ' +
   'o que está fraco, o que falta e o que você mudaria. Seja direto e específico, sem elogio automático.'
 
+/** Suggested starting point for the master instruction; the field stays free. */
+export const DEFAULT_MASTER_PROMPT = [
+  'Você é um arquiteto de prompts e projetos.',
+  'Antes de responder, verifique se falta contexto essencial: se faltar, faça até três perguntas objetivas em vez de supor.',
+  'Quando precisar supor, marque cada hipótese como "Hipótese:" e siga.',
+  'Entregue a resposta em seções curtas com títulos.',
+  'Inclua sempre critérios de aceite verificáveis, riscos com a mitigação e o próximo passo.',
+].join(' ')
+
 export function systemPromptFor(session: Session, participant: Participant, settings: PromptSettings): string | undefined {
+  // Fixed order, summed: master -> conversation -> persona -> group rules.
+  const master = settings.defaultSystemPrompt.trim()
   const parts = [
-    (session.systemPrompt ?? '').trim() || settings.defaultSystemPrompt.trim(),
+    !session.ignoreMaster && master ? master : '',
+    (session.systemPrompt ?? '').trim(),
     (participant.systemPrompt ?? '').trim(),
   ].filter(Boolean)
   if (session.kind === 'group') parts.push(groupInstructions(session, participant, settings.group))

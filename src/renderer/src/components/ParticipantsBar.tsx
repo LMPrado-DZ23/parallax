@@ -6,7 +6,7 @@ import { ROLE_PRESETS } from '../lib/roles'
 import type { Participant, Session, SpeakingOrder } from '../lib/types'
 import { modelLabel, useStore } from '../store'
 import { ModelPicker } from './ModelPicker'
-import { Avatar, Button, IconButton, Popover, Segmented, cn, inputClass } from './ui'
+import { Avatar, Button, IconButton, Popover, Segmented, Switch, cn, inputClass } from './ui'
 
 function ParticipantEditor({
   session,
@@ -132,6 +132,14 @@ function GroupOptions({ session, anchor, onClose }: { session: Session; anchor: 
           <p className="mt-1 text-[11px] leading-snug text-subtle">
             Define rodadas, papéis de cada assento e o que a síntese entrega. Tudo continua editável.
           </p>
+          <label className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted">
+            Ignorar a instrução mestre nesta conversa
+            <Switch
+              label="Ignorar a instrução mestre"
+              checked={session.ignoreMaster === true}
+              onChange={(value) => updateSession(session.id, { ignoreMaster: value })}
+            />
+          </label>
         </div>
         <div>
           <div className="mb-1.5 text-xs font-medium text-muted">Rodadas após cada mensagem</div>

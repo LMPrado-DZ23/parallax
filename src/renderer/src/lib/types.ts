@@ -117,6 +117,8 @@ export interface Session {
   /** Group chats: overrides for the global group settings. */
   rounds?: number
   order?: SpeakingOrder
+  /** This conversation opts out of the master instruction. */
+  ignoreMaster?: boolean
   /** Group chats: what the synthesizer should deliver (template or custom). */
   synthesisPrompt?: string
 }
