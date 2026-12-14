@@ -68,7 +68,7 @@ export const PRESETS: ProviderPreset[] = [
   },
   {
     id: 'claude-code',
-    name: 'Claude — sua assinatura',
+    name: 'Plano Claude',
     kind: 'claude-code',
     baseUrl: '',
     requiresKey: false,

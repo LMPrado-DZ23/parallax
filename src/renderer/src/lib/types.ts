@@ -155,6 +155,8 @@ export interface Settings {
   chatgptWelcomeSeen?: boolean
   /** The ChatGPT plan provider was added once for existing installs. */
   chatgptOffered?: boolean
+  /** The "Plano Claude" provider was added once for existing installs. */
+  claudeOffered?: boolean
 }
 
 export type SettingsTab = 'providers' | 'features' | 'group' | 'general' | 'data' | 'about'

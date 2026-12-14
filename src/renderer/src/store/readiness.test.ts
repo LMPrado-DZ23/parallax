@@ -40,4 +40,18 @@ describe('prontidão do provedor com conta OAuth', () => {
   it('OAuth não contorna o provedor desligado', () => {
     expect(providerProblem(state(), { ...provider, oauth: true, enabled: false })).toMatch(/desligado/)
   })
+
+  it('Claude Code exige o aplicativo desktop e não pede chave', () => {
+    const claude = {
+      ...provider,
+      id: 'claude-code',
+      name: 'Plano Claude',
+      kind: 'claude-code' as const,
+      baseUrl: '',
+      requiresKey: false
+    }
+    // Nos testes não há ponte (runtime web): o provedor fica indisponível, sem exigir chave.
+    expect(providerProblem(state(), claude)).toMatch(/aplicativo desktop/)
+    expect(providerProblem(state(), claude)).not.toMatch(/chave de API/)
+  })
 })

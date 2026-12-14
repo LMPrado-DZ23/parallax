@@ -165,11 +165,19 @@ export async function describeHttpError(response: Response): Promise<string> {
     try {
       const json = JSON.parse(text) as Record<string, unknown>
       const error = json.error as Record<string, unknown> | string | undefined
-      detail =
+      const message =
         (typeof error === 'string' ? error : (error?.message as string | undefined)) ??
         (json.message as string | undefined) ??
         (typeof json.detail === 'string' ? json.detail : '') ??
         ''
+      // Google puts the actionable cause in error.details[].reason
+      // (e.g. SERVICE_DISABLED, API_KEY_INVALID); surface it instead of only
+      // "Request contains an invalid argument".
+      const details = typeof error === 'object' && Array.isArray(error.details) ? error.details : []
+      const reasons = details
+        .map((entry) => (entry && typeof entry === 'object' ? (entry as Record<string, unknown>).reason : undefined))
+        .filter((reason): reason is string => typeof reason === 'string' && reason.length > 0)
+      detail = reasons.length ? `${message} [${[...new Set(reasons)].join(', ')}]` : message
     } catch {
       detail = text.slice(0, 300)
     }

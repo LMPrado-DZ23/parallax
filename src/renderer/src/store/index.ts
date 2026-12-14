@@ -326,6 +326,19 @@ export const useStore = create<AppState>()(
           }
           settings.chatgptOffered = true
         }
+        // Same for "Plano Claude": installs get the provider once, without a key.
+        if (!settings.claudeOffered) {
+          const preset = PRESETS.find((p) => p.kind === 'claude-code')
+          if (preset && !providers.some((p) => p.kind === 'claude-code')) {
+            const provider = providerFromPreset(
+              preset,
+              providers.some((p) => p.id === preset.id) ? `${preset.id}-${newId().slice(0, 8)}` : preset.id,
+            )
+            const after = providers.findIndex((p) => p.kind === 'chatgpt')
+            providers = after >= 0 ? [...providers.slice(0, after + 1), provider, ...providers.slice(after + 1)] : [...providers, provider]
+          }
+          settings.claudeOffered = true
+        }
         // Anything still "streaming" was interrupted when the app last closed.
         const sessions: Record<string, Session> = {}
         for (const session of Object.values(state.sessions)) {

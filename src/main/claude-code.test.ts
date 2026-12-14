@@ -104,6 +104,13 @@ describe('describeClaudeFailure', () => {
     expect(describeClaudeFailure('boom', 2)).toMatch(/boom/)
     expect(describeClaudeFailure('', null)).toMatch(/código desconhecido/)
   })
+
+  it('explica a precedência da chave de API sobre o login', () => {
+    const stderr =
+      '⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login'
+    expect(describeClaudeFailure(stderr, null)).toMatch(/precedência/)
+    expect(describeClaudeFailure(stderr, null)).toMatch(/claude auth login/)
+  })
 })
 
 describe('resolveClaude', () => {

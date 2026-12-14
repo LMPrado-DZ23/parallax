@@ -26,6 +26,8 @@ export type ClaudeTurn = ClaudeCodeTurn
 export type ClaudeEvent = ClaudeCodeEvent
 
 const isWindows = process.platform === 'win32'
+/** A single seat turn that produces nothing in this window is treated as stuck. */
+const TURN_TIMEOUT_MS = 240_000
 
 function isFile(path: string): boolean {
   try {
@@ -181,6 +183,9 @@ export function parseClaudeLine(line: string): ClaudeEvent[] {
 /** Maps the CLI's failure modes to messages the UI can act on. */
 export function describeClaudeFailure(stderr: string, code: number | null): string {
   const text = stderr.toLowerCase()
+  if (text.includes('takes precedence over your claude.ai login') || text.includes('connectors are disabled because anthropic_api_key')) {
+    return 'O Claude Code está usando uma chave de API que tem precedência sobre o login. Remova ANTHROPIC_API_KEY do ~/.claude/settings.json e rode `claude auth login` para usar a assinatura.'
+  }
   if (text.includes('not logged in') || text.includes('please run /login') || text.includes('unauthorized')) {
     return 'O Claude Code não está logado. Rode `claude` num terminal e use /login.'
   }
@@ -287,6 +292,13 @@ export class ClaudeCode {
     let stderr = ''
     let buffer = ''
     let sawError = false
+    let timedOut = false
+
+    const watchdog = setTimeout(() => {
+      timedOut = true
+      onEvent({ type: 'error', message: describeClaudeFailure(stderr, null) })
+      this.cancel(id)
+    }, TURN_TIMEOUT_MS)
 
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => {
@@ -308,19 +320,21 @@ export class ClaudeCode {
     })
 
     child.on('error', (err) => {
+      clearTimeout(watchdog)
       sawError = true
       onEvent({ type: 'error', message: String(err.message) })
     })
 
     await new Promise<void>((resolve) => {
-      child.on('close', (code) => {
+    child.on('close', (code) => {
+        clearTimeout(watchdog)
         if (buffer.trim()) {
           for (const event of parseClaudeLine(buffer)) {
             if (event.type === 'error') sawError = true
             onEvent(event)
           }
         }
-        if (code !== 0 && !sawError) onEvent({ type: 'error', message: describeClaudeFailure(stderr, code) })
+        if (code !== 0 && !sawError && !timedOut) onEvent({ type: 'error', message: describeClaudeFailure(stderr, code) })
         resolve()
       })
       child.stdin.end(buildStdin(turn))

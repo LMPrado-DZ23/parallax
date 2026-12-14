@@ -33,7 +33,7 @@ export function ClaudeCodeEditor({ provider }: { provider: ProviderConfig }) {
 
   if (!api) {
     return (
-      <SettingRow title="Claude — sua assinatura" description="Este provedor roda o Claude Code instalado nesta máquina; não funciona na versão web.">
+      <SettingRow title="Plano Claude" description="Este provedor roda o Claude Code instalado nesta máquina; não funciona na versão web.">
         <span className="text-xs text-muted">Indisponível aqui</span>
       </SettingRow>
     )
