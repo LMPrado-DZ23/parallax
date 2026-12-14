@@ -41,7 +41,11 @@ export function stopAll() {
 }
 
 /** Sends one prompt to every target session. More than one target makes it a broadcast. */
-export function sendPrompt(text: string, sessionIds: string[]): void {
+export function sendPrompt(
+  text: string,
+  sessionIds: string[],
+  attachment?: { name: string; fileCount: number; omitted: number; truncated?: boolean; digest: string }
+): void {
   const prompt = text.trim()
   if (!prompt) return
   const state = store()
@@ -49,7 +53,24 @@ export function sendPrompt(text: string, sessionIds: string[]): void {
   if (targets.length === 0) return
   const broadcastId = targets.length > 1 ? newId() : undefined
   for (const id of targets) {
-    state.addMessage(id, { id: newId(), role: 'user', content: prompt, createdAt: Date.now(), broadcastId })
+    state.addMessage(id, {
+      id: newId(),
+      role: 'user',
+      content: prompt,
+      createdAt: Date.now(),
+      broadcastId,
+      ...(attachment
+        ? {
+            attachment: {
+              name: attachment.name,
+              fileCount: attachment.fileCount,
+              omitted: attachment.omitted,
+              truncated: attachment.truncated
+            },
+            context: attachment.digest
+          }
+        : {})
+    })
     // Broadcast chats share a prompt, so lead their titles with the model to tell them apart.
     const session = state.sessions[id]
     const prefix = broadcastId ? (session.kind === 'group' ? 'Grupo' : session.participants[0]?.name) : undefined

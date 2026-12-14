@@ -27,10 +27,18 @@ function groupInstructions(session: Session, me: Participant, announceRoster: bo
   )
 }
 
+/**
+ * Attachment digests travel with the message so every provider sees them, but
+ * they are never shown in the bubble (the UI renders a chip instead).
+ */
+function withContext(m: Message): string {
+  return m.context ? `${m.context}\n\n---\n\n${m.content}` : m.content
+}
+
 /** A one-on-one chat: history maps directly onto user and assistant turns. */
 export function chatTurns(messages: Message[]): ChatTurn[] {
   return normalize(
-    messages.filter(usable).map((m) => ({ role: m.role, content: m.content })),
+    messages.filter(usable).map((m) => ({ role: m.role, content: withContext(m) })),
     { opening: '(The conversation starts here.)', nudge: 'Please continue.' },
   )
 }
@@ -43,9 +51,9 @@ export function chatTurns(messages: Message[]): ChatTurn[] {
 export function groupTurns(session: Session, me: Participant, messages: Message[]): ChatTurn[] {
   const names = new Map(session.participants.map((p) => [p.id, p.name]))
   const turns = messages.filter(usable).map((m): ChatTurn => {
-    if (m.role === 'assistant' && m.participantId === me.id) return { role: 'assistant', content: m.content }
+    if (m.role === 'assistant' && m.participantId === me.id) return { role: 'assistant', content: withContext(m) }
     const speaker = m.role === 'user' ? 'User' : (names.get(m.participantId ?? '') ?? m.model?.label ?? 'Assistant')
-    return { role: 'user', content: `[${speaker}]: ${m.content}` }
+    return { role: 'user', content: `[${speaker}]: ${withContext(m)}` }
   })
   return normalize(turns, { opening: '[System]: The conversation starts here.', nudge: '[System]: It is your turn again.' })
 }

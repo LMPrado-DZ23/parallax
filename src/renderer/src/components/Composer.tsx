@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, FastForward, Square } from 'lucide-react'
+import { ArrowUp, FastForward, Paperclip, Square, X } from 'lucide-react'
+import type { AttachmentInfo } from '../../../shared/bridge'
 import { continueGroup, sendPrompt, stop } from '../lib/engine'
 import { openExternal } from '../lib/platform'
 import { CHATGPT_USAGE_URL } from '../lib/providers/chatgpt'
@@ -34,6 +35,9 @@ export function Composer() {
   const toggleTarget = useStore((s) => s.toggleTarget)
   const features = useFeatures()
   const [text, setText] = useState('')
+  const [attachment, setAttachment] = useState<AttachmentInfo | null>(null)
+  const [attachError, setAttachError] = useState<string | null>(null)
+  const [attaching, setAttaching] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
 
   const multi = panes.length > 1
@@ -46,7 +50,8 @@ export function Composer() {
     const s = sessions[id]
     return s?.kind === 'group' && s.messages.some((m) => m.role === 'assistant') && !running[id]
   })
-  const canSend = text.trim().length > 0 && targets.length > 0 && busy.length === 0 && !blocked
+  const canAttach = !!window.parallax?.attachments
+  const canSend = (text.trim().length > 0 || !!attachment) && targets.length > 0 && busy.length === 0 && !blocked
   // OpenAI's guidelines ask apps to show when a request will use the ChatGPT plan.
   const chatgptProviders = new Set(providers.filter((p) => p.kind === 'chatgpt').map((p) => p.id))
   const usesPlan = targets.some((id) => sessions[id]?.participants.some((p) => !p.muted && chatgptProviders.has(p.providerId)))
@@ -66,8 +71,25 @@ export function Composer() {
 
   const send = () => {
     if (!canSend) return
-    sendPrompt(text, targets)
+    sendPrompt(text.trim() || 'Analise este projeto.', targets, attachment ?? undefined)
     setText('')
+    setAttachment(null)
+    setAttachError(null)
+  }
+
+  const pickAttachment = async () => {
+    const picker = window.parallax?.attachments
+    if (!picker || attaching) return
+    setAttaching(true)
+    setAttachError(null)
+    try {
+      const info = await picker.pick()
+      if (info) setAttachment(info)
+    } catch (err) {
+      setAttachError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setAttaching(false)
+    }
   }
 
   const focusedSession = focused ? sessions[focused] : undefined
@@ -107,6 +129,26 @@ export function Composer() {
         </div>
       )}
       <div className="rounded-3xl border border-line bg-surface p-2 shadow-sm focus-within:border-subtle">
+        {attachment && (
+          <div className="mb-1 flex items-center gap-2 rounded-xl border border-line bg-app px-2.5 py-1.5 text-xs">
+            <Paperclip className="size-3.5 shrink-0 text-muted" />
+            <span className="min-w-0 truncate font-medium text-fg">{attachment.name}</span>
+            <span className="shrink-0 text-subtle">
+              {attachment.fileCount} arquivo{attachment.fileCount === 1 ? '' : 's'}
+              {attachment.omitted ? ` · ${attachment.omitted} ignorado${attachment.omitted === 1 ? '' : 's'}` : ''}
+              {attachment.truncated ? ' · truncado' : ''}
+            </span>
+            <button
+              type="button"
+              aria-label="Remover anexo"
+              onClick={() => setAttachment(null)}
+              className="ml-auto shrink-0 rounded-md p-1 text-subtle hover:bg-hover hover:text-fg"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        )}
+        {attachError && <p className="mb-1 px-1 text-xs text-danger">{attachError}</p>}
         <textarea
           ref={input}
           rows={1}
@@ -131,6 +173,19 @@ export function Composer() {
             {blocked ?? (busy.length ? 'Gerando… pressione Esc para parar' : sendOnEnter ? 'Enter envia, Shift+Enter quebra a linha' : 'Ctrl+Enter para enviar')}
           </div>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Anexar projeto"
+              title={canAttach ? 'Anexar projeto (.zip) ou arquivo de texto' : 'Anexos disponíveis no aplicativo desktop'}
+              disabled={!canAttach || attaching}
+              onClick={() => void pickAttachment()}
+              className={cn(
+                'inline-flex size-8 items-center justify-center rounded-full transition-colors hover:bg-hover hover:text-fg disabled:opacity-30',
+                attachment ? 'text-accent' : 'text-muted',
+              )}
+            >
+              <Paperclip className="size-4" />
+            </button>
             {usesPlan && (
               <span className="mr-1 hidden items-center gap-1 text-xs text-muted sm:inline-flex">
                 Usando o plano ChatGPT ·

@@ -9,6 +9,8 @@ import {
   net,
   safeStorage,
   shell,
+  dialog,
+  type OpenDialogOptions,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
   type WebContents,
@@ -16,6 +18,7 @@ import {
 import type { HttpEvent, HttpRequest } from '../shared/bridge'
 import { KeyStore, prepareUpstream } from './backend'
 import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed } from './chatgpt'
+import { ingestFile } from './attachments'
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const REPO_URL = 'https://github.com/Houchen181/parallax'
@@ -117,6 +120,28 @@ function registerIpc() {
   handle('chatgpt:cancelSignIn', () => chatgpt.cancelSignIn())
   handle('chatgpt:signOut', (_event, providerId: string) => chatgpt.signOut(providerId))
   handle('chatgpt:forget', (_event, providerId: string) => chatgpt.forget(providerId))
+
+  // Attachments: the file is chosen by the user in the system dialog, so the
+  // renderer never names a path. The result is text, never the raw archive.
+  handle('attachments:pick', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const options: OpenDialogOptions = {
+      title: 'Anexar projeto',
+      buttonLabel: 'Anexar',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Projeto (.zip) ou arquivo de texto', extensions: ['zip', 'txt', 'md', 'json', 'ts', 'tsx', 'js', 'py', 'go', 'rs', 'java', 'rb', 'php', 'cs', 'html', 'css', 'sql', 'yml', 'yaml', 'sh'] },
+        { name: 'Todos os arquivos', extensions: ['*'] }
+      ]
+    }
+    const choice = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    if (choice.canceled || choice.filePaths.length === 0) return null
+    try {
+      return await ingestFile(choice.filePaths[0])
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : String(err))
+    }
+  })
 }
 
 // ---------------------------------------------------------------------------

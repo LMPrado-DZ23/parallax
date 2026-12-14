@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { ChatGPTAccount, ChatGPTSignInResult, HttpEvent, ParallaxBridge, SavedKeyInfo } from '../shared/bridge'
+import type {
+  AttachmentInfo,
+  ChatGPTAccount,
+  ChatGPTSignInResult,
+  HttpEvent,
+  ParallaxBridge,
+  SavedKeyInfo
+} from '../shared/bridge'
 
 const bridge: ParallaxBridge = {
   runtime: 'desktop',
@@ -32,6 +39,9 @@ const bridge: ParallaxBridge = {
     cancelSignIn: () => ipcRenderer.invoke('chatgpt:cancelSignIn'),
     signOut: (providerId) => ipcRenderer.invoke('chatgpt:signOut', providerId) as Promise<{ revoked: boolean }>,
     forget: (providerId) => ipcRenderer.invoke('chatgpt:forget', providerId),
+  },
+  attachments: {
+    pick: () => ipcRenderer.invoke('attachments:pick') as Promise<AttachmentInfo | null>,
   },
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
 }

@@ -73,6 +73,10 @@ export interface Message {
   role: 'user' | 'assistant'
   content: string
   createdAt: number
+  /** What the user attached to this message (shown as a chip, not as text). */
+  attachment?: { name: string; fileCount: number; omitted: number; truncated?: boolean }
+  /** Extra context sent with the message (the attachment digest). Never rendered in the bubble. */
+  context?: string
   participantId?: string
   /** Snapshot of the model that wrote an assistant message. */
   model?: ModelRef & { label: string }

@@ -1,5 +1,5 @@
 import { memo, useState } from 'react'
-import { Brain, ChevronRight, GitCompareArrows, Pencil, RotateCcw, Star, TriangleAlert, Info } from 'lucide-react'
+import { Brain, ChevronRight, GitCompareArrows, Paperclip, Pencil, RotateCcw, Star, TriangleAlert, Info } from 'lucide-react'
 import { editAndResend, regenerate } from '../lib/engine'
 import { metricParts } from '../lib/format'
 import { openExternal } from '../lib/platform'
@@ -82,7 +82,7 @@ function UserMessage({ message, sessionId, canEdit }: { message: Message; sessio
           />
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
-              Cancel
+              Cancelar
             </Button>
             <Button size="sm" variant="primary" onClick={submit} disabled={!draft.trim()}>
               Enviar
@@ -96,6 +96,13 @@ function UserMessage({ message, sessionId, canEdit }: { message: Message; sessio
   return (
     <div className="group flex flex-col items-end">
       <div className="max-w-[85%] whitespace-pre-wrap rounded-3xl bg-bubble px-4 py-2.5 text-[15px] leading-relaxed [overflow-wrap:anywhere]">
+        {message.attachment && (
+          <span className="mb-1.5 flex w-fit items-center gap-1.5 rounded-lg bg-app/70 px-2 py-1 text-[11px] text-muted">
+            <Paperclip className="size-3" />
+            <span className="max-w-[18rem] truncate font-medium text-fg">{message.attachment.name}</span>
+            {message.attachment.fileCount} arquivo{message.attachment.fileCount === 1 ? '' : 's'}
+          </span>
+        )}
         {message.content}
       </div>
       <div className="mt-1 flex items-center gap-0.5">
@@ -106,7 +113,7 @@ function UserMessage({ message, sessionId, canEdit }: { message: Message; sessio
             className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-accent hover:bg-accent-soft"
           >
             <GitCompareArrows className="size-3.5" />
-            Compare {broadcastSize} replies
+            Comparar {broadcastSize} respostas
           </button>
         )}
         <span className="flex items-center opacity-0 transition-opacity group-hover:opacity-100">

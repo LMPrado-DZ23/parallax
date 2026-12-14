@@ -53,6 +53,43 @@ export type ChatGPTSignInResult =
   | { status: 'cancelled' }
   | { status: 'error'; message: string }
 
+/** One official OAuth connector, as shown in Settings → Providers. */
+export interface OAuthConnectionInfo {
+  providerId: string
+  label: string
+  /** False when the connector needs an external step (registered client id, backend, eligibility). */
+  ready: boolean
+  blockedReason?: string
+  connected: boolean
+  needsSignIn: boolean
+  /** Account label shown to the user, never a token. */
+  account?: string
+  /** Where the consumption is billed, e.g. "chave da conta (OAuth)". */
+  source?: string
+  scopes: string[]
+  expiresAt?: number
+  lastError?: string
+}
+
+export type OAuthConnectResult =
+  | { status: 'connected'; info: OAuthConnectionInfo }
+  | { status: 'declined' }
+  | { status: 'cancelled' }
+  | { status: 'error'; message: string }
+
+/** A file — usually a whole project ZIP — turned into bounded text context. */
+export interface AttachmentInfo {
+  name: string
+  kind: 'zip' | 'text'
+  bytes: number
+  fileCount: number
+  /** The text that travels with the message. */
+  digest: string
+  /** Entries listed but left out (binary, ignored folder, too large). */
+  omitted: number
+  truncated: boolean
+}
+
 /** Error codes the main process attaches to failed requests. */
 export const CHATGPT_SIGN_IN_REQUIRED = 'chatgpt_sign_in_required'
 export const CHATGPT_PLAN_NOT_ENABLED = 'chatgpt_plan_not_enabled'
@@ -81,6 +118,10 @@ export interface ParallaxBridge {
     signOut(providerId: string): Promise<{ revoked: boolean }>
     /** Signs out and drops the registration (used when the provider is removed). */
     forget(providerId: string): Promise<void>
+  }
+  attachments?: {
+    /** Opens the system file picker and ingests the chosen file. */
+    pick(): Promise<AttachmentInfo | null>
   }
   openExternal(url: string): Promise<void>
 }
