@@ -1,5 +1,5 @@
 /** chatgpt = Sign in with ChatGPT (the user's ChatGPT plan pays, through the Responses API). */
-export type ProviderKind = 'anthropic' | 'openai' | 'chatgpt' | 'demo'
+export type ProviderKind = 'anthropic' | 'openai' | 'chatgpt' | 'claude-code' | 'demo'
 
 export interface ModelInfo {
   id: string

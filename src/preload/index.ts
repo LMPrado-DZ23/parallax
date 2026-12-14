@@ -59,6 +59,8 @@ const bridge: ParallaxBridge = {
     status: () => ipcRenderer.invoke('claude:status') as Promise<ClaudeCodeStatus>,
     stream: (id, turn) => ipcRenderer.invoke('claude:stream', id, turn as ClaudeCodeTurn),
     cancel: (id) => ipcRenderer.invoke('claude:cancel', id),
+    login: () => ipcRenderer.invoke('claude:login'),
+    logout: () => ipcRenderer.invoke('claude:logout'),
     onEvent: (listener) => {
       const handler = (_event: IpcRendererEvent, payload: ClaudeCodeEvent & { id: string }) => listener(payload)
       ipcRenderer.on('claude:event', handler)

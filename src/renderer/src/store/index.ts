@@ -133,6 +133,10 @@ export function providerProblem(state: ReadinessState, provider: ProviderConfig 
   if (!provider) return 'Este modelo pertence a um provedor removido. Escolha outro modelo.'
   if (!provider.enabled) return `${provider.name} está desligado em Configurações → Provedores.`
   if (provider.kind === 'demo') return state.settings.features.demoProvider ? null : 'O provedor de demonstração está desligado em Configurações → Recursos.'
+  if (provider.kind === 'claude-code') {
+    if (!hasBackend) return 'O Claude Code só funciona no aplicativo desktop.'
+    return null
+  }
   if (provider.kind === 'chatgpt') {
     if (!hasBackend) return 'O login com ChatGPT funciona no aplicativo desktop ou quando o Parallax roda no seu computador. Veja Configurações → Provedores → Plano ChatGPT.'
     const account = state.chatgptAccounts[provider.id]

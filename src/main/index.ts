@@ -1,4 +1,5 @@
 import { writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import {
   BrowserWindow,
@@ -173,6 +174,8 @@ function registerIpc() {
     })
   })
   handle('claude:cancel', (_event, id: string) => claudeCode.cancel(id))
+  handle('claude:login', () => openClaudeTerminal('auth login'))
+  handle('claude:logout', () => openClaudeTerminal('auth logout'))
 
   // Attachments: the file is chosen by the user in the system dialog, so the
   // renderer never names a path. The result is text, never the raw archive.
@@ -266,6 +269,27 @@ async function openExternalSafe(url: string) {
     }
   } catch {
     // Ignore malformed URLs.
+  }
+}
+
+/**
+ * Opens a real terminal on the CLI's own auth command so the user finishes the
+ * official flow there. Parallax never sees the credentials.
+ */
+function openClaudeTerminal(command: string): void {
+  const found = claudeCode.detect()
+  if (!found) throw new Error('Claude Code não encontrado nesta máquina.')
+  const line = `"${found.path}" ${command}`
+  if (process.platform === 'win32') {
+    spawn('cmd.exe', ['/c', 'start', 'Parallax — Claude Code', 'cmd.exe', '/k', line], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false,
+    })
+  } else if (process.platform === 'darwin') {
+    spawn('osascript', ['-e', `tell application "Terminal" to do script "${line}"`], { detached: true, stdio: 'ignore' })
+  } else {
+    spawn('x-terminal-emulator', ['-e', line], { detached: true, stdio: 'ignore' })
   }
 }
 

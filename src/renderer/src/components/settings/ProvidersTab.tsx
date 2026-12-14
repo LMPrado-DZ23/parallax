@@ -9,6 +9,7 @@ import { providerReady, useStore } from '../../store'
 import { Button, MenuItem, Popover, SettingRow, Switch, cn, inputClass } from '../ui'
 import { ChatGPTEditor } from './ChatGPTEditor'
 import { OAuthSection } from './OAuthSection'
+import { ClaudeCodeEditor } from './ClaudeCodeEditor'
 import { ModelList, StatusLine, type Status } from './ProviderParts'
 
 function originOf(url: string): string | null {
@@ -42,7 +43,8 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
     setStatus(null)
   }, [provider.id, provider.baseUrl])
 
-  if (provider.kind === 'chatgpt') return <ChatGPTEditor provider={provider} />
+    if (provider.kind === 'chatgpt') return <ChatGPTEditor provider={provider} />
+    if (provider.kind === 'claude-code') return <ClaudeCodeEditor provider={provider} />
 
   if (provider.kind === 'demo') {
     return (

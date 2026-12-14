@@ -181,6 +181,10 @@ export interface ParallaxBridge {
     status(): Promise<ClaudeCodeStatus>
     stream(id: string, turn: ClaudeCodeTurn): Promise<void>
     cancel(id: string): Promise<void>
+    /** Opens a terminal on the official `claude auth login` flow. */
+    login(): Promise<void>
+    /** Opens a terminal on `claude auth logout` (logs out the CLI itself). */
+    logout(): Promise<void>
     onEvent(listener: (event: ClaudeCodeEvent & { id: string }) => void): () => void
   }
   openExternal(url: string): Promise<void>

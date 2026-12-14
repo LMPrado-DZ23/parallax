@@ -67,6 +67,22 @@ export const PRESETS: ProviderPreset[] = [
     builtIn: true,
   },
   {
+    id: 'claude-code',
+    name: 'Claude — sua assinatura',
+    kind: 'claude-code',
+    baseUrl: '',
+    requiresKey: false,
+    description: 'Roda o Claude Code instalado nesta máquina com o login da sua própria assinatura. Sem chave.',
+    browserSupport: 'no',
+    models: [
+      { id: 'fable', label: 'Fable (assinatura)' },
+      { id: 'opus', label: 'Opus (assinatura)' },
+      { id: 'sonnet', label: 'Sonnet (assinatura)' },
+      { id: 'haiku', label: 'Haiku (assinatura)' }
+    ],
+    builtIn: true,
+  },
+  {
     id: 'gemini',
     name: 'Google Gemini',
     kind: 'openai',
