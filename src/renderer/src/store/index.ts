@@ -6,6 +6,7 @@ import type { ChatGPTAccount } from '../../../shared/bridge'
 import { listSavedKeys, removeKey } from '../lib/keys'
 import { bridge, hasBackend, newId } from '../lib/platform'
 import { autoTitle } from '../lib/prompt'
+import { groupTemplatePatch, templateFor } from '../lib/groupTemplates'
 import {
   DEMO_PROVIDER_ID,
   PRESETS,
@@ -77,6 +78,8 @@ export interface AppState extends PersistedState {
 
   createSession(options: { kind: SessionKind; models?: ModelRef[]; placement?: Placement }): string
   updateSession(id: string, patch: Partial<Session>): void
+  /** Applies a goal template: rounds, order, per-seat roles and synthesis. */
+  applyGroupTemplate(id: string, templateId: string): void
   deleteSession(id: string): void
   renameSession(id: string, title: string): void
   setChatModel(sessionId: string, ref: ModelRef): void
@@ -130,22 +133,29 @@ export function providerReady(state: ReadinessState, provider: ProviderConfig | 
 
 /** Why a provider cannot be used right now, or null when it can. */
 export function providerProblem(state: ReadinessState, provider: ProviderConfig | undefined): string | null {
-  if (!provider) return 'This model belongs to a provider that was removed. Pick another model.'
-  if (!provider.enabled) return `${provider.name} is turned off in Settings → Providers.`
-  if (provider.kind === 'demo') return state.settings.features.demoProvider ? null : 'The demo provider is turned off in Settings → Features.'
+  if (!provider) return 'Este modelo pertence a um provedor removido. Escolha outro modelo.'
+  if (!provider.enabled) return `${provider.name} está desligado em Configurações → Provedores.`
+  if (provider.kind === 'demo') return state.settings.features.demoProvider ? null : 'O provedor de demonstração está desligado em Configurações → Recursos.'
+  if (provider.kind === 'claude-code') {
+    if (!hasBackend) return 'O Claude Code só funciona no aplicativo desktop.'
+    return null
+  }
   if (provider.kind === 'chatgpt') {
-    if (!hasBackend) return 'Sign in with ChatGPT works in the desktop app or when Parallax runs on your computer. See Settings → Providers → ChatGPT plan.'
+    if (!hasBackend) return 'O login com ChatGPT funciona no aplicativo desktop ou quando o Parallax roda no seu computador. Veja Configurações → Provedores → Plano ChatGPT.'
     const account = state.chatgptAccounts[provider.id]
     if (!account?.signedIn) {
       return account?.needsSignIn
-        ? 'Your ChatGPT sign-in has expired. Continue with ChatGPT in Settings → Providers.'
-        : 'Sign in with ChatGPT in Settings → Providers to use your plan.'
+        ? 'Seu login do ChatGPT expirou. Continue com o ChatGPT em Configurações → Provedores.'
+        : 'Entre com o ChatGPT em Configurações → Provedores para usar seu plano.'
     }
-    if (!account.planEnabled) return "ChatGPT plan use isn't enabled for this sign-in. Enable it in Settings → Providers."
+    if (!account.planEnabled) return "O uso do plano ChatGPT não está habilitado para esta conta. Habilite em Configurações → Provedores."
     return null
   }
-  if (!provider.baseUrl) return `Set a base URL for ${provider.name} in Settings → Providers.`
-  if (provider.requiresKey && !(provider.id in state.savedKeys)) return `Add an API key for ${provider.name} in Settings → Providers.`
+    if (!provider.baseUrl) return `Defina uma URL base para ${provider.name} em Configurações → Provedores.`
+    // An official account connection replaces the manual key; a saved key is optional then.
+    if (provider.requiresKey && !provider.oauth && !(provider.id in state.savedKeys)) {
+      return `Adicione uma chave de API para ${provider.name} em Configurações → Provedores.`
+    }
   return null
 }
 
@@ -241,7 +251,7 @@ export function flushPersist() {
   if (!pending) return
   const { name, value } = pending
   pending = null
-  idbSet(name, value).catch((err: unknown) => console.error('Could not save Parallax data', err))
+  idbSet(name, value).catch((err: unknown) => console.error('Não foi possível salvar os dados do Parallax', err))
 }
 
 const storage: PersistStorage<PersistedState> = {
@@ -268,7 +278,7 @@ function newSession(kind: SessionKind, participants: Participant[]): Session {
   const now = Date.now()
   return {
     id: newId(),
-    title: kind === 'group' ? 'New group chat' : 'New chat',
+    title: kind === 'group' ? 'Nova conversa em grupo' : 'Nova conversa',
     kind,
     participants,
     messages: [],
@@ -319,6 +329,19 @@ export const useStore = create<AppState>()(
           }
           settings.chatgptOffered = true
         }
+        // Same for "Plano Claude": installs get the provider once, without a key.
+        if (!settings.claudeOffered) {
+          const preset = PRESETS.find((p) => p.kind === 'claude-code')
+          if (preset && !providers.some((p) => p.kind === 'claude-code')) {
+            const provider = providerFromPreset(
+              preset,
+              providers.some((p) => p.id === preset.id) ? `${preset.id}-${newId().slice(0, 8)}` : preset.id,
+            )
+            const after = providers.findIndex((p) => p.kind === 'chatgpt')
+            providers = after >= 0 ? [...providers.slice(0, after + 1), provider, ...providers.slice(after + 1)] : [...providers, provider]
+          }
+          settings.claudeOffered = true
+        }
         // Anything still "streaming" was interrupted when the app last closed.
         const sessions: Record<string, Session> = {}
         for (const session of Object.values(state.sessions)) {
@@ -342,7 +365,7 @@ export const useStore = create<AppState>()(
           const [savedKeys, chatgptAccounts] = await Promise.all([listSavedKeys(), loadChatGPTAccounts()])
           set({ savedKeys, chatgptAccounts })
         } catch (err) {
-          console.error('Could not read saved credentials', err)
+          console.error('Não foi possível ler as credenciais salvas', err)
         }
         if (panes.length === 0) get().createSession({ kind: 'chat', placement: 'replace' })
         else set({ focusedPane: state.focusedPane && panes.includes(state.focusedPane) ? state.focusedPane : panes[0] })
@@ -353,7 +376,7 @@ export const useStore = create<AppState>()(
         try {
           set({ savedKeys: await listSavedKeys() })
         } catch (err) {
-          console.error('Could not read saved API keys', err)
+          console.error('Não foi possível ler as chaves de API salvas', err)
           return
         }
         adoptRealModel()
@@ -363,7 +386,7 @@ export const useStore = create<AppState>()(
         try {
           set({ chatgptAccounts: await loadChatGPTAccounts() })
         } catch (err) {
-          console.error('Could not read ChatGPT accounts', err)
+          console.error('Não foi possível ler as contas do ChatGPT', err)
           return
         }
         adoptRealModel()
@@ -386,8 +409,15 @@ export const useStore = create<AppState>()(
         return session.id
       },
 
-      updateSession(id, patch) {
+  updateSession(id, patch) {
         set((s) => (s.sessions[id] ? { sessions: { ...s.sessions, [id]: touch(s.sessions[id], patch) } } : {}))
+      },
+
+      applyGroupTemplate(id, templateId) {
+        const session = get().sessions[id]
+        const template = templateFor(templateId)
+        if (!session || !template || session.kind !== 'group') return
+        get().updateSession(id, groupTemplatePatch(session, template))
       },
 
       deleteSession(id) {
@@ -553,7 +583,7 @@ export const useStore = create<AppState>()(
 
       addProvider(presetId) {
         const preset = PRESETS.find((p) => p.id === presetId)
-        if (!preset) throw new Error(`Unknown provider preset: ${presetId}`)
+        if (!preset) throw new Error(`Preset de provedor desconhecido: ${presetId}`)
         const taken = new Set(get().providers.map((p) => p.id))
         const id = taken.has(preset.id) ? `${preset.id}-${newId().slice(0, 8)}` : preset.id
         const provider = providerFromPreset(preset, id)
@@ -578,9 +608,9 @@ export const useStore = create<AppState>()(
           void bridge?.chatgpt
             .forget(id)
             .then(() => get().refreshChatGPT())
-            .catch((err: unknown) => console.error('Could not sign out of ChatGPT', err))
+            .catch((err: unknown) => console.error('Não foi possível sair do ChatGPT', err))
         } else {
-          void removeKey(id).catch((err: unknown) => console.error('Could not remove API key', err))
+          void removeKey(id).catch((err: unknown) => console.error('Não foi possível remover a chave de API', err))
         }
       },
 
@@ -669,7 +699,7 @@ export const useStore = create<AppState>()(
         sidebarOpen: s.sidebarOpen,
       }),
       onRehydrateStorage: () => (state, error) => {
-        if (error) console.error('Could not load saved data', error)
+        if (error) console.error('Não foi possível carregar os dados salvos', error)
         void (state ?? useStore.getState()).finishHydration()
       },
     },

@@ -1,5 +1,5 @@
 /** chatgpt = Sign in with ChatGPT (the user's ChatGPT plan pays, through the Responses API). */
-export type ProviderKind = 'anthropic' | 'openai' | 'chatgpt' | 'demo'
+export type ProviderKind = 'anthropic' | 'openai' | 'chatgpt' | 'claude-code' | 'demo'
 
 export interface ModelInfo {
   id: string
@@ -39,6 +39,11 @@ export interface ProviderConfig {
   effort?: Effort
   /** Anthropic: let the API retry on a fallback model when a request is declined. */
   refusalFallback?: boolean
+  /**
+   * The account is connected through an official OAuth flow, so the main
+   * process attaches its credential instead of a saved API key.
+   */
+  oauth?: boolean
 }
 
 export interface ModelRef {
@@ -73,6 +78,12 @@ export interface Message {
   role: 'user' | 'assistant'
   content: string
   createdAt: number
+  /** What the user attached to this message (shown as a chip, not as text). */
+  attachment?: { name: string; fileCount: number; omitted: number; truncated?: boolean }
+  /** Extra context sent with the message (the attachment digest). Never rendered in the bubble. */
+  context?: string
+  /** A closing synthesis produced by "Sintetizar", not a regular debate turn. */
+  kind?: 'synthesis'
   participantId?: string
   /** Snapshot of the model that wrote an assistant message. */
   model?: ModelRef & { label: string }
@@ -106,6 +117,12 @@ export interface Session {
   /** Group chats: overrides for the global group settings. */
   rounds?: number
   order?: SpeakingOrder
+  /** This conversation opts out of the master instruction. */
+  ignoreMaster?: boolean
+  /** Group chats: what the synthesizer should deliver (template or custom). */
+  synthesisPrompt?: string
+  /** Group chats: extra rule for the last round ("melhor de cada"). */
+  finalRoundInstruction?: string
 }
 
 export type Theme = 'system' | 'light' | 'dark'
@@ -129,6 +146,8 @@ export interface GroupSettings {
   order: SpeakingOrder
   /** Tell each model who else is in the room. */
   announceRoster: boolean
+  /** Extra rules appended to the group instruction; empty uses the built-in text. */
+  instructions?: string
 }
 
 export interface Settings {
@@ -142,10 +161,12 @@ export interface Settings {
   maxOutputTokens: number
   features: FeatureFlags
   group: GroupSettings
-  /** The one-time "You're using your ChatGPT plan" message was dismissed. */
+  /** The one-time "Você está usando seu plano ChatGPT" message was dismissed. */
   chatgptWelcomeSeen?: boolean
   /** The ChatGPT plan provider was added once for existing installs. */
   chatgptOffered?: boolean
+  /** The "Plano Claude" provider was added once for existing installs. */
+  claudeOffered?: boolean
 }
 
 export type SettingsTab = 'providers' | 'features' | 'group' | 'general' | 'data' | 'about'

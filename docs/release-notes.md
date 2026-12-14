@@ -1,0 +1,44 @@
+# Parallax 0.4.3 — Windows x64
+
+Instalador: `Parallax-Setup-0.4.3.exe` (não assinado; o Windows SmartScreen pode avisar —
+"Mais informações → Executar assim mesmo"). Checksum: `SHA256SUMS.txt` (SHA-256 do `.exe`).
+
+## Novidades
+
+- **Plano Claude (sua assinatura)** — provedor que chama o binário do Claude Code já instalado na máquina
+  (`claude`) com o login oficial da Anthropic. Sem colar chave, sem ler `~/.claude/.credentials.json`, sem
+  intermediar token. O card em Ajustes → Provedores mostra versão, login e a fonte real do consumo
+  (Assinatura Claude ou chave de API).
+- **Conversa em grupo que entrega resultado** — botão **Sintetizar** (uma única resposta final destacada e
+  copiável), **Refinar**, **Salvar .md**; modelos de objetivo (Criar prompt, Revisar texto, Decidir entre
+  opções, Brainstorm, Construir prompt, Plano completo de projeto); papéis prontos; instrução do grupo em
+  português.
+- **Instrução mestre** — vale para chat, grupo, síntese, MCP e Plano Claude, somada à instrução da conversa e
+  à persona; indicador com prévia do texto final e contador de caracteres/tokens.
+- **Google via ADC/Vertex** — conector preparado (endpoint OpenAI-compatible do Vertex, `x-goog-user-project`);
+  a chave manual do AI Studio continua igual.
+- **Correções** — mensagens de erro do OpenRouter mostram o provedor upstream e a causa real (limites 429,
+  sem créditos 402); redação de credenciais em erros, anexos e resposta; gravação de credenciais exige
+  chaveiro do sistema; limites de ZIP; `--safe-mode` no CLI do Claude Code.
+
+## Conectores por login — estado real
+
+| Rota | Estado nesta versão |
+|---|---|
+| Claude Code local (assinatura Claude) | **PASS** — smoke real no build desta versão (chat, CLI deslogado, grupo misto) |
+| Google via ADC/Vertex | Implementado e coberto por testes; uso real **BLOCKED** (Vertex AI API desligada no projeto, sem login gcloud validado) |
+| OpenRouter (OAuth PKCE) | Implementado e coberto por testes; login real **não** executado |
+| OpenAI / plano ChatGPT | Preservado da versão anterior; não revalidado nesta rodada |
+| GitHub Copilot, Hugging Face, Qwen | **BLOCKED** (client id/backend de terceiros) |
+| Claude Platform OAuth | **BLOCKED** (linked billing em beta) |
+
+Os fluxos de API key (Anthropic, OpenAI, Gemini/AI Studio, OpenRouter, Groq, DeepSeek, Mistral, xAI, Together,
+Ollama, LM Studio) continuam como antes. Nenhum outro login é anunciado como homologado.
+
+## Verificação
+
+- `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` (154 testes, 0 falhas, 0 pulados) e
+  `npm run dist:win` rodados no Windows a partir do lockfile.
+- Instalador instalado em diretório próprio, aberto, versão conferida, chat/grupo exercitados e atualização
+  sobre a versão anterior verificada.
+- SHA-256 publicado em `SHA256SUMS.txt`; o binário não tem assinatura Authenticode.

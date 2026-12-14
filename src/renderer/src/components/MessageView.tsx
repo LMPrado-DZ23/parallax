@@ -1,6 +1,6 @@
 import { memo, useState } from 'react'
-import { Brain, ChevronRight, GitCompareArrows, Pencil, RotateCcw, Star, TriangleAlert, Info } from 'lucide-react'
-import { editAndResend, regenerate } from '../lib/engine'
+import { Brain, ChevronRight, GitCompareArrows, Paperclip, Pencil, RotateCcw, Sparkles, Star, TriangleAlert, Info } from 'lucide-react'
+import { editAndResend, refineSynthesis, regenerate } from '../lib/engine'
 import { metricParts } from '../lib/format'
 import { openExternal } from '../lib/platform'
 import { CHATGPT_SETTINGS_CODES, CHATGPT_USAGE_LIMIT, CHATGPT_USAGE_URL } from '../lib/providers/chatgpt'
@@ -11,7 +11,7 @@ import { Avatar, Button, IconButton, cn } from './ui'
 
 function TypingDots() {
   return (
-    <div className="flex h-7 items-center gap-1" aria-label="Waiting for a reply">
+    <div className="flex h-7 items-center gap-1" aria-label="Aguardando resposta">
       <span className="typing-dot size-1.5 rounded-full bg-muted" />
       <span className="typing-dot size-1.5 rounded-full bg-muted" />
       <span className="typing-dot size-1.5 rounded-full bg-muted" />
@@ -30,7 +30,7 @@ function Reasoning({ text, live }: { text: string; live: boolean }) {
         className="inline-flex items-center gap-1.5 rounded-md py-0.5 text-[13px] text-muted hover:text-fg"
       >
         <Brain className="size-3.5" />
-        {live ? 'Thinking…' : 'Thinking'}
+        {live ? 'Raciocinando…' : 'Raciocinando'}
         <ChevronRight className={cn('size-3.5 transition-transform', expanded && 'rotate-90')} />
       </button>
       {expanded && (
@@ -82,10 +82,10 @@ function UserMessage({ message, sessionId, canEdit }: { message: Message; sessio
           />
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
-              Cancel
+              Cancelar
             </Button>
             <Button size="sm" variant="primary" onClick={submit} disabled={!draft.trim()}>
-              Send
+              Enviar
             </Button>
           </div>
         </div>
@@ -96,6 +96,13 @@ function UserMessage({ message, sessionId, canEdit }: { message: Message; sessio
   return (
     <div className="group flex flex-col items-end">
       <div className="max-w-[85%] whitespace-pre-wrap rounded-3xl bg-bubble px-4 py-2.5 text-[15px] leading-relaxed [overflow-wrap:anywhere]">
+        {message.attachment && (
+          <span className="mb-1.5 flex w-fit items-center gap-1.5 rounded-lg bg-app/70 px-2 py-1 text-[11px] text-muted">
+            <Paperclip className="size-3" />
+            <span className="max-w-[18rem] truncate font-medium text-fg">{message.attachment.name}</span>
+            {message.attachment.fileCount} arquivo{message.attachment.fileCount === 1 ? '' : 's'}
+          </span>
+        )}
         {message.content}
       </div>
       <div className="mt-1 flex items-center gap-0.5">
@@ -106,13 +113,13 @@ function UserMessage({ message, sessionId, canEdit }: { message: Message; sessio
             className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-accent hover:bg-accent-soft"
           >
             <GitCompareArrows className="size-3.5" />
-            Compare {broadcastSize} replies
+            Comparar {broadcastSize} respostas
           </button>
         )}
         <span className="flex items-center opacity-0 transition-opacity group-hover:opacity-100">
           <CopyButton text={message.content} />
           {canEdit && (
-            <IconButton label="Edit and resend" className="size-7" onClick={() => setDraft(message.content)}>
+            <IconButton label="Editar e reenviar" className="size-7" onClick={() => setDraft(message.content)}>
               <Pencil className="size-3.5" />
             </IconButton>
           )}
@@ -142,7 +149,7 @@ function AssistantMessage({
   const metrics = showMetrics && !streaming ? metricParts(message.metrics) : []
   const usageLimit = message.errorCode === CHATGPT_USAGE_LIMIT
   const needsSettings =
-    !usageLimit && (CHATGPT_SETTINGS_CODES.has(message.errorCode ?? '') || message.error?.includes('Settings →'))
+    !usageLimit && (CHATGPT_SETTINGS_CODES.has(message.errorCode ?? '') || message.error?.includes('Configurações →'))
 
   return (
     <div className="group flex gap-3">
@@ -161,7 +168,30 @@ function AssistantMessage({
         {message.reasoning && <Reasoning text={message.reasoning} live={streaming && !message.content} />}
 
         {message.content ? (
-          <Markdown text={message.content} />
+          message.kind === 'synthesis' ? (
+            <div className="rounded-xl border border-accent/40 bg-accent-soft/50 px-3 py-2.5">
+              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-accent uppercase">
+                <Sparkles className="size-3" /> Síntese final
+              </div>
+              <Markdown text={message.content} />
+              {!streaming && (
+                <div className="mt-2 flex justify-end gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void window.parallax?.file?.saveMarkdown('sintese.md', message.content)}
+                  >
+                    Salvar .md
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => refineSynthesis(sessionId)}>
+                    Refinar
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Markdown text={message.content} />
+          )
         ) : streaming ? (
           !message.reasoning && <TypingDots />
         ) : null}
@@ -175,17 +205,17 @@ function AssistantMessage({
             <div className="flex gap-2">
               {usageLimit && (
                 <Button size="sm" variant="primary" onClick={() => openExternal(CHATGPT_USAGE_URL)}>
-                  Manage usage
+                  Gerenciar uso
                 </Button>
               )}
               {needsSettings && (
                 <Button size="sm" variant="secondary" onClick={() => openSettings('providers')}>
-                  Open settings
+                  Abrir configurações
                 </Button>
               )}
               {canRegenerate && (
                 <Button size="sm" variant="secondary" onClick={() => regenerate(sessionId, message.id)}>
-                  <RotateCcw className="size-3.5" /> Retry
+                  <RotateCcw className="size-3.5" /> Tentar novamente
                 </Button>
               )}
             </div>
@@ -204,19 +234,19 @@ function AssistantMessage({
           </div>
         )}
 
-        {message.status === 'stopped' && <div className="mt-1 text-xs text-subtle">Stopped</div>}
+        {message.status === 'stopped' && <div className="mt-1 text-xs text-subtle">Interrompida</div>}
 
         {!streaming && (
           <div className="mt-1 flex min-h-7 flex-wrap items-center gap-x-1 gap-y-0.5">
             <span className="flex items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
               {message.content && <CopyButton text={message.content} />}
               {canRegenerate && message.status !== 'error' && (
-                <IconButton label="Regenerate" className="size-7" onClick={() => regenerate(sessionId, message.id)}>
+                <IconButton label="Gerar novamente" className="size-7" onClick={() => regenerate(sessionId, message.id)}>
                   <RotateCcw className="size-3.5" />
                 </IconButton>
               )}
               <IconButton
-                label={message.starred ? 'Unstar' : 'Star this reply'}
+        label={message.starred ? 'Remover destaque' : 'Destacar esta resposta'}
                 className="size-7"
                 onClick={() => patchMessage(sessionId, message.id, { starred: !message.starred })}
               >

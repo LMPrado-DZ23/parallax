@@ -14,7 +14,7 @@ export interface HttpOptions {
 }
 
 export function abortError(): DOMException {
-  return new DOMException('The request was stopped.', 'AbortError')
+  return new DOMException('A requisição foi interrompida.', 'AbortError')
 }
 
 export function isAbortError(err: unknown): boolean {
@@ -45,7 +45,7 @@ async function webFetch(url: string, options: HttpOptions): Promise<Response> {
   const headers = { ...options.headers }
   if (options.auth) {
     const key = webKey(options.auth.providerId)
-    if (!key) throw new Error('No API key is saved for this provider. Add one in Settings → Providers.')
+    if (!key) throw new Error('Nenhuma chave de API salva para este provedor. Adicione uma em Configurações → Provedores.')
     headers[options.auth.header] = (options.auth.prefix ?? '') + key
   }
   return fetch(url, { method: options.method ?? 'GET', headers, body: options.body, signal: options.signal })
@@ -165,17 +165,60 @@ export async function describeHttpError(response: Response): Promise<string> {
     try {
       const json = JSON.parse(text) as Record<string, unknown>
       const error = json.error as Record<string, unknown> | string | undefined
-      detail =
+      const message =
         (typeof error === 'string' ? error : (error?.message as string | undefined)) ??
         (json.message as string | undefined) ??
         (typeof json.detail === 'string' ? json.detail : '') ??
         ''
+      // Google puts the actionable cause in error.details[].reason
+      // (e.g. SERVICE_DISABLED, API_KEY_INVALID); surface it instead of only
+      // "Request contains an invalid argument".
+      const details = typeof error === 'object' && Array.isArray(error.details) ? error.details : []
+      const reasons = details
+        .map((entry) => (entry && typeof entry === 'object' ? (entry as Record<string, unknown>).reason : undefined))
+        .filter((reason): reason is string => typeof reason === 'string' && reason.length > 0)
+      // OpenRouter hides the real cause in error.metadata (provider_name/raw).
+      const { providerName, rawDetail } = errorMeta(error)
+      const tags: string[] = []
+      if (reasons.length) tags.push(`[${[...new Set(reasons)].join(', ')}]`)
+      if (providerName) tags.push(`[provedor: ${providerName}]`)
+      detail = tags.length ? `${message} ${tags.join(' ')}` : message
+      if (rawDetail) detail += ` — ${rawDetail.slice(0, 200)}`
     } catch {
       detail = text.slice(0, 300)
     }
   } catch {
     // Body unreadable; fall back to the status line.
   }
-  const prefix = response.status === 401 || response.status === 403 ? 'The provider rejected the API key' : 'Request failed'
-  return `${prefix} (${response.status}${response.statusText ? ` ${response.statusText}` : ''})${detail ? `: ${detail}` : ''}`
+  const prefix = response.status === 401 || response.status === 403 ? 'O provedor rejeitou a chave de API' : 'A requisição falhou'
+  const hint =
+    response.status === 429
+      ? ' — limite de requisições do provedor; aguarde ou escolha outro modelo'
+      : response.status === 402
+        ? ' — sem créditos no provedor'
+        : ''
+  return `${prefix} (${response.status}${response.statusText ? ` ${response.statusText}` : ''})${detail ? `: ${detail}` : ''}${hint}`
+}
+
+/** Extrai o que o OpenRouter/normal OpenRouter-style esconde em error.metadata. */
+export function errorMeta(error: unknown): { providerName?: string; rawDetail?: string } {
+  const meta =
+    error && typeof error === 'object' && (error as Record<string, unknown>).metadata
+      ? ((error as Record<string, unknown>).metadata as Record<string, unknown>)
+      : undefined
+  return {
+    providerName: typeof meta?.provider_name === 'string' ? meta.provider_name : undefined,
+    rawDetail: typeof meta?.raw === 'string' ? meta.raw : undefined,
+  }
+}
+
+/** Texto de erro de um objeto {message, metadata} vindo em SSE. */
+export function describeProviderError(error: unknown): string {
+  if (typeof error === 'string') return error
+  const message =
+    error && typeof error === 'object' && typeof (error as Record<string, unknown>).message === 'string'
+      ? ((error as Record<string, unknown>).message as string)
+      : 'Erro desconhecido'
+  const { providerName, rawDetail } = errorMeta(error)
+  return `${message}${providerName ? ` [provedor: ${providerName}]` : ''}${rawDetail ? ` — ${rawDetail.slice(0, 200)}` : ''}`
 }

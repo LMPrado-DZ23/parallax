@@ -3,7 +3,16 @@
 import { findModel, flushPersist, providerProblem, useStore } from '../store'
 import { isAbortError } from './http'
 import { newId } from './platform'
-import { chatTurns, estimateTokens, groupTurns, parseMentions, stripSpeakerPrefix, systemPromptFor } from './prompt'
+import {
+  chatTurns,
+  estimateTokens,
+  groupTurns,
+  parseMentions,
+  stripSpeakerPrefix,
+  synthesisSystemPrompt,
+  systemPromptFor,
+} from './prompt'
+import { redactSecrets } from '../../../shared/redact'
 import { adapterFor } from './providers'
 import { DEMO_COMPARE_PROMPT, DEMO_GROUP_PROMPT } from './providers/demo'
 import { DEMO_MODELS, DEMO_PROVIDER_ID } from './providers/presets'
@@ -41,7 +50,11 @@ export function stopAll() {
 }
 
 /** Sends one prompt to every target session. More than one target makes it a broadcast. */
-export function sendPrompt(text: string, sessionIds: string[]): void {
+export function sendPrompt(
+  text: string,
+  sessionIds: string[],
+  attachment?: { name: string; fileCount: number; omitted: number; truncated?: boolean; digest: string }
+): void {
   const prompt = text.trim()
   if (!prompt) return
   const state = store()
@@ -49,10 +62,27 @@ export function sendPrompt(text: string, sessionIds: string[]): void {
   if (targets.length === 0) return
   const broadcastId = targets.length > 1 ? newId() : undefined
   for (const id of targets) {
-    state.addMessage(id, { id: newId(), role: 'user', content: prompt, createdAt: Date.now(), broadcastId })
+    state.addMessage(id, {
+      id: newId(),
+      role: 'user',
+      content: prompt,
+      createdAt: Date.now(),
+      broadcastId,
+      ...(attachment
+        ? {
+            attachment: {
+              name: attachment.name,
+              fileCount: attachment.fileCount,
+              omitted: attachment.omitted,
+              truncated: attachment.truncated
+            },
+            context: attachment.digest
+          }
+        : {})
+    })
     // Broadcast chats share a prompt, so lead their titles with the model to tell them apart.
     const session = state.sessions[id]
-    const prefix = broadcastId ? (session.kind === 'group' ? 'Group' : session.participants[0]?.name) : undefined
+    const prefix = broadcastId ? (session.kind === 'group' ? 'Grupo' : session.participants[0]?.name) : undefined
     state.autoTitle(id, prompt, prefix)
     void respond(id, { prompt, broadcastId })
   }
@@ -114,16 +144,52 @@ async function respond(sessionId: string, options: RespondOptions) {
     for (let round = 0; round < rounds; round++) {
       const current = store().sessions[sessionId]
       if (!current) return
+      const last = round === rounds - 1
       let speakers = current.participants.filter((p) => !p.muted && (!mentioned.length || mentioned.includes(p.id)))
       if ((current.order ?? settings.order) === 'random') speakers = shuffle(speakers)
       for (const speaker of speakers) {
         if (controller.signal.aborted) return
-        await generate(sessionId, speaker, controller.signal, options.broadcastId)
+        await generate(sessionId, speaker, controller.signal, options.broadcastId, {
+          extraInstruction: last ? current.finalRoundInstruction : undefined,
+        })
       }
     }
   } finally {
     end(sessionId, controller)
   }
+}
+
+/**
+ * One extra closing turn: the chosen seat reads the whole debate and returns a
+ * single consolidated answer. Turn order, rounds and the engine are untouched.
+ */
+export function synthesize(sessionId: string, participantId?: string): void {
+  const state = store()
+  const session = state.sessions[sessionId]
+  if (!session || session.kind !== 'group' || controllers.has(sessionId)) return
+  const participant =
+    session.participants.find((p) => p.id === participantId && !p.muted) ?? session.participants.find((p) => !p.muted)
+  if (!participant) return
+  const controller = begin(sessionId)
+  void (async () => {
+    try {
+      await generate(sessionId, participant, controller.signal, undefined, { synthesis: true })
+    } finally {
+      end(sessionId, controller)
+    }
+  })()
+}
+
+/** Sends the last synthesis back to the group for one more critique round. */
+export function refineSynthesis(sessionId: string): void {
+  const session = store().sessions[sessionId]
+  if (!session || session.kind !== 'group' || controllers.has(sessionId)) return
+  const synthesis = [...session.messages].reverse().find((m) => m.kind === 'synthesis' && m.content.trim())
+  if (!synthesis) return
+  const text =
+    'Refine a versão final acima: aponte e corrija o que está fraco, incompleto ou arriscado. Não repita o que já está bom.'
+  store().addMessage(sessionId, { id: newId(), role: 'user', content: text, createdAt: Date.now() })
+  void respond(sessionId, { prompt: text, rounds: 1 })
 }
 
 function shuffle<T>(items: T[]): T[] {
@@ -167,7 +233,7 @@ class DeltaBuffer {
 
 function refusalNotice(refusal: NonNullable<ChatResult['refusal']>): string {
   const category = refusal.category ? ` (${refusal.category.replace(/_/g, ' ')})` : ''
-  return `The model declined to answer${category}.${refusal.explanation ? ` ${refusal.explanation}` : ''}`
+  return `O modelo se recusou a responder${category}.${refusal.explanation ? ` ${refusal.explanation}` : ''}`
 }
 
 function describeError(err: unknown): string {
@@ -175,7 +241,13 @@ function describeError(err: unknown): string {
   return String(err)
 }
 
-async function generate(sessionId: string, participant: Participant, signal: AbortSignal, broadcastId?: string) {
+async function generate(
+  sessionId: string,
+  participant: Participant,
+  signal: AbortSignal,
+  broadcastId?: string,
+  options: { synthesis?: boolean; extraInstruction?: string } = {},
+) {
   const state = store()
   const session = state.sessions[sessionId]
   if (!session) return
@@ -191,11 +263,12 @@ async function generate(sessionId: string, participant: Participant, signal: Abo
     model: { providerId: participant.providerId, modelId: participant.modelId, label: participant.name },
     status: 'streaming',
     broadcastId,
+    ...(options.synthesis ? { kind: 'synthesis' as const } : {}),
   })
 
   const problem = providerProblem(state, provider)
   if (problem || !provider) {
-    store().patchMessage(sessionId, messageId, { status: 'error', error: problem ?? 'Unknown provider.' })
+    store().patchMessage(sessionId, messageId, { status: 'error', error: problem ?? 'Provedor desconhecido.' })
     return
   }
 
@@ -212,7 +285,11 @@ async function generate(sessionId: string, participant: Participant, signal: Abo
       {
         provider,
         model: findModel(provider, participant.modelId),
-        system: systemPromptFor(session, participant, state.settings),
+        system: options.synthesis
+          ? synthesisSystemPrompt(session, participant, state.settings)
+          : [systemPromptFor(session, participant, state.settings), options.extraInstruction]
+              .filter(Boolean)
+              .join('\n\n') || undefined,
         messages: group ? groupTurns(session, participant, history) : chatTurns(history),
         temperature: state.settings.temperature,
         maxOutputTokens: state.settings.maxOutputTokens,
@@ -231,6 +308,13 @@ async function generate(sessionId: string, participant: Participant, signal: Abo
     )
     buffer.flush()
     const totalMs = performance.now() - started
+    // A chunk boundary can split a credential-shaped run; re-check the whole
+    // answer once for seats that come from the local CLI.
+    if (provider.kind === 'claude-code') {
+      const current = store().sessions[sessionId]?.messages.find((m) => m.id === messageId)?.content ?? ''
+      const clean = redactSecrets(current)
+      if (clean !== current) store().patchMessage(sessionId, messageId, { content: clean })
+    }
     store().patchMessage(sessionId, messageId, (m) => ({
       status: result.refusal ? 'refused' : 'done',
       notice: result.refusal ? refusalNotice(result.refusal) : result.notice,

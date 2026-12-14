@@ -91,7 +91,7 @@ function SessionItem({ session, active, visible }: { session: Session; active: b
       <button
         type="button"
         onClick={(e) => openSession(session.id, e.ctrlKey || e.metaKey ? 'split' : 'replace')}
-        title={features.splitView ? 'Ctrl+click to open beside the current chat' : undefined}
+        title={features.splitView ? 'Ctrl+clique para abrir ao lado da conversa atual' : undefined}
         className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left"
       >
         {session.kind === 'group' ? (
@@ -109,33 +109,33 @@ function SessionItem({ session, active, visible }: { session: Session; active: b
       </button>
       <div className={cn('hidden shrink-0 items-center pr-1 group-hover:flex', menu && 'flex')}>
         {features.splitView && !visible && (
-          <IconButton label="Open beside the current chat" className="size-7" onClick={() => openSession(session.id, 'split')}>
+          <IconButton label="Abrir ao lado da conversa atual" className="size-7" onClick={() => openSession(session.id, 'split')}>
             <Columns2 className="size-3.5" />
           </IconButton>
         )}
-        <IconButton label="More" className="size-7" onClick={(e) => setMenu(e.currentTarget)}>
+        <IconButton label="Mais" className="size-7" onClick={(e) => setMenu(e.currentTarget)}>
           <Ellipsis className="size-3.5" />
         </IconButton>
       </div>
       <Popover anchor={menu} open={!!menu} onClose={close} align="end" className="w-44">
         <MenuItem icon={<Pencil className="size-3.5" />} onClick={() => (close(), setRenaming(true))}>
-          Rename
+          Renomear
         </MenuItem>
         <MenuItem
           icon={session.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
           onClick={() => (close(), updateSession(session.id, { pinned: !session.pinned }))}
         >
-          {session.pinned ? 'Unpin' : 'Pin'}
+          {session.pinned ? 'Desafixar' : 'Fixar'}
         </MenuItem>
         <MenuItem
           danger
           icon={<Trash2 className="size-3.5" />}
           onClick={() => {
             close()
-            if (session.messages.length === 0 || window.confirm(`Delete "${session.title}"?`)) deleteSession(session.id)
+            if (session.messages.length === 0 || window.confirm(`Excluir "${session.title}"?`)) deleteSession(session.id)
           }}
         >
-          Delete
+          Excluir
         </MenuItem>
       </Popover>
     </div>
@@ -174,7 +174,7 @@ export function Sidebar() {
           <Logo className="size-6" />
           <span className="text-[15px] font-semibold tracking-tight">Parallax</span>
         </div>
-        <IconButton label="Hide sidebar (Ctrl+B)" onClick={toggleSidebar}>
+        <IconButton label="Ocultar barra lateral (Ctrl+B)" onClick={toggleSidebar}>
           <PanelLeftClose className="size-4" />
         </IconButton>
       </div>
@@ -182,21 +182,21 @@ export function Sidebar() {
       <nav className="space-y-0.5 px-2">
         <NavButton
           icon={<SquarePen className="size-4" />}
-          label="New chat"
+          label="Nova conversa"
           hint="Ctrl+N"
           onClick={() => createSession({ kind: 'chat', placement: 'replace' })}
         />
         {features.groupChat && (
           <NavButton
             icon={<Users className="size-4" />}
-            label="New group chat"
+            label="Nova conversa em grupo"
             onClick={() =>
               createSession({ kind: 'group', models: suggestGroupModels(useStore.getState()), placement: 'replace' })
             }
           />
         )}
         {features.broadcast && (
-          <NavButton icon={<Columns3 className="size-4" />} label="Compare models" onClick={() => setNewCompareOpen(true)} />
+          <NavButton icon={<Columns3 className="size-4" />} label="Comparar modelos" onClick={() => setNewCompareOpen(true)} />
         )}
       </nav>
 
@@ -206,7 +206,7 @@ export function Sidebar() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search chats"
+            placeholder="Buscar conversas"
             className="h-8 w-full bg-transparent text-sm outline-none placeholder:text-subtle"
           />
         </label>
@@ -214,7 +214,7 @@ export function Sidebar() {
 
       <div className="mt-2 flex-1 overflow-y-auto px-2 pb-2">
         {groups.length === 0 && (
-          <p className="px-2.5 py-6 text-center text-xs text-subtle">{query ? 'No chats match.' : 'Your chats will appear here.'}</p>
+          <p className="px-2.5 py-6 text-center text-xs text-subtle">{query ? 'Nenhuma conversa corresponde.' : 'Suas conversas aparecerão aqui.'}</p>
         )}
         {groups.map((group) => (
           <div key={group.label} className="mb-3">
@@ -234,14 +234,14 @@ export function Sidebar() {
       </div>
 
       <div className="border-t border-line p-2">
-        <NavButton icon={<Settings className="size-4" />} label="Settings" hint="Ctrl+," onClick={() => openSettings()} />
+        <NavButton icon={<Settings className="size-4" />} label="Configurações" hint="Ctrl+," onClick={() => openSettings()} />
         <button
           type="button"
           onClick={() => openSettings('providers')}
           className="mt-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-muted hover:bg-hover"
         >
           <span className={cn('size-1.5 rounded-full', readyCount ? 'bg-ok' : 'bg-warn')} />
-          {readyCount ? `${readyCount} provider${readyCount > 1 ? 's' : ''} connected` : 'No API keys yet: add one'}
+          {readyCount ? `${readyCount} provedor${readyCount > 1 ? 'es' : ''} conectado${readyCount > 1 ? 's' : ''}` : 'Nenhuma chave de API ainda: adicione uma'}
         </button>
       </div>
     </aside>

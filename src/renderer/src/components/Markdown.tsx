@@ -16,7 +16,7 @@ function textOf(node: ElementContent | Element): string {
   return ''
 }
 
-export function CopyButton({ text, className, label = 'Copy' }: { text: string; className?: string; label?: string }) {
+export function CopyButton({ text, className, label = 'Copiar' }: { text: string; className?: string; label?: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <button
@@ -32,7 +32,7 @@ export function CopyButton({ text, className, label = 'Copy' }: { text: string; 
       className={cn('inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted hover:bg-hover hover:text-fg', className)}
     >
       {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-      {copied ? 'Copied' : null}
+      {copied ? 'Copiado' : null}
     </button>
   )
 }
@@ -45,7 +45,7 @@ function CodeBlock({ node, children }: { node?: Element; children?: ReactNode })
     <div className="not-prose my-3 overflow-hidden rounded-xl border border-line bg-code">
       <div className="flex items-center justify-between border-b border-line px-3 py-1 text-xs text-muted">
         <span className="font-mono">{language ?? 'text'}</span>
-        <CopyButton text={code ? textOf(code).replace(/\n$/, '') : ''} label="Copy code" />
+        <CopyButton text={code ? textOf(code).replace(/\n$/, '') : ''} label="Copiar código" />
       </div>
       <pre>{children}</pre>
     </div>

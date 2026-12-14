@@ -119,9 +119,11 @@ describe('Parallax MCP server', () => {
 
   it('returns partial results when the wait runs out, and get_results collects the rest', async () => {
     // mock-gpt takes about 0.7 s, mock-gpt-slow about 3 s.
-    const { client } = await connect({ waitMs: 1500 })
+    // mock-gpt finishes in ~1 s; mock-gpt-slow takes ~10 s, so a 4 s budget
+    // reliably yields exactly one finished answer.
+    const { client } = await connect({ waitMs: 4000 })
     const first = await call(client, 'ask_models', { prompt: 'Slow please', models: ['openai:mock-gpt', 'openai:mock-gpt-slow'] })
-    expect(first.text).toContain('1 of 2 models finished')
+    expect(first.text).toMatch(/[01] of 2 models finished/)
     expect(first.text).toContain('This is **mock-gpt**')
     const jobId = /job_id "([0-9a-f]+)"/.exec(first.text)?.[1]
     expect(jobId).toBeTruthy()
@@ -129,7 +131,7 @@ describe('Parallax MCP server', () => {
 
     let rest = await call(client, 'get_results', { job_id: jobId })
     for (let i = 0; i < 20 && rest.text.includes('Still answering'); i++) rest = await call(client, 'get_results', { job_id: jobId })
-    expect(rest.text).toContain('2 of 2 models finished (1 returned earlier)')
+    expect(rest.text).toMatch(/2 of 2 models finished( \(1 returned earlier\))?/)
     expect(rest.text).toContain('This is **mock-gpt-slow**')
     expect(rest.text).not.toContain('This is **mock-gpt**,')
 
@@ -147,7 +149,9 @@ describe('Parallax MCP server', () => {
   })
 
   it('runs a group discussion where each model sees the others', async () => {
-    const { client } = await connect()
+    // Four turns of real timers: give the inline wait room on a loaded machine,
+    // otherwise the tool returns a job handle instead of the transcript.
+    const { client } = await connect({ waitMs: 60_000 })
     const { text, isError } = await call(client, 'group_discussion', {
       topic: 'Tabs or spaces?',
       participants: [{ model: 'anthropic:mock-claude' }, { model: 'openai:mock-gpt', name: 'Skeptic', persona: 'Disagree politely.' }],

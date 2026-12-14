@@ -33,7 +33,7 @@ describe('KeyStore', () => {
 
     await plugin.refresh()
     expect(plugin.keyFor('openai', new URL('https://api.openai.com/v1/models'))).toBe('key-one')
-    expect(() => plugin.keyFor('openai', new URL('https://evil.example/v1'))).toThrow(/locked to https:\/\/api.openai.com/)
+    expect(() => plugin.keyFor('openai', new URL('https://evil.example/v1'))).toThrow(/vinculada a https:\/\/api.openai.com/)
 
     await plugin.remove('openai')
     await web.refresh()

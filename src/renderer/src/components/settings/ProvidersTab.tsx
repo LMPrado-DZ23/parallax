@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, KeyRound, LoaderCircle, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { removeKey, saveKey } from '../../lib/keys'
-import { hasBackend, openExternal, runtime } from '../../lib/platform'
+import { bridge, hasBackend, openExternal, runtime } from '../../lib/platform'
 import { adapterFor } from '../../lib/providers'
 import { DEMO_PROVIDER_ID, availablePresets, presetFor } from '../../lib/providers/presets'
 import type { Effort, MaxTokensParam, ProviderConfig } from '../../lib/types'
 import { providerReady, useStore } from '../../store'
 import { Button, MenuItem, Popover, SettingRow, Switch, cn, inputClass } from '../ui'
 import { ChatGPTEditor } from './ChatGPTEditor'
+import { OAuthSection } from './OAuthSection'
+import { ClaudeCodeEditor } from './ClaudeCodeEditor'
 import { ModelList, StatusLine, type Status } from './ProviderParts'
 
 function originOf(url: string): string | null {
@@ -41,7 +43,8 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
     setStatus(null)
   }, [provider.id, provider.baseUrl])
 
-  if (provider.kind === 'chatgpt') return <ChatGPTEditor provider={provider} />
+    if (provider.kind === 'chatgpt') return <ChatGPTEditor provider={provider} />
+    if (provider.kind === 'claude-code') return <ClaudeCodeEditor provider={provider} />
 
   if (provider.kind === 'demo') {
     return (
@@ -53,8 +56,8 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
             cost nothing, so you can try split view, broadcasting, comparison and group chats before connecting a real provider.
           </p>
         </div>
-        <SettingRow title="Show the demo models" description="Turn off once you have real providers connected.">
-          <Switch label="Show demo models" checked={settings.features.demoProvider} onChange={(v) => updateFeatures({ demoProvider: v })} />
+        <SettingRow title="Mostrar os modelos de demonstração" description="Desligue quando tiver provedores reais conectados.">
+          <Switch label="Mostrar modelos de demonstração" checked={settings.features.demoProvider} onChange={(v) => updateFeatures({ demoProvider: v })} />
         </SettingRow>
       </div>
     )
@@ -62,11 +65,14 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
 
   const fetchModels = async (target: ProviderConfig = provider) => {
     setBusy('models')
-    setStatus({ kind: 'info', text: 'Contacting the provider…' })
+    setStatus({ kind: 'info', text: 'Contatando o provedor…' })
     try {
       const models = await adapterFor(target.kind).listModels(target)
       setProviderModels(target.id, models)
-      setStatus({ kind: 'ok', text: `Connected. Found ${models.length} model${models.length === 1 ? '' : 's'}.` })
+      setStatus({
+        kind: 'ok',
+        text: `Conectado. ${models.length} modelo${models.length === 1 ? '' : 's'} encontrado${models.length === 1 ? '' : 's'}.`
+      })
     } catch (err) {
       setStatus({ kind: 'error', text: err instanceof Error ? err.message : String(err) })
     } finally {
@@ -78,7 +84,7 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
     const clean = baseUrl.trim().replace(/\/+$/, '')
     if (clean === provider.baseUrl) return
     if (clean && !originOf(clean)) {
-      setStatus({ kind: 'error', text: 'That base URL is not a valid URL.' })
+      setStatus({ kind: 'error', text: 'Essa URL base não é válida.' })
       return
     }
     updateProvider(provider.id, { baseUrl: clean })
@@ -89,7 +95,7 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
     if (!key) return
     const url = baseUrl.trim().replace(/\/+$/, '')
     if (!originOf(url)) {
-      setStatus({ kind: 'error', text: 'Set a valid base URL before saving the key.' })
+      setStatus({ kind: 'error', text: 'Defina uma URL base válida antes de salvar a chave.' })
       return
     }
     setBusy('key')
@@ -109,7 +115,7 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
   const forgetKey = async () => {
     await removeKey(provider.id)
     await refreshKeys()
-    setStatus({ kind: 'info', text: 'Key removed.' })
+    setStatus({ kind: 'info', text: 'Chave removida.' })
   }
 
   const currentOrigin = originOf(provider.baseUrl)
@@ -124,33 +130,33 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
             value={provider.name}
             onChange={(e) => updateProvider(provider.id, { name: e.target.value })}
             className="w-full rounded-md bg-transparent text-lg font-semibold outline-none focus:bg-sidebar"
-            aria-label="Provider name"
+            aria-label="Nome do provedor"
           />
           <p className="text-sm text-muted">
             {preset?.description}{' '}
-            {provider.kind === 'anthropic' ? 'Anthropic Messages API.' : 'OpenAI-compatible Chat Completions API.'}
+            {provider.kind === 'anthropic' ? 'API Messages da Anthropic.' : 'API Chat Completions compatível com OpenAI.'}
           </p>
         </div>
         <div className="flex items-center gap-2 pt-1">
-          <span className="text-sm text-muted">Enabled</span>
-          <Switch label="Enabled" checked={provider.enabled} onChange={(v) => updateProvider(provider.id, { enabled: v })} />
+          <span className="text-sm text-muted">Ativado</span>
+          <Switch label="Ativado" checked={provider.enabled} onChange={(v) => updateProvider(provider.id, { enabled: v })} />
         </div>
       </div>
 
       {runtime === 'web' && preset?.browserSupport === 'no' && (
-        <StatusLine status={{ kind: 'error', text: 'This provider does not accept requests from web pages. Use the desktop app for it.' }} />
+        <StatusLine status={{ kind: 'error', text: 'Este provedor não aceita requisições de páginas web. Use o aplicativo desktop para ele.' }} />
       )}
       {runtime === 'web' && preset?.browserSupport === 'unknown' && (
         <StatusLine
           status={{
             kind: 'info',
-            text: 'This provider may block requests from web pages (CORS). If it fails here, it will still work in the desktop app.',
+            text: 'Este provedor pode bloquear requisições de páginas web (CORS). Se falhar aqui, ainda funcionará no aplicativo desktop.',
           }}
         />
       )}
 
       <div className="space-y-1.5">
-        <div className="text-sm font-medium">Base URL</div>
+        <div className="text-sm font-medium">URL base</div>
         <input
           value={baseUrl}
           onChange={(e) => setBaseUrl(e.target.value)}
@@ -169,7 +175,7 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
           <div className="text-sm font-medium">
-            API key{' '}
+            Chave de API{' '}
             {!provider.requiresKey && <span className="font-normal text-subtle">(not needed for this provider)</span>}
           </div>
           {preset?.keyUrl && (
@@ -178,7 +184,7 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
               onClick={() => openExternal(preset.keyUrl!)}
               className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
             >
-              Get a key <ExternalLink className="size-3" />
+              Obter uma chave <ExternalLink className="size-3" />
             </button>
           )}
         </div>
@@ -187,10 +193,10 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
             <div className="flex items-center gap-2 rounded-lg border border-line bg-sidebar px-3 py-2 text-sm">
               <KeyRound className="size-4 text-ok" />
               <span className="flex-1 text-muted">
-                Saved {runtime === 'desktop' ? '(encrypted on this computer)' : runtime === 'local' ? '(by Parallax on this computer)' : '(in this browser)'}
+                Saved {runtime === 'desktop' ? '(criptografada neste computador)' : runtime === 'local' ? '(pelo Parallax neste computador)' : '(neste navegador)'}
               </span>
               <Button size="sm" variant="ghost" onClick={() => void forgetKey()}>
-                Remove
+                Remover
               </Button>
             </div>
           ) : null)}
@@ -201,30 +207,32 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
               value={keyDraft}
               onChange={(e) => setKeyDraft(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void storeKey()}
-              placeholder={hasKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'}
+              placeholder={hasKey ? 'Cole uma nova chave para substituir a salva' : 'Cole sua chave de API'}
               autoComplete="off"
               spellCheck={false}
               className={cn(inputClass, 'font-mono text-[13px]')}
             />
             <Button variant="primary" onClick={() => void storeKey()} disabled={!keyDraft.trim() || busy !== null}>
               {busy === 'key' && <LoaderCircle className="size-4 animate-spin" />}
-              Save
+              Salvar
             </Button>
           </div>
         )}
       </div>
 
+      <OAuthSection provider={provider} />
+
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <div className="text-sm font-medium">Models</div>
+          <div className="text-sm font-medium">Modelos</div>
           <Button
             size="sm"
             onClick={() => void fetchModels()}
             disabled={busy !== null || !providerReady({ savedKeys, settings, chatgptAccounts }, provider)}
-            title="Fetch the model list (also tests the connection)"
+            title="Buscar a lista de modelos (também testa a conexão)"
           >
             {busy === 'models' ? <LoaderCircle className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-            Fetch models
+            Buscar modelos
           </Button>
         </div>
         <StatusLine status={status} />
@@ -233,34 +241,34 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
 
       {provider.kind === 'anthropic' && (
         <div>
-          <div className="text-sm font-medium">Claude options</div>
+          <div className="text-sm font-medium">Opções do Claude</div>
           <SettingRow
-            title="Show thinking"
-            description="Stream a summary of the model's reasoning above its answer, for models that think before replying."
+            title="Mostrar raciocínio"
+            description="Exibe um resumo do raciocínio do modelo acima da resposta, para modelos que pensam antes de responder."
           >
-            <Switch label="Show thinking" checked={provider.thinking !== false} onChange={(v) => updateProvider(provider.id, { thinking: v })} />
+            <Switch label="Mostrar raciocínio" checked={provider.thinking !== false} onChange={(v) => updateProvider(provider.id, { thinking: v })} />
           </SettingRow>
-          <SettingRow title="Effort" description="How much the model thinks before answering. Higher is slower and uses more tokens.">
+          <SettingRow title="Esforço" description="Quanto o modelo pensa antes de responder. Mais alto é mais lento e usa mais tokens.">
             <select
               value={provider.effort ?? ''}
               onChange={(e) => updateProvider(provider.id, { effort: e.target.value as Effort })}
               className="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm"
             >
-              <option value="">Model default</option>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="xhigh">Extra high</option>
-              <option value="max">Max</option>
+              <option value="">Padrão do modelo</option>
+              <option value="low">Baixo</option>
+              <option value="medium">Médio</option>
+              <option value="high">Alto</option>
+              <option value="xhigh">Muito alto</option>
+              <option value="max">Máximo</option>
             </select>
           </SettingRow>
           {firstParty && (
             <SettingRow
-              title="Fallback after a declined request"
-              description="If a supported Claude model's safety system declines a request, the API retries it on a fallback model inside the same call. Such replies are labelled with the model that wrote them."
+              title="Alternativa após pedido recusado"
+              description="Se o sistema de segurança de um modelo Claude compatível recusar um pedido, a API tenta novamente em um modelo alternativo dentro da mesma chamada. Essas respostas são identificadas com o modelo que as escreveu."
             >
               <Switch
-                label="Refusal fallback"
+                label="Alternativa em recusa"
                 checked={provider.refusalFallback !== false}
                 onChange={(v) => updateProvider(provider.id, { refusalFallback: v })}
               />
@@ -271,32 +279,32 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
 
       {provider.kind === 'openai' && (
         <div>
-          <div className="text-sm font-medium">Compatibility</div>
+          <div className="text-sm font-medium">Compatibilidade</div>
           <SettingRow
-            title="Output token limit"
-            description="Whether to send the Max output tokens setting, and under which field. Newer OpenAI models use max_completion_tokens."
+            title="Limite de tokens de saída"
+            description="Se envia o ajuste de máximo de tokens de saída e em qual campo. Modelos OpenAI mais novos usam max_completion_tokens."
           >
             <select
               value={provider.maxTokensParam ?? 'none'}
               onChange={(e) => updateProvider(provider.id, { maxTokensParam: e.target.value as MaxTokensParam })}
               className="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm"
             >
-              <option value="none">Don't send</option>
+              <option value="none">Não enviar</option>
               <option value="max_tokens">max_tokens</option>
               <option value="max_completion_tokens">max_completion_tokens</option>
             </select>
           </SettingRow>
           <SettingRow
-            title="Request token usage"
-            description="Asks for exact token counts at the end of each reply (stream_options). Turn off if the server rejects it."
+            title="Solicitar uso de tokens"
+            description="Pede contagens exatas de tokens no fim de cada resposta (stream_options). Desligue se o servidor rejeitar."
           >
-            <Switch label="Request token usage" checked={!!provider.includeUsage} onChange={(v) => updateProvider(provider.id, { includeUsage: v })} />
+            <Switch label="Solicitar uso de tokens" checked={!!provider.includeUsage} onChange={(v) => updateProvider(provider.id, { includeUsage: v })} />
           </SettingRow>
-          <SettingRow title="Model filter" description="Regular expression applied to fetched model ids. Leave empty to keep them all.">
+          <SettingRow title="Filtro de modelos" description="Expressão regular aplicada aos ids de modelos buscados. Deixe vazio para manter todos.">
             <input
               value={provider.modelFilter ?? ''}
               onChange={(e) => updateProvider(provider.id, { modelFilter: e.target.value || undefined })}
-              placeholder="e.g. ^gpt-"
+              placeholder="ex.: ^gpt-"
               className={cn(inputClass, 'h-8 w-56 py-1 font-mono text-xs')}
             />
           </SettingRow>
@@ -307,10 +315,10 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
         <Button
           variant="danger"
           onClick={() => {
-            if (window.confirm(`Remove ${provider.name}? Its saved key is deleted too.`)) removeProvider(provider.id)
+            if (window.confirm(`Remover ${provider.name}? A chave salva também será apagada.`)) removeProvider(provider.id)
           }}
         >
-          <Trash2 className="size-4" /> Remove provider
+          <Trash2 className="size-4" /> Remover provedor
         </Button>
       </div>
     </div>
@@ -329,6 +337,18 @@ export function ProvidersTab() {
     if (requested) setSelectedId(requested)
   }, [requested])
   const [adding, setAdding] = useState<HTMLElement | null>(null)
+  // Providers that offer an official account connection (login) right now.
+  const [loginPresets, setLoginPresets] = useState<Set<string>>(new Set())
+
+  useEffect(() => {
+    let alive = true
+    void bridge?.oauth?.list().then((list) => {
+      if (alive) setLoginPresets(new Set(list.filter((c) => c.ready).map((c) => c.providerId)))
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const selected = useMemo(
     () => providers.find((p) => p.id === selectedId) ?? providers.find((p) => p.kind !== 'demo') ?? providers[0],
@@ -368,7 +388,7 @@ export function ProvidersTab() {
         </div>
         <div className="border-t border-line p-2">
           <Button className="w-full" onClick={(e) => setAdding(e.currentTarget)}>
-            <Plus className="size-4" /> Add provider
+            <Plus className="size-4" /> Adicionar provedor
           </Button>
           <Popover anchor={adding} open={!!adding} onClose={() => setAdding(null)} className="max-h-96 w-72 overflow-y-auto">
             {availablePresets().map((preset) => (
@@ -379,9 +399,16 @@ export function ProvidersTab() {
                   setAdding(null)
                 }}
               >
-                <span className="block">
-                  <span className="block">{preset.name}</span>
-                  <span className="block text-xs text-subtle">{preset.description}</span>
+                <span className="flex w-full items-start gap-2">
+                  <span className="block flex-1">
+                    <span className="block">{preset.name}</span>
+                    <span className="block text-xs text-subtle">{preset.description}</span>
+                  </span>
+                  {loginPresets.has(preset.id) && (
+                    <span className="mt-0.5 shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                      login
+                    </span>
+                  )}
                 </span>
               </MenuItem>
             ))}
@@ -391,17 +418,17 @@ export function ProvidersTab() {
       <div className="min-w-0 flex-1 overflow-y-auto p-6">
         {runtime === 'web' && (
           <div className="mb-5 rounded-xl border border-line bg-sidebar px-4 py-3 text-[13px] leading-relaxed text-muted">
-            You're using the web version. API keys are kept in this browser's storage and sent straight to each provider, never to
-            a Parallax server (there isn't one). For the strongest key protection, use the desktop app.
+            Você está usando a versão web. As chaves de API ficam no armazenamento deste navegador e vão direto para cada provedor, nunca para
+            um servidor do Parallax (não existe um). Para a melhor proteção das chaves, use o aplicativo desktop.
           </div>
         )}
         {runtime === 'local' && (
           <div className="mb-5 rounded-xl border border-line bg-sidebar px-4 py-3 text-[13px] leading-relaxed text-muted">
-            Parallax is running on this computer. API keys and ChatGPT sign-ins are kept by the local Parallax server, not in
-            the browser, and requests go from there straight to each provider.
+            O Parallax está rodando neste computador. As chaves de API e os logins do ChatGPT ficam com o servidor local do Parallax, não no
+            navegador, e as requisições saem dele direto para cada provedor.
           </div>
         )}
-        {selected ? <ProviderEditor key={selected.id} provider={selected} /> : <p className="text-sm text-muted">No providers.</p>}
+        {selected ? <ProviderEditor key={selected.id} provider={selected} /> : <p className="text-sm text-muted">Nenhum provedor.</p>}
       </div>
     </div>
   )

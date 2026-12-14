@@ -8,7 +8,7 @@
 Run several chats side by side, send one prompt to all of them, compare the answers, or put several models
 in a single group chat and let them talk to each other.
 
-[Download for Windows](https://github.com/Houchen181/parallax/releases/latest) ·
+[Download for Windows](https://github.com/LMPrado-DZ23/parallax/releases/latest) ·
 [Try it in your browser](https://houchen181.github.io/parallax/) ·
 [Add it to Claude or Codex](#use-parallax-in-claude-and-codex) ·
 [Report an issue](https://github.com/Houchen181/parallax/issues)
@@ -59,7 +59,7 @@ in a single group chat and let them talk to each other.
 ### Windows desktop app
 
 Download `Parallax-Setup-<version>.exe` from the
-[latest release](https://github.com/Houchen181/parallax/releases/latest) and run it. The installer isn't
+[latest release](https://github.com/LMPrado-DZ23/parallax/releases/latest) and run it. The installer isn't
 code-signed yet, so Windows SmartScreen may warn you. Choose **More info → Run anyway**.
 
 ### Web version
@@ -135,10 +135,14 @@ Keyboard shortcuts:
     Parallax under [ChatGPT settings → Usage](https://chatgpt.com/settings/usage).
   - On Plus, the five-hour limit is shared by every app that uses your plan.
   - Parallax can't see your ChatGPT conversations or other account data.
-- **Claude Pro or Max: no.** Anthropic's terms don't allow third-party apps to sign in with Claude.ai accounts
-  or send requests through Free, Pro or Max plans. Use an API key from the
-  [Claude Console](https://console.anthropic.com/settings/keys) instead. In Claude Code, the plugin can compare
-  Claude models on your plan another way; see [Using your Claude plan](#using-your-claude-plan).
+- **Claude Pro or Max: only through the Claude Code you already have, in the desktop app.**
+  Anthropic's [terms](https://code.claude.com/docs/en/legal-and-compliance) don't allow a third-party app to
+  offer the Claude.ai login itself or to hold your tokens. What they do allow is you signing in to the
+  unmodified Claude Code binary with your own subscription — so Parallax adds a **Plano Claude** provider that
+  runs the `claude` already installed on your machine, with tools and MCP disabled, and shows which credential
+  the CLI reports (`Assinatura Claude` or an `ANTHROPIC_API_KEY`). It never reads `~/.claude/.credentials.json`
+  and never intermediates a token. Outside the desktop app, use an API key from the
+  [Claude Console](https://console.anthropic.com/settings/keys).
 
 ## Use Parallax in Claude and Codex
 
@@ -179,11 +183,11 @@ All of them are optional, and they're stored in your system's secure storage. To
 
 ### Claude Desktop
 
-1. Download `Parallax-<version>.mcpb` from the [latest release](https://github.com/Houchen181/parallax/releases/latest).
-2. Open it with Claude Desktop by double-clicking it. The Microsoft Store version of Claude for Windows doesn't
+1. Build the extension with `npm run pack:mcpb` (this fork publishes only the Windows installer in its releases).
+2. Open the generated `Parallax-<version>.mcpb` in Claude Desktop by double-clicking it. The Microsoft Store version of Claude for Windows doesn't
    open `.mcpb` files from Explorer, so with that version run this in a terminal instead:
    ```powershell
-   claude-desktop "$HOME\Downloads\Parallax-0.4.2.mcpb"
+   claude-desktop "$HOME\Downloads\Parallax-0.4.3.mcpb"
    ```
    Change the file name to match the one you downloaded.
 3. Click **Install**, then enter the API keys you want in the extension's settings. You can also add keys later
@@ -257,6 +261,19 @@ runs out, Parallax returns the answers that are ready and keeps the other reques
 collects the rest with `get_results`.
 
 ## Providers
+
+### Group discussions that deliver a result
+
+- **Sintetizar** runs one extra turn after the debate: the chosen seat reads everything and returns a single
+  final answer, shown in a highlighted block with Copy, **Save as .md** and **Refinar** (sends it back for one
+  more critique round).
+- **Goal templates** set rounds, speaking order, per-seat roles and what the synthesis must deliver:
+  Criar prompt, Revisar texto, Decidir entre opções, Brainstorm, Construir prompt and Plano completo de projeto.
+  "Melhor de cada" adds a last round where each seat states its own best contribution and one concrete flaw in
+  someone else's proposal.
+- **Instrução mestre** applies to every conversation and is *summed*, not replaced: master → conversation →
+  persona → group/synthesis rules. A conversation can opt out, and the composer shows a preview of the exact
+  text each AI receives. Same layering in chat, group, synthesis, Plano Claude and the MCP server.
 
 | Provider | API | Notes |
 |---|---|---|
@@ -352,9 +369,9 @@ scripts/         Dev runner, build helpers, mock server, icon generator
 
 ### Releasing
 
-Push a tag such as `v0.4.0`. GitHub Actions builds the installer and the Claude Desktop extension on Windows
-and attaches both to the release. Every push to `main` runs the tests, checks that the committed plugin bundle
-is up to date, and deploys the web version to GitHub Pages.
+Push a tag such as `v0.4.3`. GitHub Actions builds the Windows installer, writes its SHA-256 checksum and
+attaches both to the release. Pull requests run the tests, check that the committed plugin bundle is up to
+date and build the web version; this fork does not deploy the website to GitHub Pages.
 
 ## License
 

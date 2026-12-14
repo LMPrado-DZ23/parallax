@@ -1,6 +1,7 @@
 import type { ProviderKind } from '../types'
 import { anthropicAdapter } from './anthropic'
 import { chatgptAdapter } from './chatgpt'
+import { claudeCodeAdapter } from './claude-code'
 import { demoAdapter } from './demo'
 import { openaiAdapter } from './openai'
 import type { ProviderAdapter } from './types'
@@ -13,6 +14,8 @@ export function adapterFor(kind: ProviderKind): ProviderAdapter {
       return openaiAdapter
     case 'chatgpt':
       return chatgptAdapter
+    case 'claude-code':
+      return claudeCodeAdapter
     case 'demo':
       return demoAdapter
   }

@@ -9,3 +9,8 @@ Thumbs.db
 .env
 .env.*
 .claude/
+
+.cache/
+parallax-build/
+
+.vitest/

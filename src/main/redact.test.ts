@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest'
+import { createRedactingEmitter, createSecretStream, redactSecrets, sanitizeExternal } from './redact'
+
+describe('redactSecrets', () => {
+  it('esconde chaves e tokens em forma de credencial', () => {
+    const cases = [
+      'erro: sk-or-v1-abcdef0123456789 inválido',
+      'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop',
+      'api_key=sk-ant-abcdefghijklmnopqrst',
+      'refresh_token: "1//0gabcdefghijklmnop"',
+      'ghp_abcdefghijklmnopqrstuvwxyz0123456789'
+    ]
+    for (const text of cases) {
+      const redacted = redactSecrets(text)
+      expect(redacted).toContain('[redacted]')
+      expect(redacted).not.toMatch(/sk-or-v1-|eyJhbGci|sk-ant-|1\/\/0g|ghp_/)
+    }
+  })
+
+  it('não estraga texto normal', () => {
+    expect(redactSecrets('O modelo não está logado. Rode claude auth login.')).toBe(
+      'O modelo não está logado. Rode claude auth login.'
+    )
+  })
+
+  it('sanitizeExternal corta e redige ao mesmo tempo', () => {
+    const long = `x${'a'.repeat(400)} sk-or-v1-abcdef0123456789`
+    const out = sanitizeExternal(long, 50)
+    expect(out.length).toBe(50)
+    expect(out).not.toContain('sk-or-v1-')
+  })
+
+  it('não corrompe palavras comuns que terminam em sk-', () => {
+    const text = 'task-orchestration risk-management-system disk-formatting-guide mask-generation-model flask-application-factory'
+    expect(redactSecrets(text)).toBe(text)
+  })
+
+  it('não trata "Bearer authentication" como token', () => {
+    expect(redactSecrets('Use Bearer authentication on the API.')).toBe('Use Bearer authentication on the API.')
+  })
+
+  it('segredo partido entre dois chunks é redigido inteiro', () => {
+    const parts: string[] = []
+    const emitter = createRedactingEmitter((text) => parts.push(text))
+    emitter.push('texto antes sk-or-v1-abc')
+    emitter.push('def0123456789 e depois')
+    emitter.flush()
+    expect(parts.join('')).toContain('[redacted]')
+    expect(parts.join('')).not.toContain('def0123456789')
+    expect(parts.join('')).toContain('texto antes')
+  })
+
+  it('não altera atribuições de código comuns', () => {
+    const lines = [
+      'const apiKey = process.env.OPENAI_API_KEY',
+      'const apiKey = getKey()',
+      'api_key: process.env.API_KEY',
+      'const token = refreshToken()',
+      'const token = refreshToken',
+      'token: RefreshTokenPayload',
+      'apiKey: ApiKeyConfig;',
+      'password: PasswordValidationResult'
+    ]
+    for (const line of lines) expect(redactSecrets(line)).toBe(line)
+  })
+
+  it('redige literal citado atribuído a nome de credencial', () => {
+    expect(redactSecrets('password: "hunter2hunter2"')).toBe('password: [redacted]')
+  })
+
+  it('segredo longo (>48) num único delta não vaza sufixo', () => {
+    const key = `sk-or-v1-${'A'.repeat(60)}abcdefghijklmnopqrstuvwxyz0123456789`
+    const parts: string[] = []
+    const emitter = createRedactingEmitter((text) => parts.push(text))
+    emitter.push(`antes ${key} depois`)
+    emitter.flush()
+    const out = parts.join('')
+    expect(out).toContain('[redacted]')
+    expect(out).not.toContain('abcdefghijklmnopqrstuvwxyz')
+    expect(out).not.toContain('A'.repeat(20))
+  })
+
+  it('segredo exato nunca aparece no corpo, em nenhuma posição de corte', () => {
+    const secret = 'sk-or-v1-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdef'
+    const text = `inicio ${secret} fim`
+    for (let split = 1; split < text.length; split++) {
+      const parts: string[] = []
+      const stream = createSecretStream((chunk) => parts.push(chunk), secret)
+      stream.push(text.slice(0, split))
+      stream.push(text.slice(split))
+      stream.flush()
+      const out = parts.join('')
+      expect(out).not.toContain(secret)
+      expect(out).toContain('[redacted]')
+    }
+  })
+
+  it('segredo partido em três chunks também é mascarado', () => {
+    const secret = 'sk-ant-api03-abcdefghijklmnopqrstu'
+    const text = `a ${secret} b`
+    const a = Math.floor(text.length / 3)
+    const b = Math.floor((text.length * 2) / 3)
+    const parts: string[] = []
+    const stream = createSecretStream((chunk) => parts.push(chunk), secret)
+    stream.push(text.slice(0, a))
+    stream.push(text.slice(a, b))
+    stream.push(text.slice(b))
+    stream.flush()
+    expect(parts.join('')).not.toContain(secret)
+  })
+
+  it('redige credencial em URL e em linha SECRET=valor', () => {
+    const url = 'postgres://admin:s3nhaforte@db.internal:5432/app'
+    expect(redactSecrets(url)).toBe('postgres://[redacted]db.internal:5432/app')
+    expect(redactSecrets('AWS_SECRET_ACCESS_KEY=abcdefghijklmnopqrstuvwxyz012345')).toBe(
+      'AWS_SECRET_ACCESS_KEY=[redacted]'
+    )
+    // Placeholder de template não é segredo e fica intacto.
+    expect(redactSecrets('export DB_PASSWORD="{{ s3nhaforte }}"')).toBe('export DB_PASSWORD="{{ s3nhaforte }}"')
+  })
+
+  it('redige chaves Stripe e SendGrid', () => {
+    expect(redactSecrets('sk_live_abcdefghijklmnopqrst')).toBe('[redacted]')
+    expect(redactSecrets('SG.abcdefghijklmnopqrstuv.abcdefghijklmnopqrstuv')).toBe('[redacted]')
+  })
+
+  it('redige chave JSON citada, YAML plano e tokens Google/OAuth', () => {
+    expect(redactSecrets('"api_key": "0123456789abcdef0123456789abcdef"')).toContain('[redacted]')
+    expect(redactSecrets('password: Sup3rS3cretValue123')).toBe('password: [redacted]')
+    expect(redactSecrets('SECRET_KEY = "django-insecure-abcdef0123456789abcdef"')).toContain('[redacted]')
+    expect(redactSecrets('refresh_token: 1//0gXyZabcdefghijklmnopqrstuvwxyz')).toContain('[redacted]')
+    expect(redactSecrets('access_token: ya29.a0AfB_byC0d1e2f3g4h5i6j7k8l9')).toContain('[redacted]')
+    // YAML/JSON plano sem dígito (frase-senha) também precisa de máscara.
+    expect(redactSecrets('password: correcthorsebatterystaple')).toBe('password: [redacted]')
+    expect(redactSecrets('api_key: abcdefghijklmnop')).toBe('api_key: [redacted]')
+    expect(redactSecrets('token: abcdefghijklmnop')).toBe('token: [redacted]')
+  })
+
+  it('não confunde nome de credencial com prosa ou acesso a ambiente', () => {
+    const lines = [
+      'const apiKey = process.env.OPENAI_API_KEY',
+      'api_key: process.env.API_KEY',
+      'tokenizer: 12',
+      'password requirements: at least 8 characters',
+      '"token": ""'
+    ]
+    for (const line of lines) expect(redactSecrets(line)).toBe(line)
+  })
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatTurns, groupTurns, parseMentions, stripSpeakerPrefix, systemPromptFor } from './prompt'
+import { chatTurns, groupTurns, parseMentions, stripSpeakerPrefix, synthesisSystemPrompt, systemPromptFor } from './prompt'
 import type { Message, Participant, Session, Settings } from './types'
 
 const alice: Participant = { id: 'a', providerId: 'p', modelId: 'm1', name: 'Claude Opus 5.5', color: '#000' }
@@ -68,10 +68,64 @@ describe('chatTurns', () => {
 })
 
 describe('systemPromptFor', () => {
-  it('adds group instructions with the roster', () => {
+  it('não corta instruções longas (32.768+ caracteres)', () => {
+    const long = 'x'.repeat(40_000)
+    const withLong = { ...settings, defaultSystemPrompt: long } as unknown as Settings
+    const prompt = systemPromptFor(group([]), alice, withLong)!
+    expect(prompt.length).toBeGreaterThanOrEqual(40_000)
+    expect(prompt).toContain(long)
+  })
+
+  it('usa a instrução de grupo em português, com o elenco e a crítica explícita', () => {
     const prompt = systemPromptFor(group([]), alice, settings)!
-    expect(prompt).toContain('You are "Claude Opus 5.5"')
-    expect(prompt).toContain('The other AI participants are: GPT.')
+    expect(prompt).toContain('Você é "Claude Opus 5.5"')
+    expect(prompt).toContain('As outras IAs participantes são: GPT.')
+    expect(prompt).toContain('faça uma crítica concreta à resposta anterior')
+  })
+
+  it('deixa o dono substituir a instrução do grupo', () => {
+    const custom = {
+      ...settings,
+      group: { ...settings.group, instructions: 'Responda em tópicos curtos.' },
+    } as Settings
+    const prompt = systemPromptFor(group([]), alice, custom)!
+    expect(prompt).toContain('Responda em tópicos curtos.')
+    expect(prompt).not.toContain('faça uma crítica concreta à resposta anterior')
+  })
+
+  it('soma mestre, conversa e persona, nessa ordem', () => {
+    const custom = { ...settings, defaultSystemPrompt: 'MESTRE' } as Settings
+    const withConversation = { ...group([]), systemPrompt: 'CONVERSA' }
+    const prompt = systemPromptFor(withConversation, { ...alice, systemPrompt: 'PERSONA' }, custom)!
+    const master = prompt.indexOf('MESTRE')
+    const conversation = prompt.indexOf('CONVERSA')
+    const persona = prompt.indexOf('PERSONA')
+    expect(master).toBeGreaterThanOrEqual(0)
+    expect(conversation).toBeGreaterThan(master)
+    expect(persona).toBeGreaterThan(conversation)
+  })
+
+  it('a conversa pode ignorar a mestre sem perder a própria instrução', () => {
+    const custom = { ...settings, defaultSystemPrompt: 'MESTRE' } as Settings
+    const withConversation = { ...group([]), systemPrompt: 'CONVERSA', ignoreMaster: true }
+    const prompt = systemPromptFor(withConversation, alice, custom)!
+    expect(prompt).not.toContain('MESTRE')
+    expect(prompt).toContain('CONVERSA')
+  })
+
+  it('a síntese soma as camadas e acrescenta a instrução de fechamento padrão', () => {
+    const custom = { ...settings, defaultSystemPrompt: 'MESTRE' } as Settings
+    const prompt = synthesisSystemPrompt({ ...group([]), systemPrompt: 'CONVERSA' }, alice, custom)!
+    expect(prompt.indexOf('MESTRE')).toBeGreaterThanOrEqual(0)
+    expect(prompt.indexOf('CONVERSA')).toBeGreaterThan(prompt.indexOf('MESTRE'))
+    expect(prompt).toContain('entregue SOMENTE a versão final consolidada')
+  })
+
+  it('a síntese usa o texto do modelo de objetivo quando existe', () => {
+    const custom = { ...settings, defaultSystemPrompt: 'MESTRE' } as Settings
+    const prompt = synthesisSystemPrompt({ ...group([]), synthesisPrompt: 'Entregue o PLANO em fatias.' }, alice, custom)!
+    expect(prompt).toContain('Entregue o PLANO em fatias.')
+    expect(prompt).not.toContain('entregue SOMENTE a versão final consolidada')
   })
 })
 

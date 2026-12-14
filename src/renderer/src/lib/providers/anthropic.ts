@@ -92,7 +92,7 @@ function summarize(message: Anthropic.Message | Anthropic.Beta.Messages.BetaMess
       explanation: message.stop_details?.explanation ?? null,
     }
   } else if (message.stop_reason === 'max_tokens') {
-    result.notice = `The reply reached the output limit of ${maxTokens.toLocaleString()} tokens.`
+    result.notice = `A resposta atingiu o limite de ${maxTokens.toLocaleString()} tokens.`
   }
   return result
 }
@@ -106,26 +106,26 @@ function toProviderError(err: unknown, request: ChatRequest | { provider: Provid
   if (err instanceof Anthropic.APIUserAbortError || isAbortError(err)) return abortError()
   const where = request.provider.name
   if (err instanceof Anthropic.AuthenticationError) {
-    return new ProviderError(`${where} rejected the API key (401). Check it in Settings → Providers.`, 401)
+    return new ProviderError(`${where} rejeitou a chave de API (401). Verifique em Configurações → Provedores.`, 401)
   }
   if (err instanceof Anthropic.PermissionDeniedError) {
-    return new ProviderError(`${where} denied access (403): ${apiMessage(err)}`, 403)
+    return new ProviderError(`${where} negou acesso (403): ${apiMessage(err)}`, 403)
   }
   if (err instanceof Anthropic.NotFoundError) {
     const model = 'model' in request ? ` "${request.model.id}"` : ''
-    return new ProviderError(`${where} could not find the model${model} (404).`, 404)
+    return new ProviderError(`${where} não encontrou o modelo${model} (404).`, 404)
   }
   if (err instanceof Anthropic.RateLimitError) {
-    return new ProviderError(`${where} is rate limiting requests (429). Wait a moment, then retry.`, 429)
+    return new ProviderError(`${where} está limitando requisições (429). Aguarde um momento e tente novamente.`, 429)
   }
   if (err instanceof Anthropic.BadRequestError) {
-    return new ProviderError(`${where} rejected the request (400): ${apiMessage(err)}`, 400)
+    return new ProviderError(`${where} rejeitou a requisição (400): ${apiMessage(err)}`, 400)
   }
   if (err instanceof Anthropic.APIConnectionError) {
-    return new ProviderError(`Could not reach ${request.provider.baseUrl}: ${err.message}`)
+    return new ProviderError(`Não foi possível alcançar ${request.provider.baseUrl}: ${err.message}`)
   }
   if (err instanceof Anthropic.APIError) {
-    return new ProviderError(`${where} returned an error (${err.status ?? 'unknown'}): ${apiMessage(err)}`, err.status)
+    return new ProviderError(`${where} retornou um erro (${err.status ?? 'desconhecido'}): ${apiMessage(err)}`, err.status)
   }
   return err
 }
@@ -153,7 +153,7 @@ export const anthropicAdapter: ProviderAdapter = {
             if (event.delta.type === 'text_delta') handlers.onText(event.delta.text)
             else if (event.delta.type === 'thinking_delta') handlers.onReasoning(event.delta.thinking)
           } else if (event.type === 'content_block_start' && event.content_block.type === 'fallback') {
-            notice = `${event.content_block.from.model} declined, so ${event.content_block.to.model} answered.`
+            notice = `${event.content_block.from.model} recusou, então ${event.content_block.to.model} respondeu.`
           }
         }
         const message = await stream.finalMessage()
@@ -161,7 +161,7 @@ export const anthropicAdapter: ProviderAdapter = {
         const fallbackRan = (message.usage.iterations ?? []).some((entry) => entry.type === 'fallback_message')
         if (fallbackRan && message.stop_reason !== 'refusal') {
           result.servedBy = message.model
-          result.notice = notice ?? `Answered by the fallback model ${message.model}.`
+          result.notice = notice ?? `Respondido pelo modelo alternativo ${message.model}.`
         }
         return result
       }

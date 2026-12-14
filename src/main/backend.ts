@@ -6,6 +6,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { HttpRequest, SavedKeyInfo } from '../shared/bridge'
 import type { ChatGPTAuth, Sealed } from './chatgpt'
+import type { OAuthConnections } from './oauth'
 
 interface StoredKey extends Sealed {
   origin: string
@@ -62,8 +63,8 @@ export class KeyStore {
   }
 
   async set(providerId: string, key: string, baseUrl: string): Promise<void> {
-    if (typeof providerId !== 'string' || !providerId) throw new Error('Missing provider id')
-    if (typeof key !== 'string' || !key.trim()) throw new Error('The API key is empty')
+    if (typeof providerId !== 'string' || !providerId) throw new Error('Id do provedor ausente')
+    if (typeof key !== 'string' || !key.trim()) throw new Error('A chave de API está vazia')
     const sealed = { ...this.seal(key.trim()), origin: new URL(baseUrl).origin }
     await this.update((keys) => {
       keys[providerId] = sealed
@@ -85,9 +86,9 @@ export class KeyStore {
   /** The key for a request to `url`; refuses any origin other than the one it was saved for. */
   keyFor(providerId: string, url: URL): string {
     const stored = this.keys[providerId]
-    if (!stored) throw new Error('No API key is saved for this provider. Add one in Settings → Providers.')
+    if (!stored) throw new Error('Nenhuma chave de API salva para este provedor. Adicione uma em Configurações → Provedores.')
     if (stored.origin !== url.origin) {
-      throw new Error(`The saved API key is locked to ${stored.origin}. Save the key again after changing the base URL.`)
+      throw new Error(`A chave salva está vinculada a ${stored.origin}. Salve a chave novamente após mudar a URL base.`)
     }
     return this.unseal(stored)
   }
@@ -100,20 +101,32 @@ export async function prepareUpstream(
   request: HttpRequest,
   keys: KeyStore,
   chatgpt: ChatGPTAuth,
-): Promise<{ url: string; init: { method: string; headers: Record<string, string>; body?: string } }> {
+  oauth?: OAuthConnections,
+): Promise<{ url: string; init: { method: string; headers: Record<string, string>; body?: string }; secret?: string }> {
   const url = new URL(request.url)
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`Unsupported URL scheme: ${url.protocol}`)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`Esquema de URL não suportado: ${url.protocol}`)
   const headers: Record<string, string> = {}
   for (const [name, value] of Object.entries(request.headers ?? {})) {
     const lower = name.toLowerCase()
     if (!DROPPED_HEADERS.has(lower)) headers[lower] = value
   }
+  let secret: string | undefined
   if (request.auth?.source === 'chatgpt') {
     // OAuth tokens from Sign in with ChatGPT only ever go to the OpenAI API.
-    if (url.origin !== chatgpt.apiOrigin) throw new Error(`ChatGPT sign-in only works with ${chatgpt.apiOrigin}.`)
-    headers.authorization = `Bearer ${await chatgpt.accessToken(request.auth.providerId)}`
+    if (url.origin !== chatgpt.apiOrigin) throw new Error(`O login do ChatGPT só funciona com ${chatgpt.apiOrigin}.`)
+    secret = await chatgpt.accessToken(request.auth.providerId)
+    headers.authorization = `Bearer ${secret}`
+  } else if (request.auth?.source === 'oauth') {
+    // Official account connections (e.g. OpenRouter PKCE). The connector itself
+    // refuses any origin other than the one the credential was issued for.
+    if (!oauth) throw new Error('Conexões OAuth não estão disponíveis neste processo.')
+    const credential = await oauth.credentials(request.auth.providerId, url)
+    headers[credential.header] = credential.value
+    secret = credential.value.replace(/^Bearer\s+/i, '')
+    for (const [name, value] of Object.entries(credential.extraHeaders ?? {})) headers[name] = value
   } else if (request.auth) {
-    headers[request.auth.header.toLowerCase()] = (request.auth.prefix ?? '') + keys.keyFor(request.auth.providerId, url)
+    secret = keys.keyFor(request.auth.providerId, url)
+    headers[request.auth.header.toLowerCase()] = (request.auth.prefix ?? '') + secret
   }
-  return { url: url.href, init: { method: request.method || 'GET', headers, body: request.body } }
+  return { url: url.href, init: { method: request.method || 'GET', headers, body: request.body }, secret }
 }

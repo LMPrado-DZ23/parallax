@@ -1,5 +1,17 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { ChatGPTAccount, ChatGPTSignInResult, HttpEvent, ParallaxBridge, SavedKeyInfo } from '../shared/bridge'
+import type {
+  AttachmentInfo,
+  ChatGPTAccount,
+  ChatGPTSignInResult,
+  HttpEvent,
+  OAuthConnectResult,
+  OAuthConnectionInfo,
+  ClaudeCodeEvent,
+  ClaudeCodeStatus,
+  ClaudeCodeTurn,
+  ParallaxBridge,
+  SavedKeyInfo
+} from '../shared/bridge'
 
 const bridge: ParallaxBridge = {
   runtime: 'desktop',
@@ -33,7 +45,34 @@ const bridge: ParallaxBridge = {
     signOut: (providerId) => ipcRenderer.invoke('chatgpt:signOut', providerId) as Promise<{ revoked: boolean }>,
     forget: (providerId) => ipcRenderer.invoke('chatgpt:forget', providerId),
   },
+  attachments: {
+    pick: () => ipcRenderer.invoke('attachments:pick') as Promise<AttachmentInfo | null>,
+  },
+  oauth: {
+    list: () => ipcRenderer.invoke('oauth:list') as Promise<OAuthConnectionInfo[]>,
+    connect: (providerId) => ipcRenderer.invoke('oauth:connect', providerId) as Promise<OAuthConnectResult>,
+    cancel: () => ipcRenderer.invoke('oauth:cancel'),
+    disconnect: (providerId) => ipcRenderer.invoke('oauth:disconnect', providerId) as Promise<{ revoked: boolean }>,
+    forget: (providerId) => ipcRenderer.invoke('oauth:forget', providerId),
+  },
+  claudeCode: {
+    status: () => ipcRenderer.invoke('claude:status') as Promise<ClaudeCodeStatus>,
+    stream: (id, turn) => ipcRenderer.invoke('claude:stream', id, turn as ClaudeCodeTurn),
+    cancel: (id) => ipcRenderer.invoke('claude:cancel', id),
+    login: () => ipcRenderer.invoke('claude:login'),
+    logout: () => ipcRenderer.invoke('claude:logout'),
+    onEvent: (listener) => {
+      const handler = (_event: IpcRendererEvent, payload: ClaudeCodeEvent & { id: string }) => listener(payload)
+      ipcRenderer.on('claude:event', handler)
+      return () => {
+        ipcRenderer.removeListener('claude:event', handler)
+      }
+    },
+  },
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  file: {
+    saveMarkdown: (name, content) => ipcRenderer.invoke('file:saveMarkdown', name, content),
+  },
 }
 
 contextBridge.exposeInMainWorld('parallax', bridge)

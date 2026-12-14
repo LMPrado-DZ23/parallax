@@ -2,7 +2,7 @@
 // that implements the same API (Gemini's compatibility endpoint, OpenRouter,
 // Groq, DeepSeek, Mistral, Ollama, LM Studio, vLLM, ...).
 import type { AuthSpec } from '../../../../shared/bridge'
-import { abortError, describeHttpError, httpFetch, isAbortError } from '../http'
+import { abortError, describeHttpError, describeProviderError, httpFetch, isAbortError } from '../http'
 import { runtime } from '../platform'
 import { parseSSE, textChunks } from '../sse'
 import type { ModelInfo, ProviderConfig } from '../types'
@@ -14,6 +14,10 @@ function endpoint(provider: ProviderConfig, path: string): string {
 }
 
 function auth(provider: ProviderConfig): AuthSpec | undefined {
+  if (provider.oauth) {
+    // Official account connection: the main process attaches its own credential.
+    return { providerId: provider.id, header: 'authorization', prefix: 'Bearer ', source: 'oauth' }
+  }
   return provider.requiresKey ? { providerId: provider.id, header: 'authorization', prefix: 'Bearer ' } : undefined
 }
 
@@ -30,9 +34,9 @@ function connectionError(provider: ProviderConfig, err: unknown): ProviderError 
   const reason = err instanceof Error ? err.message : String(err)
   const hint =
     runtime === 'web' && typeof window !== 'undefined'
-      ? ' The provider may not allow requests from a web page; the desktop app does not have this limit.'
+        ? ' O provedor pode não aceitar requisições de uma página web; o aplicativo desktop não tem essa limitação.'
       : ''
-  return new ProviderError(`Could not reach ${provider.baseUrl}: ${reason}.${hint}`)
+  return new ProviderError(`Não foi possível alcançar ${provider.baseUrl}: ${reason}.${hint}`)
 }
 
 export const openaiAdapter: ProviderAdapter = {
@@ -63,7 +67,7 @@ export const openaiAdapter: ProviderAdapter = {
       throw connectionError(provider, err)
     }
     if (!response.ok) throw new ProviderError(await describeHttpError(response), response.status)
-    if (!response.body) throw new ProviderError(`${provider.name} returned an empty response.`)
+    if (!response.body) throw new ProviderError(`${provider.name} retornou uma resposta vazia.`)
 
     const result: ChatResult = {}
     try {
@@ -76,8 +80,7 @@ export const openaiAdapter: ProviderAdapter = {
           continue
         }
         if (chunk.error) {
-          const message = typeof chunk.error === 'string' ? chunk.error : (chunk.error.message ?? 'Unknown error')
-          throw new ProviderError(`${provider.name}: ${message}`)
+          throw new ProviderError(`${provider.name}: ${describeProviderError(chunk.error)}`)
         }
         const choice = chunk.choices?.[0]
         const delta = choice?.delta
@@ -96,8 +99,8 @@ export const openaiAdapter: ProviderAdapter = {
       if (isAbortError(err) || request.signal.aborted) throw abortError()
       throw err
     }
-    if (result.stopReason === 'length') result.notice = 'The reply reached the output token limit.'
-    if (result.stopReason === 'content_filter') result.notice = 'The provider filtered part of this reply.'
+    if (result.stopReason === 'length') result.notice = 'A resposta atingiu o limite de tokens de saída.'
+    if (result.stopReason === 'content_filter') result.notice = 'O provedor filtrou parte desta resposta.'
     return result
   },
 

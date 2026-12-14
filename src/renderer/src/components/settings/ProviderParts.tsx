@@ -43,24 +43,24 @@ export function ModelList({ provider }: { provider: ProviderConfig }) {
 
   const emptyHint =
     provider.kind === 'chatgpt'
-      ? 'Sign in and the models on your plan are fetched automatically.'
-      : `${provider.requiresKey ? 'Save a key and they are fetched automatically, or ' : 'Fetch them, or '}add a model id below.`
+      ? 'Entre e os modelos do seu plano são buscados automaticamente.'
+      : `${provider.requiresKey ? 'Salve uma chave e eles são buscados automaticamente, ou ' : 'Buscá-los, ou '}adicione um id de modelo abaixo.`
 
   return (
     <div className="space-y-2">
       {provider.models.length > 8 && (
         <div className="flex items-center gap-2">
-          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter models" className={cn(inputClass, 'h-8 py-1')} />
+          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filtrar modelos" className={cn(inputClass, 'h-8 py-1')} />
           <Button size="sm" onClick={() => setHidden(new Set(shown.map((m) => m.id)), false)}>
-            Show all
+            Mostrar todos
           </Button>
           <Button size="sm" onClick={() => setHidden(new Set(shown.map((m) => m.id)), true)}>
-            Hide all
+            Ocultar todos
           </Button>
         </div>
       )}
       <div className="max-h-64 overflow-y-auto rounded-xl border border-line">
-        {provider.models.length === 0 && <p className="px-3 py-4 text-center text-[13px] text-muted">No models yet. {emptyHint}</p>}
+              {provider.models.length === 0 && <p className="px-3 py-4 text-center text-[13px] text-muted">Nenhum modelo ainda. {emptyHint}</p>}
         {shown.map((model) => (
           <label key={model.id} className="flex items-center gap-3 border-b border-line px-3 py-1.5 last:border-b-0 hover:bg-hover">
             <input
@@ -76,7 +76,7 @@ export function ModelList({ provider }: { provider: ProviderConfig }) {
             {model.custom && (
               <button
                 type="button"
-                aria-label={`Remove ${model.id}`}
+                aria-label={`Remover ${model.id}`}
                 onClick={(e) => {
                   e.preventDefault()
                   updateProvider(provider.id, { models: provider.models.filter((m) => m.id !== model.id) })
@@ -95,16 +95,16 @@ export function ModelList({ provider }: { provider: ProviderConfig }) {
             value={custom}
             onChange={(e) => setCustom(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && addCustom()}
-            placeholder="Add a model id by hand, e.g. gpt-5-mini"
+            placeholder="Adicione um id de modelo manualmente, ex.: gpt-5-mini"
             className={cn(inputClass, 'h-8 py-1 font-mono text-[13px]')}
           />
           <Button size="sm" onClick={addCustom} disabled={!custom.trim()}>
-            Add
+            Adicionar
           </Button>
         </div>
       )}
       <p className="text-xs text-subtle">
-        {visible} of {provider.models.length} models appear in the model picker.
+        {visible} de {provider.models.length} modelos aparecem no seletor de modelos.
       </p>
     </div>
   )

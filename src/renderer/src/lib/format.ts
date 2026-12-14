@@ -20,8 +20,8 @@ export function tokensPerSecond(metrics: MessageMetrics | undefined): number | u
 export function metricParts(metrics: MessageMetrics | undefined): string[] {
   if (!metrics) return []
   const parts: string[] = []
-  if (metrics.firstTokenMs != null) parts.push(`${formatSeconds(metrics.firstTokenMs)} to first token`)
-  if (metrics.totalMs != null) parts.push(`${formatSeconds(metrics.totalMs)} total`)
+  if (metrics.firstTokenMs != null) parts.push(`${formatSeconds(metrics.firstTokenMs)} até o primeiro token`)
+  if (metrics.totalMs != null) parts.push(`${formatSeconds(metrics.totalMs)} no total`)
   if (metrics.outputTokens) parts.push(`${formatCount(metrics.outputTokens)} tokens`)
   const tps = tokensPerSecond(metrics)
   if (tps) parts.push(`${Math.round(tps)} tok/s`)
@@ -34,11 +34,11 @@ export function sessionGroups(sessions: Session[]): Array<{ label: string; sessi
   const now = new Date()
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const buckets: Array<{ label: string; test: (t: number) => boolean; sessions: Session[] }> = [
-    { label: 'Today', test: (t) => t >= startOfToday, sessions: [] },
-    { label: 'Yesterday', test: (t) => t >= startOfToday - DAY, sessions: [] },
-    { label: 'Previous 7 days', test: (t) => t >= startOfToday - 7 * DAY, sessions: [] },
-    { label: 'Previous 30 days', test: (t) => t >= startOfToday - 30 * DAY, sessions: [] },
-    { label: 'Older', test: () => true, sessions: [] },
+    { label: 'Hoje', test: (t) => t >= startOfToday, sessions: [] },
+    { label: 'Ontem', test: (t) => t >= startOfToday - DAY, sessions: [] },
+    { label: 'Últimos 7 dias', test: (t) => t >= startOfToday - 7 * DAY, sessions: [] },
+    { label: 'Últimos 30 dias', test: (t) => t >= startOfToday - 30 * DAY, sessions: [] },
+    { label: 'Mais antigas', test: () => true, sessions: [] },
   ]
   const pinned: Session[] = []
   for (const session of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
@@ -49,7 +49,7 @@ export function sessionGroups(sessions: Session[]): Array<{ label: string; sessi
     buckets.find((b) => b.test(session.updatedAt))!.sessions.push(session)
   }
   const groups = buckets.filter((b) => b.sessions.length).map(({ label, sessions }) => ({ label, sessions }))
-  return pinned.length ? [{ label: 'Pinned', sessions: pinned }, ...groups] : groups
+  return pinned.length ? [{ label: 'Fixadas', sessions: pinned }, ...groups] : groups
 }
 
 export function downloadJson(filename: string, data: unknown) {

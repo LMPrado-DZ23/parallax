@@ -7,12 +7,12 @@ import { AboutTab, DataTab, FeaturesTab, GeneralTab, GroupTab } from './OtherTab
 import { ProvidersTab } from './ProvidersTab'
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: ReactNode }> = [
-  { id: 'providers', label: 'Providers', icon: <KeyRound className="size-4" /> },
-  { id: 'features', label: 'Features', icon: <ToggleRight className="size-4" /> },
-  { id: 'group', label: 'Group chat', icon: <Users className="size-4" /> },
-  { id: 'general', label: 'General', icon: <SlidersHorizontal className="size-4" /> },
-  { id: 'data', label: 'Data', icon: <Database className="size-4" /> },
-  { id: 'about', label: 'About', icon: <Info className="size-4" /> },
+  { id: 'providers', label: 'Provedores', icon: <KeyRound className="size-4" /> },
+  { id: 'features', label: 'Recursos', icon: <ToggleRight className="size-4" /> },
+  { id: 'group', label: 'Conversa em grupo', icon: <Users className="size-4" /> },
+  { id: 'general', label: 'Geral', icon: <SlidersHorizontal className="size-4" /> },
+  { id: 'data', label: 'Dados', icon: <Database className="size-4" /> },
+  { id: 'about', label: 'Sobre', icon: <Info className="size-4" /> },
 ]
 
 export function SettingsDialog() {
@@ -22,7 +22,7 @@ export function SettingsDialog() {
   const close = useStore((s) => s.closeSettings)
 
   return (
-    <Dialog open={open} onClose={close} title="Settings" className="h-[min(86vh,820px)] max-w-5xl">
+    <Dialog open={open} onClose={close} title="Configurações" className="h-[min(86vh,820px)] max-w-5xl">
       <div className="flex min-h-0 flex-1">
         <nav className="w-48 shrink-0 space-y-0.5 border-r border-line bg-sidebar p-2">
           {TABS.map((t) => (

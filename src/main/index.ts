@@ -1,5 +1,7 @@
 import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+import { isAbsolute, join } from 'node:path'
+import { existsSync } from 'node:fs'
 import {
   BrowserWindow,
   Menu,
@@ -9,6 +11,8 @@ import {
   net,
   safeStorage,
   shell,
+  dialog,
+  type OpenDialogOptions,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
   type WebContents,
@@ -16,7 +20,25 @@ import {
 import type { HttpEvent, HttpRequest } from '../shared/bridge'
 import { KeyStore, prepareUpstream } from './backend'
 import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed } from './chatgpt'
+import { ingestFile } from './attachments'
+import { OAuthConnections, defaultConnectors } from './oauth'
+import { ClaudeCode } from './claude-code'
+import { createSecretStream, sanitizeExternal } from './redact'
+import { isTrustedRendererUrl } from './trust'
+import { sealWith, unsealWith } from './seal'
 
+// Test seams are development-only. In a packaged build an inherited
+// VITE_DEV_SERVER_URL would make the app render (and trust) a foreign origin
+// with the whole preload bridge, so the seams are ignored there.
+const testSeams: string[] = []
+if (app.isPackaged) {
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith('PARALLAX_') || key === 'VITE_DEV_SERVER_URL') {
+      testSeams.push(key)
+      delete process.env[key]
+    }
+  }
+}
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const REPO_URL = 'https://github.com/Houchen181/parallax'
 
@@ -31,15 +53,11 @@ if (process.env.PARALLAX_USER_DATA) app.setPath('userData', process.env.PARALLAX
 let keys: KeyStore
 
 function seal(plain: string): Sealed {
-  if (safeStorage.isEncryptionAvailable()) {
-    return { data: safeStorage.encryptString(plain).toString('base64'), encrypted: true }
-  }
-  return { data: Buffer.from(plain, 'utf8').toString('base64'), encrypted: false }
+  return sealWith(safeStorage, plain)
 }
 
 function unseal(stored: Sealed): string {
-  const buf = Buffer.from(stored.data, 'base64')
-  return stored.encrypted ? safeStorage.decryptString(buf) : buf.toString('utf8')
+  return unsealWith(safeStorage, stored)
 }
 
 // ---------------------------------------------------------------------------
@@ -48,6 +66,8 @@ function unseal(stored: Sealed): string {
 // ---------------------------------------------------------------------------
 
 let chatgpt: ChatGPTAuth
+let oauth: OAuthConnections
+const claudeCode = new ClaudeCode()
 
 function createChatGPTAuth(): ChatGPTAuth {
   const fetchViaElectron = ((input: string | URL | Request, init?: RequestInit) =>
@@ -69,18 +89,41 @@ function createChatGPTAuth(): ChatGPTAuth {
   })
 }
 
+/**
+ * Official account connections (OpenRouter today; the others stay blocked until
+ * a client id and, where required, an authorized backend exist).
+ */
+function createOAuthConnections(): OAuthConnections {
+  const fetchViaElectron = ((input: string | URL | Request, init?: RequestInit) =>
+    net.fetch(typeof input === 'string' ? input : input instanceof URL ? input.href : input, init)) as typeof fetch
+  return new OAuthConnections(
+    {
+      dataDir: app.getPath('userData'),
+      seal,
+      unseal,
+      fetch: fetchViaElectron,
+      openUrl:
+        process.env.PARALLAX_OAUTH_OPEN === 'fetch'
+          ? async (url) => {
+              await fetch(url)
+            }
+          : (url) => shell.openExternal(url),
+    },
+    defaultConnectors(),
+  )
+}
+
 // ---------------------------------------------------------------------------
 // IPC: only our own renderer may call these.
 // ---------------------------------------------------------------------------
 
 function isTrustedSender(event: IpcMainInvokeEvent): boolean {
-  const url = event.senderFrame?.url ?? ''
-  return devServerUrl ? url.startsWith(devServerUrl) : url.startsWith('file://')
+  return isTrustedRendererUrl(event.senderFrame?.url ?? '', devServerUrl, join(__dirname, '../renderer/index.html'))
 }
 
 function handle(channel: string, fn: (event: IpcMainInvokeEvent, ...args: never[]) => unknown) {
   ipcMain.handle(channel, (event, ...args: unknown[]) => {
-    if (!isTrustedSender(event)) throw new Error('Blocked IPC call from an untrusted page')
+    if (!isTrustedSender(event)) throw new Error('Chamada IPC bloqueada de uma página não confiável')
     return fn(event, ...(args as never[]))
   })
 }
@@ -102,6 +145,22 @@ function registerIpc() {
 
   handle('shell:openExternal', (_event, url: string) => openExternalSafe(url))
 
+  // Save a synthesis as Markdown: the path is chosen in the system dialog.
+  handle('file:saveMarkdown', async (event, name: string, content: string) => {
+    const options = {
+      title: 'Salvar síntese',
+      buttonLabel: 'Salvar',
+      defaultPath: join(app.getPath('documents'), name.replace(/[\\/:*?"<>|]/g, '-')),
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+    }
+    // Anchor to our window: a parentless dialog can open behind the app.
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const choice = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
+    if (choice.canceled || !choice.filePath) return { status: 'canceled' as const }
+    await writeFile(choice.filePath, content, 'utf8')
+    return { status: 'saved' as const, path: choice.filePath }
+  })
+
   handle('chatgpt:apiBase', () => chatgpt.apiBaseUrl)
   handle('chatgpt:accounts', () => chatgpt.accounts())
   handle('chatgpt:signIn', async (_event, providerId: string, options?: { enablePlan?: boolean }) => {
@@ -117,6 +176,55 @@ function registerIpc() {
   handle('chatgpt:cancelSignIn', () => chatgpt.cancelSignIn())
   handle('chatgpt:signOut', (_event, providerId: string) => chatgpt.signOut(providerId))
   handle('chatgpt:forget', (_event, providerId: string) => chatgpt.forget(providerId))
+
+  handle('oauth:list', () => oauth.list())
+  handle('oauth:connect', async (_event, providerId: string) => {
+    const result = await oauth.signIn(providerId)
+    // The user authorized in the browser; bring Parallax back to the front.
+    if (result.status === 'connected' && mainWindow && !process.env.PARALLAX_HIDDEN) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+    }
+    return result
+  })
+  handle('oauth:cancel', () => oauth.cancel())
+  handle('oauth:disconnect', (_event, providerId: string) => oauth.disconnect(providerId))
+  handle('oauth:forget', (_event, providerId: string) => oauth.forget(providerId))
+
+  // Claude Code: the user's own binary, run as a child process. Parallax never
+  // reads its credentials; it only relays what the CLI streams back.
+  handle('claude:status', () => claudeCode.status())
+  handle('claude:stream', (event, id: string, turn: Parameters<typeof claudeCode.stream>[1]) => {
+    void claudeCode.stream(id, turn, (payload) => {
+      if (!event.sender.isDestroyed()) event.sender.send('claude:event', { id, ...payload })
+    })
+  })
+  handle('claude:cancel', (_event, id: string) => claudeCode.cancel(id))
+  handle('claude:login', () => openClaudeTerminal('auth login'))
+  handle('claude:logout', () => openClaudeTerminal('auth logout'))
+
+  // Attachments: the file is chosen by the user in the system dialog, so the
+  // renderer never names a path. The result is text, never the raw archive.
+  handle('attachments:pick', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const options: OpenDialogOptions = {
+      title: 'Anexar projeto',
+      buttonLabel: 'Anexar',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Projeto (.zip) ou arquivo de texto', extensions: ['zip', 'txt', 'md', 'json', 'ts', 'tsx', 'js', 'py', 'go', 'rs', 'java', 'rb', 'php', 'cs', 'html', 'css', 'sql', 'yml', 'yaml', 'sh'] },
+        { name: 'Todos os arquivos', extensions: ['*'] }
+      ]
+    }
+    const choice = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    if (choice.canceled || choice.filePaths.length === 0) return null
+    try {
+      return await ingestFile(choice.filePaths[0])
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : String(err))
+    }
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -131,10 +239,16 @@ async function runRequest(sender: WebContents, request: HttpRequest, controller:
     if (!sender.isDestroyed()) sender.send('http:event', event)
   }
   try {
-    const { url, init } = await prepareUpstream(request, keys, chatgpt)
+    const { url, init, secret } = await prepareUpstream(request, keys, chatgpt, oauth)
     const response = await net.fetch(url, { ...init, signal: controller.signal })
+    // The credential we just sent: a hostile provider may echo it back in a
+    // header or in the body, in a format the generic redactor would miss.
+    const sentAuth = String((init.headers as Record<string, string> | undefined)?.authorization ?? '')
+    const usedSecret = (secret ?? sentAuth.replace(/^Bearer\s+/i, '')).trim()
     const responseHeaders: Record<string, string> = {}
     response.headers.forEach((value, name) => {
+      // Never forward response cookies or echoed credentials.
+      if (/^(set-cookie|authorization|proxy-authorization|x-api-key|api-key)$/i.test(name)) return
       responseHeaders[name] = value
     })
     send({
@@ -145,17 +259,38 @@ async function runRequest(sender: WebContents, request: HttpRequest, controller:
       headers: responseHeaders,
     })
 
+    // A connection that the provider no longer accepts must stop pretending to
+    // work: mark it for reconnection instead of showing raw 401 forever.
+    if ((response.status === 401 || response.status === 403) && request.auth?.source === 'oauth') {
+      void oauth.markNeedsSignIn(
+        request.auth.providerId,
+        `O provedor recusou a credencial (${response.status}). Reconecte a conta em Configurações → Provedores.`,
+      )
+    }
+
     if (response.body) {
+      // Error bodies are provider text: redact before the renderer sees them.
+      if (response.status >= 400) {
+        const raw = await response.text()
+        const withoutSecret = usedSecret ? raw.split(usedSecret).join('[redacted]') : raw
+        send({ id: request.id, type: 'data', chunk: sanitizeExternal(withoutSecret, 800) })
+        send({ id: request.id, type: 'end' })
+        return
+      }
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
+      // Never emit a tail that could be the start of the credential, so a value
+      // split across chunks can never be reassembled in the renderer.
+      const stream = createSecretStream((chunk) => send({ id: request.id, type: 'data', chunk }), usedSecret)
       for (;;) {
         const { done, value } = await reader.read()
         if (done) break
         const chunk = decoder.decode(value, { stream: true })
-        if (chunk) send({ id: request.id, type: 'data', chunk })
+        if (chunk) stream.push(chunk)
       }
       const tail = decoder.decode()
-      if (tail) send({ id: request.id, type: 'data', chunk: tail })
+      if (tail) stream.push(tail)
+      stream.flush()
     }
     send({ id: request.id, type: 'end' })
   } catch (err) {
@@ -179,6 +314,32 @@ async function openExternalSafe(url: string) {
     }
   } catch {
     // Ignore malformed URLs.
+  }
+}
+
+/**
+ * Opens a real terminal on the CLI's own auth command so the user finishes the
+ * official flow there. Parallax never sees the credentials.
+ */
+function openClaudeTerminal(command: string): void {
+  const found = claudeCode.detect()
+  if (!found) throw new Error('Claude Code não encontrado nesta máquina.')
+  // The path came from PATH/env: never let a crafted name break out of the
+  // terminal command we hand to the shell.
+  if (!isAbsolute(found.path) || !existsSync(found.path) || /["'`$;&|<>^\n\r]/.test(found.path)) {
+    throw new Error('O caminho do Claude Code não é seguro para abrir um terminal. Rode `claude auth login` manualmente.')
+  }
+  const line = `"${found.path}" ${command}`
+  if (process.platform === 'win32') {
+    spawn('cmd.exe', ['/c', 'start', 'Parallax — Claude Code', 'cmd.exe', '/k', line], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false,
+    })
+  } else if (process.platform === 'darwin') {
+    spawn('osascript', ['-e', `tell application "Terminal" to do script "${line}"`], { detached: true, stdio: 'ignore' })
+  } else {
+    spawn('x-terminal-emulator', ['-e', line], { detached: true, stdio: 'ignore' })
   }
 }
 
@@ -255,7 +416,7 @@ function buildMenu() {
     { role: 'fileMenu' },
     { role: 'editMenu' },
     {
-      label: 'View',
+      label: 'Ver',
       submenu: [
         { role: 'reload' },
         { role: 'toggleDevTools' },
@@ -271,8 +432,8 @@ function buildMenu() {
     {
       role: 'help',
       submenu: [
-        { label: 'Parallax on GitHub', click: () => void openExternalSafe(REPO_URL) },
-        { label: 'Report an issue', click: () => void openExternalSafe(`${REPO_URL}/issues`) },
+        { label: 'Parallax no GitHub', click: () => void openExternalSafe(REPO_URL) },
+        { label: 'Relatar um problema', click: () => void openExternalSafe(`${REPO_URL}/issues`) },
       ],
     },
   ]
@@ -295,6 +456,8 @@ if (!app.requestSingleInstanceLock()) {
     await keys.load()
     chatgpt = createChatGPTAuth()
     await chatgpt.load()
+    oauth = createOAuthConnections()
+    await oauth.load()
     registerIpc()
     buildMenu()
     createWindow()
@@ -304,6 +467,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => {
+    claudeCode.cancelAll()
     if (process.platform !== 'darwin') app.quit()
   })
 }

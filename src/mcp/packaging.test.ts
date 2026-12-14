@@ -11,8 +11,7 @@ import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotoc
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { build } from 'esbuild'
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { TEST_KEY, startMockServer, type MockServer } from '../../scripts/mock-llm-server.mjs'
@@ -95,7 +94,11 @@ describe('bundled server over stdio', () => {
 
   beforeAll(async () => {
     mock = await startMockServer({ port: 0 })
-    dir = await mkdtemp(join(tmpdir(), 'parallax-bundle-'))
+  // The esbuild binary cannot write inside %TEMP% on some Windows machines
+  // (EACCES), so build into the repo unless the caller picks another root.
+  const root = process.env.PARALLAX_TEST_TMP ?? join(process.cwd(), '.cache', 'test-tmp')
+  await mkdir(root, { recursive: true })
+  dir = await mkdtemp(join(root, 'parallax-bundle-'))
     const outfile = join(dir, 'parallax-mcp.cjs')
     await build({ ...pluginBuildOptions, outfile, logLevel: 'silent' })
     const transport = new StdioClientTransport({

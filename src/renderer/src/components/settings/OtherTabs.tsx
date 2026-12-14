@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ChevronDown, Download, ExternalLink, Upload } from 'lucide-react'
 import { downloadJson } from '../../lib/format'
+import { DEFAULT_GROUP_INSTRUCTIONS, DEFAULT_MASTER_PROMPT } from '../../lib/prompt'
 import { REPO_URL, bridge, openExternal, runtime } from '../../lib/platform'
 import type { Session, SpeakingOrder, Theme, ProviderConfig } from '../../lib/types'
 import { exportSnapshot, modelLabel, useStore } from '../../store'
@@ -14,53 +15,53 @@ export function FeaturesTab() {
   const updateFeatures = useStore((s) => s.updateFeatures)
   return (
     <div className="p-6">
-      <p className="mb-2 text-sm text-muted">Turn the multi-model features on or off. Changes apply immediately.</p>
+      <p className="mb-2 text-sm text-muted">Liga ou desliga os recursos multi-modelo. As mudanças valem na hora.</p>
       <SettingRow
-        title="Split view"
-        description="Open several chats side by side. Ctrl+click a chat in the sidebar, or use the split button next to it."
+        title="Visualização dividida"
+        description="Abra várias conversas lado a lado. Ctrl+clique em uma conversa na barra lateral, ou use o botão de divisão ao lado dela."
       >
-        <Switch label="Split view" checked={features.splitView} onChange={(v) => updateFeatures({ splitView: v })} />
+        <Switch label="Visualização dividida" checked={features.splitView} onChange={(v) => updateFeatures({ splitView: v })} />
       </SettingRow>
       <SettingRow
-        title="Broadcast prompts"
+        title="Envio em transmissão"
         description={
           <>
-            With more than one chat open, one message goes to all of them at once. Use the antenna button on a pane to leave it
-            out. {!features.splitView && <span className="text-warn">Needs split view.</span>}
+            Com mais de uma conversa aberta, uma mensagem vai para todas de uma vez. Use o botão de antena em um painel para deixá-lo
+            de fora. {!features.splitView && <span className="text-warn">Requer visualização dividida.</span>}
           </>
         }
       >
         <Switch
-          label="Broadcast prompts"
+          label="Envio em transmissão"
           checked={features.broadcast}
           disabled={!features.splitView}
           onChange={(v) => updateFeatures({ broadcast: v })}
         />
       </SettingRow>
       <SettingRow
-        title="Compare replies"
+        title="Comparar respostas"
         description={
           <>
-            Adds a Compare button to broadcast messages: the replies side by side with speed, length and a word-level diff.{' '}
-            {!(features.splitView && features.broadcast) && <span className="text-warn">Needs broadcast prompts.</span>}
+            Adiciona um botão Comparar às mensagens em transmissão: as respostas lado a lado com velocidade, tamanho e diferenças palavra a palavra.{' '}
+            {!(features.splitView && features.broadcast) && <span className="text-warn">Requer envio em transmissão.</span>}
           </>
         }
       >
         <Switch
-          label="Compare replies"
+          label="Comparar respostas"
           checked={features.compare}
           disabled={!(features.splitView && features.broadcast)}
           onChange={(v) => updateFeatures({ compare: v })}
         />
       </SettingRow>
       <SettingRow
-        title="Group chats"
-        description="Put several models in one chat. They take turns, see what the others said, and can answer each other."
+        title="Conversas em grupo"
+        description="Coloque vários modelos em uma conversa. Eles se revezam, veem o que os outros disseram e podem responder uns aos outros."
       >
-        <Switch label="Group chats" checked={features.groupChat} onChange={(v) => updateFeatures({ groupChat: v })} />
+        <Switch label="Conversas em grupo" checked={features.groupChat} onChange={(v) => updateFeatures({ groupChat: v })} />
       </SettingRow>
-      <SettingRow title="Demo models" description="Simulated models that work without an API key, handy for trying things out.">
-        <Switch label="Demo models" checked={features.demoProvider} onChange={(v) => updateFeatures({ demoProvider: v })} />
+      <SettingRow title="Modelos de demonstração" description="Modelos simulados que funcionam sem chave de API, úteis para experimentar.">
+        <Switch label="Modelos de demonstração" checked={features.demoProvider} onChange={(v) => updateFeatures({ demoProvider: v })} />
       </SettingRow>
     </div>
   )
@@ -72,9 +73,9 @@ export function GroupTab() {
   const update = useStore((s) => s.updateGroupSettings)
   return (
     <div className="p-6">
-      {!enabled && <p className="mb-3 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">Group chats are turned off in Features.</p>}
-      <p className="mb-2 text-sm text-muted">Defaults for group chats. Each chat can override rounds and order from its options button.</p>
-      <SettingRow title="Rounds after each message" description="How many times each model speaks after you send something. With 2 or more, the models reply to each other.">
+      {!enabled && <p className="mb-3 rounded-lg bg-warn-soft px-3 py-2 text-[13px] text-warn">As conversas em grupo estão desligadas em Recursos.</p>}
+      <p className="mb-2 text-sm text-muted">Padrões para conversas em grupo. Cada conversa pode mudar rodadas e ordem no botão de opções.</p>
+      <SettingRow title="Rodadas após cada mensagem" description="Quantas vezes cada modelo fala depois que você envia algo. Com 2 ou mais, os modelos respondem uns aos outros.">
         <div className="flex gap-1">
           {[1, 2, 3, 4, 5].map((n) => (
             <button
@@ -88,23 +89,45 @@ export function GroupTab() {
           ))}
         </div>
       </SettingRow>
-      <SettingRow title="Speaking order" description="In order follows the participant list; shuffled changes the order every round.">
+      <SettingRow title="Ordem de fala" description="Em ordem segue a lista de participantes; aleatória muda a ordem a cada rodada.">
         <Segmented<SpeakingOrder>
           value={group.order}
           onChange={(order) => update({ order })}
           options={[
-            { value: 'sequential', label: 'In order' },
-            { value: 'random', label: 'Shuffled' },
+            { value: 'sequential', label: 'Em ordem' },
+            { value: 'random', label: 'Aleatória' },
           ]}
         />
       </SettingRow>
-      <SettingRow title="Tell models who's in the chat" description="Adds the list of other participants to each model's instructions.">
-        <Switch label="Announce participants" checked={group.announceRoster} onChange={(v) => update({ announceRoster: v })} />
+      <SettingRow title="Informar aos modelos quem está na conversa" description="Acrescenta a lista dos outros participantes às instruções de cada modelo.">
+        <Switch label="Anunciar participantes" checked={group.announceRoster} onChange={(v) => update({ announceRoster: v })} />
+      </SettingRow>
+      <SettingRow
+        title="Instrução do grupo"
+        description="O que cada IA deve fazer ao falar no debate. Vazio usa o texto padrão em português."
+      >
+        <div className="w-full space-y-2">
+          <textarea
+            value={group.instructions ?? ''}
+            onChange={(event) => update({ instructions: event.target.value })}
+            placeholder={DEFAULT_GROUP_INSTRUCTIONS}
+            rows={3}
+            className={cn(inputClass, 'w-full resize-y leading-relaxed')}
+          />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-subtle">
+              {(group.instructions ?? '').length.toLocaleString('pt-BR')} caracteres
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => update({ instructions: undefined })} disabled={!group.instructions}>
+              Restaurar padrão
+            </Button>
+          </div>
+        </div>
       </SettingRow>
       <div className="mt-4 rounded-xl border border-line bg-sidebar px-4 py-3 text-[13px] leading-relaxed text-muted">
-        Every model sees the whole conversation. Its own earlier replies are sent as its turns, and everything else is labelled with
-        the speaker, like <span className="font-mono">[User]: …</span> or <span className="font-mono">[Claude Opus 5.5]: …</span>.
-        Start a message with <span className="font-mono">@name</span> to hear from one model only.
+        Todo modelo vê a conversa inteira. As respostas anteriores dele vão como turnos dele, e o resto chega com o nome de quem falou,
+        como <span className="font-mono">[Usuário]: …</span> ou <span className="font-mono">[Claude Opus 5.5]: …</span>. Comece uma
+        mensagem com <span className="font-mono">@nome</span> para ouvir só um modelo.
       </div>
     </div>
   )
@@ -119,7 +142,7 @@ function DefaultModelButton() {
   return (
     <>
       <Button onClick={(e) => setAnchor(e.currentTarget)}>
-        <span className="max-w-48 truncate">{defaultModel ? modelLabel(provider, defaultModel.modelId) : 'Automatic'}</span>
+        <span className="max-w-48 truncate">{defaultModel ? modelLabel(provider, defaultModel.modelId) : 'Automático'}</span>
         <ChevronDown className="size-3.5" />
       </Button>
       <ModelPicker
@@ -139,29 +162,29 @@ export function GeneralTab() {
   const update = useStore((s) => s.updateSettings)
   return (
     <div className="p-6">
-      <SettingRow title="Theme">
+      <SettingRow title="Tema">
         <Segmented<Theme>
           value={settings.theme}
           onChange={(theme) => update({ theme })}
           options={[
-            { value: 'system', label: 'System' },
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
+            { value: 'system', label: 'Sistema' },
+            { value: 'light', label: 'Claro' },
+            { value: 'dark', label: 'Escuro' },
           ]}
         />
       </SettingRow>
-      <SettingRow title="Send with Enter" description="When off, Enter adds a new line and Ctrl+Enter sends.">
-        <Switch label="Send with Enter" checked={settings.sendOnEnter} onChange={(v) => update({ sendOnEnter: v })} />
+      <SettingRow title="Enviar com Enter" description="Quando desligado, Enter quebra a linha e Ctrl+Enter envia.">
+        <Switch label="Enviar com Enter" checked={settings.sendOnEnter} onChange={(v) => update({ sendOnEnter: v })} />
       </SettingRow>
-      <SettingRow title="Show reply stats" description="Time to first token, total time, token count and speed under each reply.">
-        <Switch label="Show reply stats" checked={settings.showMetrics} onChange={(v) => update({ showMetrics: v })} />
+      <SettingRow title="Mostrar estatísticas da resposta" description="Tempo até o primeiro token, tempo total, contagem de tokens e velocidade sob cada resposta.">
+        <Switch label="Mostrar estatísticas da resposta" checked={settings.showMetrics} onChange={(v) => update({ showMetrics: v })} />
       </SettingRow>
-      <SettingRow title="Default model" description="Used for new chats. Changes to the model you picked most recently.">
+      <SettingRow title="Modelo padrão" description="Usado em novas conversas. Muda para o último modelo que você escolheu.">
         <DefaultModelButton />
       </SettingRow>
       <SettingRow
-        title="Temperature"
-        description="Leave on Provider default unless you know you need it. Newer Claude and OpenAI reasoning models ignore or reject it, so Parallax only sends it where it's accepted for Claude."
+        title="Temperatura"
+        description="Deixe em Padrão do provedor a menos que você saiba que precisa. Modelos de raciocínio mais novos da Claude e da OpenAI ignoram ou rejeitam esse valor, então o Parallax só o envia onde ele é aceito no Claude."
       >
         <div className="flex items-center gap-3">
           {settings.temperature != null && (
@@ -179,13 +202,13 @@ export function GeneralTab() {
             </>
           )}
           <Button size="sm" onClick={() => update({ temperature: settings.temperature == null ? 0.7 : null })}>
-            {settings.temperature == null ? 'Provider default' : 'Reset'}
+            {settings.temperature == null ? 'Padrão do provedor' : 'Redefinir'}
           </Button>
         </div>
       </SettingRow>
       <SettingRow
-        title="Max output tokens"
-        description="Upper limit for one reply. Claude needs a limit (Parallax lowers it to each model's maximum); other providers get it only if their Compatibility setting says so."
+        title="Máximo de tokens de saída"
+        description="Limite máximo de uma resposta. O Claude exige um limite (o Parallax o reduz ao máximo de cada modelo); os outros provedores só recebem se a opção de Compatibilidade disser isso."
       >
         <input
           type="number"
@@ -197,14 +220,31 @@ export function GeneralTab() {
         />
       </SettingRow>
       <div className="pt-4">
-        <div className="text-sm font-medium">Default instructions</div>
-        <p className="mb-2 mt-0.5 text-[13px] text-muted">A system prompt for every chat that doesn't have its own.</p>
+        <div className="text-sm font-medium">Instrução mestre</div>
+        <p className="mb-2 mt-0.5 text-[13px] text-muted">
+          Vale em toda conversa, chat, grupo, síntese e no MCP. As camadas somam: mestre → instrução da conversa → persona do
+          participante → regras do grupo. Uma conversa pode ignorar a mestre nas opções dela.
+        </p>
         <textarea
           value={settings.defaultSystemPrompt}
           onChange={(e) => update({ defaultSystemPrompt: e.target.value })}
-          placeholder="e.g. Be concise. Use metric units."
+          placeholder={DEFAULT_MASTER_PROMPT}
           className={cn(inputClass, 'min-h-24 resize-y')}
         />
+        <div className="mt-1 flex items-center justify-between gap-3 text-[11px]">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => update({ defaultSystemPrompt: DEFAULT_MASTER_PROMPT })}
+            disabled={settings.defaultSystemPrompt === DEFAULT_MASTER_PROMPT}
+          >
+            Usar sugestão
+          </Button>
+          <span className="shrink-0 font-mono text-subtle">
+            {settings.defaultSystemPrompt.length.toLocaleString('pt-BR')} caracteres · ~
+            {Math.ceil(settings.defaultSystemPrompt.length / 4).toLocaleString('pt-BR')} tokens
+          </span>
+        </div>
       </div>
     </div>
   )
@@ -228,17 +268,17 @@ export function DataTab() {
     <div className="p-6">
       <p className="mb-2 text-sm text-muted">
         {runtime === 'desktop'
-          ? 'Chats are stored on this computer. API keys are encrypted by Windows and are never included in exports.'
+          ? 'As conversas ficam neste computador. As chaves de API são criptografadas pelo Windows e nunca entram nas exportações.'
           : runtime === 'local'
-            ? 'Chats are stored in this browser. API keys and ChatGPT sign-ins are kept by the local Parallax server and are never included in exports.'
-            : 'Chats and API keys are stored in this browser only. Exports never include API keys.'}
+            ? 'As conversas ficam neste navegador. Chaves de API e logins do ChatGPT são guardados pelo servidor local do Parallax e nunca entram nas exportações.'
+            : 'Conversas e chaves de API ficam somente neste navegador. As exportações nunca incluem chaves de API.'}
       </p>
-      <SettingRow title="Export chats" description={`Download all ${count} chats, your settings and provider list as JSON.`}>
+      <SettingRow title="Exportar conversas" description={`Baixa todas as ${count} conversas, suas configurações e a lista de provedores em JSON.`}>
         <Button onClick={() => downloadJson(`parallax-${new Date().toISOString().slice(0, 10)}.json`, exportSnapshot())}>
-          <Download className="size-4" /> Export
+          <Download className="size-4" /> Exportar
         </Button>
       </SettingRow>
-      <SettingRow title="Import chats" description="Add chats from a Parallax export. Existing chats are kept.">
+          <SettingRow title="Importar conversas" description="Adiciona conversas de uma exportação do Parallax. As conversas existentes são mantidas.">
         <>
           <input
             ref={fileInput}
@@ -251,38 +291,38 @@ export function DataTab() {
               if (!file) return
               try {
                 const data = JSON.parse(await file.text()) as ImportFile
-                if (data.app !== 'parallax' || !Array.isArray(data.sessions)) throw new Error('This is not a Parallax export.')
+                if (data.app !== 'parallax' || !Array.isArray(data.sessions)) throw new Error('Este arquivo não é uma exportação do Parallax.')
                 const added = importSessions(data.sessions, data.providers)
                 setMessage(`Imported ${added} chat${added === 1 ? '' : 's'}.`)
               } catch (err) {
-                setMessage(`Import failed: ${err instanceof Error ? err.message : String(err)}`)
+                setMessage(`Falha na importação: ${err instanceof Error ? err.message : String(err)}`)
               }
             }}
           />
           <Button onClick={() => fileInput.current?.click()}>
-            <Upload className="size-4" /> Import
+            <Upload className="size-4" /> Importar
           </Button>
         </>
       </SettingRow>
       {message && <p className="py-2 text-sm text-muted">{message}</p>}
-      <SettingRow title="Delete all chats" description="Removes every conversation. Providers, keys and settings stay.">
+      <SettingRow title="Excluir todas as conversas" description="Remove todas as conversas. Provedores, chaves e configurações permanecem.">
         <Button
           variant="danger"
           onClick={() => {
-            if (window.confirm('Delete all chats? This cannot be undone.')) deleteAllSessions()
+            if (window.confirm('Excluir todas as conversas? Isso não pode ser desfeito.')) deleteAllSessions()
           }}
         >
-          Delete all
+          Excluir tudo
         </Button>
       </SettingRow>
-      <SettingRow title="Reset settings" description="Restores features, group chat and general settings to their defaults.">
+      <SettingRow title="Redefinir configurações" description="Restaura recursos, conversa em grupo e configurações gerais para o padrão.">
         <Button
           variant="danger"
           onClick={() => {
-            if (window.confirm('Reset all settings to their defaults?')) resetSettings()
+            if (window.confirm('Redefinir todas as configurações para o padrão?')) resetSettings()
           }}
         >
-          Reset
+          Redefinir
         </Button>
       </SettingRow>
     </div>
@@ -306,22 +346,22 @@ export function AboutTab() {
           <div className="text-xl font-semibold">Parallax</div>
           <div className="text-sm text-muted">
             Version {__APP_VERSION__} ·{' '}
-            {runtime === 'desktop' ? `desktop (Electron ${bridge?.versions.electron})` : runtime === 'local' ? 'web, running on this computer' : 'web'}
+            {runtime === 'desktop' ? `desktop (Electron ${bridge?.versions.electron})` : runtime === 'local' ? 'web, rodando neste computador' : 'web'}
           </div>
         </div>
       </div>
       <p className="max-w-xl text-sm leading-relaxed text-muted">
-        One prompt, many models. Parallax runs Claude, GPT, Gemini and any OpenAI-compatible model side by side, broadcasts a
-        prompt to all of them, compares the answers, and lets several models talk in one group chat.
+        Um prompt, muitos modelos. O Parallax roda Claude, GPT, Gemini e qualquer modelo compatível com OpenAI lado a lado, envia um
+        prompt para todos, compara as respostas e deixa vários modelos conversarem em uma única conversa em grupo.
       </p>
       <p className="max-w-xl text-sm leading-relaxed text-muted">
-        There is no Parallax server. Your messages go straight from this app to the providers you set up, using your own API keys.
+        Não existe servidor do Parallax. Suas mensagens vão direto deste aplicativo para os provedores que você configurou, usando suas próprias chaves de API.
       </p>
       <div className="flex flex-wrap gap-2">
-        <LinkButton href={REPO_URL}>Source on GitHub</LinkButton>
-        <LinkButton href={`${REPO_URL}/releases/latest`}>Download for Windows</LinkButton>
-        {runtime !== 'web' && <LinkButton href={PAGES_URL}>Web version</LinkButton>}
-        <LinkButton href={`${REPO_URL}/issues`}>Report an issue</LinkButton>
+        <LinkButton href={REPO_URL}>Código no GitHub</LinkButton>
+        <LinkButton href={`${REPO_URL}/releases/latest`}>Baixar para Windows</LinkButton>
+        {runtime !== 'web' && <LinkButton href={PAGES_URL}>Versão web</LinkButton>}
+        <LinkButton href={`${REPO_URL}/issues`}>Relatar um problema</LinkButton>
       </div>
     </div>
   )

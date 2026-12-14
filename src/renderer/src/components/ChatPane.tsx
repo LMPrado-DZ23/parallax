@@ -28,7 +28,7 @@ function ModelButton({ session }: { session: Session }) {
     <>
       <button
         type="button"
-        title="Choose a model"
+        title="Escolha um modelo"
         onClick={(e) => setAnchor(e.currentTarget)}
         className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-[15px] font-semibold hover:bg-hover"
       >
@@ -38,7 +38,7 @@ function ModelButton({ session }: { session: Session }) {
             <span className="truncate">{modelLabel(provider, participant.modelId)}</span>
           </>
         ) : (
-          <span className="text-muted">Choose a model</span>
+          <span className="text-muted">Escolha um modelo</span>
         )}
         <ChevronDown className="size-4 shrink-0 text-subtle" />
       </button>
@@ -55,7 +55,7 @@ function ModelButton({ session }: { session: Session }) {
 
 /** The title without the "Model: " prefix that broadcast chats get (the header already shows the model). */
 function paneTitle(session: Session): string {
-  const prefix = session.kind === 'group' ? 'Group: ' : session.participants[0] ? `${session.participants[0].name}: ` : ''
+  const prefix = session.kind === 'group' ? 'Grupo: ' : session.participants[0] ? `${session.participants[0].name}: ` : ''
   return prefix && session.title.startsWith(prefix) ? session.title.slice(prefix.length) : session.title
 }
 
@@ -64,23 +64,23 @@ function InstructionsDialog({ session, onClose }: { session: Session; onClose: (
   const fallback = useStore((s) => s.settings.defaultSystemPrompt)
   const [value, setValue] = useState(session.systemPrompt ?? '')
   return (
-    <Dialog open onClose={onClose} title="Instructions for this chat" className="max-w-xl">
+    <Dialog open onClose={onClose} title="Instruções desta conversa" className="max-w-xl">
       <div className="space-y-3 p-5">
         <p className="text-sm text-muted">
-          A system prompt sent with every request in this chat.
-          {session.kind === 'group' && ' Each model in the group also gets its own persona, if you set one.'}
+          Um prompt de sistema enviado em toda requisição desta conversa.
+          {session.kind === 'group' && ' Cada modelo do grupo também recebe a própria persona, se você definir uma.'}
         </p>
         <textarea
           autoFocus
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder={fallback || 'e.g. Answer like a patient tutor. Use short paragraphs.'}
+          placeholder={fallback || 'ex.: Responda como um tutor paciente. Use parágrafos curtos.'}
           className={cn(inputClass, 'min-h-40 resize-y')}
         />
-        {!value && fallback && <p className="text-xs text-subtle">Leave empty to use the default from Settings → General.</p>}
+        {!value && fallback && <p className="text-xs text-subtle">Deixe vazio para usar o padrão de Configurações → Geral.</p>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            Cancelar
           </Button>
           <Button
             variant="primary"
@@ -89,7 +89,7 @@ function InstructionsDialog({ session, onClose }: { session: Session; onClose: (
               onClose()
             }}
           >
-            Save
+            Salvar
           </Button>
         </div>
       </div>
@@ -105,19 +105,19 @@ function PaneMenu({ session, multi, onRename }: { session: Session; multi: boole
   const close = () => setAnchor(null)
   return (
     <>
-      <IconButton label="Chat options" onClick={(e) => setAnchor(e.currentTarget)}>
+      <IconButton label="Opções da conversa" onClick={(e) => setAnchor(e.currentTarget)}>
         <Ellipsis className="size-4" />
       </IconButton>
       <Popover anchor={anchor} open={!!anchor} onClose={close} align="end" className="w-52">
         <MenuItem icon={<Pencil className="size-3.5" />} onClick={() => (close(), onRename())}>
-          Rename
+            Renomear
         </MenuItem>
         <MenuItem icon={<FileText className="size-3.5" />} onClick={() => (close(), setInstructions(true))}>
           Instructions{session.systemPrompt ? ' (set)' : ''}
         </MenuItem>
         {multi && (
           <MenuItem icon={<Maximize2 className="size-3.5" />} onClick={() => (close(), setPanes([session.id]))}>
-            Show only this chat
+            Mostrar apenas esta conversa
           </MenuItem>
         )}
         <MenuItem
@@ -125,10 +125,10 @@ function PaneMenu({ session, multi, onRename }: { session: Session; multi: boole
           icon={<Trash2 className="size-3.5" />}
           onClick={() => {
             close()
-            if (session.messages.length === 0 || window.confirm(`Delete "${session.title}"?`)) deleteSession(session.id)
+      if (session.messages.length === 0 || window.confirm(`Excluir "${session.title}"?`)) deleteSession(session.id)
           }}
         >
-          Delete chat
+          Excluir conversa
         </MenuItem>
       </Popover>
       {instructions && <InstructionsDialog session={session} onClose={() => setInstructions(false)} />}
@@ -149,11 +149,11 @@ function EmptyState({ session, compact }: { session: Session; compact: boolean }
         <div className="flex size-12 items-center justify-center rounded-2xl bg-accent-soft text-accent">
           <Users className="size-6" />
         </div>
-        <h2 className="text-xl font-semibold">Group chat</h2>
+          <h2 className="text-xl font-semibold">Conversa em grupo</h2>
         <p className="max-w-md text-sm leading-relaxed text-muted">
           {count < 2
-            ? 'Add at least two models with the + button above, then say something to get them talking.'
-            : `${count} models are here. Send a message and each one replies in turn, reading what the others said.`}
+            ? 'Adicione pelo menos dois modelos com o botão + acima e diga algo para eles conversarem.'
+            : `${count} modelos estão aqui. Envie uma mensagem e cada um responde na sua vez, lendo o que os outros disseram.`}
         </p>
       </div>
     )
@@ -162,32 +162,32 @@ function EmptyState({ session, compact }: { session: Session; compact: boolean }
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
       <Logo className={compact ? 'size-10' : 'size-14'} />
-      <h2 className={cn('font-semibold', compact ? 'text-lg' : 'text-2xl')}>What can I help with?</h2>
+      <h2 className={cn('font-semibold', compact ? 'text-lg' : 'text-2xl')}>Como posso ajudar?</h2>
       {!hasRealProvider && (
         <div className="max-w-md rounded-2xl border border-line bg-sidebar p-4 text-left">
-          <div className="text-sm font-medium">Connect a model provider</div>
+          <div className="text-sm font-medium">Conecte um provedor de modelos</div>
           <p className="mt-1 text-[13px] leading-relaxed text-muted">
-            Add an API key for Anthropic, OpenAI, Google or any OpenAI-compatible service
-            {chatgptProvider ? ', or use your ChatGPT Plus or Pro plan' : ''}. Until then you can try the simulated demo
-            models.
+            Adicione uma chave de API para Anthropic, OpenAI, Google ou qualquer serviço compatível com OpenAI
+            {chatgptProvider ? ', ou use seu plano ChatGPT Plus ou Pro' : ''}. Até lá, você pode experimentar os modelos
+            de demonstração simulados.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button size="sm" variant="primary" onClick={() => openSettings('providers')}>
-              Add an API key
+              Adicionar uma chave de API
             </Button>
             {chatgptProvider && (
               <Button size="sm" onClick={() => openSettings('providers', chatgptProvider.id)}>
-                Use your ChatGPT plan
+                Usar seu plano ChatGPT
               </Button>
             )}
             {features.broadcast && (
               <Button size="sm" onClick={() => startDemo('compare')}>
-                <Columns3 className="size-3.5" /> Demo: compare models
+            <Columns3 className="size-3.5" /> Demo: comparar modelos
               </Button>
             )}
             {features.groupChat && (
               <Button size="sm" onClick={() => startDemo('group')}>
-                <Users className="size-3.5" /> Demo: group chat
+            <Users className="size-3.5" /> Demo: conversa em grupo
               </Button>
             )}
           </div>
@@ -280,7 +280,7 @@ export function ChatPane({ sessionId, multi, leading }: { sessionId: string; mul
           <ModelButton session={session} />
         ) : multi ? (
           <span className="flex shrink-0 items-center gap-1.5 px-2 text-[15px] font-semibold">
-            <Users className="size-4 text-muted" /> Group
+            <Users className="size-4 text-muted" /> Grupo
           </span>
         ) : (
           <ParticipantsBar session={session} />
@@ -304,17 +304,17 @@ export function ChatPane({ sessionId, multi, leading }: { sessionId: string; mul
             <button
               type="button"
               onDoubleClick={() => setRenaming(true)}
-              title="Double-click to rename"
+              title="Clique duas vezes para renomear"
               className="block max-w-full truncate text-left text-sm text-muted"
             >
               {session.messages.length ? paneTitle(session) : ''}
             </button>
           )}
         </div>
-        {running && <span className="mr-1 size-2 animate-pulse rounded-full bg-accent" title="Generating" />}
+        {running && <span className="mr-1 size-2 animate-pulse rounded-full bg-accent" title="Gerando" />}
         {broadcasting && (
           <IconButton
-            label={excluded ? 'Not receiving broadcasts (click to include)' : 'Receives broadcasts (click to exclude)'}
+            label={excluded ? 'Não recebe transmissões (clique para incluir)' : 'Recebe transmissões (clique para excluir)'}
             active={!excluded}
             onClick={() => toggleTarget(sessionId)}
           >
@@ -323,7 +323,7 @@ export function ChatPane({ sessionId, multi, leading }: { sessionId: string; mul
         )}
         <PaneMenu session={session} multi={multi} onRename={() => setRenaming(true)} />
         {multi && (
-          <IconButton label="Close pane" onClick={() => closePane(sessionId)}>
+          <IconButton label="Fechar painel" onClick={() => closePane(sessionId)}>
             <X className="size-4" />
           </IconButton>
         )}
