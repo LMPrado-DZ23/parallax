@@ -14,7 +14,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { ClaudeCodeEvent, ClaudeCodeStatus, ClaudeCodeTurn } from '../shared/bridge'
-import { redactSecrets, sanitizeExternal } from '../shared/redact'
+import { createRedactingEmitter, sanitizeExternal } from '../shared/redact'
 
 export interface ClaudeDetection {
   /** Absolute path to the executable we spawn (never a shell). */
@@ -308,6 +308,20 @@ export class ClaudeCode {
       this.cancel(id)
     }, TURN_TIMEOUT_MS)
 
+    // Text streams through the redactor with a held tail, so a credential split
+    // between two chunks is still seen whole; flush before the terminal event.
+    const deltaOut = createRedactingEmitter((text) => onEvent({ type: 'delta', text }))
+    const reasoningOut = createRedactingEmitter((text) => onEvent({ type: 'reasoning', text }))
+    const emitEvent = (event: ClaudeEvent) => {
+      if (event.type === 'delta') deltaOut.push(event.text)
+      else if (event.type === 'reasoning') reasoningOut.push(event.text)
+      else {
+        deltaOut.flush()
+        reasoningOut.flush()
+        onEvent(event)
+      }
+    }
+
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => {
       buffer += chunk
@@ -317,9 +331,7 @@ export class ClaudeCode {
         buffer = buffer.slice(index + 1)
         for (const event of parseClaudeLine(line)) {
           if (event.type === 'error') sawError = true
-          // The CLI's output is third-party text: mask credential-shaped runs
-          // before they are streamed, stored or exported.
-          onEvent(event.type === 'delta' || event.type === 'reasoning' ? { ...event, text: redactSecrets(event.text) } : event)
+          emitEvent(event)
         }
         index = buffer.indexOf('\n')
       }
@@ -341,11 +353,11 @@ export class ClaudeCode {
         if (buffer.trim()) {
           for (const event of parseClaudeLine(buffer)) {
             if (event.type === 'error') sawError = true
-            onEvent(
-              event.type === 'delta' || event.type === 'reasoning' ? { ...event, text: redactSecrets(event.text) } : event,
-            )
+            emitEvent(event)
           }
         }
+        deltaOut.flush()
+        reasoningOut.flush()
         if (code !== 0 && !sawError && !timedOut) onEvent({ type: 'error', message: describeClaudeFailure(stderr, code) })
         resolve()
       })
