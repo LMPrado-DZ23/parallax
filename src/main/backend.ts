@@ -120,6 +120,7 @@ export async function prepareUpstream(
     if (!oauth) throw new Error('Conexões OAuth não estão disponíveis neste processo.')
     const credential = await oauth.credentials(request.auth.providerId, url)
     headers[credential.header] = credential.value
+    for (const [name, value] of Object.entries(credential.extraHeaders ?? {})) headers[name] = value
   } else if (request.auth) {
     headers[request.auth.header.toLowerCase()] = (request.auth.prefix ?? '') + keys.keyFor(request.auth.providerId, url)
   }

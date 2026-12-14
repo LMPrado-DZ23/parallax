@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, KeyRound, LoaderCircle, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { removeKey, saveKey } from '../../lib/keys'
-import { hasBackend, openExternal, runtime } from '../../lib/platform'
+import { bridge, hasBackend, openExternal, runtime } from '../../lib/platform'
 import { adapterFor } from '../../lib/providers'
 import { DEMO_PROVIDER_ID, availablePresets, presetFor } from '../../lib/providers/presets'
 import type { Effort, MaxTokensParam, ProviderConfig } from '../../lib/types'
@@ -335,6 +335,18 @@ export function ProvidersTab() {
     if (requested) setSelectedId(requested)
   }, [requested])
   const [adding, setAdding] = useState<HTMLElement | null>(null)
+  // Providers that offer an official account connection (login) right now.
+  const [loginPresets, setLoginPresets] = useState<Set<string>>(new Set())
+
+  useEffect(() => {
+    let alive = true
+    void bridge?.oauth?.list().then((list) => {
+      if (alive) setLoginPresets(new Set(list.filter((c) => c.ready).map((c) => c.providerId)))
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const selected = useMemo(
     () => providers.find((p) => p.id === selectedId) ?? providers.find((p) => p.kind !== 'demo') ?? providers[0],
@@ -385,9 +397,16 @@ export function ProvidersTab() {
                   setAdding(null)
                 }}
               >
-                <span className="block">
-                  <span className="block">{preset.name}</span>
-                  <span className="block text-xs text-subtle">{preset.description}</span>
+                <span className="flex w-full items-start gap-2">
+                  <span className="block flex-1">
+                    <span className="block">{preset.name}</span>
+                    <span className="block text-xs text-subtle">{preset.description}</span>
+                  </span>
+                  {loginPresets.has(preset.id) && (
+                    <span className="mt-0.5 shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                      login
+                    </span>
+                  )}
                 </span>
               </MenuItem>
             ))}

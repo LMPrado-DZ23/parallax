@@ -101,6 +101,8 @@ interface ConnectionRecord {
   lastError?: string
   /** flavour "adc": the credential file this connection refreshes from. */
   adcFile?: string
+  /** flavour "adc": project billed for quota (sent as x-goog-user-project). */
+  quotaProject?: string
 }
 
 interface StoreFile {
@@ -494,6 +496,7 @@ export class OAuthConnections {
         needsSignIn: false,
         secret: this.deps.seal(JSON.stringify(secret)),
         adcFile: file,
+        quotaProject: adc.project,
       }
       await this.persist()
       const switchedFrom = previousAccount && previousAccount !== this.data.connections[connector.id].account ? previousAccount : undefined
@@ -611,7 +614,10 @@ export class OAuthConnections {
    * The credential for a request to `url`, or a thrown error when the request
    * targets another origin. Never returns a value for a different provider.
    */
-  async credentials(providerId: string, url: URL): Promise<{ header: string; value: string }> {
+  async credentials(
+    providerId: string,
+    url: URL,
+  ): Promise<{ header: string; value: string; extraHeaders?: Record<string, string> }> {
     const connector = this.connector(providerId)
     if (url.origin !== connector.apiOrigin) {
       throw new Error(`A conexão de ${connector.label} só funciona com ${connector.apiOrigin}.`)
@@ -627,7 +633,14 @@ export class OAuthConnections {
     if (secret.kind === 'api-key') {
       return { header: 'authorization', value: `Bearer ${secret.apiKey}` }
     }
-    return { header: 'authorization', value: `Bearer ${await this.bearer(providerId, connector, record, secret)}` }
+    // Google APIs need the quota project alongside a user credential.
+    const extraHeaders =
+      connector.flavour === 'adc' && record.quotaProject ? { 'x-goog-user-project': record.quotaProject } : undefined
+    return {
+      header: 'authorization',
+      value: `Bearer ${await this.bearer(providerId, connector, record, secret)}`,
+      extraHeaders,
+    }
   }
 
   private async bearer(
