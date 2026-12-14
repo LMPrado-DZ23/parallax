@@ -23,7 +23,7 @@ import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed 
 import { ingestFile } from './attachments'
 import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
-import { CliAgents, definitionFor, systemTool } from './cli-agents'
+import { CliAgents, childEnv, definitionFor, systemTool } from './cli-agents'
 import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
@@ -347,7 +347,9 @@ function openCliLogin(cliId: string): void {
   if (!isAbsolute(launch.command) || !existsSync(launch.command) || parts.some((part) => /["'`$;&|<>^%\n\r]/.test(part) || (process.platform !== 'win32' && part.includes('\\')))) {
     throw new Error(`O caminho da ${def.name} não é seguro para abrir um terminal. Faça o login dela manualmente.`)
   }
-  openTerminal(`Parallax — ${def.name}`, parts.map((part) => `"${part}"`).join(' '))
+  // The login terminal gets the same filtered environment as the CLI's turns:
+  // no other providers' keys, tokens or agent sockets.
+  openTerminal(`Parallax — ${def.name}`, parts.map((part) => `"${part}"`).join(' '), childEnv(def))
 }
 
 /**
@@ -355,7 +357,7 @@ function openCliLogin(cliId: string): void {
  * On Windows the command line goes to cmd.exe verbatim: Node's default escaping
  * (\") is not understood by cmd, and `/k ""a" "b""` keeps the inner quotes.
  */
-function openTerminal(title: string, line: string): void {
+function openTerminal(title: string, line: string, env: NodeJS.ProcessEnv = process.env): void {
   // A missing terminal program must surface as a log line, not crash the main process.
   const report = (err: Error) => console.error('Não foi possível abrir o terminal', err.message)
   if (process.platform === 'win32') {
@@ -365,12 +367,13 @@ function openTerminal(title: string, line: string): void {
       stdio: 'ignore',
       windowsHide: false,
       windowsVerbatimArguments: true,
+      env,
     }).on('error', report)
   } else if (process.platform === 'darwin') {
     const script = line.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
-    spawn('osascript', ['-e', `tell application "Terminal" to do script "${script}"`], { detached: true, stdio: 'ignore' }).on('error', report)
+    spawn('osascript', ['-e', `tell application "Terminal" to do script "${script}"`], { detached: true, stdio: 'ignore', env }).on('error', report)
   } else {
-    spawn('x-terminal-emulator', ['-e', 'sh', '-c', line], { detached: true, stdio: 'ignore' }).on('error', report)
+    spawn('x-terminal-emulator', ['-e', 'sh', '-c', line], { detached: true, stdio: 'ignore', env }).on('error', report)
   }
 }
 

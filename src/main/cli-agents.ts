@@ -239,6 +239,10 @@ export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[
     state.initSeen = true
     return [{ type: 'init', model: sanitizeExternal(str(json.model) ?? '', 60) || undefined }]
   }
+  // A failure before startup (e.g. not logged in) is reported with its own text.
+  if (!state.initSeen && json.type === 'result' && (json.is_error === true || json.subtype !== 'success')) {
+    return [{ type: 'error', message: describeCliFailure('CLI', str(json.result) ?? '', null) }]
+  }
   // No answer counts before the CLI proved how it started.
   if (!state.initSeen && (json.type === 'assistant' || json.type === 'stream_event' || json.type === 'result')) {
     return [{ type: 'error', message: 'A CLI respondeu sem confirmar como iniciou; o Parallax interrompeu a fala por segurança.' }]
@@ -648,7 +652,8 @@ async function sha256(path: string): Promise<string> {
 function hashFile(path: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = createHash('sha256')
-    createReadStream(path)
+    // Big blocks: on Windows small reads make hashing the 100 MB node runtime take ~25 s instead of ~1 s.
+    createReadStream(path, { highWaterMark: 8 * 1024 * 1024 })
       .on('data', (chunk) => hash.update(chunk))
       .on('error', reject)
       .on('end', () => resolve(hash.digest('hex')))

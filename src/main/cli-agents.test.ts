@@ -243,6 +243,11 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
     ])
   })
 
+  it('erro antes do init chega com o motivo real (ex.: sem login)', () => {
+    const events = run(parseClaudeLike, ['{"type":"result","subtype":"error","is_error":true,"result":"Error: not logged in"}'])
+    expect(events).toEqual([{ type: 'error', message: expect.stringMatching(/não está logada/) }])
+  })
+
   it('resultado com erro vira erro, sem done', () => {
     const events = run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permission_mode":"plan"}', '{"type":"result","subtype":"error_max_turns","is_error":true,"result":"Not logged in"}'])
     expect(events).toEqual([{ type: 'init' }, { type: 'error', message: 'Not logged in' }])
