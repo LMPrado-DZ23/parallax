@@ -119,9 +119,9 @@ describe('Parallax MCP server', () => {
 
   it('returns partial results when the wait runs out, and get_results collects the rest', async () => {
     // mock-gpt takes about 0.7 s, mock-gpt-slow about 3 s.
-    // Fast model ~0.7 s, slow ~3 s. The exact split is timing-dependent on a
-    // loaded machine, so the assertions below accept 0 or 1 finished early.
-    const { client } = await connect({ waitMs: 2500 })
+    // mock-gpt finishes in ~1 s; mock-gpt-slow takes ~10 s, so a 4 s budget
+    // reliably yields exactly one finished answer.
+    const { client } = await connect({ waitMs: 4000 })
     const first = await call(client, 'ask_models', { prompt: 'Slow please', models: ['openai:mock-gpt', 'openai:mock-gpt-slow'] })
     expect(first.text).toMatch(/[01] of 2 models finished/)
     expect(first.text).toContain('This is **mock-gpt**')

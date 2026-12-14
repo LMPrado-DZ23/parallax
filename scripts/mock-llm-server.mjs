@@ -341,7 +341,9 @@ export async function startMockServer({ port = 8787, tokenTtl = 3600 } = {}) {
     const stream = openStream(res)
     const system = textOf((body.messages ?? []).find((m) => m.role === 'system')?.content)
     const text = replyFor(body.model, body.messages, system)
-    const delay = body.model === 'mock-gpt-slow' ? 60 : 12
+  // mock-gpt-slow must stay slower than any test wait budget, even on a loaded
+  // machine; the partial-results test relies on it still being mid-answer.
+  const delay = body.model === 'mock-gpt-slow' ? 250 : 12
     const base = { id: `chatcmpl-${Date.now()}`, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model }
     const write = (payload) => res.write(`data: ${JSON.stringify(payload)}\n\n`)
     await sleep(150)
