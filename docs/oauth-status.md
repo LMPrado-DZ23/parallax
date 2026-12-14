@@ -12,7 +12,7 @@ determinísticos (servidor de identidade falso), não smoke com conta real.
 | ID | Provedor | Implementação | Teste determinístico | Login real | Status |
 |----|----------|---------------|----------------------|------------|--------|
 | OAUTH-01 | OpenAI / ChatGPT | preservado (já existia) | 9 testes (`chatgpt.test.ts`) | não executado | BLOCKED — sem conta autorizada nesta sessão |
-| OAUTH-02 | Google / Gemini | conector OIDC definido | — | não | BLOCKED — projeto GCP + client OAuth + faturamento |
+| OAUTH-02 | Google / Gemini | **completo por ADC** (credencial de usuário) | 4 testes (`oauth.test.ts`) | não | IMPLEMENTADO / falta login do gcloud |
 | OAUTH-03 | GitHub Copilot | conector OIDC definido, desligado | — | não | BLOCKED — GitHub OAuth App e prova de isolamento do SDK |
 | OAUTH-04 | OpenRouter | completo (PKCE sem client id) | 7 testes (`oauth.test.ts`) | não executado | IMPLEMENTADO / BLOCKED só na homologação |
 | OAUTH-05 | Hugging Face | conector com escopo `inference-api` | coberto no teste OIDC genérico | não | BLOCKED — client id + backend para secret |
@@ -83,11 +83,36 @@ genérico não interfere nele: o ChatGPT tem seção própria.
 
 **O que falta para PASS:** login real com conta elegível.
 
+## OAUTH-02 · Google Cloud por ADC
+
+Documentação: <https://docs.cloud.google.com/gemini/platform/models/start/gcp-auth?hl=pt-br>
+(credencial de usuário via Application Default Credentials).
+
+Implementado no mesmo motor, com uma variante `adc`:
+
+1. lê `GOOGLE_APPLICATION_CREDENTIALS` ou o arquivo padrão do gcloud
+   (`%APPDATA%\gcloud\application_default_credentials.json` no Windows);
+2. exige `type: "authorized_user"` — `service_account` é recusado, porque não é
+   uma conexão de conta;
+3. renova o token em `https://oauth2.googleapis.com/token` com o
+   `client_id`/`client_secret`/`refresh_token` que já estão no arquivo do
+   usuário (o Parallax não empacota segredo nenhum);
+4. prende o Bearer a `https://generativelanguage.googleapis.com`;
+5. mostra o projeto (`quota_project_id`) como conta e a fonte de consumo.
+
+O botão Conectar não abre navegador: ele valida a credencial e faz um refresh.
+Sem arquivo, a UI mostra a instrução exata do gcloud — verificado no app
+instalado (a mensagem vem do processo principal pelo IPC). Desconectar só
+remove do Parallax; revogar o token do ADC quebraria o próprio gcloud.
+
+**O que falta para PASS:** o usuário rodar `gcloud auth application-default login`,
+habilitar a Gemini API no projeto e conectar.
+
 ## OAUTH-02/03/05/06/07 · bloqueios concretos
 
 | ID | Dependência que falta | Onde o conector está |
 |----|-----------------------|----------------------|
-| 02 Google | projeto no Google Cloud com Gemini API, faturamento e client OAuth de app instalado (`PARALLAX_OAUTH_GOOGLE_CLOUD_CLIENT_ID`) | `defaultConnectors()`, escopo `cloud-platform`, origem `generativelanguage.googleapis.com` |
+| 02 Google | nada a registrar: usa o ADC do usuário; falta `gcloud auth application-default login` + Gemini API habilitada | implementado (`flavour: 'adc'`), origem `generativelanguage.googleapis.com` |
 | 03 Copilot | GitHub OAuth App registrado e prova de que o Copilot SDK roda sem ferramentas operacionais no debate | `defaultConnectors()`, desligado com motivo |
 | 05 Hugging Face | app OAuth registrado e, se exigir secret, backend autorizado (secret não entra no Electron) | `defaultConnectors()`, escopo `inference-api` |
 | 06 Qwen | integração de terceiro documentada; a franquia OAuth do Qwen Code terminou em 15/04/2026 | desligado; alternativa é QwenCloud/Model Studio ou OpenRouter com chave |

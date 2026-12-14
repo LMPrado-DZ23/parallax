@@ -15,6 +15,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Sealed } from './chatgpt'
 import type { OAuthConnectionInfo, OAuthConnectResult } from '../shared/bridge'
@@ -32,7 +33,7 @@ const UNUSABLE_REFRESH = new Set([
   'refresh_token_reused',
 ])
 
-export type OAuthFlavour = 'openrouter' | 'oidc'
+export type OAuthFlavour = 'openrouter' | 'oidc' | 'adc'
 
 export interface OAuthConnector {
   /** Parallax provider id this connection belongs to (e.g. "openrouter"). */
@@ -52,6 +53,10 @@ export interface OAuthConnector {
   revokeUrl?: string
   /** Shown to the user when the connector cannot start. */
   blockedReason?: string
+  /** flavour "adc": where the Google user credential lives (overridable in tests). */
+  adcFile?: string
+  /** One line telling the user what to do before connecting. */
+  hint?: string
 }
 
 export interface OAuthDeps {
@@ -94,6 +99,8 @@ interface ConnectionRecord {
   needsSignIn?: boolean
   secret?: Sealed | null
   lastError?: string
+  /** flavour "adc": the credential file this connection refreshes from. */
+  adcFile?: string
 }
 
 interface StoreFile {
@@ -237,6 +244,8 @@ export class OAuthConnections {
 
   private blockedReason(connector: OAuthConnector): string | undefined {
     if (connector.blockedReason) return connector.blockedReason
+    // ADC needs no registration: the credential is the user's own Google login.
+    if (connector.flavour === 'adc') return undefined
     if (connector.flavour === 'oidc' && !connector.clientId) {
       return 'Conector sem client id registrado: registre o aplicativo no provedor e defina o id antes de conectar.'
     }
@@ -289,6 +298,7 @@ export class OAuthConnections {
         needsSignIn: !!record?.needsSignIn,
         account: record?.account,
         source: secret?.kind === 'api-key' ? 'chave da conta (OAuth)' : secret ? 'token da conta (OAuth)' : undefined,
+        hint: connector.hint,
         scopes: record?.scopes ?? [],
         expiresAt: secret && secret.kind === 'bearer' ? secret.expiresAt : undefined,
         usage: record?.usage,
@@ -307,6 +317,7 @@ export class OAuthConnections {
     const connector = this.connector(providerId)
     const blocked = this.blockedReason(connector)
     if (blocked) return { status: 'error', message: blocked }
+    if (connector.flavour === 'adc') return this.connectAdc(connector)
 
     const state = b64url(randomBytes(32))
     const verifier = b64url(randomBytes(48))
@@ -385,6 +396,108 @@ export class OAuthConnections {
     url.searchParams.set('code_challenge_method', 'S256')
     if (connector.scopes?.length) url.searchParams.set('scope', connector.scopes.join(' '))
     return url.toString()
+  }
+
+  /* ------------------------- Google Cloud (ADC) ------------------------- */
+
+  /** Where the gcloud user credential lives; a configured file wins. */
+  private adcPathFor(connector: OAuthConnector): string {
+    if (connector.adcFile) return connector.adcFile
+    const explicit = process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()
+    if (explicit) return explicit
+    const base =
+      process.platform === 'win32'
+        ? join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'gcloud')
+        : process.platform === 'darwin'
+          ? join(homedir(), 'Library', 'Application Support', 'gcloud')
+          : join(homedir(), '.config', 'gcloud')
+    return join(base, 'application_default_credentials.json')
+  }
+
+  private async readAdc(file: string): Promise<{ clientId: string; clientSecret: string; refreshToken: string; project?: string }> {
+    let raw: string
+    try {
+      raw = await readFile(file, 'utf8')
+    } catch {
+      throw new OAuthFlowError(
+        'adc_missing',
+        'Nenhuma credencial do Google Cloud encontrada. Rode "gcloud auth application-default login" e conecte de novo.',
+      )
+    }
+    let json: { type?: string; client_id?: string; client_secret?: string; refresh_token?: string; quota_project_id?: string }
+    try {
+      json = JSON.parse(raw) as typeof json
+    } catch {
+      throw new OAuthFlowError('adc_invalid', 'O arquivo de credenciais do Google Cloud não é um JSON válido.')
+    }
+    if (json.type !== 'authorized_user' || !json.client_id || !json.client_secret || !json.refresh_token) {
+      throw new OAuthFlowError(
+        'adc_unsupported',
+        'Só credencial de usuário (authorized_user) é aceita aqui; service account não é uma conexão de conta.',
+      )
+    }
+    return {
+      clientId: json.client_id,
+      clientSecret: json.client_secret,
+      refreshToken: json.refresh_token,
+      project: json.quota_project_id,
+    }
+  }
+
+  private async adcToken(connector: OAuthConnector, adc: { clientId: string; clientSecret: string; refreshToken: string }): Promise<{ accessToken: string; expiresIn: number }> {
+    const res = await this.fetchImpl(connector.tokenUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: adc.clientId,
+        client_secret: adc.clientSecret,
+        refresh_token: adc.refreshToken,
+      }).toString(),
+    })
+    const text = await res.text()
+    let json: TokenResponse = {}
+    try {
+      json = JSON.parse(text) as TokenResponse
+    } catch {
+      // Non-JSON error body.
+    }
+    if (!res.ok || typeof json.access_token !== 'string') {
+      throw new OAuthFlowError(
+        'adc_refresh_failed',
+        `O Google recusou a credencial (${json.error ?? res.status}). Rode "gcloud auth application-default login" de novo.`,
+      )
+    }
+    return { accessToken: json.access_token, expiresIn: json.expires_in ?? 3600 }
+  }
+
+  private async connectAdc(connector: OAuthConnector): Promise<OAuthConnectResult> {
+    const file = this.adcPathFor(connector)
+    try {
+      const adc = await this.readAdc(file)
+      const token = await this.adcToken(connector, adc)
+      const secret: SecretBearer = {
+        kind: 'bearer',
+        accessToken: token.accessToken,
+        expiresAt: now() + token.expiresIn * 1000,
+        scopes: connector.scopes ?? [],
+        savedAt: new Date().toISOString(),
+      }
+      this.data.connections[connector.id] = {
+        providerId: connector.id,
+        account: adc.project ?? 'Google Cloud (ADC)',
+        origin: connector.apiOrigin,
+        scopes: connector.scopes ?? [],
+        needsSignIn: false,
+        secret: this.deps.seal(JSON.stringify(secret)),
+        adcFile: file,
+      }
+      await this.persist()
+      return { status: 'connected', info: this.list().find((c) => c.providerId === connector.id)! }
+    } catch (err) {
+      this.recordError(connector.id, messageOf(err))
+      return { status: 'error', message: messageOf(err) }
+    }
   }
 
   private async exchange(connector: OAuthConnector, code: string, verifier: string, redirectUri: string): Promise<TokenResponse> {
@@ -539,6 +652,20 @@ export class OAuthConnections {
       'oauth_sign_in_required',
       `A conexão de ${connector.label} expirou. Reconecte em Configurações → Provedores.`,
     )
+    if (record.adcFile) {
+      // Google Cloud: the credential file is the source of truth, re-read on every refresh.
+      const adc = await this.readAdc(record.adcFile)
+      const token = await this.adcToken(connector, adc)
+      const renewed: SecretBearer = {
+        ...secret,
+        accessToken: token.accessToken,
+        expiresAt: now() + token.expiresIn * 1000,
+        savedAt: new Date().toISOString(),
+      }
+      this.data.connections[providerId] = { ...record, secret: this.deps.seal(JSON.stringify(renewed)), needsSignIn: false }
+      await this.persist()
+      return renewed.accessToken
+    }
     if (!secret.refreshToken) {
       this.data.connections[providerId] = { ...record, secret: null, needsSignIn: true }
       await this.persist()
@@ -579,7 +706,7 @@ export class OAuthConnections {
   }
 
   /** Revokes when the provider documents a revocation endpoint, then clears tokens. */
-  async disconnect(providerId: string): Promise<{ revoked: boolean }> {
+  async disconnect(providerId: string): Promise<{ revoked: boolean; revokeUrl?: string }> {
     const connector = this.connector(providerId)
     const record = this.data.connections[providerId]
     if (!record) return { revoked: true }
@@ -600,7 +727,18 @@ export class OAuthConnections {
     }
     this.data.connections[providerId] = { ...record, secret: null, needsSignIn: false, lastError: undefined }
     await this.persist()
-    return { revoked }
+    let revokeUrl: string | undefined
+    if (connector.flavour === 'openrouter' && secret?.kind === 'api-key') {
+      // OpenRouter deletes keys with a management key we deliberately do not hold.
+      // Hand the user the exact page for this key instead of pretending.
+      revokeUrl = `https://openrouter.ai/keys/${createHash('sha256').update(secret.apiKey).digest('hex')}`
+      revoked = false
+    }
+    if (connector.flavour === 'adc') {
+      // Revoking the ADC refresh token would break gcloud itself; only Parallax forgets it.
+      revoked = false
+    }
+    return { revoked, revokeUrl }
   }
 
   /** Disconnect and forget the record entirely (provider removed). */
@@ -655,17 +793,15 @@ export function defaultConnectors(env: NodeJS.ProcessEnv = process.env): OAuthCo
         : 'Registre um app OAuth no Hugging Face e defina PARALLAX_OAUTH_HUGGINGFACE_CLIENT_ID. Apps com secret exigem backend e continuam bloqueados no Electron.',
     },
     {
-      id: 'google-cloud',
+      // Must match the provider preset id so Settings can bind the connector.
+      id: 'gemini',
       label: 'Google Cloud (Gemini API)',
-      flavour: 'oidc',
-      authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+      flavour: 'adc',
+      authorizationUrl: '',
       tokenUrl: 'https://oauth2.googleapis.com/token',
       apiOrigin: 'https://generativelanguage.googleapis.com',
       scopes: ['https://www.googleapis.com/auth/cloud-platform'],
-      clientId: clientId('PARALLAX_OAUTH_GOOGLE_CLOUD_CLIENT_ID'),
-      blockedReason: clientId('PARALLAX_OAUTH_GOOGLE_CLOUD_CLIENT_ID')
-        ? undefined
-        : 'Exige projeto no Google Cloud com a Gemini API habilitada, faturamento e um client OAuth de app instalado (PARALLAX_OAUTH_GOOGLE_CLOUD_CLIENT_ID).',
+      hint: 'Rode "gcloud auth application-default login" e habilite a Gemini API no projeto do Google Cloud.',
     },
     {
       id: 'github-copilot',

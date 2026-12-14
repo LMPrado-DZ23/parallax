@@ -69,6 +69,8 @@ export interface OAuthConnectionInfo {
   account?: string
   /** Where the consumption is billed, e.g. "chave da conta (OAuth)". */
   source?: string
+  /** What the user must do before connecting (e.g. run a gcloud command). */
+  hint?: string
   scopes: string[]
   expiresAt?: number
   /** OpenRouter: credits already used by this key. */
@@ -134,7 +136,12 @@ export interface ParallaxBridge {
     list(): Promise<OAuthConnectionInfo[]>
     connect(providerId: string): Promise<OAuthConnectResult>
     cancel(): Promise<void>
-    disconnect(providerId: string): Promise<{ revoked: boolean }>
+    /**
+     * Drops the local credential. `revoked` is true only when the provider
+     * confirmed revocation; otherwise `revokeUrl` points at the official page
+     * where the user can revoke it (OpenRouter needs a management key we don't hold).
+     */
+    disconnect(providerId: string): Promise<{ revoked: boolean; revokeUrl?: string }>
     forget(providerId: string): Promise<void>
   }
   openExternal(url: string): Promise<void>

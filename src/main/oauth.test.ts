@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -226,9 +226,141 @@ describe('OAuthConnections · OpenRouter (PKCE sem client id)', () => {
       browser((url) => ({ code: 'c', state: url.searchParams.get('state') ?? undefined })),
     )
     await oauth.signIn('openrouter')
-    await oauth.disconnect('openrouter')
+    const removed = await oauth.disconnect('openrouter')
     expect(oauth.list()[0].connected).toBe(false)
+    // Sem management key não há como apagar a chave no OpenRouter: o app entrega o link exato.
+    expect(removed.revoked).toBe(false)
+    expect(removed.revokeUrl).toMatch(/^https:\/\/openrouter\.ai\/keys\/[0-9a-f]{64}$/)
     await expect(oauth.credentials('openrouter', new URL(`${idp.base}/x`))).rejects.toThrow(/Conecte/)
+  })
+})
+
+describe('OAuthConnections · Google Cloud via ADC', () => {
+  const adcFile = (dir: string) => join(dir, 'application_default_credentials.json')
+
+  it('conecta com authorized_user e usa Bearer na origem', async () => {
+    const dir = await tempDir()
+    const idp = await startIdp(() => ({ access_token: 'ya29.teste', expires_in: 3600 }))
+    const file = adcFile(dir)
+    await writeFile(
+      file,
+      JSON.stringify({
+        type: 'authorized_user',
+        client_id: 'client-id.apps.googleusercontent.com',
+        client_secret: 'segredo-do-adc',
+        refresh_token: 'refresh-1',
+        quota_project_id: 'meu-projeto'
+      }),
+    )
+    const oauth = makeConnections(
+      dir,
+      [
+        {
+          id: 'google-cloud',
+          label: 'Google Cloud',
+          flavour: 'adc',
+          authorizationUrl: '',
+          tokenUrl: `${idp.base}/token`,
+          apiOrigin: idp.base,
+          scopes: ['cloud-platform'],
+          adcFile: file,
+        },
+      ],
+      async () => {
+        throw new Error('ADC não abre o navegador')
+      },
+    )
+
+    const result = await oauth.signIn('google-cloud')
+    expect(result.status).toBe('connected')
+    expect(oauth.list()[0].account).toBe('meu-projeto')
+    const credential = await oauth.credentials('google-cloud', new URL(`${idp.base}/v1beta/models`))
+    expect(credential.value).toBe('Bearer ya29.teste')
+    const request = idp.requests.find((r) => r.path === '/token')
+    expect(request?.body.grant_type).toBe('refresh_token')
+    expect(request?.body.client_id).toBe('client-id.apps.googleusercontent.com')
+    expect(request?.body.refresh_token).toBe('refresh-1')
+  })
+
+  it('sem arquivo ADC explica o comando do gcloud', async () => {
+    const dir = await tempDir()
+    const oauth = makeConnections(
+      dir,
+      [
+        {
+          id: 'google-cloud',
+          label: 'Google Cloud',
+          flavour: 'adc',
+          authorizationUrl: '',
+          tokenUrl: 'https://oauth2.googleapis.com/token',
+          apiOrigin: 'https://generativelanguage.googleapis.com',
+          adcFile: join(dir, 'nao-existe.json'),
+        },
+      ],
+      async () => undefined,
+    )
+    const result = await oauth.signIn('google-cloud')
+    expect(result.status).toBe('error')
+    if (result.status === 'error') expect(result.message).toMatch(/gcloud auth application-default login/)
+  })
+
+  it('recusa service account como conexão de conta', async () => {
+    const dir = await tempDir()
+    const file = adcFile(dir)
+    await writeFile(file, JSON.stringify({ type: 'service_account', project_id: 'x' }))
+    const oauth = makeConnections(
+      dir,
+      [
+        {
+          id: 'google-cloud',
+          label: 'Google Cloud',
+          flavour: 'adc',
+          authorizationUrl: '',
+          tokenUrl: 'https://oauth2.googleapis.com/token',
+          apiOrigin: 'https://generativelanguage.googleapis.com',
+          adcFile: file,
+        },
+      ],
+      async () => undefined,
+    )
+    const result = await oauth.signIn('google-cloud')
+    expect(result.status).toBe('error')
+    if (result.status === 'error') expect(result.message).toMatch(/service account/)
+  })
+
+  it('renova relendo o arquivo quando o token expira', async () => {
+    const dir = await tempDir()
+    let calls = 0
+    const idp = await startIdp(() => {
+      calls += 1
+      return { access_token: `ya29.${calls}`, expires_in: 1 }
+    })
+    const file = adcFile(dir)
+    await writeFile(
+      file,
+      JSON.stringify({ type: 'authorized_user', client_id: 'c', client_secret: 's', refresh_token: 'r' }),
+    )
+    const oauth = makeConnections(
+      dir,
+      [
+        {
+          id: 'google-cloud',
+          label: 'Google Cloud',
+          flavour: 'adc',
+          authorizationUrl: '',
+          tokenUrl: `${idp.base}/token`,
+          apiOrigin: idp.base,
+          adcFile: file,
+        },
+      ],
+      async () => undefined,
+    )
+    await oauth.signIn('google-cloud')
+    const url = new URL(`${idp.base}/v1beta/models`)
+    const [a, b] = await Promise.all([oauth.credentials('google-cloud', url), oauth.credentials('google-cloud', url)])
+    expect(a.value).toBe('Bearer ya29.2')
+    expect(b.value).toBe('Bearer ya29.2')
+    expect(calls).toBe(2)
   })
 })
 

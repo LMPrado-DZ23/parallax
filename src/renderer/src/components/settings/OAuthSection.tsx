@@ -18,6 +18,7 @@ export function OAuthSection({ provider }: { provider: ProviderConfig }) {
   const [busy, setBusy] = useState<'connect' | 'disconnect' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [imported, setImported] = useState<number | null>(null)
+  const [notice, setNotice] = useState<{ text: string; url?: string } | null>(null)
   const connectorId = provider.presetId ?? provider.id
   const available = !!bridge?.oauth
 
@@ -76,9 +77,18 @@ export function OAuthSection({ provider }: { provider: ProviderConfig }) {
   const disconnect = async () => {
     setBusy('disconnect')
     setError(null)
+    setNotice(null)
     try {
-      await bridge!.oauth!.disconnect(connectorId)
+      const result = await bridge!.oauth!.disconnect(connectorId)
       updateProvider(provider.id, { oauth: false })
+      if (result.revokeUrl) {
+        setNotice({
+          text: 'Conexão removida. A chave criada continua ativa na sua conta até você revogá-la:',
+          url: result.revokeUrl
+        })
+      } else if (!result.revoked) {
+        setNotice({ text: 'Conexão removida do Parallax. O login original continua válido no provedor.' })
+      }
       const list = await bridge!.oauth!.list()
       const found = list.find((c) => c.providerId === connectorId)
       if (found) setInfo(found)
@@ -104,7 +114,7 @@ export function OAuthSection({ provider }: { provider: ProviderConfig }) {
             ]
               .filter(Boolean)
               .join(' · ')
-          : (info.blockedReason ?? 'Conecte sua conta sem criar ou colar uma chave.')
+          : (info.blockedReason ?? info.hint ?? 'Conecte sua conta sem criar ou colar uma chave.')
       }
     >
       <div className="flex flex-col items-end gap-1.5">
@@ -140,6 +150,16 @@ export function OAuthSection({ provider }: { provider: ProviderConfig }) {
         </div>
         {error && <p className="max-w-[26rem] text-right text-xs text-danger">{error}</p>}
         {!error && info.lastError && <p className="max-w-[26rem] text-right text-xs text-danger">{info.lastError}</p>}
+        {notice && (
+          <p className="max-w-[26rem] text-right text-xs text-muted">
+            {notice.text}{' '}
+            {notice.url && (
+              <button type="button" className="text-accent hover:underline" onClick={() => void bridge!.openExternal(notice.url!)}>
+                abrir página da chave
+              </button>
+            )}
+          </p>
+        )}
       </div>
     </SettingRow>
   )
