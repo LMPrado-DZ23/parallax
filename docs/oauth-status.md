@@ -168,6 +168,42 @@ do Claude.ai, não lê `~/.claude/.credentials.json` e não intermedeia token.
 
 Testes: `src/main/claude-code.test.ts` (11), `readiness` (5, inclui plano Claude sem chave).
 
+### Resultado da homologação (14/12/2026)
+
+O dono removeu as entradas de gateway do `~/.claude/settings.json` e concluiu o login oficial.
+Estado lido do próprio CLI (sem dado de conta): `loggedIn: true`, `authMethod: claude.ai`,
+`apiProvider: firstParty`, CLI 2.1.332.
+
+| Verificação | Resultado |
+|---|---|
+| card em Ajustes | "Versão 2.1.332 · login ativo · fonte: **Assinatura Claude**" |
+| resposta real no chat | **PASS** — modelo Sonnet, "ok", 12 s até o primeiro token, 124 tokens em um turno |
+| CLI deslogado simulado (config isolado) | **PASS** — erro claro em português, provedor e modelo **não** mudaram |
+| grupo misto, 1 rodada | **PASS** — Fable (assinatura) + Demo responderam na ordem; a fala do Fable trouxe métricas reais |
+| síntese da conversa | ver `docs/smoke-c4-sintese.md` e `docs/smoke-d-plano.md` |
+
+Evidências: `parallax-build/smoke-claude-card.txt`, `smoke-claude-chat.txt`,
+`smoke-claude-loggedout.txt`, `smoke-claude-group.txt` (+ prints correspondentes).
+
+**Status: PASS** para "Claude via Claude Code oficial", separado do OAuth da Claude Platform.
+
+## Google via Vertex — BLOCKED (continua)
+
+A rota foi decidida (Vertex AI OpenAI-compatible), mas a API está **desligada** no projeto.
+Prova em 14/12/2026, com o ADC do próprio dono:
+
+```
+POST https://aiplatform.googleapis.com/v1/projects/<projeto>/locations/global/endpoints/openapi/chat/completions
+→ 403 PERMISSION_DENIED "Agent Platform API has not been used in project … or it is disabled"
+→ details[0].reason = SERVICE_DISABLED
+```
+
+Enquanto isso, o endpoint Gemini OpenAI-compatible (`generativelanguage…/v1beta/openai`)
+responde **400 INVALID_ARGUMENT** para token OAuth — ele é documentado para chave de API.
+Por isso a conexão Google por ADC aparece "Conectado" mas o catálogo falha; a causa real
+agora é exibida na mensagem (B1). Dependência: habilitar `aiplatform.googleapis.com` +
+billing no projeto e então implementar B2/B3/B4.
+
 ## Smoke determinístico no app instalado (provedor simulado)
 
 Não é homologação: é o fluxo real do produto com um provedor de mentira,
