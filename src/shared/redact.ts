@@ -22,7 +22,8 @@ const PATTERNS: RegExp[] = [
   // A key cut off by a truncated stream, or split between two channels: its open
   // start runs to the end of the text, and base64 lines before a lone END go too.
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/g,
-  /(?:^|\n)(?:[A-Za-z0-9+/=]{16,}\r?\n|[A-Za-z-]+: [^\n]*\r?\n|\r?\n)*-----END [A-Z ]*PRIVATE KEY-----/g,
+  // A lone END takes its whole paragraph with it, however short the key lines are.
+  /(?:^|(?<=\n\n))(?:(?!\n\n)[\s\S])*?-----END [A-Z ]*PRIVATE KEY-----/g,
   // A bearer token is long and opaque; "Bearer authentication" is prose, not a secret.
   /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
@@ -32,8 +33,8 @@ const PATTERNS: RegExp[] = [
   // quoted or bare value. A bare value needs 12+ chars with a digit and cannot
   // contain '.', '(' or ')' so `apiKey = process.env.X` and `getKey()` are safe.
   // Credentials inside a URL: postgres://user:pass@host → postgres://[redacted]@host
-  // The lookbehind keeps it linear: a scheme only starts where no scheme character precedes it.
-  /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi,
+  // The scheme is capped at 32 characters, which keeps this linear on long unbroken text.
+  /([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/:@]+:[^\s/@]+@/gi,
   // Bare SECRET=value lines (env files, tfvars): only for credential-ish names.
   /^([ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]*[ \t]*=[ \t]*)([A-Za-z0-9+/=_.-]{16,})[ \t]*$/gm,
 ]

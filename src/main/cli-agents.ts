@@ -11,7 +11,8 @@
 // The argument builders and stream parsers are pure and unit-tested; the flags
 // were checked against the versions installed when this was written.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { accessSync, constants, readFileSync, readdirSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { accessSync, constants, createReadStream, readFileSync, readdirSync, statSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
@@ -37,9 +38,14 @@ export interface Launch {
 export interface ParseState {
   /** Text already emitted. */
   emitted: string
+  /** The CLI reported its startup (Qwen must, before any answer). */
+  initSeen?: boolean
   /** The CLI streamed partial deltas, so its final full message is an echo. */
   partial: boolean
 }
+
+/** A flag that must be listed, or a [flag, value] pair whose value must be offered right after that flag. */
+export type HelpToken = string | [flag: string, value: string]
 
 export interface CliDefinition {
   id: string
@@ -59,7 +65,7 @@ export interface CliDefinition {
    * Fail closed on upgrades: the help output must still list every read-only
    * flag the turn relies on, or the CLI is reported as not usable.
    */
-  requiredHelp?: { args: string[]; tokens: string[] }
+  requiredHelp?: { args: string[]; tokens: HelpToken[] }
   /** Extra places to look besides PATH. */
   extraLaunch?: (env: NodeJS.ProcessEnv) => Launch | null
   /**
@@ -153,12 +159,22 @@ function text(value: string, state: ParseState): CliAgentEvent[] {
   return [{ type: 'delta', text: value }]
 }
 
+/** Gemini's bookkeeping tools that touch nothing outside the session. */
+const GEMINI_HARMLESS_TOOLS = new Set(['update_topic'])
+
+/** Codex items that mean a tool ran (or tried to): a seat must never get there. */
+const CODEX_ACTION_ITEMS = new Set(['command_execution', 'file_change', 'mcp_tool_call', 'web_search', 'collab_tool_call'])
+
 /** Gemini CLI `-o stream-json`. */
 export function parseGemini(line: string, state: ParseState): CliAgentEvent[] {
   const json = parseJson(line)
   if (!json) return []
   if (json.type === 'init') return [{ type: 'init', model: sanitizeExternal(str(json.model) ?? '', 60) || undefined }]
   if (json.type === 'message' && json.role === 'assistant') return text(str(json.content) ?? '', state)
+  // Runtime guard: a seat never uses tools. Gemini's own topic notes are the only exception.
+  if (json.type === 'tool_use' && !GEMINI_HARMLESS_TOOLS.has(str(json.tool_name) ?? '')) {
+    return [{ type: 'error', message: `A Gemini CLI tentou usar uma ferramenta (${sanitizeExternal(str(json.tool_name) ?? '?', 40)}); o Parallax interrompeu a fala por segurança.` }]
+  }
   if (json.type === 'error') return [{ type: 'error', message: sanitizeExternal(str(json.message) ?? 'A CLI retornou um erro.') }]
   if (json.type === 'result') {
     const stats = json.stats as Record<string, unknown> | undefined
@@ -179,14 +195,25 @@ export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[
   const json = parseJson(line)
   if (!json) return []
   if (json.type === 'system' && json.subtype === 'init') {
-    // Runtime proof of the read-only setup: the CLI reports what it loaded.
-    const tools = Array.isArray(json.tools) ? json.tools : []
-    const servers = Array.isArray(json.mcp_servers) ? json.mcp_servers : []
-    const mode = str(json.permission_mode)
-    if (servers.length || tools.some((t) => typeof t === 'string' && t.startsWith('mcp__')) || (mode !== undefined && mode !== 'plan')) {
-      return [{ type: 'error', message: 'A CLI subiu com servidores MCP ou fora do modo plan; o Parallax interrompeu a fala por segurança.' }]
+    // Runtime proof of the read-only setup: the CLI must report plan mode, its
+    // tool list and its MCP servers; anything missing or unexpected fails closed.
+    const tools = json.tools
+    const servers = json.mcp_servers
+    const unsafe =
+      json.permission_mode !== 'plan' ||
+      !Array.isArray(tools) ||
+      !Array.isArray(servers) ||
+      servers.length > 0 ||
+      tools.some((t) => typeof t !== 'string' || t.startsWith('mcp__'))
+    if (unsafe) {
+      return [{ type: 'error', message: 'A CLI não confirmou o modo plan sem servidores MCP; o Parallax interrompeu a fala por segurança.' }]
     }
+    state.initSeen = true
     return [{ type: 'init', model: sanitizeExternal(str(json.model) ?? '', 60) || undefined }]
+  }
+  // No answer counts before the CLI proved how it started.
+  if (!state.initSeen && (json.type === 'assistant' || json.type === 'stream_event' || json.type === 'result')) {
+    return [{ type: 'error', message: 'A CLI respondeu sem confirmar como iniciou; o Parallax interrompeu a fala por segurança.' }]
   }
   if (json.type === 'stream_event') {
     const event = json.event as Record<string, unknown> | undefined
@@ -237,8 +264,12 @@ export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[
 export function parseCodex(line: string, state: ParseState): CliAgentEvent[] {
   const json = parseJson(line)
   if (!json) return []
-  if (json.type === 'item.completed') {
+  if (json.type === 'item.started' || json.type === 'item.completed') {
     const item = json.item as Record<string, unknown> | undefined
+    if (typeof item?.type === 'string' && CODEX_ACTION_ITEMS.has(item.type)) {
+      return [{ type: 'error', message: `O Codex tentou executar uma ação (${item.type}); o Parallax interrompeu a fala por segurança.` }]
+    }
+    if (json.type === 'item.started') return []
     if (item?.type === 'agent_message') return text(state.emitted ? `\n\n${str(item.text) ?? ''}` : (str(item.text) ?? ''), state)
     if (item?.type === 'reasoning') {
       const value = str(item.text)
@@ -300,7 +331,10 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
       await writeFile(file, JSON.stringify({ hooksConfig: { enabled: false }, mcpServers: {} }), 'utf8')
       return { GEMINI_CLI_SYSTEM_SETTINGS_PATH: file }
     },
-    requiredHelp: { args: ['--help'], tokens: ['--approval-mode', 'plan', '--allowed-mcp-server-names', '--extensions', 'stream-json'] },
+    requiredHelp: {
+      args: ['--help'],
+      tokens: [['--approval-mode', 'plan'], '--allowed-mcp-server-names', '--extensions', ['--output-format', 'stream-json']],
+    },
     // Plan mode has no shell or writes; reads are confined to the workspace (the empty temp folder).
     buildArgs: (turn) => [
       '-p',
@@ -326,7 +360,10 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     billing: 'Login da própria Qwen Code (Qwen OAuth ou a chave configurada nela).',
     loginArgs: [],
     envKeep: /^(QWEN_|DASHSCOPE_)/,
-    requiredHelp: { args: ['--help'], tokens: ['--approval-mode', 'plan', '--safe-mode', '--max-tool-calls', 'stream-json'] },
+    requiredHelp: {
+      args: ['--help'],
+      tokens: [['--approval-mode', 'plan'], '--safe-mode', '--max-tool-calls', ['--output-format', 'stream-json']],
+    },
     buildArgs: (turn) => [
       '-p',
       '',
@@ -350,7 +387,7 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     billing: 'Login da própria Codex CLI (plano ChatGPT ou chave configurada nela).',
     loginArgs: ['login'],
     envKeep: /^(OPENAI_|CODEX_)/,
-    requiredHelp: { args: ['exec', '--help'], tokens: ['--sandbox', 'read-only', '--ephemeral', '--ignore-user-config', '--json'] },
+    requiredHelp: { args: ['exec', '--help'], tokens: [['--sandbox', 'read-only'], '--ephemeral', '--ignore-user-config', '--json'] },
     buildArgs: (turn) => [
       'exec',
       '--json',
@@ -552,26 +589,63 @@ const BASE_ENV =
  * that CLI reads for its own login (e.g. GEMINI_API_KEY for Gemini CLI). Keys of
  * other providers, agent sockets and Electron/Node flags never reach it.
  */
-/** Paths, sizes and modification times of what a launch runs; null if any is missing. */
-export function launchIdentity(launch: Launch): string | null {
+/** Hashes already computed, keyed by everything a write changes (ctime cannot be set back by a normal write). */
+const hashCache = new Map<string, string>()
+
+async function sha256(path: string): Promise<string> {
+  const info = statSync(path)
+  const key = `${path}|${info.size}|${info.mtimeMs}|${info.ctimeMs}|${info.ino}`
+  const cached = hashCache.get(key)
+  if (cached) return cached
+  const digest = await hashFile(path)
+  hashCache.set(key, digest)
+  return digest
+}
+
+function hashFile(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256')
+    createReadStream(path)
+      .on('data', (chunk) => hash.update(chunk))
+      .on('error', reject)
+      .on('end', () => resolve(hash.digest('hex')))
+  })
+}
+
+/**
+ * Content hash (SHA-256) of the files a launch starts: the executable and its
+ * entry script. Null if any is missing. A replaced file with the same size and
+ * time still changes the hash; the rest of a CLI's package is not hashed.
+ */
+export async function launchIdentity(launch: Launch): Promise<string | null> {
   try {
-    return [launch.command, ...launch.prefix]
-      .map((path) => {
-        const info = statSync(path)
-        return `${path}:${info.size}:${info.mtimeMs}`
-      })
-      .join('|')
+    const parts = await Promise.all([launch.command, ...launch.prefix].map(async (path) => `${path}:${await sha256(path)}`))
+    return parts.join('|')
   } catch {
     return null
   }
 }
 
-/** Required tokens the help text does not show as whole words/options. */
-export function missingHelpTokens(help: string, tokens: string[]): string[] {
-  return tokens.filter((token) => {
-    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return !new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`).test(help)
-  })
+const wholeWord = (token: string): RegExp =>
+  new RegExp(`(?<![\\w-])${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g')
+
+/**
+ * Required tokens the help text does not show: a flag must appear as a whole
+ * option, and a value must be offered within the text that follows its flag
+ * (its description or its list of choices), not anywhere in the prose.
+ */
+export function missingHelpTokens(help: string, tokens: HelpToken[]): string[] {
+  const missing: string[] = []
+  for (const token of tokens) {
+    if (typeof token === 'string') {
+      if (!wholeWord(token).test(help)) missing.push(token)
+      continue
+    }
+    const [flag, value] = token
+    const found = Array.from(help.matchAll(wholeWord(flag))).some((m) => wholeWord(value).test(help.slice(m.index, m.index + 400)))
+    if (!found) missing.push(`${flag} ${value}`)
+  }
+  return missing
 }
 
 export function childEnv(def: Pick<CliDefinition, 'envKeep'>, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -642,7 +716,7 @@ export class CliAgents {
     }
     this.verified.delete(def.id)
     if (!launch) return base
-    const identity = launchIdentity(launch)
+    const identity = usable ? await launchIdentity(launch) : null
     const versionRun = await this.capture(def, launch, ['--version'])
     const version = /(\d+\.\d+(?:\.\d+)?(?:[-.][0-9A-Za-z]+)?)/.exec(versionRun.stdout || versionRun.stderr)?.[1]
     let reason = def.unusableReason
@@ -773,10 +847,11 @@ export class CliAgents {
     }
     // The executable about to run must be the one that passed the check; if it
     // was replaced or updated since, check it again now.
-    if (this.verified.get(def.id) !== launchIdentity(launch)) {
+    const identity = await launchIdentity(launch)
+    if (!identity || this.verified.get(def.id) !== identity) {
       const fresh = await this.inspect(def)
       if (this.cache) this.cache.list = this.cache.list.map((info) => (info.id === def.id ? fresh : info))
-      if (!fresh.usable || this.verified.get(def.id) !== launchIdentity(launch)) {
+      if (!fresh.usable || this.verified.get(def.id) !== identity) {
         onEvent({ type: 'error', message: fresh.reason ?? `A ${def.name} mudou e não passou na checagem de modo só leitura.` })
         return
       }
@@ -825,6 +900,8 @@ export class CliAgents {
     }
     // Ends the turn now: reported once, the turn settles at once and the closing process stays quiet.
     const abort = (message: string) => {
+      // After the turn ended (stopped or finished) there is nothing left to abort.
+      if (finished || !this.active.has(id)) return
       emit({ type: 'error', message })
       this.cancelled.add(id)
       this.killTree(child, true)
@@ -838,14 +915,20 @@ export class CliAgents {
       if (state.emitted.length > MAX_ANSWER_CHARS) abort(`A resposta da ${def.name} passou do tamanho máximo e foi interrompida.`)
     }
 
-    const watchdog = setTimeout(() => {
-      emit({ type: 'error', message: `A ${def.name} não respondeu em ${TURN_TIMEOUT_MS / 60_000} minutos.` })
-      this.cancel(id)
-    }, TURN_TIMEOUT_MS)
+    // Inactivity timeout: re-armed on every chunk, so a long answer that keeps streaming is not cut.
+    let watchdog = setTimeout(() => undefined, 0)
+    const arm = () => {
+      clearTimeout(watchdog)
+      watchdog = setTimeout(() => {
+        abort(`A ${def.name} ficou ${TURN_TIMEOUT_MS / 60_000} minutos sem enviar nada; a fala foi interrompida.`)
+      }, TURN_TIMEOUT_MS)
+    }
+    arm()
 
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => {
       if (finished) return
+      arm()
       buffer += chunk
       let index = buffer.indexOf('\n')
       while (index >= 0) {
@@ -881,8 +964,8 @@ export class CliAgents {
       })
       child.on('close', (code) => {
         clearTimeout(watchdog)
-        // A cancelled turn ends quietly: the renderer already stopped it.
-        if (this.cancelled.has(id)) {
+        // A stopped turn ends quietly: the renderer already moved on.
+        if (settled || this.cancelled.has(id)) {
           resolve()
           return
         }
@@ -904,7 +987,8 @@ export class CliAgents {
   /** `group`: the child was spawned detached (a turn), so on POSIX its whole process group is signalled. */
   private killTree(child: ChildProcess, group = false): void {
     if (isWindows && child.pid) {
-      spawn(systemTool('taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => undefined)
+      // If taskkill cannot run, at least end the direct child.
+      spawn(systemTool('taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill())
       return
     }
     const signal = (name: NodeJS.Signals) => {

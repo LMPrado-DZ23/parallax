@@ -218,9 +218,22 @@ describe('createParagraphRedactor', () => {
   })
 
   it('metade final de uma chave (END sem BEGIN) também é redigida', () => {
-    const out = redactSecrets('ok\nQUJDREVGR0hJSktMTU5PUFFSU1RVVldY\nWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2\n-----END PRIVATE KEY-----\nfim')
+    const out = redactSecrets('ok\n\nQUJDREVGR0hJSktMTU5PUFFSU1RVVldY\nWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2\n-----END PRIVATE KEY-----\nfim')
     expect(out).not.toMatch(/QUJDREVGR0hJSktM|WVphYmNkZWZnaGlq/)
     expect(out).toContain('ok')
     expect(out).toContain('fim')
+  })
+
+  it('credencial em URL colada a dígito ou ponto continua redigida', () => {
+    for (const text of ['1.https://user:senha123@host', 'v2.postgres://u:senhaXYZ@h/db', '-ftp://a:segredo99@b']) {
+      expect(redactSecrets(text)).not.toMatch(/senha123|senhaXYZ|segredo99/)
+    }
+  })
+
+  it('cauda curta de chave antes de um END sem BEGIN some com o parágrafo', () => {
+    const out = redactSecrets('Antes.\n\nAAAA\n-----END PRIVATE KEY-----\n\nDepois.')
+    expect(out).not.toContain('AAAA')
+    expect(out).toContain('Antes.')
+    expect(out).toContain('Depois.')
   })
 })

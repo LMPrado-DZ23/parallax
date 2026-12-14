@@ -143,7 +143,7 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
 
   it('Qwen Code: pensamento e texto em mensagens completas', () => {
     const events = run(parseClaudeLike, [
-      '{"type":"system","subtype":"init","model":"qwen3.8-flash","tools":["read_file"]}',
+      '{"type":"system","subtype":"init","model":"qwen3.8-flash","tools":["read_file"],"mcp_servers":[],"permission_mode":"plan"}',
       '{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Responder OK."}]}}',
       '{"type":"assistant","message":{"content":[{"type":"text","text":"OK"}]}}',
       '{"type":"result","subtype":"success","is_error":false,"result":"OK","usage":{"input_tokens":46086,"output_tokens":56}}',
@@ -159,6 +159,7 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
 
   it('deltas parciais seguidos da mensagem completa não duplicam o texto', () => {
     const events = run(parseClaudeLike, [
+      '{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permission_mode":"plan"}',
       '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello"}}}',
       '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":" world"}}}',
       '{"type":"assistant","message":{"content":[{"type":"text","text":"Hello world"}]}}',
@@ -168,31 +169,50 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
     expect(events[events.length - 1]).toEqual({ type: 'done' })
   })
 
+  it('Gemini que tenta usar ferramenta vira erro (exceto a nota de tópico)', () => {
+    expect(run(parseGemini, ['{"type":"tool_use","tool_name":"read_file","parameters":{"file_path":"C:\\\\x"}}'])[0].type).toBe('error')
+    expect(run(parseGemini, ['{"type":"tool_use","tool_name":"run_shell_command","parameters":{}}'])[0].type).toBe('error')
+    expect(run(parseGemini, ['{"type":"tool_use","tool_name":"update_topic","parameters":{}}'])).toEqual([])
+  })
+
+  it('Codex que começa a executar comando, arquivo ou MCP vira erro', () => {
+    for (const type of ['command_execution', 'file_change', 'mcp_tool_call', 'web_search']) {
+      expect(run(parseCodex, [`{"type":"item.started","item":{"id":"i","type":"${type}"}}`])[0].type).toBe('error')
+    }
+    expect(run(parseCodex, ['{"type":"item.started","item":{"id":"i","type":"reasoning"}}'])).toEqual([])
+  })
+
   it('Qwen que sobe com MCP do usuário ou fora do plan vira erro na inicialização', () => {
     expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":["read_file","mcp__x__y"],"mcp_servers":[]}'])[0].type).toBe('error')
     expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":[],"mcp_servers":[{"name":"x"}]}'])[0].type).toBe('error')
     expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permission_mode":"yolo"}'])[0].type).toBe('error')
+    // Missing fields fail closed.
+    expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}'])[0].type).toBe('error')
+    expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","permission_mode":"plan"}'])[0].type).toBe('error')
+    // An answer before the init is refused.
+    expect(run(parseClaudeLike, ['{"type":"assistant","message":{"content":[{"type":"text","text":"oi"}]}}'])[0].type).toBe('error')
     expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":["read_file"],"mcp_servers":[],"permission_mode":"plan","model":"q"}'])).toEqual([
       { type: 'init', model: 'q' },
     ])
   })
 
   it('resultado com erro vira erro, sem done', () => {
-    const events = run(parseClaudeLike, ['{"type":"result","subtype":"error_max_turns","is_error":true,"result":"Not logged in"}'])
-    expect(events).toEqual([{ type: 'error', message: 'Not logged in' }])
+    const events = run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permission_mode":"plan"}', '{"type":"result","subtype":"error_max_turns","is_error":true,"result":"Not logged in"}'])
+    expect(events).toEqual([{ type: 'init' }, { type: 'error', message: 'Not logged in' }])
   })
 
   it('deltas só de raciocínio não escondem o texto da mensagem completa', () => {
     const events = run(parseClaudeLike, [
+      '{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permission_mode":"plan"}',
       '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"pensando"}}}',
       '{"type":"assistant","message":{"content":[{"type":"text","text":"Resposta"}]}}',
     ])
-    expect(events).toEqual([{ type: 'reasoning', text: 'pensando' }, { type: 'delta', text: 'Resposta' }])
+    expect(events).toEqual([{ type: 'init' }, { type: 'reasoning', text: 'pensando' }, { type: 'delta', text: 'Resposta' }])
   })
 
   it('resposta só no result ainda chega como texto', () => {
-    const events = run(parseClaudeLike, ['{"type":"result","subtype":"success","result":"Só aqui"}'])
-    expect(events).toEqual([{ type: 'delta', text: 'Só aqui' }, { type: 'done' }])
+    const events = run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permission_mode":"plan"}', '{"type":"result","subtype":"success","result":"Só aqui"}'])
+    expect(events).toEqual([{ type: 'init' }, { type: 'delta', text: 'Só aqui' }, { type: 'done' }])
   })
 
   it('Codex: avisos não fatais ignorados, mensagem e uso', () => {
@@ -279,7 +299,7 @@ describe('detecção', () => {
   it('scan marca instalada, usável e motivo, rodando só --version', async () => {
     const script = join(temp(), 'fake.js')
     // Answers --version and a --help that lists Gemini's read-only flags.
-    writeFileSync(script, 'console.log(process.argv.includes("--help") ? "--approval-mode plan --allowed-mcp-server-names --extensions stream-json" : "fake 1.2.3")')
+    writeFileSync(script, 'console.log(process.argv.includes("--help") ? "--approval-mode plan --allowed-mcp-server-names --extensions --output-format stream-json" : "fake 1.2.3")')
     const defs: CliDefinition[] = [definitionFor('gemini')!, definitionFor('grok')!, definitionFor('kimi')!]
     const agents = new CliAgents(defs, (def) => (def.id === 'kimi' ? null : { command: process.execPath, prefix: [script] }))
     const list = await agents.scan()
@@ -291,14 +311,16 @@ describe('detecção', () => {
 })
 
 describe('detecção falha fechada', () => {
-  it('flag só conta como opção inteira, não como pedaço de outra palavra', () => {
-    expect(missingHelpTokens('  --sandbox <MODE>  [possible values: read-only, workspace-write]', ['--sandbox', 'read-only'])).toEqual([])
-    expect(missingHelpTokens('--sandbox-image  read-only-ish', ['--sandbox', 'read-only'])).toEqual(['--sandbox', 'read-only'])
+  it('flag só conta como opção inteira, e o valor precisa vir depois do flag dele', () => {
+    expect(missingHelpTokens('  -s, --sandbox <MODE>\n   [possible values: read-only, workspace-write]', [['--sandbox', 'read-only'], '--sandbox'])).toEqual([])
+    expect(missingHelpTokens('--sandbox-image  read-only-ish', ['--sandbox'])).toEqual(['--sandbox'])
+    // "plan" in unrelated prose does not count for --approval-mode.
+    expect(missingHelpTokens('Make a plan first.\n  --approval-mode  default | yolo', [['--approval-mode', 'plan']])).toEqual(['--approval-mode plan'])
   })
 
   it('help com código de saída diferente de zero não aprova a CLI', async () => {
     const script = join(temp(), 'fail.js')
-    writeFileSync(script, 'if (process.argv.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names --extensions stream-json"); process.exit(2) } console.log("1.0.0")')
+    writeFileSync(script, 'if (process.argv.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names --extensions --output-format stream-json"); process.exit(2) } console.log("1.0.0")')
     const agents = new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }))
     const [info] = await agents.scan()
     expect(info.usable).toBe(false)
@@ -307,14 +329,15 @@ describe('detecção falha fechada', () => {
   it('executável trocado depois da checagem é conferido de novo antes do turno', async () => {
     const dir = temp()
     const script = join(dir, 'cli.js')
-    const good = 'const a = process.argv.slice(2); if (a.includes("--version")) { console.log("1.0.0"); process.exit(0) } if (a.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names --extensions stream-json"); process.exit(0) } console.log(JSON.stringify({ type: "message", role: "assistant", content: "ok" }))'
+    const good = 'const a = process.argv.slice(2); if (a.includes("--version")) { console.log("1.0.0"); process.exit(0) } if (a.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names --extensions --output-format stream-json"); process.exit(0) } console.log(JSON.stringify({ type: "message", role: "assistant", content: "ok" }))'
     writeFileSync(script, good)
     const agents = new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }))
     expect((await agents.scan())[0].usable).toBe(true)
-    const before = launchIdentity({ command: process.execPath, prefix: [script] })
+    const before = await launchIdentity({ command: process.execPath, prefix: [script] })
     // Same path, new content without the read-only flags.
-    writeFileSync(script, `${good.replace('--approval-mode plan', '--yolo')}\n// trocado`)
-    expect(launchIdentity({ command: process.execPath, prefix: [script] })).not.toBe(before)
+    // Same path and same size: only the content changes.
+    writeFileSync(script, good.replace('--approval-mode plan', '--approval-mode xxxx'))
+    expect(await launchIdentity({ command: process.execPath, prefix: [script] })).not.toBe(before)
     const events: CliAgentEvent[] = []
     await agents.stream('swap', 'gemini', turn, (e) => events.push(e))
     expect(events).toEqual([{ type: 'error', message: expect.stringMatching(/--approval-mode/) }])
@@ -336,7 +359,9 @@ describe('detecção falha fechada', () => {
 describe('execução de um turno', () => {
   // Answers --version/--help like a CLI that has every read-only flag, then runs `body` for a turn.
   const PROBE = `const a = process.argv.slice(2); if (a.includes('--version')) { console.log('9.9.9'); process.exit(0) } if (a.includes('--help')) { console.log(${JSON.stringify(
-    CLI_DEFINITIONS.flatMap((d) => d.requiredHelp?.tokens ?? []).join(' '),
+    CLI_DEFINITIONS.flatMap((d) => d.requiredHelp?.tokens ?? [])
+      .map((t) => (Array.isArray(t) ? t.join(' ') : t))
+      .join(' '),
   )}); process.exit(0) }\n`
 
   function fakeCli(body: string): CliAgents {

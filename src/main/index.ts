@@ -339,7 +339,7 @@ function openCliLogin(cliId: string): void {
   const parts = [launch.command, ...launch.prefix, ...def.loginArgs]
   // Paths come from PATH and shims: refuse anything that could break out of the
   // command line handed to the terminal.
-  if (!isAbsolute(launch.command) || !existsSync(launch.command) || parts.some((part) => /["'`$;&|<>^%\n\r]/.test(part))) {
+  if (!isAbsolute(launch.command) || !existsSync(launch.command) || parts.some((part) => /["'`$;&|<>^%\n\r]/.test(part) || (process.platform !== 'win32' && part.includes('\\')))) {
     throw new Error(`O caminho da ${def.name} não é seguro para abrir um terminal. Faça o login dela manualmente.`)
   }
   openTerminal(`Parallax — ${def.name}`, parts.map((part) => `"${part}"`).join(' '))
