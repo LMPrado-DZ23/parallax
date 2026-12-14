@@ -6,6 +6,9 @@ interface FakeEntry {
   name: string
   data: Buffer
   deflate?: boolean
+  /** Lies about the sizes in the headers, to exercise the guards. */
+  declaredSize?: number
+  declaredCompressed?: number
 }
 
 /** Builds a single-disk ZIP with the given entries (stored or deflated). */
@@ -26,8 +29,8 @@ function makeZip(entries: FakeEntry[]): Buffer {
     local.writeUInt16LE(method, 8)
     local.writeUInt32LE(0, 10)
     local.writeUInt32LE(0, 14)
-    local.writeUInt32LE(payload.length, 18)
-    local.writeUInt32LE(entry.data.length, 22)
+    local.writeUInt32LE(entry.declaredCompressed ?? payload.length, 18)
+    local.writeUInt32LE(entry.declaredSize ?? entry.data.length, 22)
     local.writeUInt16LE(name.length, 26)
     local.writeUInt16LE(0, 28)
     locals.push(local, name, payload)
@@ -40,8 +43,8 @@ function makeZip(entries: FakeEntry[]): Buffer {
     cd.writeUInt16LE(method, 10)
     cd.writeUInt32LE(0, 12)
     cd.writeUInt32LE(0, 16)
-    cd.writeUInt32LE(payload.length, 20)
-    cd.writeUInt32LE(entry.data.length, 24)
+    cd.writeUInt32LE(entry.declaredCompressed ?? payload.length, 20)
+    cd.writeUInt32LE(entry.declaredSize ?? entry.data.length, 24)
     cd.writeUInt16LE(name.length, 28)
     cd.writeUInt16LE(0, 30)
     cd.writeUInt16LE(0, 32)
@@ -109,6 +112,17 @@ describe('readZip', () => {
     expect(decodificados.length).toBeLessThan(3)
     expect(result.truncated).toBe(true)
     expect(result.entries.some((entry) => /orçamento total/.test(entry.error ?? ''))).toBe(true)
+  })
+
+  it('não copia entrada armazenada com compressed maior que o limite', () => {
+    // Declara size=1 mas carrega 4 KB e diz compressed=4096: precisa ser barrado
+    // antes de copiar o payload.
+    const zip = makeZip([
+      { name: 'tricky.bin', data: Buffer.alloc(4096, 0x62), deflate: false, declaredSize: 1, declaredCompressed: 4096 }
+    ])
+    const result = readZip(zip, { maxEntryBytes: 1024 })
+    expect(result.entries[0]?.data).toBeUndefined()
+    expect(result.truncated).toBe(true)
   })
 
   it('recusa zip truncado', () => {

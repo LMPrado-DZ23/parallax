@@ -94,7 +94,9 @@ export function readZip(buf: Buffer, options: ZipReadOptions = {}): ZipReadResul
       truncated = true
       continue
     }
-    if (size > maxEntryBytes || entries.length >= maxEntries) {
+    // Gate the compressed size too: a stored entry can declare a tiny size and a
+    // huge payload, and copying it would burn memory before any size check.
+    if (size > maxEntryBytes || compressed > maxEntryBytes || entries.length >= maxEntries) {
       entries.push({ path: name, size })
       truncated = true
       continue
@@ -119,7 +121,9 @@ export function readZip(buf: Buffer, options: ZipReadOptions = {}): ZipReadResul
       const limit = Math.max(size, 1)
       const data =
         method === 0
-          ? Buffer.from(raw)
+          ? compressed === size
+            ? Buffer.from(raw.subarray(0, size))
+            : null
           : method === 8
             ? inflateRawSync(raw, { maxOutputLength: limit })
             : null

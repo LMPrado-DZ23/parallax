@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRedactingEmitter, redactSecrets, sanitizeExternal } from './redact'
+import { createRedactingEmitter, createSecretStream, redactSecrets, sanitizeExternal } from './redact'
 
 describe('redactSecrets', () => {
   it('esconde chaves e tokens em forma de credencial', () => {
@@ -78,6 +78,35 @@ describe('redactSecrets', () => {
     expect(out).toContain('[redacted]')
     expect(out).not.toContain('abcdefghijklmnopqrstuvwxyz')
     expect(out).not.toContain('A'.repeat(20))
+  })
+
+  it('segredo exato nunca aparece no corpo, em nenhuma posição de corte', () => {
+    const secret = 'sk-or-v1-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdef'
+    const text = `inicio ${secret} fim`
+    for (let split = 1; split < text.length; split++) {
+      const parts: string[] = []
+      const stream = createSecretStream((chunk) => parts.push(chunk), secret)
+      stream.push(text.slice(0, split))
+      stream.push(text.slice(split))
+      stream.flush()
+      const out = parts.join('')
+      expect(out).not.toContain(secret)
+      expect(out).toContain('[redacted]')
+    }
+  })
+
+  it('segredo partido em três chunks também é mascarado', () => {
+    const secret = 'sk-ant-api03-abcdefghijklmnopqrstu'
+    const text = `a ${secret} b`
+    const a = Math.floor(text.length / 3)
+    const b = Math.floor((text.length * 2) / 3)
+    const parts: string[] = []
+    const stream = createSecretStream((chunk) => parts.push(chunk), secret)
+    stream.push(text.slice(0, a))
+    stream.push(text.slice(a, b))
+    stream.push(text.slice(b))
+    stream.flush()
+    expect(parts.join('')).not.toContain(secret)
   })
 
   it('redige credencial em URL e em linha SECRET=valor', () => {

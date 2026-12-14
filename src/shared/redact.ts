@@ -80,3 +80,38 @@ export function createRedactingEmitter(emit: (text: string) => void): { push(tex
     },
   }
 }
+
+/**
+ * Streams response text while guaranteeing that the exact credential sent with
+ * the request never reaches the output, even when it is split across chunks.
+ * Any tail that could be the beginning of the credential is held back.
+ */
+export function createSecretStream(emit: (text: string) => void, secret: string): { push(text: string): void; flush(): void } {
+  let pending = ''
+  const safeCut = (): number => {
+    if (!secret) return pending.length
+    const max = Math.min(secret.length - 1, pending.length)
+    for (let k = max; k > 0; k--) {
+      if (pending.endsWith(secret.slice(0, k))) return pending.length - k
+    }
+    return pending.length
+  }
+  const release = (all: boolean) => {
+    if (!pending) return
+    pending = secret ? pending.split(secret).join('[redacted]') : pending
+    const cut = all ? pending.length : safeCut()
+    if (cut <= 0) return
+    const out = redactSecrets(pending.slice(0, cut))
+    pending = pending.slice(cut)
+    if (out) emit(out)
+  }
+  return {
+    push(text: string) {
+      pending += text
+      release(false)
+    },
+    flush() {
+      release(true)
+    },
+  }
+}
