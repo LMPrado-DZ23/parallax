@@ -187,7 +187,7 @@ All of them are optional, and they're stored in your system's secure storage. To
 2. Open the generated `Parallax-<version>.mcpb` in Claude Desktop by double-clicking it. The Microsoft Store version of Claude for Windows doesn't
    open `.mcpb` files from Explorer, so with that version run this in a terminal instead:
    ```powershell
-   claude-desktop "$HOME\Downloads\Parallax-0.4.3.mcpb"
+   claude-desktop "$HOME\Downloads\Parallax-0.4.4.mcpb"
    ```
    Change the file name to match the one you downloaded.
 3. Click **Install**, then enter the API keys you want in the extension's settings. You can also add keys later
@@ -369,7 +369,7 @@ scripts/         Dev runner, build helpers, mock server, icon generator
 
 ### Releasing
 
-Push a tag such as `v0.4.3`. GitHub Actions builds the Windows installer, writes its SHA-256 checksum and
+Push a tag such as `v0.4.4`. GitHub Actions builds the Windows installer, writes its SHA-256 checksum and
 attaches both to the release. Pull requests run the tests, check that the committed plugin bundle is up to
 date and build the web version; this fork does not deploy the website to GitHub Pages.
 

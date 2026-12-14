@@ -20,7 +20,19 @@ async function tempDir(): Promise<string> {
 
 afterEach(async () => {
   for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve))
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
+  for (const dir of dirs.splice(0)) {
+    // On Windows a handle from a just-finished write can outlive the await by a
+    // few milliseconds and rm() throws ENOTEMPTY; retry briefly before failing.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rm(dir, { recursive: true, force: true })
+        break
+      } catch (err) {
+        if (attempt >= 5) throw err
+        await new Promise((resolve) => setTimeout(resolve, 60))
+      }
+    }
+  }
 })
 
 interface Idp {

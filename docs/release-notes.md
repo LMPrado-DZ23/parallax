@@ -1,6 +1,6 @@
-# Parallax 0.4.3 — Windows x64
+# Parallax 0.4.4 — Windows x64
 
-Instalador: `Parallax-Setup-0.4.3.exe` (não assinado; o Windows SmartScreen pode avisar —
+Instalador: `Parallax-Setup-0.4.4.exe` (não assinado; o Windows SmartScreen pode avisar —
 "Mais informações → Executar assim mesmo"). Checksum: `SHA256SUMS.txt` (SHA-256 do `.exe`).
 
 ## Novidades
