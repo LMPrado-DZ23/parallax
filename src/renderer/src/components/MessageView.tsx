@@ -216,7 +216,7 @@ function AssistantMessage({
                 </IconButton>
               )}
               <IconButton
-                label={message.starred ? 'Unstar' : 'Destacar esta resposta'}
+        label={message.starred ? 'Remover destaque' : 'Destacar esta resposta'}
                 className="size-7"
                 onClick={() => patchMessage(sessionId, message.id, { starred: !message.starred })}
               >

@@ -119,7 +119,7 @@ function SessionItem({ session, active, visible }: { session: Session; active: b
       </div>
       <Popover anchor={menu} open={!!menu} onClose={close} align="end" className="w-44">
         <MenuItem icon={<Pencil className="size-3.5" />} onClick={() => (close(), setRenaming(true))}>
-          Rename
+          Renomear
         </MenuItem>
         <MenuItem
           icon={session.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
@@ -132,7 +132,7 @@ function SessionItem({ session, active, visible }: { session: Session; active: b
           icon={<Trash2 className="size-3.5" />}
           onClick={() => {
             close()
-            if (session.messages.length === 0 || window.confirm(`Delete "${session.title}"?`)) deleteSession(session.id)
+            if (session.messages.length === 0 || window.confirm(`Excluir "${session.title}"?`)) deleteSession(session.id)
           }}
         >
           Excluir
@@ -241,7 +241,7 @@ export function Sidebar() {
           className="mt-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-muted hover:bg-hover"
         >
           <span className={cn('size-1.5 rounded-full', readyCount ? 'bg-ok' : 'bg-warn')} />
-          {readyCount ? `${readyCount} provider${readyCount > 1 ? 's' : ''} connected` : 'Nenhuma chave de API ainda: adicione uma'}
+          {readyCount ? `${readyCount} provedor${readyCount > 1 ? 'es' : ''} conectado${readyCount > 1 ? 's' : ''}` : 'Nenhuma chave de API ainda: adicione uma'}
         </button>
       </div>
     </aside>

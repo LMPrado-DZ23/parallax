@@ -215,7 +215,7 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
         <Button
           variant="danger"
           onClick={() => {
-            if (window.confirm(`Remove ${provider.name}? You'll be signed out of ChatGPT in Parallax.`)) removeProvider(provider.id)
+      if (window.confirm(`Remover ${provider.name}? Você será desconectado do ChatGPT no Parallax.`)) removeProvider(provider.id)
           }}
         >
           <Trash2 className="size-4" /> Remover provedor

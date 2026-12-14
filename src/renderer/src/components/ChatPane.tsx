@@ -125,7 +125,7 @@ function PaneMenu({ session, multi, onRename }: { session: Session; multi: boole
           icon={<Trash2 className="size-3.5" />}
           onClick={() => {
             close()
-            if (session.messages.length === 0 || window.confirm(`Delete "${session.title}"?`)) deleteSession(session.id)
+      if (session.messages.length === 0 || window.confirm(`Excluir "${session.title}"?`)) deleteSession(session.id)
           }}
         >
           Excluir conversa
