@@ -22,7 +22,11 @@ Executado no app instalado, em grupo **real**: Fable (Plano Claude, assinatura) 
 | conteúdo do arquivo | Markdown puro, sem wrapper nem texto extra |
 | Refinar | nova mensagem de refinamento enviada; rodada executada e concluída |
 
-O `.md` foi gravado em `Documentos/plano-completo.md` (arquivo de teste, pode ser apagado).
+O `.md` foi gravado como `sintese-build-final.md` em Documentos e copiado para
+`parallax-build/smoke-d-plano.md` como evidência (arquivo de teste, pode ser apagado).
+
+Limite desta prova: o conteúdo do arquivo está comprovado; **não** há screenshot do
+diálogo — o PNG antigo (`smoke-d-save-dialog.png`, 04:17) mostra a tela de chat.
 
 Evidência: `parallax-build/smoke-d-plano.txt`, `parallax-build/smoke-d-plano.png`,
 `parallax-build/smoke-d-save-dialog.png`.

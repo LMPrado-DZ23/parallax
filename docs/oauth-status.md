@@ -176,7 +176,7 @@ Estado lido do próprio CLI (sem dado de conta): `loggedIn: true`, `authMethod: 
 
 | Verificação | Resultado |
 |---|---|
-| card em Ajustes | "Versão 2.1.332 · login ativo · fonte: **Assinatura Claude**" (`smoke-claude-card.txt` + `.png`, build `6a58a87`) |
+| card em Ajustes | "Versão 2.1.332 · login ativo · fonte: **Assinatura Claude**" (`smoke-claude-card.txt` + `.png`) |
 | resposta real no chat | **PASS** — Sonnet, "ok", **7,0 s** até o primeiro token, **7,1 s** no total, 4 tokens (`smoke-claude-chat.txt`) |
 | CLI deslogado simulado (config isolado) | **PASS** — "O Claude Code não está logado…", provedor e modelo **não** mudaram (`smoke-claude-loggedout.txt`) |
 | grupo misto, 1 rodada | **PASS** — Fable (assinatura, 5,2 s / 161 tokens) respondeu e o Demo falou em seguida citando o Fable (`smoke-claude-group.txt`) |
@@ -185,7 +185,8 @@ Estado lido do próprio CLI (sem dado de conta): `loggedIn: true`, `authMethod: 
 
 Evidências: `parallax-build/smoke-claude-card.txt`, `smoke-claude-chat.txt`,
 `smoke-claude-loggedout.txt`, `smoke-claude-group.txt`, `smoke-d-plano.md`
-(+ prints `smoke-claude-*.png`). Todas recapturadas no build instalado a partir de `6a58a87`.
+(+ prints `smoke-claude-*.png`). Todas recapturadas no build cujo código é o de `e379127`; os
+commits posteriores só tocaram documentação.
 
 Suíte no mesmo commit: **132 testes, 0 falhas, 0 pulados**; `typecheck` exit 0; `lint` (oxlint) 0 erros/0 avisos.
 
@@ -249,13 +250,13 @@ as mesmas funções (`groupTurns`) cobertas por `group9.test.ts`.
 
 ```
 npm run typecheck                  # exit 0
-npx vitest run                     # 79 passed, 1 skipped
+node node_modules/vitest/vitest.mjs run   # 132 passed, 0 skipped
 npx vitest run src/main/oauth.test.ts src/renderer/src/lib/group9.test.ts
 npm run build && npx asar pack ... # instala em %LOCALAPPDATA%\Programs\Parallax
 ```
 
-Falha conhecida e não relacionada: `src/mcp/packaging.test.ts` não consegue
-gravar em `%TEMP%` (Acesso negado) — acontece desde a baseline.
+O `packaging.test.ts` constrói em `.cache/test-tmp` porque o binário do esbuild
+não consegue gravar em `%TEMP%` nesta máquina (Acesso negado).
 
 ## Estado do push
 
