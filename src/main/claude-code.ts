@@ -268,8 +268,8 @@ export class ClaudeCode {
       const parsed = JSON.parse(result.stdout) as Record<string, unknown>
       return {
         loggedIn: parsed.loggedIn === true,
-        authMethod: typeof parsed.authMethod === 'string' ? parsed.authMethod : undefined,
-        apiKeySource: typeof parsed.apiKeySource === 'string' ? parsed.apiKeySource : undefined,
+        authMethod: typeof parsed.authMethod === 'string' ? sanitizeExternal(parsed.authMethod, 40) : undefined,
+        apiKeySource: typeof parsed.apiKeySource === 'string' ? sanitizeExternal(parsed.apiKeySource, 60) : undefined,
       }
     } catch {
       return { loggedIn: false, error: 'Não foi possível ler o estado de login do Claude Code.' }

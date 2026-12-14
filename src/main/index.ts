@@ -23,6 +23,7 @@ import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed 
 import { ingestFile } from './attachments'
 import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
+import { sanitizeExternal } from './redact'
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const REPO_URL = 'https://github.com/Houchen181/parallax'
@@ -271,6 +272,13 @@ async function runRequest(sender: WebContents, request: HttpRequest, controller:
     }
 
     if (response.body) {
+      // Error bodies are provider text: redact before the renderer sees them.
+      if (response.status >= 400) {
+        const raw = await response.text()
+        send({ id: request.id, type: 'data', chunk: sanitizeExternal(raw, 800) })
+        send({ id: request.id, type: 'end' })
+        return
+      }
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       for (;;) {
