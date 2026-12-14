@@ -117,6 +117,8 @@ export interface Session {
   /** Group chats: overrides for the global group settings. */
   rounds?: number
   order?: SpeakingOrder
+  /** Group chats: what the synthesizer should deliver (template or custom). */
+  synthesisPrompt?: string
 }
 
 export type Theme = 'system' | 'light' | 'dark'

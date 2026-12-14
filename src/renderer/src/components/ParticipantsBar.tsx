@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Plus, SlidersHorizontal, Trash2, VolumeX, Volume2, Replace } from 'lucide-react'
 import { handleFor } from '../lib/prompt'
+import { GROUP_TEMPLATES } from '../lib/groupTemplates'
 import { ROLE_PRESETS } from '../lib/roles'
 import type { Participant, Session, SpeakingOrder } from '../lib/types'
 import { modelLabel, useStore } from '../store'
@@ -107,11 +108,31 @@ function ParticipantEditor({
 function GroupOptions({ session, anchor, onClose }: { session: Session; anchor: HTMLElement | null; onClose: () => void }) {
   const global = useStore((s) => s.settings.group)
   const updateSession = useStore((s) => s.updateSession)
+  const applyTemplate = useStore((s) => s.applyGroupTemplate)
   const rounds = session.rounds ?? global.rounds
   const order = session.order ?? global.order
   return (
     <Popover anchor={anchor} open onClose={onClose} align="end" className="w-72 p-3">
       <div className="space-y-4">
+        <div>
+          <div className="mb-1.5 text-xs font-medium text-muted">Modelo de objetivo</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {GROUP_TEMPLATES.map((template) => (
+              <button
+                key={template.id}
+                type="button"
+                title={template.description}
+                onClick={() => applyTemplate(session.id, template.id)}
+                className="rounded-lg border border-line px-2 py-1.5 text-left text-[11px] leading-tight hover:bg-hover"
+              >
+                {template.name}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-[11px] leading-snug text-subtle">
+            Define rodadas, papéis de cada assento e o que a síntese entrega. Tudo continua editável.
+          </p>
+        </div>
         <div>
           <div className="mb-1.5 text-xs font-medium text-muted">Rodadas após cada mensagem</div>
           <div className="flex items-center gap-2">

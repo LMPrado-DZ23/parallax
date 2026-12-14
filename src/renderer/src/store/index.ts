@@ -6,6 +6,7 @@ import type { ChatGPTAccount } from '../../../shared/bridge'
 import { listSavedKeys, removeKey } from '../lib/keys'
 import { bridge, hasBackend, newId } from '../lib/platform'
 import { autoTitle } from '../lib/prompt'
+import { groupTemplatePatch, templateFor } from '../lib/groupTemplates'
 import {
   DEMO_PROVIDER_ID,
   PRESETS,
@@ -77,6 +78,8 @@ export interface AppState extends PersistedState {
 
   createSession(options: { kind: SessionKind; models?: ModelRef[]; placement?: Placement }): string
   updateSession(id: string, patch: Partial<Session>): void
+  /** Applies a goal template: rounds, order, per-seat roles and synthesis. */
+  applyGroupTemplate(id: string, templateId: string): void
   deleteSession(id: string): void
   renameSession(id: string, title: string): void
   setChatModel(sessionId: string, ref: ModelRef): void
@@ -406,8 +409,15 @@ export const useStore = create<AppState>()(
         return session.id
       },
 
-      updateSession(id, patch) {
+  updateSession(id, patch) {
         set((s) => (s.sessions[id] ? { sessions: { ...s.sessions, [id]: touch(s.sessions[id], patch) } } : {}))
+      },
+
+      applyGroupTemplate(id, templateId) {
+        const session = get().sessions[id]
+        const template = templateFor(templateId)
+        if (!session || !template || session.kind !== 'group') return
+        get().updateSession(id, groupTemplatePatch(session, template))
       },
 
       deleteSession(id) {

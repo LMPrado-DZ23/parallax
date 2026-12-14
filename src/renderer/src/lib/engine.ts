@@ -269,7 +269,12 @@ async function generate(
         provider,
         model: findModel(provider, participant.modelId),
         system: options.synthesis
-          ? [systemPromptFor(session, participant, state.settings), SYNTHESIS_RULES].filter(Boolean).join('\n\n')
+          ? [
+              systemPromptFor(session, participant, state.settings),
+              (session.synthesisPrompt ?? '').trim() || SYNTHESIS_RULES,
+            ]
+              .filter(Boolean)
+              .join('\n\n')
           : systemPromptFor(session, participant, state.settings),
         messages: group ? groupTurns(session, participant, history) : chatTurns(history),
         temperature: state.settings.temperature,
