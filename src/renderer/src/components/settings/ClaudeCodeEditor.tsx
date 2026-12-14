@@ -1,18 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { ClaudeCodeStatus } from '../../../../shared/bridge'
 import { bridge } from '../../lib/platform'
+import { credentialSourceLabel, isApiKeySource } from '../../lib/claudeSource'
 import type { ProviderConfig } from '../../lib/types'
 import { useStore } from '../../store'
 import { Button, SettingRow, cn } from '../ui'
-
-/** What the seat actually consumes: the subscription or an API key in the environment. */
-function sourceLabel(status: ClaudeCodeStatus): string {
-  if (status.authMethod === 'api_key') {
-    return status.apiKeySource ? `Chave de API (${status.apiKeySource})` : 'Chave de API'
-  }
-  if (status.authMethod === 'claudeai' || status.authMethod === 'oauth_token') return 'Assinatura Claude'
-  return status.authMethod ?? 'desconhecida'
-}
 
 export function ClaudeCodeEditor({ provider }: { provider: ProviderConfig }) {
   const updateProvider = useStore((s) => s.updateProvider)
@@ -72,7 +64,7 @@ export function ClaudeCodeEditor({ provider }: { provider: ProviderConfig }) {
 
   const installed = status?.installed === true
   const loggedIn = status?.loggedIn === true
-  const usingKey = status?.authMethod === 'api_key'
+  const usingKey = isApiKeySource(status?.authMethod)
 
   return (
     <div className="space-y-3">
@@ -80,7 +72,7 @@ export function ClaudeCodeEditor({ provider }: { provider: ProviderConfig }) {
         title="Claude Code nesta máquina"
         description={
           installed
-            ? `Versão ${status?.version ?? '?'} · login ${loggedIn ? 'ativo' : 'ausente'} · fonte: ${sourceLabel(status!)}`
+            ? `Versão ${status?.version ?? '?'} · login ${loggedIn ? 'ativo' : 'ausente'} · fonte: ${credentialSourceLabel(status?.authMethod, status?.apiKeySource)}`
             : (status?.error ?? 'Procurando o Claude Code instalado…')
         }
       >

@@ -171,10 +171,10 @@ export function parseClaudeLine(line: string): ClaudeEvent[] {
       })
     }
     if (json.is_error) {
-      const message =
-        typeof json.result === 'string'
-          ? sanitizeExternal(json.result)
-          : 'O Claude Code retornou um erro.'
+      // Route it through the same mapping as stderr so "Not logged in" and
+      // rate limits arrive in Portuguese instead of raw provider text.
+      const raw = typeof json.result === 'string' ? json.result : ''
+      const message = raw ? describeClaudeFailure(raw, null) : 'O Claude Code retornou um erro.'
       events.push({ type: 'error', message })
       return events
     }
