@@ -119,11 +119,14 @@ export function readZip(buf: Buffer, options: ZipReadOptions = {}): ZipReadResul
       // Never inflate past the declared size: a crafted central directory could
       // otherwise expand to gigabytes inside the main process.
       const limit = Math.max(size, 1)
+      if (method === 0 && compressed !== size) {
+        entries.push({ path: name, size, error: 'tamanho declarado não confere' })
+        truncated = true
+        continue
+      }
       const data =
         method === 0
-          ? compressed === size
-            ? Buffer.from(raw.subarray(0, size))
-            : null
+          ? Buffer.from(raw.subarray(0, size))
           : method === 8
             ? inflateRawSync(raw, { maxOutputLength: limit })
             : null

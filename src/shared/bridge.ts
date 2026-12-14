@@ -112,7 +112,7 @@ export interface ClaudeCodeTurn {
 }
 
 export type ClaudeCodeEvent =
-  | { type: 'init'; model?: string; apiKeySource?: string; sessionId?: string }
+  | { type: 'init'; model?: string; apiKeySource?: string }
   | { type: 'delta'; text: string }
   | { type: 'reasoning'; text: string }
   | { type: 'usage'; input?: number; output?: number }

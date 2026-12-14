@@ -125,6 +125,16 @@ describe('readZip', () => {
     expect(result.truncated).toBe(true)
   })
 
+  it('recusa entrada armazenada com compressed diferente do size (ambos no limite)', () => {
+    const zip = makeZip([
+      { name: 'mentira.bin', data: Buffer.alloc(64, 0x63), deflate: false, declaredSize: 32, declaredCompressed: 64 }
+    ])
+    const result = readZip(zip, { maxEntryBytes: 1024 })
+    expect(result.entries[0]?.data).toBeUndefined()
+    expect(result.entries[0]?.error).toMatch(/tamanho declarado/)
+    expect(result.truncated).toBe(true)
+  })
+
   it('recusa zip truncado', () => {
     const zip = makeZip([{ name: 'a.txt', data: Buffer.from('a') }])
     expect(() => readZip(zip.subarray(0, zip.length - 10))).toThrow(/inválido|truncado/)
