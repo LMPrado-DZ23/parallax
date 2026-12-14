@@ -88,6 +88,9 @@ interface ConnectionRecord {
   /** Origin the credential is bound to. */
   origin: string
   scopes: string[]
+  /** OpenRouter: usage and limit of the key Parallax created, when the API reports them. */
+  usage?: number
+  limit?: number | null
   needsSignIn?: boolean
   secret?: Sealed | null
   lastError?: string
@@ -288,6 +291,8 @@ export class OAuthConnections {
         source: secret?.kind === 'api-key' ? 'chave da conta (OAuth)' : secret ? 'token da conta (OAuth)' : undefined,
         scopes: record?.scopes ?? [],
         expiresAt: secret && secret.kind === 'bearer' ? secret.expiresAt : undefined,
+        usage: record?.usage,
+        limit: record?.limit,
         lastError: record?.lastError,
       }
     })
@@ -349,6 +354,8 @@ export class OAuthConnections {
       }
       this.data.connections[providerId] = record
       await this.persist()
+      // Best effort: OpenRouter reports the credits this key may spend.
+      void this.refreshKeyInfo(providerId)
       return { status: 'connected', info: this.list().find((c) => c.providerId === providerId)! }
     } catch (err) {
       if (cancelled) return { status: 'cancelled' }
@@ -455,6 +462,27 @@ export class OAuthConnections {
     if (record) {
       record.lastError = message
       void this.persist()
+    }
+  }
+
+  /** Reads the account's credit usage from the provider, when documented. */
+  private async refreshKeyInfo(providerId: string): Promise<void> {
+    const connector = this.connectors.find((c) => c.id === providerId)
+    if (!connector || connector.flavour !== 'openrouter') return
+    try {
+      const credential = await this.credentials(providerId, new URL(`${connector.apiOrigin}/api/v1/key`))
+      const res = await this.fetchImpl(`${connector.apiOrigin}/api/v1/key`, {
+        headers: { [credential.header]: credential.value, accept: 'application/json' },
+      })
+      if (!res.ok) return
+      const body = (await res.json()) as { data?: { usage?: number; limit?: number | null; label?: string } }
+      const record = this.data.connections[providerId]
+      if (!record || !body.data) return
+      if (typeof body.data.usage === 'number') record.usage = body.data.usage
+      if (body.data.limit === null || typeof body.data.limit === 'number') record.limit = body.data.limit
+      await this.persist()
+    } catch {
+      // Informational only; the connection stays valid without it.
     }
   }
 

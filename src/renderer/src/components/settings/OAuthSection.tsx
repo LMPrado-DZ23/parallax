@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { OAuthConnectionInfo } from '../../../../shared/bridge'
 import { bridge } from '../../lib/platform'
+import { adapterFor } from '../../lib/providers'
 import type { ProviderConfig } from '../../lib/types'
 import { useStore } from '../../store'
 import { Button, SettingRow, cn } from '../ui'
@@ -12,9 +13,11 @@ import { Button, SettingRow, cn } from '../ui'
  */
 export function OAuthSection({ provider }: { provider: ProviderConfig }) {
   const updateProvider = useStore((s) => s.updateProvider)
+  const setProviderModels = useStore((s) => s.setProviderModels)
   const [info, setInfo] = useState<OAuthConnectionInfo | null>(null)
   const [busy, setBusy] = useState<'connect' | 'disconnect' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [imported, setImported] = useState<number | null>(null)
   const connectorId = provider.presetId ?? provider.id
   const available = !!bridge?.oauth
 
@@ -45,6 +48,15 @@ export function OAuthSection({ provider }: { provider: ProviderConfig }) {
       if (result.status === 'connected') {
         setInfo(result.info)
         updateProvider(provider.id, { oauth: true })
+        // The connected account already authorizes the catalog: bring the models
+        // into the picker without asking for a key.
+        try {
+          const models = await adapterFor(provider.kind).listModels({ ...provider, oauth: true })
+          setProviderModels(provider.id, models)
+          setImported(models.length)
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err))
+        }
       } else if (result.status === 'error') {
         setError(result.message)
       } else if (result.status === 'declined') {
@@ -85,6 +97,9 @@ export function OAuthSection({ provider }: { provider: ProviderConfig }) {
           ? [
               info.account ? `Conta: ${info.account}` : 'Conta conectada',
               info.source ? `Fonte de consumo: ${info.source}` : null,
+              typeof info.usage === 'number'
+                ? `Uso: US$ ${info.usage.toFixed(2)}${typeof info.limit === 'number' ? ` de US$ ${info.limit.toFixed(2)}` : ' (sem limite)'}`
+                : null,
               info.scopes.length ? `Escopos: ${info.scopes.join(', ')}` : null
             ]
               .filter(Boolean)
@@ -102,7 +117,11 @@ export function OAuthSection({ provider }: { provider: ProviderConfig }) {
             aria-hidden="true"
           />
           <span className="text-xs text-muted">
-            {info.connected ? 'Conectado' : info.ready ? 'Não conectado' : 'Indisponível'}
+            {info.connected
+              ? `Conectado${imported ? ` · ${imported} modelos` : ''}`
+              : info.ready
+                ? 'Não conectado'
+                : 'Indisponível'}
           </span>
           {info.connected ? (
             <>

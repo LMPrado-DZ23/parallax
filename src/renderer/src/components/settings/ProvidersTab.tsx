@@ -67,7 +67,10 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
     try {
       const models = await adapterFor(target.kind).listModels(target)
       setProviderModels(target.id, models)
-      setStatus({ kind: 'ok', text: `Connected. Found ${models.length} model${models.length === 1 ? '' : 's'}.` })
+      setStatus({
+        kind: 'ok',
+        text: `Conectado. ${models.length} modelo${models.length === 1 ? '' : 's'} encontrado${models.length === 1 ? '' : 's'}.`
+      })
     } catch (err) {
       setStatus({ kind: 'error', text: err instanceof Error ? err.message : String(err) })
     } finally {

@@ -38,6 +38,21 @@ determinísticos (servidor de identidade falso), não smoke com conta real.
 - `src/renderer/src/lib/providers/openai.ts` — quando o provedor está conectado
   por OAuth, o adapter pede a credencial ao main (`source: 'oauth'`) em vez de
   ler a chave salva. Chave manual continua funcionando como alternativa.
+- `store.providerProblem` — provedor conectado por OAuth deixa de exigir chave
+  salva, então o botão **Buscar modelos** e o seletor passam a funcionar só com
+  a conta conectada.
+- Ao concluir a conexão, o catálogo é buscado automaticamente e entra no seletor
+  (`listModels` com a credencial OAuth), sem pedir chave.
+- OpenRouter: depois do connect, o app lê `/api/v1/key` (best effort) e mostra
+  **uso e limite** da chave criada (`US$ 1,25 de US$ 10,00`), sem invalidar a
+  conexão se a leitura falhar.
+
+## Ajustes de idioma desta rodada
+
+Três blocos que ainda estavam em inglês na tela de provedores foram traduzidos:
+descrição do "Usar seu plano ChatGPT", nota sobre limites semanais e o estado
+vazio da lista de modelos ("Nenhum modelo ainda."). O status "Connected. Found N
+models." também virou português.
 
 ## OAUTH-04 · OpenRouter (o único com fluxo completo)
 

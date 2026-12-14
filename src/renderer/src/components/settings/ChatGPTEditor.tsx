@@ -122,8 +122,8 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
       <div className="rounded-2xl border border-line p-5">
         <div className="text-base font-semibold">Usar seu plano ChatGPT</div>
         <p className="mt-1 text-sm leading-relaxed text-muted">
-          Chat in Parallax with the usage included in your ChatGPT Plus or Pro plan, instead of paying for an API key. Parallax
-          can't see your ChatGPT conversations or other account data.
+          Converse no Parallax usando o uso incluído no seu plano ChatGPT Plus ou Pro, em vez de pagar por uma chave de API. O Parallax
+          não vê suas conversas no ChatGPT nem outros dados da sua conta.
         </p>
 
         {!hasBackend ? (
@@ -188,9 +188,9 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
         )}
 
         <p className="mt-4 text-xs leading-relaxed text-subtle">
-          Usage counts toward your plan's limits and toward any weekly limit you set for Parallax in ChatGPT settings. On Plus, a
-          five-hour limit is shared by every app that uses your plan. Temperature and output limits don't apply to plan usage, so
-          Parallax doesn't send them.
+          O uso conta para os limites do seu plano e para qualquer limite semanal que você definir para o Parallax nas configurações do ChatGPT. No Plus, um
+          limite de cinco horas é compartilhado por todos os aplicativos que usam seu plano. Temperatura e limite de saída não se aplicam ao uso do plano, então
+          o Parallax não os envia.
         </p>
       </div>
 

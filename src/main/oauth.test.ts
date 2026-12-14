@@ -51,6 +51,11 @@ async function startIdp(tokenResponse: (body: Record<string, string>) => Record<
         res.end(JSON.stringify(tokenResponse(body)))
         return
       }
+      if (req.url === '/api/v1/key') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ data: { usage: 1.25, limit: 10, label: 'Parallax' } }))
+        return
+      }
       res.writeHead(404)
       res.end()
     })
@@ -130,6 +135,13 @@ describe('OAuthConnections · OpenRouter (PKCE sem client id)', () => {
     expect(listed.connected).toBe(true)
     expect(listed.ready).toBe(true)
     expect(listed.source).toContain('OAuth')
+
+    // O saldo é lido em segundo plano (best effort), sem invalidar a conexão.
+    for (let attempt = 0; attempt < 20 && oauth.list()[0].usage === undefined; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    expect(oauth.list()[0].usage).toBe(1.25)
+    expect(oauth.list()[0].limit).toBe(10)
   })
 
   it('recusa credencial para outra origem', async () => {

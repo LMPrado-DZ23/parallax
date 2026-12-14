@@ -60,7 +60,7 @@ export function ModelList({ provider }: { provider: ProviderConfig }) {
         </div>
       )}
       <div className="max-h-64 overflow-y-auto rounded-xl border border-line">
-        {provider.models.length === 0 && <p className="px-3 py-4 text-center text-[13px] text-muted">No models yet. {emptyHint}</p>}
+              {provider.models.length === 0 && <p className="px-3 py-4 text-center text-[13px] text-muted">Nenhum modelo ainda. {emptyHint}</p>}
         {shown.map((model) => (
           <label key={model.id} className="flex items-center gap-3 border-b border-line px-3 py-1.5 last:border-b-0 hover:bg-hover">
             <input

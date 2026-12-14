@@ -71,6 +71,10 @@ export interface OAuthConnectionInfo {
   source?: string
   scopes: string[]
   expiresAt?: number
+  /** OpenRouter: credits already used by this key. */
+  usage?: number
+  /** OpenRouter: credit limit for this key (null = no limit). */
+  limit?: number | null
   lastError?: string
 }
 

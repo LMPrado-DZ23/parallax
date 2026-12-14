@@ -145,7 +145,10 @@ export function providerProblem(state: ReadinessState, provider: ProviderConfig 
     return null
   }
     if (!provider.baseUrl) return `Defina uma URL base para ${provider.name} em Configurações → Provedores.`
-    if (provider.requiresKey && !(provider.id in state.savedKeys)) return `Adicione uma chave de API para ${provider.name} em Configurações → Provedores.`
+    // An official account connection replaces the manual key; a saved key is optional then.
+    if (provider.requiresKey && !provider.oauth && !(provider.id in state.savedKeys)) {
+      return `Adicione uma chave de API para ${provider.name} em Configurações → Provedores.`
+    }
   return null
 }
 
