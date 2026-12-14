@@ -21,7 +21,9 @@ const PATTERNS: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
   // A key cut off by a truncated stream, or split between two channels: its open
   // start runs to the end of the text, and base64 lines before a lone END go too.
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/g,
+  // Only when key material follows (a base64 line after the header lines), so a
+  // sentence that merely names the header keeps the rest of the answer.
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[ \t]*\r?\n(?:[A-Za-z-]+:[^\n]*\r?\n|\r?\n)*[A-Za-z0-9+/=]{16,}[\s\S]*$/g,
   // A lone END takes its whole paragraph with it, however short the key lines are.
   /(?:^|(?<=\n\n))(?:(?!\n\n)[\s\S])*?-----END [A-Z ]*PRIVATE KEY-----/g,
   // A bearer token is long and opaque; "Bearer authentication" is prose, not a secret.

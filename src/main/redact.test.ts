@@ -253,4 +253,9 @@ describe('createParagraphRedactor', () => {
     expect(out).not.toContain('senhaLonga42')
     expect(out).toContain('://[redacted]host/x')
   })
+
+  it('frase que só menciona o cabeçalho de chave não apaga o resto da resposta', () => {
+    const text = 'Um arquivo PEM começa com -----BEGIN PRIVATE KEY----- e termina com o rodapé.\n\nO resto continua aqui.'
+    expect(redactSecrets(text)).toContain('O resto continua aqui.')
+  })
 })

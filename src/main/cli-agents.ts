@@ -190,12 +190,23 @@ export function parseGemini(line: string, state: ParseState): CliAgentEvent[] {
   return []
 }
 
+const TOOL_BLOCKS = new Set(['tool_use', 'tool_call', 'tool_result', 'server_tool_use'])
+
+/** True if any object inside `value` (to a bounded depth) is a tool block. */
+export function containsToolBlock(value: unknown, depth = 0): boolean {
+  if (depth > 12 || value === null || typeof value !== 'object') return false
+  if (Array.isArray(value)) return value.some((item) => containsToolBlock(item, depth + 1))
+  const record = value as Record<string, unknown>
+  if (typeof record.type === 'string' && TOOL_BLOCKS.has(record.type)) return true
+  return Object.values(record).some((item) => containsToolBlock(item, depth + 1))
+}
+
 /** The Claude-Code-like stream (Qwen Code): `system/init`, `assistant` messages, optional partial deltas, `result`. */
 export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[] {
   const json = parseJson(line)
   if (!json) return []
-  // A tool call in any shape, at any moment, ends the turn.
-  if (json.type === 'tool_use' || json.type === 'tool_call' || json.type === 'tool_result') {
+  // A tool call in any shape, at any depth, at any moment, ends the turn.
+  if (containsToolBlock(json)) {
     return [{ type: 'error', message: 'A CLI tentou usar uma ferramenta; o Parallax interrompeu a fala por segurança.' }]
   }
   if (json.type === 'system' && json.subtype === 'init') {
@@ -756,9 +767,13 @@ export class CliAgents {
     } catch {
       launch = null
     }
-    this.verified.delete(def.id)
-    if (!launch) return base
+    if (!launch) {
+      this.verified.delete(def.id)
+      return base
+    }
     const identity = usable ? await launchIdentity(launch) : null
+    // Without a readable hash there is nothing to bind the check to: fail closed.
+    if (usable && !identity) usable = false
     const versionRun = await this.capture(def, launch, ['--version'])
     const version = /(\d+\.\d+(?:\.\d+)?(?:[-.][0-9A-Za-z]+)?)/.exec(versionRun.stdout || versionRun.stderr)?.[1]
     let reason = def.unusableReason
@@ -771,7 +786,9 @@ export class CliAgents {
       }
     }
     // The check holds only for this exact executable: a replaced file is checked again before its turn.
+    // Replaced only now, so a turn checking right before its spawn never sees a gap.
     if (usable && identity) this.verified.set(def.id, identity)
+    else this.verified.delete(def.id)
     return { ...base, installed: true, usable, reason, canLogin: usable && Array.isArray(def.loginArgs), path: launch.prefix[0] ?? launch.command, version }
   }
 
@@ -945,8 +962,9 @@ export class CliAgents {
         if (event.type === 'done' || event.type === 'error') {
           finished = true
           // The answer is complete; a CLI that does not exit is ended shortly after.
+          // Bound to this turn's own process, never to a later turn reusing the id.
           setTimeout(() => {
-            if (!this.active.has(id) || this.stops.get(id) === undefined) return
+            if (this.runs.get(id) !== child) return
             this.cancelled.add(id)
             this.killTree(child, true)
             this.stops.get(id)?.()

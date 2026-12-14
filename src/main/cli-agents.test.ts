@@ -6,6 +6,7 @@ import type { CliAgentEvent, CliAgentTurn } from '../shared/bridge'
 import {
   CLI_DEFINITIONS,
   CliAgents,
+  containsToolBlock,
   buildPrompt,
   childEnv,
   definitionFor,
@@ -194,6 +195,16 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
     expect(
       run(parseClaudeLike, [init, '{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","name":"x"}}}'])[1].type,
     ).toBe('error')
+  })
+
+  it('tool_result aninhado em qualquer lugar também aborta', () => {
+    const init = '{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permission_mode":"plan"}'
+    expect(run(parseClaudeLike, [init, '{"type":"assistant","message":{"content":[{"type":"tool_result","content":"segredo"}]}}'])[1].type).toBe('error')
+    expect(
+      run(parseClaudeLike, [init, '{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_result"}}}'])[1].type,
+    ).toBe('error')
+    expect(containsToolBlock({ a: [{ b: { type: 'tool_call' } }] })).toBe(true)
+    expect(containsToolBlock({ type: 'text', text: 'tool_use é só uma palavra aqui' })).toBe(false)
   })
 
   it('evento tool_use no nível de cima aborta, antes ou depois do init', () => {
