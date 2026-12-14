@@ -106,6 +106,9 @@ export function buildTurnArgs(turn: ClaudeTurn): string[] {
     'stream-json',
     '--include-partial-messages',
     '--verbose',
+    // No user hooks, plugins, skills or CLAUDE.md: the debate (and any attached
+    // project digest) must not reach shell hooks installed for other tools.
+    '--safe-mode',
     // No built-in tools: the debate is text only.
     '--tools',
     '',

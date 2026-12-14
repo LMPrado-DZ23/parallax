@@ -230,7 +230,8 @@ describe('OAuthConnections · OpenRouter (PKCE sem client id)', () => {
     expect(oauth.list()[0].connected).toBe(false)
     // Sem management key não há como apagar a chave no OpenRouter: o app entrega o link exato.
     expect(removed.revoked).toBe(false)
-    expect(removed.revokeUrl).toMatch(/^https:\/\/openrouter\.ai\/keys\/[0-9a-f]{64}$/)
+    // No public per-key URL exists; the user is sent to the keys page.
+    expect(removed.revokeUrl).toBe('https://openrouter.ai/settings/keys')
     await expect(oauth.credentials('openrouter', new URL(`${idp.base}/x`))).rejects.toThrow(/Conecte/)
   })
 

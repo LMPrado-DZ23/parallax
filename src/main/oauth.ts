@@ -752,8 +752,9 @@ export class OAuthConnections {
     let revokeUrl: string | undefined
     if (connector.flavour === 'openrouter' && secret?.kind === 'api-key') {
       // OpenRouter deletes keys with a management key we deliberately do not hold.
-      // Hand the user the exact page for this key instead of pretending.
-      revokeUrl = `https://openrouter.ai/keys/${createHash('sha256').update(secret.apiKey).digest('hex')}`
+      // There is no public per-key URL, so send the user to the keys page
+      // instead of inventing a link that does not resolve.
+      revokeUrl = 'https://openrouter.ai/settings/keys'
       revoked = false
     }
     if (connector.flavour === 'adc') {

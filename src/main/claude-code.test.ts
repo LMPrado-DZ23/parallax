@@ -25,6 +25,9 @@ describe('buildTurnArgs', () => {
     expect(args).toContain('--output-format')
     expect(args[args.indexOf('--output-format') + 1]).toBe('stream-json')
     expect(args).toContain('--include-partial-messages')
+    // Hooks/plugins/CLAUDE.md do usuário não podem rodar nem entrar na resposta.
+    expect(args).toContain('--safe-mode')
+    expect(args.indexOf('--safe-mode')).toBeLessThan(args.indexOf('--tools'))
     expect(args).toContain('--tools')
     expect(args[args.indexOf('--tools') + 1]).toBe('')
     expect(args).toContain('--strict-mcp-config')

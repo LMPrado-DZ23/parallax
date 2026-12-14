@@ -416,7 +416,10 @@ export class ChatGPTAuth {
 
       const error = callback.get('error')
       if (error === 'access_denied') return { status: 'declined' }
-    if (error) return { status: 'error', message: `Falha no login do ChatGPT: ${callback.get('error_description') ?? error}` }
+    if (error) {
+      const detail = sanitizeExternal(callback.get('error_description') ?? error, 200)
+      return { status: 'error', message: `Falha no login do ChatGPT: ${detail}` }
+    }
       const code = callback.get('code')
     if (!code) return { status: 'error', message: 'O login do ChatGPT não retornou um código de autorização.' }
 
