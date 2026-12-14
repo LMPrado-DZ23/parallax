@@ -150,6 +150,29 @@ determinística. Verifica que:
 
 O motor, a ordem de turnos e os limites não foram alterados.
 
+## Smoke determinístico no app instalado (provedor simulado)
+
+Não é homologação: é o fluxo real do produto com um provedor de mentira,
+servido localmente por `scripts/mock-oauth-server.mjs` (IdP + API compatível com
+OpenAI). O app foi aberto com um perfil descartável
+(`PARALLAX_USER_DATA`) e três variáveis apontando para o servidor local; nada
+disso existe num install normal.
+
+O que foi executado no app instalado, clicando na interface:
+
+1. Adicionar provedor → OpenRouter → **Conectar**
+2. resultado: **"Conectado · 2 modelos"**, saldo **US$ 0,42 de US$ 20,00** (lido de `/api/v1/key`)
+3. catálogo importado: **"2 de 2 modelos aparecem no seletor"** (Mock Fast, Mock Smart)
+4. Nova conversa já abre com Mock Fast → mensagem enviada → resposta
+   **"Olá do mock OAuth."** com métricas reais (13 ms até o primeiro token,
+   238 ms no total, 5 tokens, 22 tok/s)
+5. transporte: `http.start` com `source: 'oauth'` devolveu `head 200`, 6 chunks
+   e `end` — a API só aceitava o Bearer emitido pelo fluxo
+
+Isso prova o encadeamento inteiro (OAuth → cofre → catálogo → seletor → chat →
+streaming). **Não** prova o OpenRouter real: o host era `127.0.0.1`. Para PASS,
+o mesmo roteiro precisa rodar contra a conta do usuário.
+
 ## Comandos usados
 
 ```

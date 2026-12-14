@@ -774,14 +774,16 @@ export function defaultConnectors(env: NodeJS.ProcessEnv = process.env): OAuthCo
     const value = env[name]?.trim()
     return value ? value : undefined
   }
+  // Test seam: a local stand-in for the provider (never used in a normal install).
+  const override = (name: string, fallback: string) => env[name]?.trim() || fallback
   return [
     {
       id: 'openrouter',
       label: 'OpenRouter',
       flavour: 'openrouter',
-      authorizationUrl: 'https://openrouter.ai/auth',
-      tokenUrl: 'https://openrouter.ai/api/v1/auth/keys',
-      apiOrigin: 'https://openrouter.ai',
+      authorizationUrl: override('PARALLAX_OAUTH_OPENROUTER_AUTH_URL', 'https://openrouter.ai/auth'),
+      tokenUrl: override('PARALLAX_OAUTH_OPENROUTER_TOKEN_URL', 'https://openrouter.ai/api/v1/auth/keys'),
+      apiOrigin: override('PARALLAX_OAUTH_OPENROUTER_API_ORIGIN', 'https://openrouter.ai'),
     },
     {
       id: 'huggingface',

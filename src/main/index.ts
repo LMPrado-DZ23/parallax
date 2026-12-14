@@ -87,7 +87,12 @@ function createOAuthConnections(): OAuthConnections {
       seal,
       unseal,
       fetch: fetchViaElectron,
-      openUrl: (url) => shell.openExternal(url),
+      openUrl:
+        process.env.PARALLAX_OAUTH_OPEN === 'fetch'
+          ? async (url) => {
+              await fetch(url)
+            }
+          : (url) => shell.openExternal(url),
     },
     defaultConnectors(),
   )
