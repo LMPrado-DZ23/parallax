@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { providerProblem, providerReady } from '../store'
+import type { ProviderConfig, Settings } from '../lib/types'
+
+const settings = {
+  group: { rounds: 1, order: 'sequential', announceRoster: false },
+  features: { splitView: true, broadcast: true, compare: true, groupChat: true, demoProvider: false }
+} as unknown as Settings
+
+function state(overrides: Record<string, unknown> = {}) {
+  return { settings, savedKeys: {}, chatgptAccounts: {}, ...overrides } as never
+}
+
+const provider: ProviderConfig = {
+  id: 'openrouter',
+  name: 'OpenRouter',
+  kind: 'openai',
+  baseUrl: 'https://openrouter.ai/api/v1',
+  enabled: true,
+  requiresKey: true,
+  models: []
+}
+
+describe('prontidão do provedor com conta OAuth', () => {
+  it('sem chave e sem OAuth continua bloqueado', () => {
+    expect(providerProblem(state(), provider)).toMatch(/chave de API/)
+    expect(providerReady(state(), provider)).toBe(false)
+  })
+
+  it('com OAuth conectado deixa de exigir chave', () => {
+    const connected = { ...provider, oauth: true }
+    expect(providerProblem(state(), connected)).toBeNull()
+    expect(providerReady(state(), connected)).toBe(true)
+  })
+
+  it('chave manual continua valendo como alternativa', () => {
+    expect(providerProblem(state({ savedKeys: { openrouter: { providerId: 'openrouter', origin: 'https://openrouter.ai', encrypted: true } } }), provider)).toBeNull()
+  })
+
+  it('OAuth não contorna o provedor desligado', () => {
+    expect(providerProblem(state(), { ...provider, oauth: true, enabled: false })).toMatch(/desligado/)
+  })
+})
