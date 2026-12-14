@@ -134,6 +134,18 @@ function registerIpc() {
 
   handle('shell:openExternal', (_event, url: string) => openExternalSafe(url))
 
+  // Save a synthesis as Markdown: the path is chosen in the system dialog.
+  handle('file:saveMarkdown', async (_event, name: string, content: string) => {
+    const options = {
+      defaultPath: join(app.getPath('documents'), name.replace(/[\\/:*?"<>|]/g, '-')),
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+    }
+    const choice = await dialog.showSaveDialog(options)
+    if (choice.canceled || !choice.filePath) return { status: 'canceled' as const }
+    await writeFile(choice.filePath, content, 'utf8')
+    return { status: 'saved' as const, path: choice.filePath }
+  })
+
   handle('chatgpt:apiBase', () => chatgpt.apiBaseUrl)
   handle('chatgpt:accounts', () => chatgpt.accounts())
   handle('chatgpt:signIn', async (_event, providerId: string, options?: { enablePlan?: boolean }) => {

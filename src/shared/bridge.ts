@@ -187,5 +187,8 @@ export interface ParallaxBridge {
     logout(): Promise<void>
     onEvent(listener: (event: ClaudeCodeEvent & { id: string }) => void): () => void
   }
+  file?: {
+    saveMarkdown(name: string, content: string): Promise<{ status: 'saved'; path: string } | { status: 'canceled' }>
+  }
   openExternal(url: string): Promise<void>
 }

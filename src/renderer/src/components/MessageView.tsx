@@ -1,6 +1,6 @@
 import { memo, useState } from 'react'
 import { Brain, ChevronRight, GitCompareArrows, Paperclip, Pencil, RotateCcw, Sparkles, Star, TriangleAlert, Info } from 'lucide-react'
-import { editAndResend, regenerate } from '../lib/engine'
+import { editAndResend, refineSynthesis, regenerate } from '../lib/engine'
 import { metricParts } from '../lib/format'
 import { openExternal } from '../lib/platform'
 import { CHATGPT_SETTINGS_CODES, CHATGPT_USAGE_LIMIT, CHATGPT_USAGE_URL } from '../lib/providers/chatgpt'
@@ -174,6 +174,20 @@ function AssistantMessage({
                 <Sparkles className="size-3" /> Síntese final
               </div>
               <Markdown text={message.content} />
+              {!streaming && (
+                <div className="mt-2 flex justify-end gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void window.parallax?.file?.saveMarkdown('sintese.md', message.content)}
+                  >
+                    Salvar .md
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => refineSynthesis(sessionId)}>
+                    Refinar
+                  </Button>
+                </div>
+              )}
             </div>
           ) : (
             <Markdown text={message.content} />

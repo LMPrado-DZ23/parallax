@@ -26,14 +26,16 @@ function group(count: number): Session {
 }
 
 describe('groupTemplates', () => {
-  it('tem os quatro objetivos pedidos', () => {
-    expect(GROUP_TEMPLATES.map((template) => template.name)).toEqual([
-      'Criar prompt',
-      'Revisar texto',
-      'Decidir entre opções',
-      'Brainstorm'
-    ])
+  it('tem os objetivos pedidos, com e sem "melhor de cada"', () => {
+    const names = GROUP_TEMPLATES.map((template) => template.name)
+    expect(names).toEqual(
+      expect.arrayContaining(['Criar prompt', 'Revisar texto', 'Decidir entre opções', 'Brainstorm'])
+    )
+    expect(names).toEqual(expect.arrayContaining(['Construir prompt', 'Plano completo de projeto']))
     expect(templateFor('criar-prompt')?.rounds).toBe(2)
+    expect(templateFor('plano-projeto')?.rounds).toBe(3)
+    expect(templateFor('plano-projeto')?.bestOfEach).toBe(true)
+    expect(templateFor('revisar-texto')?.bestOfEach).toBeUndefined()
     expect(templateFor('nao-existe')).toBeUndefined()
   })
 
@@ -61,5 +63,10 @@ describe('groupTemplates', () => {
     const patch = groupTemplatePatch(session, templateFor('decidir')!)
     // O primeiro papel do template é especialista e sobrescreve a persona escolhida.
     expect(patch.participants[0].systemPrompt).toContain('Especialista')
+  })
+
+  it('marca a instrução de "melhor de cada" só nos modelos que pedem', () => {
+    expect(groupTemplatePatch(group(3), templateFor('plano-projeto')!).finalRoundInstruction).toContain('melhor contribuição')
+    expect(groupTemplatePatch(group(3), templateFor('criar-prompt')!).finalRoundInstruction).toBeUndefined()
   })
 })

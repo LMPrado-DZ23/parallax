@@ -121,6 +121,8 @@ export interface Session {
   ignoreMaster?: boolean
   /** Group chats: what the synthesizer should deliver (template or custom). */
   synthesisPrompt?: string
+  /** Group chats: extra rule for the last round ("melhor de cada"). */
+  finalRoundInstruction?: string
 }
 
 export type Theme = 'system' | 'light' | 'dark'

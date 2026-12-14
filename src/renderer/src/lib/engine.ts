@@ -135,11 +135,14 @@ async function respond(sessionId: string, options: RespondOptions) {
     for (let round = 0; round < rounds; round++) {
       const current = store().sessions[sessionId]
       if (!current) return
+      const last = round === rounds - 1
       let speakers = current.participants.filter((p) => !p.muted && (!mentioned.length || mentioned.includes(p.id)))
       if ((current.order ?? settings.order) === 'random') speakers = shuffle(speakers)
       for (const speaker of speakers) {
         if (controller.signal.aborted) return
-        await generate(sessionId, speaker, controller.signal, options.broadcastId)
+        await generate(sessionId, speaker, controller.signal, options.broadcastId, {
+          extraInstruction: last ? current.finalRoundInstruction : undefined,
+        })
       }
     }
   } finally {
@@ -166,6 +169,18 @@ export function synthesize(sessionId: string, participantId?: string): void {
       end(sessionId, controller)
     }
   })()
+}
+
+/** Sends the last synthesis back to the group for one more critique round. */
+export function refineSynthesis(sessionId: string): void {
+  const session = store().sessions[sessionId]
+  if (!session || session.kind !== 'group' || controllers.has(sessionId)) return
+  const synthesis = [...session.messages].reverse().find((m) => m.kind === 'synthesis' && m.content.trim())
+  if (!synthesis) return
+  const text =
+    'Refine a versão final acima: aponte e corrija o que está fraco, incompleto ou arriscado. Não repita o que já está bom.'
+  store().addMessage(sessionId, { id: newId(), role: 'user', content: text, createdAt: Date.now() })
+  void respond(sessionId, { prompt: text, rounds: 1 })
 }
 
 function shuffle<T>(items: T[]): T[] {
@@ -229,7 +244,7 @@ async function generate(
   participant: Participant,
   signal: AbortSignal,
   broadcastId?: string,
-  options: { synthesis?: boolean } = {},
+  options: { synthesis?: boolean; extraInstruction?: string } = {},
 ) {
   const state = store()
   const session = state.sessions[sessionId]
@@ -275,7 +290,9 @@ async function generate(
             ]
               .filter(Boolean)
               .join('\n\n')
-          : systemPromptFor(session, participant, state.settings),
+          : [systemPromptFor(session, participant, state.settings), options.extraInstruction]
+              .filter(Boolean)
+              .join('\n\n') || undefined,
         messages: group ? groupTurns(session, participant, history) : chatTurns(history),
         temperature: state.settings.temperature,
         maxOutputTokens: state.settings.maxOutputTokens,

@@ -14,7 +14,13 @@ export interface GroupTemplate {
   roles: string[]
   /** What the synthesizer is told to deliver. */
   synthesis: string
+  /** Last round asks each seat for its own best contribution and a flaw in someone else's. */
+  bestOfEach?: boolean
 }
+
+export const BEST_OF_EACH =
+  'Nesta última rodada, diga em uma linha qual é a sua melhor contribuição para o resultado final e aponte uma falha ' +
+  'concreta na proposta de outro participante, dizendo qual é e o que ela quebra.'
 
 export const GROUP_TEMPLATES: GroupTemplate[] = [
   {
@@ -61,6 +67,31 @@ export const GROUP_TEMPLATES: GroupTemplate[] = [
       'Agrupe as ideias por tema, marque as 3 mais promissoras com uma linha de por que, e diga qual testar primeiro ' +
       'e como saber em uma semana se funcionou.',
   },
+  {
+    id: 'construir-prompt',
+    name: 'Construir prompt',
+    description: 'Constrói o prompt do zero com papéis, variáveis e exemplo de uso — e melhora a cada rodada.',
+    rounds: 2,
+    order: 'sequential',
+    roles: ['redator', 'critico', 'especialista'],
+    synthesis:
+      'Entregue o PROMPT FINAL em um bloco de código, listando depois as variáveis a preencher (nome e o que vai em cada uma) ' +
+      'e um exemplo de uso preenchido. Diga em uma linha o que esse prompt faz de diferente do óbvio.',
+    bestOfEach: true,
+  },
+  {
+    id: 'plano-projeto',
+    name: 'Plano completo de projeto',
+    description: 'Documento de projeto: objetivo, personas, escopo, arquitetura, fatias com aceite, riscos e testes.',
+    rounds: 3,
+    order: 'sequential',
+    roles: ['arquiteto', 'produto', 'seguranca', 'qa'],
+    synthesis:
+      'Entregue um DOCUMENTO em Markdown com as seções: Objetivo; Personas; Escopo e fora de escopo; Arquitetura; ' +
+      'Fatias numeradas (cada uma com critério de aceite verificável); Riscos e mitigação; Testes; Próximos passos. ' +
+      'Indique de qual participante veio cada contribuição que você incorporou.',
+    bestOfEach: true,
+  },
 ]
 
 export function templateFor(id: string): GroupTemplate | undefined {
@@ -76,6 +107,7 @@ export interface GroupTemplatePatch {
   rounds: number
   order: SpeakingOrder
   synthesisPrompt: string
+  finalRoundInstruction?: string
   participants: Participant[]
 }
 
@@ -89,6 +121,7 @@ export function groupTemplatePatch(session: Session, template: GroupTemplate): G
     rounds: template.rounds,
     order: template.order,
     synthesisPrompt: template.synthesis,
+    finalRoundInstruction: template.bestOfEach ? BEST_OF_EACH : undefined,
     participants,
   }
 }

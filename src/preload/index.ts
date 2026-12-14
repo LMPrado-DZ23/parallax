@@ -70,6 +70,9 @@ const bridge: ParallaxBridge = {
     },
   },
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  file: {
+    saveMarkdown: (name, content) => ipcRenderer.invoke('file:saveMarkdown', name, content),
+  },
 }
 
 contextBridge.exposeInMainWorld('parallax', bridge)
