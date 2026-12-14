@@ -351,6 +351,8 @@ function openCliLogin(cliId: string): void {
  * (\") is not understood by cmd, and `/k ""a" "b""` keeps the inner quotes.
  */
 function openTerminal(title: string, line: string): void {
+  // A missing terminal program must surface as a log line, not crash the main process.
+  const report = (err: Error) => console.error('Não foi possível abrir o terminal', err.message)
   if (process.platform === 'win32') {
     const cmd = systemTool('cmd.exe')
     spawn(cmd, ['/d', '/c', `start "${title}" "${cmd}" /k "${line}"`], {
@@ -358,12 +360,12 @@ function openTerminal(title: string, line: string): void {
       stdio: 'ignore',
       windowsHide: false,
       windowsVerbatimArguments: true,
-    })
+    }).on('error', report)
   } else if (process.platform === 'darwin') {
     const script = line.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
-    spawn('osascript', ['-e', `tell application "Terminal" to do script "${script}"`], { detached: true, stdio: 'ignore' })
+    spawn('osascript', ['-e', `tell application "Terminal" to do script "${script}"`], { detached: true, stdio: 'ignore' }).on('error', report)
   } else {
-    spawn('x-terminal-emulator', ['-e', 'sh', '-c', line], { detached: true, stdio: 'ignore' })
+    spawn('x-terminal-emulator', ['-e', 'sh', '-c', line], { detached: true, stdio: 'ignore' }).on('error', report)
   }
 }
 
@@ -376,7 +378,7 @@ function openClaudeTerminal(command: string): void {
   if (!found) throw new Error('Claude Code não encontrado nesta máquina.')
   // The path came from PATH/env: never let a crafted name break out of the
   // terminal command we hand to the shell.
-  if (!isAbsolute(found.path) || !existsSync(found.path) || /["'`$;&|<>^\n\r]/.test(found.path)) {
+  if (!isAbsolute(found.path) || !existsSync(found.path) || /["'`$;&|<>^%\n\r]/.test(found.path)) {
     throw new Error('O caminho do Claude Code não é seguro para abrir um terminal. Rode `claude auth login` manualmente.')
   }
   openTerminal('Parallax — Claude Code', `"${found.path}" ${command}`)

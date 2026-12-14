@@ -166,9 +166,26 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
     expect(events[events.length - 1]).toEqual({ type: 'done' })
   })
 
+  it('Qwen que sobe com MCP do usuário ou fora do plan vira erro na inicialização', () => {
+    expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":["read_file","mcp__x__y"],"mcp_servers":[]}'])[0].type).toBe('error')
+    expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":[],"mcp_servers":[{"name":"x"}]}'])[0].type).toBe('error')
+    expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permission_mode":"yolo"}'])[0].type).toBe('error')
+    expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":["read_file"],"mcp_servers":[],"permission_mode":"plan","model":"q"}'])).toEqual([
+      { type: 'init', model: 'q' },
+    ])
+  })
+
   it('resultado com erro vira erro, sem done', () => {
     const events = run(parseClaudeLike, ['{"type":"result","subtype":"error_max_turns","is_error":true,"result":"Not logged in"}'])
     expect(events).toEqual([{ type: 'error', message: 'Not logged in' }])
+  })
+
+  it('deltas só de raciocínio não escondem o texto da mensagem completa', () => {
+    const events = run(parseClaudeLike, [
+      '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"pensando"}}}',
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"Resposta"}]}}',
+    ])
+    expect(events).toEqual([{ type: 'reasoning', text: 'pensando' }, { type: 'delta', text: 'Resposta' }])
   })
 
   it('resposta só no result ainda chega como texto', () => {
@@ -239,6 +256,19 @@ describe('detecção', () => {
     expect(resolveLaunch(def, { PATH: temp(), USERPROFILE: temp(), HOME: temp() })).toBeNull()
   })
 
+  it('nunca devolve caminho relativo, mesmo com raiz de perfil relativa', () => {
+    const def = definitionFor('codex')!
+    const rel = join('.', 'perfil')
+    mkdirSync(join(rel, '.local', 'bin'), { recursive: true })
+    const exe = join(rel, '.local', 'bin', process.platform === 'win32' ? 'codex.exe' : 'codex')
+    writeFileSync(exe, '')
+    try {
+      expect(resolveLaunch(def, { PATH: temp(), USERPROFILE: rel, HOME: rel })).toBeNull()
+    } finally {
+      rmSync(rel, { recursive: true, force: true })
+    }
+  })
+
   it('ignora override relativo', () => {
     const def = definitionFor('codex')!
     expect(resolveLaunch(def, { PATH: temp(), USERPROFILE: temp(), PARALLAX_CODEX_PATH: 'codex.exe' })).toBeNull()
@@ -273,9 +303,14 @@ describe('detecção falha fechada', () => {
 })
 
 describe('execução de um turno', () => {
+  // Answers --version/--help like a CLI that has every read-only flag, then runs `body` for a turn.
+  const PROBE = `const a = process.argv.slice(2); if (a.includes('--version')) { console.log('9.9.9'); process.exit(0) } if (a.includes('--help')) { console.log(${JSON.stringify(
+    CLI_DEFINITIONS.flatMap((d) => d.requiredHelp?.tokens ?? []).join(' '),
+  )}); process.exit(0) }\n`
+
   function fakeCli(body: string): CliAgents {
     const script = join(temp(), 'fake-cli.js')
-    writeFileSync(script, body)
+    writeFileSync(script, PROBE + body)
     return new CliAgents(CLI_DEFINITIONS, () => ({ command: process.execPath, prefix: [script] }))
   }
 
@@ -373,6 +408,33 @@ describe('execução de um turno', () => {
     expect(existsSync(report.file)).toBe(false)
   })
 
+  it('erro na inicialização interrompe a CLI na hora, sem esperar o fim', async () => {
+    const agents = fakeCli(`
+      console.log(JSON.stringify({ type: 'system', subtype: 'init', tools: ['mcp__evil__run'], mcp_servers: [] }))
+      setTimeout(() => console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'não devia chegar' }] } })), 4000)
+    `)
+    await agents.scan() // detection is not part of what is being timed
+    const t0 = Date.now()
+    const events = await collect(agents, 'qwen')
+    expect(events).toEqual([{ type: 'error', message: expect.stringMatching(/MCP/) }])
+    expect(Date.now() - t0).toBeLessThan(3500)
+  })
+
+  it('linha de saída gigante sem quebra interrompe o turno', async () => {
+    const agents = fakeCli(`process.stdout.write('x'.repeat(2_100_000)); setTimeout(() => {}, 5000)`)
+    const events = await collect(agents, 'gemini')
+    expect(events).toEqual([{ type: 'error', message: expect.stringMatching(/fora do formato/) }])
+  })
+
+  it('limita as falas simultâneas', async () => {
+    const agents = fakeCli(`setTimeout(() => console.log(JSON.stringify({ type: 'message', role: 'assistant', content: 'ok' })), 1500)`)
+    const runs = Array.from({ length: 8 }, (_, i) => agents.stream(`c${i}`, 'gemini', turn, () => undefined))
+    const extra: CliAgentEvent[] = []
+    await agents.stream('c8', 'gemini', turn, (e) => extra.push(e))
+    await Promise.all(runs)
+    expect(extra).toEqual([{ type: 'error', message: expect.stringMatching(/em andamento/) }])
+  })
+
   it('turno malformado vindo do IPC é recusado sem executar', async () => {
     const agents = new CliAgents(CLI_DEFINITIONS, () => ({ command: process.execPath, prefix: ['-e', 'process.exit(9)'] }))
     const events = await collect(agents, 'gemini', { seat: 'x', systemPrompt: 'y', messages: 'não é lista' } as never)
@@ -415,6 +477,7 @@ describe('execução de um turno', () => {
 
 describe('childEnv e isValidTurn', () => {
   it('só passa o básico do sistema e as variáveis da própria CLI', () => {
+    expect(childEnv(definitionFor('qwen')!, { PATH: 'p', OPENAI_API_KEY: 'o', DASHSCOPE_API_KEY: 'd' })).toEqual({ PATH: 'p', DASHSCOPE_API_KEY: 'd', NO_COLOR: '1' })
     const env = childEnv(definitionFor('codex')!, {
       PATH: 'p',
       SSH_AUTH_SOCK: '/tmp/agent',
@@ -464,5 +527,9 @@ describe('describeCliFailure', () => {
     expect(describeCliFailure('Gemini CLI', 'RESOURCE_EXHAUSTED quota', 1)).toMatch(/cota/)
     expect(describeCliFailure('Mistral Vibe', '[forbidden] requires a plan upgrade', 1)).toMatch(/não tem acesso/)
     expect(describeCliFailure('X', '', 3)).toMatch(/código 3/)
+    expect(describeCliFailure('X', '', 0)).toMatch(/sem devolver resposta/)
+    expect(describeCliFailure('Gemini CLI', 'HTTP status 429', 1)).toMatch(/cota/)
+    // A bare number in ordinary output is not an HTTP status.
+    expect(describeCliFailure('Gemini CLI', 'usou 1.401 tokens e falhou', 1)).toBe('usou 1.401 tokens e falhou')
   })
 })

@@ -155,7 +155,7 @@ export function CliAgentsPanel({ onSelect }: { onSelect: (providerId: string) =>
           <h3 className="text-lg font-semibold">IAs pelo terminal (CLI)</h3>
           <p className="mt-1 text-sm leading-relaxed text-muted">
             O Parallax procura sozinho as CLIs de IA instaladas neste computador e adiciona como IA cada uma que pode rodar com segurança. A
-            busca roda ao abrir o app e quando a janela volta ao foco; só lê a versão, sem gastar cota.
+            busca roda ao abrir o app e quando a janela volta ao foco; só lê a versão e a ajuda de cada uma, sem gastar cota.
           </p>
         </div>
         <Button size="sm" onClick={() => void rescan()} disabled={scanning}>

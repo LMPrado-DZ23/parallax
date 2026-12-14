@@ -22,6 +22,11 @@ const isWindows = process.platform === 'win32'
 /** A seat that produces nothing in this window is treated as stuck. */
 const TURN_TIMEOUT_MS = 300_000
 const SCAN_TTL_MS = 60_000
+/** Turns running at once, across all CLIs. */
+const MAX_ACTIVE_TURNS = 8
+/** A single stdout line or a whole answer beyond this ends the turn. */
+const MAX_LINE_CHARS = 2_000_000
+const MAX_ANSWER_CHARS = 2_000_000
 
 /** What we spawn: the real executable plus any fixed leading arguments (a node script). */
 export interface Launch {
@@ -114,8 +119,10 @@ export function isValidTurnId(id: unknown): id is string {
 
 /** A Windows system tool by absolute path, so a same-named program earlier on PATH is never run. */
 export function systemTool(name: 'cmd.exe' | 'taskkill.exe', env: NodeJS.ProcessEnv = process.env): string {
-  const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir ?? 'C:\\Windows'
-  return join(root, 'System32', name)
+  const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir
+  // An environment root that is relative or lacks the tool falls back to the standard location.
+  if (root && isAbsolute(root) && isFile(join(root, 'System32', name))) return join(root, 'System32', name)
+  return join('C:\\Windows', 'System32', name)
 }
 
 function modelArgs(turn: CliAgentTurn, flag: string): string[] {
@@ -172,6 +179,13 @@ export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[
   const json = parseJson(line)
   if (!json) return []
   if (json.type === 'system' && json.subtype === 'init') {
+    // Runtime proof of the read-only setup: the CLI reports what it loaded.
+    const tools = Array.isArray(json.tools) ? json.tools : []
+    const servers = Array.isArray(json.mcp_servers) ? json.mcp_servers : []
+    const mode = str(json.permission_mode)
+    if (servers.length || tools.some((t) => typeof t === 'string' && t.startsWith('mcp__')) || (mode !== undefined && mode !== 'plan')) {
+      return [{ type: 'error', message: 'A CLI subiu com servidores MCP ou fora do modo plan; o Parallax interrompeu a fala por segurança.' }]
+    }
     return [{ type: 'init', model: sanitizeExternal(str(json.model) ?? '', 60) || undefined }]
   }
   if (json.type === 'stream_event') {
@@ -183,7 +197,6 @@ export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[
       return text(str(delta.text) ?? '', state)
     }
     if (delta?.type === 'thinking_delta') {
-      state.partial = true
       const value = str(delta.thinking)
       return value ? [{ type: 'reasoning', text: value }] : []
     }
@@ -312,7 +325,7 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     binaries: ['qwen'],
     billing: 'Login da própria Qwen Code (Qwen OAuth ou a chave configurada nela).',
     loginArgs: [],
-    envKeep: /^(QWEN_|DASHSCOPE_|OPENAI_)/,
+    envKeep: /^(QWEN_|DASHSCOPE_)/,
     requiredHelp: { args: ['--help'], tokens: ['--approval-mode', 'plan', '--safe-mode', '--max-tool-calls', 'stream-json'] },
     buildArgs: (turn) => [
       '-p',
@@ -469,8 +482,13 @@ export function followNpmShim(shimPath: string, shimText: string, env: NodeJS.Pr
   return node ? { command: node, prefix: [target] } : null
 }
 
-/** Finds how to launch one CLI, without running a shell. */
+/** Finds how to launch one CLI, without running a shell. Only absolute paths are ever returned. */
 export function resolveLaunch(def: CliDefinition, env: NodeJS.ProcessEnv = process.env): Launch | null {
+  const launch = findLaunch(def, env)
+  return launch && isAbsolute(launch.command) && launch.prefix.every((part) => isAbsolute(part)) ? launch : null
+}
+
+function findLaunch(def: CliDefinition, env: NodeJS.ProcessEnv): Launch | null {
   const override = env[`PARALLAX_${def.id.toUpperCase()}_PATH`]?.trim()
   if (override && isAbsolute(override) && isFile(override)) return { command: override, prefix: [] }
   const dirs = pathDirs(env)
@@ -511,17 +529,18 @@ export function resolveLaunch(def: CliDefinition, env: NodeJS.ProcessEnv = proce
 
 export function describeCliFailure(name: string, stderr: string, code: number | null): string {
   const lower = stderr.toLowerCase()
-  if (/not (logged|signed) in|please (log|sign) ?in|unauthori[sz]ed|authenticat|login required|no credentials|401/.test(lower)) {
+  if (/not (logged|signed) in|please (log|sign) ?in|unauthori[sz]ed|authenticat|login required|no credentials|\b(?:status|code|http)\D{0,8}401\b/.test(lower)) {
     return `A ${name} não está logada. Use "Conectar" no card dela em Configurações → Provedores.`
   }
-  if (/rate limit|quota|usage limit|429|too many requests|resource_exhausted/.test(lower)) {
+  if (/rate limit|quota|usage limit|too many requests|resource_exhausted|\b(?:status|code|http)\D{0,8}429\b/.test(lower)) {
     return `Limite ou cota da ${name} atingido. Tente de novo mais tarde.`
   }
-  if (/plan upgrade|requires a (paid )?plan|forbidden|403/.test(lower)) {
+  if (/plan upgrade|requires a (paid )?plan|forbidden|\b(?:status|code|http)\D{0,8}403\b/.test(lower)) {
     return `Sua conta não tem acesso a este modelo na ${name}.`
   }
   const tail = sanitizeExternal(stderr.trim().split('\n').slice(-3).join(' '))
-  return tail || `A ${name} falhou (código ${code ?? 'desconhecido'}).`
+  if (tail) return tail
+  return code === 0 ? `A ${name} terminou sem devolver resposta.` : `A ${name} falhou (código ${code ?? 'desconhecido'}).`
 }
 
 /** What every CLI may see: system basics to start, find its own config and reach the network. */
@@ -653,6 +672,10 @@ export class CliAgents {
       onEvent({ type: 'error', message: 'Pedido inválido para a CLI.' })
       return
     }
+    if (this.active.size >= MAX_ACTIVE_TURNS) {
+      onEvent({ type: 'error', message: `Já há ${MAX_ACTIVE_TURNS} falas de CLI em andamento; espere alguma terminar.` })
+      return
+    }
     this.active.add(id)
     const folders: string[] = []
     try {
@@ -685,9 +708,14 @@ export class CliAgents {
       onEvent({ type: 'error', message: 'Pedido inválido para a CLI.' })
       return
     }
-    // The last scan may have found this version without its read-only flags.
-    const known = this.cache?.list.find((info) => info.id === def.id)
-    if (known?.installed && !known.usable) {
+    // Fail closed: the installed version must have passed the read-only flag
+    // check (waits for the first scan if none has finished yet).
+    const known = (await this.scan()).find((info) => info.id === def.id)
+    if (!known?.installed) {
+      onEvent({ type: 'error', message: `A ${def.name} não foi encontrada nesta máquina.` })
+      return
+    }
+    if (!known.usable) {
       onEvent({ type: 'error', message: known.reason ?? `A ${def.name} não pode ser usada como IA no Parallax.` })
       return
     }
@@ -711,6 +739,8 @@ export class CliAgents {
 
     const child = spawn(launch.command, [...launch.prefix, ...def.buildArgs(turn)], {
       cwd,
+      // Its own process group on POSIX, so "Parar" reaches the CLI's helpers too.
+      detached: !isWindows,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...childEnv(def), ...extraEnv },
@@ -736,8 +766,18 @@ export class CliAgents {
         onEvent(event)
       }
     }
+    // Ends the turn now: reported once, and the closing process stays quiet.
+    const abort = (message: string) => {
+      emit({ type: 'error', message })
+      this.cancelled.add(id)
+      this.killTree(child, true)
+    }
     const feed = (line: string) => {
-      for (const event of parse(line, state)) emit(event)
+      for (const event of parse(line, state)) {
+        if (event.type === 'error') abort(event.message)
+        else emit(event)
+      }
+      if (state.emitted.length > MAX_ANSWER_CHARS) abort(`A resposta da ${def.name} passou do tamanho máximo e foi interrompida.`)
     }
 
     const watchdog = setTimeout(() => {
@@ -747,12 +787,17 @@ export class CliAgents {
 
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => {
+      if (finished) return
       buffer += chunk
       let index = buffer.indexOf('\n')
       while (index >= 0) {
         feed(buffer.slice(0, index))
         buffer = buffer.slice(index + 1)
         index = buffer.indexOf('\n')
+      }
+      if (buffer.length > MAX_LINE_CHARS) {
+        buffer = ''
+        abort(`A ${def.name} enviou uma saída fora do formato esperado; a fala foi interrompida.`)
       }
     })
     child.stderr?.setEncoding('utf8')
@@ -788,24 +833,34 @@ export class CliAgents {
   }
 
   /** Ends the CLI and its helpers; on POSIX escalates to SIGKILL if SIGTERM is ignored. */
-  private killTree(child: ChildProcess): void {
+  /** `group`: the child was spawned detached (a turn), so on POSIX its whole process group is signalled. */
+  private killTree(child: ChildProcess, group = false): void {
     if (isWindows && child.pid) {
-      spawn(systemTool('taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      spawn(systemTool('taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => undefined)
       return
     }
-    child.kill('SIGTERM')
+    const signal = (name: NodeJS.Signals) => {
+      try {
+        if (group && child.pid) process.kill(-child.pid, name)
+        else child.kill(name)
+      } catch {
+        child.kill(name)
+      }
+    }
+    signal('SIGTERM')
     const force = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      if (child.exitCode === null && child.signalCode === null) signal('SIGKILL')
     }, 3000)
     force.unref()
   }
+
 
   cancel(id: string): void {
     // Only turns still running: a late "Parar" must not leave ids behind.
     if (!isValidTurnId(id) || !this.active.has(id)) return
     this.cancelled.add(id)
     const child = this.runs.get(id)
-    if (child) this.killTree(child)
+    if (child) this.killTree(child, true)
     this.runs.delete(id)
   }
 

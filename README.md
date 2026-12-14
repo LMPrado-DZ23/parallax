@@ -145,7 +145,7 @@ Keyboard shortcuts:
   [Claude Console](https://console.anthropic.com/settings/keys).
 - **Other AI CLIs you already use: found automatically, in the desktop app.**
   Parallax looks for the AI command-line tools installed on your computer when it starts and whenever its
-  window gets focus (it only runs `--version`). A CLI becomes an AI you can pick, with no key, only when it
+  window gets focus (it only runs `--version` and `--help`). A CLI becomes an AI you can pick, with no key, only when it
   was proven — with a canary file outside the working folder — that a headless turn can neither run tools
   nor read your files: today **Gemini CLI**, **Qwen Code** and **Codex CLI**. Every turn runs your own
   unmodified CLI, logged in through its own flow, in an empty temporary folder, with MCP servers off and

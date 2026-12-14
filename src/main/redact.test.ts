@@ -163,6 +163,45 @@ describe('createParagraphRedactor', () => {
     expect(out[1]).toBe('Segundo')
   })
 
+  it('parágrafo longo é cortado numa quebra de linha, sem partir um token', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    stream.push(`${'linha comum\n'.repeat(800)}token ghp_abcdefghijklmnopqrstuvwxyz0123 no fim`)
+    stream.flush()
+    expect(out.length).toBeGreaterThan(1)
+    expect(out.join('')).not.toContain('ghp_abcdefghijklmnopqrstuvwxyz0123')
+  })
+
+  it('chave privada com linha em branco não é cortada no meio', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    stream.push('Antes.\n\n-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\n')
+    stream.push('MIIEsegredoBASE64\n\nmaisSegredo\n')
+    stream.push('-----END RSA PRIVATE KEY-----\n\nDepois.')
+    stream.flush()
+    const all = out.join('')
+    expect(all).toContain('Antes.')
+    expect(all).toContain('Depois.')
+    expect(all).not.toContain('MIIEsegredoBASE64')
+    expect(all).not.toContain('maisSegredo')
+  })
+
+  it('bloco de chave longo demais é omitido inteiro', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    stream.push('-----BEGIN PRIVATE KEY-----\n')
+    stream.push('SEGREDO'.repeat(2_000))
+    stream.push('\n-----END PRIVATE KEY-----\nfim')
+    stream.flush()
+    const all = out.join('')
+    expect(all).not.toContain('SEGREDO')
+    expect(all).toContain('[chave privada omitida]')
+    expect(all).toContain('fim')
+  })
+
   it('não guarda sem limite um texto sem linha em branco', async () => {
     const { createParagraphRedactor } = await import('../shared/redact')
     const out: string[] = []

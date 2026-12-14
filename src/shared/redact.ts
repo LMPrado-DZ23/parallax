@@ -88,26 +88,59 @@ export function createRedactingEmitter(emit: (text: string) => void): { push(tex
 const MAX_HELD_PARAGRAPH = 8_000
 
 /**
- * Streams text one paragraph at a time, each redacted whole. None of the
- * credential shapes above crosses a blank line (a bearer token, a URL, a
- * `KEY=value` line, a PEM block), so cutting only at "\n\n" never splits one;
- * the text still reaches the screen as the CLI writes it instead of at the end.
+ * Streams text one paragraph at a time, each redacted whole. Single-line
+ * credentials (a bearer token, a URL, a `KEY=value` line) never cross a blank
+ * line, so cutting at "\n\n" never splits one; a private key block, which may
+ * contain blank lines, is held until its END line. The text still reaches the
+ * screen as the CLI writes it instead of only at the end.
  */
 export function createParagraphRedactor(emit: (text: string) => void): { push(text: string): void; flush(): void } {
   let held = ''
+  /** Inside a private key block too long to hold: drop text until its END line. */
+  let dropping = false
   const release = (upTo: number) => {
     const out = redactSecrets(held.slice(0, upTo))
     held = held.slice(upTo)
     if (out) emit(out)
   }
+  /** Start of a "-----BEGIN … PRIVATE KEY-----" with no END yet: never cut after it. */
+  const openKey = (): number => {
+    const begin = held.search(/-----BEGIN [A-Z ]*PRIVATE KEY-----/)
+    if (begin < 0) return -1
+    return /-----END [A-Z ]*PRIVATE KEY-----/.test(held.slice(begin)) ? -1 : begin
+  }
   return {
     push(text: string) {
       held += text
-      const cut = held.lastIndexOf('\n\n')
-      if (cut >= 0) release(cut + 2)
-      else if (held.length > MAX_HELD_PARAGRAPH) release(held.length)
+      if (dropping) {
+        const end = /-----END [A-Z ]*PRIVATE KEY-----/.exec(held)
+        if (!end) {
+          held = ''
+          return
+        }
+        held = held.slice(end.index + end[0].length)
+        dropping = false
+      }
+      const key = openKey()
+      const limit = key >= 0 ? key : held.length
+      const cut = held.lastIndexOf('\n\n', limit)
+      if (cut >= 0 && cut + 2 <= limit) release(cut + 2)
+      if (held.length <= MAX_HELD_PARAGRAPH) return
+      const stillOpen = openKey()
+      if (stillOpen >= 0) {
+        // A key block this long is not shown at all.
+        release(stillOpen)
+        emit('[chave privada omitida]')
+        held = ''
+        dropping = true
+        return
+      }
+      // Cut at a line end when there is one: tokens, URLs and KEY=value never span lines.
+      const line = held.lastIndexOf('\n')
+      release(line > 0 ? line + 1 : held.length)
     },
     flush() {
+      if (dropping) held = ''
       if (held) release(held.length)
     },
   }
