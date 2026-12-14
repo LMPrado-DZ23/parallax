@@ -84,7 +84,10 @@ describe('ingestZipBuffer', () => {
       { name: 'credentials.json', text: '{"key":"x"}\n' },
       { name: 'prod.tfvars', text: 'secret = "x"\n' },
       { name: 'application_default_credentials.json', text: '{"refresh_token":"x"}\n' },
-      { name: 'vault.kdbx', text: 'not-a-real-vault\n' }
+      { name: 'vault.kdbx', text: 'not-a-real-vault\n' },
+      { name: 'secrets.toml', text: 'token = "x"\n' },
+      { name: 'credentials.yaml', text: 'password: x\n' },
+      { name: '.htpasswd', text: 'user:$apr1$x\n' }
     ])
     const result = ingestZipBuffer(zip, 'app.zip')
     expect(result.digest).toContain('src/index.ts')
@@ -96,7 +99,10 @@ describe('ingestZipBuffer', () => {
       'credentials.json',
       'prod.tfvars',
       'application_default_credentials.json',
-      'vault.kdbx'
+      'vault.kdbx',
+      'secrets.toml',
+      'credentials.yaml',
+      '.htpasswd'
     ]) {
       expect(result.digest).not.toContain(secret)
     }
@@ -121,6 +127,20 @@ describe('ingestZipBuffer', () => {
     for (const raw of ['GOCSPX-abc', 'AKIAABCDEFGHIJKLMNOP', 'sk-or-v1-abcdef', 'sk-ant-api03']) {
       expect(result.digest).not.toContain(raw)
     }
+  })
+
+  it('mascara chave JSON citada e YAML plano dentro de arquivos comuns', () => {
+    const zip = makeZip([
+      { name: 'config.json', text: '{\n  "api_key": "0123456789abcdef0123456789abcdef",\n  "token": ""\n}\n' },
+      { name: 'config/settings.yaml', text: 'password: Sup3rS3cretValue123\npath: /srv/app\n' },
+      { name: 'app/settings.py', text: 'SECRET_KEY = "django-insecure-abcdef0123456789abcdef"\nDEBUG = True\n' }
+    ])
+    const result = ingestZipBuffer(zip, 'app.zip')
+    for (const raw of ['0123456789abcdef', 'Sup3rS3cretValue123', 'django-insecure']) {
+      expect(result.digest).not.toContain(raw)
+    }
+    expect(result.digest).toContain('path: /srv/app')
+    expect(result.digest).toContain('DEBUG = True')
   })
 
   it('respeita o limite total e marca truncado', () => {

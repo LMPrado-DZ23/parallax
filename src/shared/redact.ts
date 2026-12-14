@@ -16,13 +16,18 @@ const PATTERNS: RegExp[] = [
   /(?<![A-Za-z0-9_-])AKIA[0-9A-Z]{16}/g,
   /(?<![A-Za-z0-9_-])github_pat_[A-Za-z0-9_]{30,}/g,
   /(?<![A-Za-z0-9_-])xox[baprs]-[A-Za-z0-9-]{10,}/g,
+  /(?<![A-Za-z0-9_-])ya29\.[A-Za-z0-9._-]{10,}/g,
+  /(?<![A-Za-z0-9_-])1\/\/[A-Za-z0-9_-]{16,}/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
   // A bearer token is long and opaque; "Bearer authentication" is prose, not a secret.
   /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
   // Only quoted literals count as a value: `apiKey = process.env.X` and
   // `apiKey: getKey()` are code, not secrets.
-  /(\b(?:access_token|refresh_token|id_token|api[_-]?key|client_secret|password|passwd|secret|token)\b\s*[:=]\s*)["'][^"'\s]{8,}["']/gi,
+  // "api_key": "…" | password: value | SECRET_KEY = "…" — quoted or bare key,
+  // quoted or bare value. A bare value needs 12+ chars with a digit and cannot
+  // contain '.', '(' or ')' so `apiKey = process.env.X` and `getKey()` are safe.
+  /((?<![A-Za-z0-9_-])["']?(?:(?:access|refresh|id)[ _-]?token|api[ _-]?key|client[ _-]?secret|password|passwd|secret(?:[ _-]?key)?|token)["']?\s*[:=]\s*)(?:"[^"\s]{8,}"|'[^'\s]{8,}'|(?=[A-Za-z0-9_~+/-]{12,}\b)(?=[A-Za-z0-9_~+/-]*[0-9])[A-Za-z0-9_~+/-]{12,})/gi,
   // Credentials inside a URL: postgres://user:pass@host → postgres://[redacted]@host
   /([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi,
   // Bare SECRET=value lines (env files, tfvars): only for credential-ish names.

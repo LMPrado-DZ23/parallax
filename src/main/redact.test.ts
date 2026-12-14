@@ -90,4 +90,23 @@ describe('redactSecrets', () => {
     expect(redactSecrets('sk_live_abcdefghijklmnopqrst')).toBe('[redacted]')
     expect(redactSecrets('SG.abcdefghijklmnopqrstuv.abcdefghijklmnopqrstuv')).toBe('[redacted]')
   })
+
+  it('redige chave JSON citada, YAML plano e tokens Google/OAuth', () => {
+    expect(redactSecrets('"api_key": "0123456789abcdef0123456789abcdef"')).toContain('[redacted]')
+    expect(redactSecrets('password: Sup3rS3cretValue123')).toBe('password: [redacted]')
+    expect(redactSecrets('SECRET_KEY = "django-insecure-abcdef0123456789abcdef"')).toContain('[redacted]')
+    expect(redactSecrets('refresh_token: 1//0gXyZabcdefghijklmnopqrstuvwxyz')).toContain('[redacted]')
+    expect(redactSecrets('access_token: ya29.a0AfB_byC0d1e2f3g4h5i6j7k8l9')).toContain('[redacted]')
+  })
+
+  it('não confunde nome de credencial com prosa ou acesso a ambiente', () => {
+    const lines = [
+      'const apiKey = process.env.OPENAI_API_KEY',
+      'api_key: process.env.API_KEY',
+      'tokenizer: 12',
+      'password requirements: at least 8 characters',
+      '"token": ""'
+    ]
+    for (const line of lines) expect(redactSecrets(line)).toBe(line)
+  })
 })
