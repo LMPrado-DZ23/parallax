@@ -552,6 +552,28 @@ const BASE_ENV =
  * that CLI reads for its own login (e.g. GEMINI_API_KEY for Gemini CLI). Keys of
  * other providers, agent sockets and Electron/Node flags never reach it.
  */
+/** Paths, sizes and modification times of what a launch runs; null if any is missing. */
+export function launchIdentity(launch: Launch): string | null {
+  try {
+    return [launch.command, ...launch.prefix]
+      .map((path) => {
+        const info = statSync(path)
+        return `${path}:${info.size}:${info.mtimeMs}`
+      })
+      .join('|')
+  } catch {
+    return null
+  }
+}
+
+/** Required tokens the help text does not show as whole words/options. */
+export function missingHelpTokens(help: string, tokens: string[]): string[] {
+  return tokens.filter((token) => {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return !new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`).test(help)
+  })
+}
+
 export function childEnv(def: Pick<CliDefinition, 'envKeep'>, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   for (const [name, value] of Object.entries(base)) {
@@ -568,6 +590,10 @@ export class CliAgents {
   private readonly active = new Set<string>()
   /** Active turns the user stopped (before or after their process started). */
   private readonly cancelled = new Set<string>()
+  /** Ends a running turn's wait at once, without waiting for the process to close. */
+  private readonly stops = new Map<string, () => void>()
+  /** Identity (paths, sizes, times) of the executable whose read-only flags were checked, per CLI. */
+  private readonly verified = new Map<string, string>()
   private cache: { at: number; list: CliAgentInfo[] } | null = null
   private scanning: Promise<CliAgentInfo[]> | null = null
 
@@ -614,55 +640,69 @@ export class CliAgents {
     } catch {
       launch = null
     }
+    this.verified.delete(def.id)
     if (!launch) return base
-    const version = /(\d+\.\d+(?:\.\d+)?(?:[-.][0-9A-Za-z]+)?)/.exec(await this.capture(def, launch, ['--version']))?.[1]
+    const identity = launchIdentity(launch)
+    const versionRun = await this.capture(def, launch, ['--version'])
+    const version = /(\d+\.\d+(?:\.\d+)?(?:[-.][0-9A-Za-z]+)?)/.exec(versionRun.stdout || versionRun.stderr)?.[1]
     let reason = def.unusableReason
     if (usable && def.requiredHelp) {
       const help = await this.capture(def, launch, def.requiredHelp.args)
-      const missing = def.requiredHelp.tokens.filter((token) => !help.includes(token))
+      const missing = help.code === 0 ? missingHelpTokens(help.stdout, def.requiredHelp.tokens) : def.requiredHelp.tokens
       if (missing.length) {
         usable = false
         reason = `A versão instalada da ${def.name} não mostra os flags de modo só leitura que o Parallax exige (${missing.join(', ')}); ela fica desligada até ser conferida.`
       }
     }
+    // The check holds only for this exact executable: a replaced file is checked again before its turn.
+    if (usable && identity) this.verified.set(def.id, identity)
     return { ...base, installed: true, usable, reason, canLogin: usable && Array.isArray(def.loginArgs), path: launch.prefix[0] ?? launch.command, version }
   }
 
-  /** Runs a short informational command and returns its output (bounded, never throws). */
-  private capture(def: CliDefinition, launch: Launch, args: string[]): Promise<string> {
+  /** Runs a short informational command (bounded, never throws). */
+  private capture(def: CliDefinition, launch: Launch, args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
     return new Promise((resolve) => {
-      let out = ''
+      let stdout = ''
+      let stderr = ''
+      let code: number | null = null
       let settled = false
       const finish = () => {
         if (settled) return
         settled = true
         clearTimeout(timer)
-        resolve(out)
+        resolve({ code, stdout, stderr })
       }
       let child: ChildProcess
       try {
         child = spawn(launch.command, [...launch.prefix, ...args], {
+          // Own process group on POSIX, so a timeout ends any helper it started.
+          detached: !isWindows,
           windowsHide: true,
           stdio: ['ignore', 'pipe', 'pipe'],
           env: childEnv(def),
           cwd: tmpdir(),
         })
       } catch {
-        resolve('')
+        resolve({ code: null, stdout: '', stderr: '' })
         return
       }
       // A CLI that hangs or ignores the signal must not hold the whole scan.
       const timer = setTimeout(() => {
-        this.killTree(child)
+        code = null
+        this.killTree(child, true)
         finish()
       }, 15_000)
-      const collect = (chunk: Buffer) => {
-        if (out.length < 64_000) out += chunk.toString('utf8')
-      }
-      child.stdout?.on('data', collect)
-      child.stderr?.on('data', collect)
+      child.stdout?.on('data', (chunk: Buffer) => {
+        if (stdout.length < 64_000) stdout += chunk.toString('utf8')
+      })
+      child.stderr?.on('data', (chunk: Buffer) => {
+        if (stderr.length < 64_000) stderr += chunk.toString('utf8')
+      })
       child.on('error', finish)
-      child.on('close', finish)
+      child.on('close', (exit) => {
+        code = exit
+        finish()
+      })
     })
   }
 
@@ -685,10 +725,17 @@ export class CliAgents {
     } catch (err) {
       onEvent({ type: 'error', message: sanitizeExternal(err instanceof Error ? err.message : String(err)) || 'A CLI falhou.' })
     } finally {
+      const stopped = this.cancelled.has(id)
       this.runs.delete(id)
       this.active.delete(id)
       this.cancelled.delete(id)
-      for (const dir of folders) await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+      this.stops.delete(id)
+      // A killed process may still hold its folder for a moment on Windows: retry,
+      // and do not make a stopped turn wait for that.
+      const cleanup = Promise.all(
+        folders.map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined)),
+      )
+      if (!stopped) await cleanup
     }
   }
 
@@ -723,6 +770,16 @@ export class CliAgents {
     if (!launch) {
       onEvent({ type: 'error', message: `A ${def.name} não foi encontrada nesta máquina.` })
       return
+    }
+    // The executable about to run must be the one that passed the check; if it
+    // was replaced or updated since, check it again now.
+    if (this.verified.get(def.id) !== launchIdentity(launch)) {
+      const fresh = await this.inspect(def)
+      if (this.cache) this.cache.list = this.cache.list.map((info) => (info.id === def.id ? fresh : info))
+      if (!fresh.usable || this.verified.get(def.id) !== launchIdentity(launch)) {
+        onEvent({ type: 'error', message: fresh.reason ?? `A ${def.name} mudou e não passou na checagem de modo só leitura.` })
+        return
+      }
     }
     const prompt = buildPrompt(turn)
     const cwd = await mkdtemp(join(tmpdir(), `parallax-${def.id}-`))
@@ -766,11 +823,12 @@ export class CliAgents {
         onEvent(event)
       }
     }
-    // Ends the turn now: reported once, and the closing process stays quiet.
+    // Ends the turn now: reported once, the turn settles at once and the closing process stays quiet.
     const abort = (message: string) => {
       emit({ type: 'error', message })
       this.cancelled.add(id)
       this.killTree(child, true)
+      this.stops.get(id)?.()
     }
     const feed = (line: string) => {
       for (const event of parse(line, state)) {
@@ -805,7 +863,17 @@ export class CliAgents {
       if (stderr.length < 20_000) stderr += chunk
     })
 
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((done) => {
+      let settled = false
+      const resolve = () => {
+        if (settled) return
+        settled = true
+        // Nothing the dying process still writes reaches the renderer.
+        finished = true
+        clearTimeout(watchdog)
+        done()
+      }
+      this.stops.set(id, resolve)
       child.on('error', (err) => {
         clearTimeout(watchdog)
         if (!this.cancelled.has(id)) emit({ type: 'error', message: describeCliFailure(def.name, String(err.message), null) })
@@ -862,6 +930,7 @@ export class CliAgents {
     const child = this.runs.get(id)
     if (child) this.killTree(child, true)
     this.runs.delete(id)
+    this.stops.get(id)?.()
   }
 
   cancelAll(): void {

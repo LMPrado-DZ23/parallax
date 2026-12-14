@@ -19,6 +19,10 @@ const PATTERNS: RegExp[] = [
   /(?<![A-Za-z0-9_-])ya29\.[A-Za-z0-9._-]{10,}/g,
   /(?<![A-Za-z0-9_-])1\/\/[A-Za-z0-9_-]{16,}/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  // A key cut off by a truncated stream, or split between two channels: its open
+  // start runs to the end of the text, and base64 lines before a lone END go too.
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/g,
+  /(?:^|\n)(?:[A-Za-z0-9+/=]{16,}\r?\n|[A-Za-z-]+: [^\n]*\r?\n|\r?\n)*-----END [A-Z ]*PRIVATE KEY-----/g,
   // A bearer token is long and opaque; "Bearer authentication" is prose, not a secret.
   /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
@@ -28,7 +32,8 @@ const PATTERNS: RegExp[] = [
   // quoted or bare value. A bare value needs 12+ chars with a digit and cannot
   // contain '.', '(' or ')' so `apiKey = process.env.X` and `getKey()` are safe.
   // Credentials inside a URL: postgres://user:pass@host → postgres://[redacted]@host
-  /([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi,
+  // The lookbehind keeps it linear: a scheme only starts where no scheme character precedes it.
+  /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi,
   // Bare SECRET=value lines (env files, tfvars): only for credential-ish names.
   /^([ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]*[ \t]*=[ \t]*)([A-Za-z0-9+/=_.-]{16,})[ \t]*$/gm,
 ]
@@ -81,66 +86,42 @@ export function createRedactingEmitter(emit: (text: string) => void): { push(tex
   }
 }
 
-/**
- * Above this, a paragraph with no blank line is released anyway (redacted). Kept
- * small: redactSecrets slows down sharply on long unbroken runs of characters.
- */
-const MAX_HELD_PARAGRAPH = 8_000
+const KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g
+const KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/g
 
 /**
- * Streams text one paragraph at a time, each redacted whole. Single-line
- * credentials (a bearer token, a URL, a `KEY=value` line) never cross a blank
- * line, so cutting at "\n\n" never splits one; a private key block, which may
- * contain blank lines, is held until its END line. The text still reaches the
- * screen as the CLI writes it instead of only at the end.
+ * Streams text one paragraph at a time, each redacted whole. A cut only happens
+ * at a blank line ("\n\n"): single-line credentials (a bearer token, a URL, a
+ * `KEY=value` line) never cross one. A private key block may contain blank
+ * lines, so while one is open nothing is released, and a cut never lands before
+ * the end of the last closed block. Memory is bounded by the caller's limit on
+ * the answer size; redactSecrets is linear, so a long unbroken text is fine.
  */
 export function createParagraphRedactor(emit: (text: string) => void): { push(text: string): void; flush(): void } {
   let held = ''
-  /** Inside a private key block too long to hold: drop text until its END line. */
-  let dropping = false
   const release = (upTo: number) => {
     const out = redactSecrets(held.slice(0, upTo))
     held = held.slice(upTo)
     if (out) emit(out)
   }
-  /** Start of a "-----BEGIN … PRIVATE KEY-----" with no END yet: never cut after it. */
-  const openKey = (): number => {
-    const begin = held.search(/-----BEGIN [A-Z ]*PRIVATE KEY-----/)
-    if (begin < 0) return -1
-    return /-----END [A-Z ]*PRIVATE KEY-----/.test(held.slice(begin)) ? -1 : begin
+  /** Where a cut may start: after the last closed key block, or -1 while one is still open. */
+  const safeFrom = (): number => {
+    const begins = Array.from(held.matchAll(KEY_BEGIN), (m) => m.index)
+    if (!begins.length) return 0
+    const ends = Array.from(held.matchAll(KEY_END), (m) => m.index + m[0].length)
+    const lastBegin = begins[begins.length - 1]
+    const lastEnd = ends.length ? ends[ends.length - 1] : -1
+    return lastEnd > lastBegin ? lastEnd : -1
   }
   return {
     push(text: string) {
       held += text
-      if (dropping) {
-        const end = /-----END [A-Z ]*PRIVATE KEY-----/.exec(held)
-        if (!end) {
-          held = ''
-          return
-        }
-        held = held.slice(end.index + end[0].length)
-        dropping = false
-      }
-      const key = openKey()
-      const limit = key >= 0 ? key : held.length
-      const cut = held.lastIndexOf('\n\n', limit)
-      if (cut >= 0 && cut + 2 <= limit) release(cut + 2)
-      if (held.length <= MAX_HELD_PARAGRAPH) return
-      const stillOpen = openKey()
-      if (stillOpen >= 0) {
-        // A key block this long is not shown at all.
-        release(stillOpen)
-        emit('[chave privada omitida]')
-        held = ''
-        dropping = true
-        return
-      }
-      // Cut at a line end when there is one: tokens, URLs and KEY=value never span lines.
-      const line = held.lastIndexOf('\n')
-      release(line > 0 ? line + 1 : held.length)
+      const from = safeFrom()
+      if (from < 0) return
+      const cut = held.lastIndexOf('\n\n')
+      if (cut >= from) release(cut + 2)
     },
     flush() {
-      if (dropping) held = ''
       if (held) release(held.length)
     },
   }

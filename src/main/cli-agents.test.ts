@@ -13,6 +13,8 @@ import {
   followNpmShim,
   isValidTurn,
   isValidTurnId,
+  launchIdentity,
+  missingHelpTokens,
   systemTool,
   TURN_LIMITS,
   parseClaudeLike,
@@ -289,6 +291,35 @@ describe('detecção', () => {
 })
 
 describe('detecção falha fechada', () => {
+  it('flag só conta como opção inteira, não como pedaço de outra palavra', () => {
+    expect(missingHelpTokens('  --sandbox <MODE>  [possible values: read-only, workspace-write]', ['--sandbox', 'read-only'])).toEqual([])
+    expect(missingHelpTokens('--sandbox-image  read-only-ish', ['--sandbox', 'read-only'])).toEqual(['--sandbox', 'read-only'])
+  })
+
+  it('help com código de saída diferente de zero não aprova a CLI', async () => {
+    const script = join(temp(), 'fail.js')
+    writeFileSync(script, 'if (process.argv.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names --extensions stream-json"); process.exit(2) } console.log("1.0.0")')
+    const agents = new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }))
+    const [info] = await agents.scan()
+    expect(info.usable).toBe(false)
+  })
+
+  it('executável trocado depois da checagem é conferido de novo antes do turno', async () => {
+    const dir = temp()
+    const script = join(dir, 'cli.js')
+    const good = 'const a = process.argv.slice(2); if (a.includes("--version")) { console.log("1.0.0"); process.exit(0) } if (a.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names --extensions stream-json"); process.exit(0) } console.log(JSON.stringify({ type: "message", role: "assistant", content: "ok" }))'
+    writeFileSync(script, good)
+    const agents = new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }))
+    expect((await agents.scan())[0].usable).toBe(true)
+    const before = launchIdentity({ command: process.execPath, prefix: [script] })
+    // Same path, new content without the read-only flags.
+    writeFileSync(script, `${good.replace('--approval-mode plan', '--yolo')}\n// trocado`)
+    expect(launchIdentity({ command: process.execPath, prefix: [script] })).not.toBe(before)
+    const events: CliAgentEvent[] = []
+    await agents.stream('swap', 'gemini', turn, (e) => events.push(e))
+    expect(events).toEqual([{ type: 'error', message: expect.stringMatching(/--approval-mode/) }])
+  })
+
   it('versão sem os flags de só leitura fica desligada, com motivo, e o turno não executa', async () => {
     const script = join(temp(), 'old.js')
     writeFileSync(script, 'console.log(process.argv.includes("--help") ? "-p --prompt -o" : "gemini 0.1.0")')

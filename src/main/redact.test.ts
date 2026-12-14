@@ -163,14 +163,33 @@ describe('createParagraphRedactor', () => {
     expect(out[1]).toBe('Segundo')
   })
 
-  it('parágrafo longo é cortado numa quebra de linha, sem partir um token', async () => {
+  it('linha longa nunca é cortada no meio, então um token não se parte', async () => {
     const { createParagraphRedactor } = await import('../shared/redact')
     const out: string[] = []
     const stream = createParagraphRedactor((text) => out.push(text))
-    stream.push(`${'linha comum\n'.repeat(800)}token ghp_abcdefghijklmnopqrstuvwxyz0123 no fim`)
+    stream.push(`${'x '.repeat(5_000)}Bearer abcdefghij`)
+    stream.push('klmnopqrstuvwxyz0123 fim')
+    expect(out).toEqual([])
     stream.flush()
-    expect(out.length).toBeGreaterThan(1)
-    expect(out.join('')).not.toContain('ghp_abcdefghijklmnopqrstuvwxyz0123')
+    expect(out.join('')).not.toContain('abcdefghijklmnopqrstuvwxyz0123')
+  })
+
+  it('bloco de chave com linha em branco e sem quebra depois do END é redigido inteiro', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    stream.push('-----BEGIN PRIVATE KEY-----\nAAAsegredo\n\nBBBsegredo\n-----END PRIVATE KEY-----')
+    stream.push('\nsegue')
+    stream.flush()
+    const all = out.join('')
+    expect(all).not.toMatch(/AAAsegredo|BBBsegredo/)
+    expect(all).toContain('segue')
+  })
+
+  it('redactSecrets é linear em texto longo sem espaços', async () => {
+    const t0 = Date.now()
+    redactSecrets('x'.repeat(400_000))
+    expect(Date.now() - t0).toBeLessThan(2_000)
   })
 
   it('chave privada com linha em branco não é cortada no meio', async () => {
@@ -188,27 +207,20 @@ describe('createParagraphRedactor', () => {
     expect(all).not.toContain('maisSegredo')
   })
 
-  it('bloco de chave longo demais é omitido inteiro', async () => {
+  it('chave truncada (sem END) no fim do turno não aparece', async () => {
     const { createParagraphRedactor } = await import('../shared/redact')
     const out: string[] = []
     const stream = createParagraphRedactor((text) => out.push(text))
-    stream.push('-----BEGIN PRIVATE KEY-----\n')
-    stream.push('SEGREDO'.repeat(2_000))
-    stream.push('\n-----END PRIVATE KEY-----\nfim')
+    stream.push('Texto.\n\n-----BEGIN PRIVATE KEY-----\nMIIEsegredoTRUNCADO0123456789\n')
     stream.flush()
-    const all = out.join('')
-    expect(all).not.toContain('SEGREDO')
-    expect(all).toContain('[chave privada omitida]')
-    expect(all).toContain('fim')
+    expect(out.join('')).toContain('Texto.')
+    expect(out.join('')).not.toContain('MIIEsegredoTRUNCADO')
   })
 
-  it('não guarda sem limite um texto sem linha em branco', async () => {
-    const { createParagraphRedactor } = await import('../shared/redact')
-    const out: string[] = []
-    const stream = createParagraphRedactor((text) => out.push(text))
-    stream.push('x'.repeat(20_000))
-    expect(out.length).toBeGreaterThan(0)
-    stream.flush()
-    expect(out.join('').length).toBe(20_000)
+  it('metade final de uma chave (END sem BEGIN) também é redigida', () => {
+    const out = redactSecrets('ok\nQUJDREVGR0hJSktMTU5PUFFSU1RVVldY\nWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2\n-----END PRIVATE KEY-----\nfim')
+    expect(out).not.toMatch(/QUJDREVGR0hJSktM|WVphYmNkZWZnaGlq/)
+    expect(out).toContain('ok')
+    expect(out).toContain('fim')
   })
 })
