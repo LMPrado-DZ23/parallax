@@ -75,4 +75,19 @@ describe('redactSecrets', () => {
     expect(out).not.toContain('abcdefghijklmnopqrstuvwxyz')
     expect(out).not.toContain('A'.repeat(20))
   })
+
+  it('redige credencial em URL e em linha SECRET=valor', () => {
+    const url = 'postgres://admin:s3nhaforte@db.internal:5432/app'
+    expect(redactSecrets(url)).toBe('postgres://[redacted]db.internal:5432/app')
+    expect(redactSecrets('AWS_SECRET_ACCESS_KEY=abcdefghijklmnopqrstuvwxyz012345')).toBe(
+      'AWS_SECRET_ACCESS_KEY=[redacted]'
+    )
+    // Placeholder de template não é segredo e fica intacto.
+    expect(redactSecrets('export DB_PASSWORD="{{ s3nhaforte }}"')).toBe('export DB_PASSWORD="{{ s3nhaforte }}"')
+  })
+
+  it('redige chaves Stripe e SendGrid', () => {
+    expect(redactSecrets('sk_live_abcdefghijklmnopqrst')).toBe('[redacted]')
+    expect(redactSecrets('SG.abcdefghijklmnopqrstuv.abcdefghijklmnopqrstuv')).toBe('[redacted]')
+  })
 })

@@ -61,7 +61,7 @@ export interface AttachmentResult {
 
 /** File names that usually hold secrets; they are left out of the digest. */
 const SECRET_FILES =
-  /^(?:\.env(\..*)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|credentials(\.json)?|secrets?\.(json|ya?ml)|id_(?:rsa|dsa|ecdsa|ed25519)(\.pub)?|.*\.(?:pem|key|p12|pfx|keystore|jks)|service-account.*\.json|.*\.tfstate(\.backup)?)$/i
+  /^(?:\.env(\..*)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|credentials(\.json)?|secrets?\.(json|ya?ml)|application_default_credentials\.json|id_(?:rsa|dsa|ecdsa|ed25519)(\.pub)?|.*\.(?:pem|key|p12|pfx|keystore|jks|kdbx|tfvars)|service-account.*\.json|.*\.tfstate(\.backup)?)$/i
 
 function isIgnoredPath(path: string): boolean {
   const parts = path.split('/')

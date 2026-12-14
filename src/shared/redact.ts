@@ -8,6 +8,8 @@
 const PATTERNS: RegExp[] = [
   /(?<![A-Za-z0-9_-])sk-or-v1-[A-Za-z0-9]+/g,
   /(?<![A-Za-z0-9_-])sk-(?:ant-|proj-|live-|test-)?[A-Za-z0-9_-]{12,}/g,
+  /(?<![A-Za-z0-9_-])sk_(?:live|test)_[A-Za-z0-9]{16,}/g,
+  /(?<![A-Za-z0-9_-])SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g,
   /(?<![A-Za-z0-9_-])gh[pousr]_[A-Za-z0-9]{16,}/g,
   /(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{30,}/g,
   /(?<![A-Za-z0-9_-])GOCSPX-[A-Za-z0-9_-]{20,}/g,
@@ -21,6 +23,10 @@ const PATTERNS: RegExp[] = [
   // Only quoted literals count as a value: `apiKey = process.env.X` and
   // `apiKey: getKey()` are code, not secrets.
   /(\b(?:access_token|refresh_token|id_token|api[_-]?key|client_secret|password|passwd|secret|token)\b\s*[:=]\s*)["'][^"'\s]{8,}["']/gi,
+  // Credentials inside a URL: postgres://user:pass@host → postgres://[redacted]@host
+  /([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi,
+  // Bare SECRET=value lines (env files, tfvars): only for credential-ish names.
+  /^([ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]*[ \t]*=[ \t]*)([A-Za-z0-9+/=_.-]{16,})[ \t]*$/gm,
 ]
 
 /** Replaces anything that looks like a credential with [redacted]. */
