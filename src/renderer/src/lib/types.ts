@@ -1,5 +1,5 @@
 /** chatgpt = Sign in with ChatGPT (the user's ChatGPT plan pays, through the Responses API). */
-export type ProviderKind = 'anthropic' | 'openai' | 'chatgpt' | 'claude-code' | 'demo'
+export type ProviderKind = 'anthropic' | 'openai' | 'chatgpt' | 'claude-code' | 'cli-agent' | 'demo'
 
 export interface ModelInfo {
   id: string
@@ -44,6 +44,8 @@ export interface ProviderConfig {
    * process attaches its credential instead of a saved API key.
    */
   oauth?: boolean
+  /** cli-agent: which installed CLI (see src/main/cli-agents.ts) runs this provider. */
+  cliId?: string
 }
 
 export interface ModelRef {
@@ -167,6 +169,8 @@ export interface Settings {
   chatgptOffered?: boolean
   /** The "Plano Claude" provider was added once for existing installs. */
   claudeOffered?: boolean
+  /** CLIs (and Ollama) the user removed: automatic detection does not add them back. */
+  cliDismissed?: string[]
 }
 
 export type SettingsTab = 'providers' | 'features' | 'group' | 'general' | 'data' | 'about'

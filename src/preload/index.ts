@@ -9,6 +9,9 @@ import type {
   ClaudeCodeEvent,
   ClaudeCodeStatus,
   ClaudeCodeTurn,
+  CliAgentEvent,
+  CliAgentInfo,
+  CliAgentTurn,
   ParallaxBridge,
   SavedKeyInfo
 } from '../shared/bridge'
@@ -66,6 +69,19 @@ const bridge: ParallaxBridge = {
       ipcRenderer.on('claude:event', handler)
       return () => {
         ipcRenderer.removeListener('claude:event', handler)
+      }
+    },
+  },
+  cliAgents: {
+    scan: (force) => ipcRenderer.invoke('cli:scan', force === true) as Promise<CliAgentInfo[]>,
+    stream: (id, cliId, turn) => ipcRenderer.invoke('cli:stream', id, cliId, turn as CliAgentTurn),
+    cancel: (id) => ipcRenderer.invoke('cli:cancel', id),
+    login: (cliId) => ipcRenderer.invoke('cli:login', cliId),
+    onEvent: (listener) => {
+      const handler = (_event: IpcRendererEvent, payload: CliAgentEvent & { id: string }) => listener(payload)
+      ipcRenderer.on('cli:event', handler)
+      return () => {
+        ipcRenderer.removeListener('cli:event', handler)
       }
     },
   },

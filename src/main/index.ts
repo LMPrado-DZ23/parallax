@@ -23,6 +23,7 @@ import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed 
 import { ingestFile } from './attachments'
 import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
+import { CliAgents, definitionFor } from './cli-agents'
 import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
@@ -68,6 +69,7 @@ function unseal(stored: Sealed): string {
 let chatgpt: ChatGPTAuth
 let oauth: OAuthConnections
 const claudeCode = new ClaudeCode()
+const cliAgents = new CliAgents()
 
 function createChatGPTAuth(): ChatGPTAuth {
   const fetchViaElectron = ((input: string | URL | Request, init?: RequestInit) =>
@@ -204,6 +206,18 @@ function registerIpc() {
   handle('claude:login', () => openClaudeTerminal('auth login'))
   handle('claude:logout', () => openClaudeTerminal('auth logout'))
 
+  // Other AI CLIs: same model as Claude Code. Detection only runs `--version`;
+  // a turn runs the CLI read-only in an empty temporary folder.
+  handle('cli:scan', (_event, force?: boolean) => cliAgents.scan(force === true))
+  handle('cli:stream', (event, id: string, cliId: string, turn: Parameters<typeof cliAgents.stream>[2]) => {
+    if (typeof id !== 'string' || typeof cliId !== 'string') throw new Error('Pedido inválido.')
+    void cliAgents.stream(id, cliId, turn, (payload) => {
+      if (!event.sender.isDestroyed()) event.sender.send('cli:event', { id, ...payload })
+    })
+  })
+  handle('cli:cancel', (_event, id: string) => cliAgents.cancel(id))
+  handle('cli:login', (_event, cliId: string) => openCliLogin(cliId))
+
   // Attachments: the file is chosen by the user in the system dialog, so the
   // renderer never names a path. The result is text, never the raw archive.
   handle('attachments:pick', async (event) => {
@@ -317,6 +331,31 @@ async function openExternalSafe(url: string) {
   }
 }
 
+/** Opens a terminal on another CLI's own login (or its interactive start, where it logs in). */
+function openCliLogin(cliId: string): void {
+  const def = typeof cliId === 'string' ? definitionFor(cliId) : undefined
+  if (!def || !Array.isArray(def.loginArgs)) throw new Error('Esta CLI não tem login pelo Parallax.')
+  const launch = cliAgents.launchFor(def.id)
+  if (!launch) throw new Error(`A ${def.name} não foi encontrada nesta máquina.`)
+  const parts = [launch.command, ...launch.prefix, ...def.loginArgs]
+  // Paths come from PATH and shims: refuse anything that could break out of the
+  // command line handed to the terminal.
+  if (!isAbsolute(launch.command) || !existsSync(launch.command) || parts.some((part) => /["'`$;&|<>^%\n\r]/.test(part))) {
+    throw new Error(`O caminho da ${def.name} não é seguro para abrir um terminal. Faça o login dela manualmente.`)
+  }
+  openTerminal(`Parallax — ${def.name}`, parts.map((part) => (/\s/.test(part) || part.includes('\\') ? `"${part}"` : part)).join(' '))
+}
+
+function openTerminal(title: string, line: string): void {
+  if (process.platform === 'win32') {
+    spawn('cmd.exe', ['/c', 'start', title, 'cmd.exe', '/k', line], { detached: true, stdio: 'ignore', windowsHide: false })
+  } else if (process.platform === 'darwin') {
+    spawn('osascript', ['-e', `tell application "Terminal" to do script "${line}"`], { detached: true, stdio: 'ignore' })
+  } else {
+    spawn('x-terminal-emulator', ['-e', line], { detached: true, stdio: 'ignore' })
+  }
+}
+
 /**
  * Opens a real terminal on the CLI's own auth command so the user finishes the
  * official flow there. Parallax never sees the credentials.
@@ -329,18 +368,7 @@ function openClaudeTerminal(command: string): void {
   if (!isAbsolute(found.path) || !existsSync(found.path) || /["'`$;&|<>^\n\r]/.test(found.path)) {
     throw new Error('O caminho do Claude Code não é seguro para abrir um terminal. Rode `claude auth login` manualmente.')
   }
-  const line = `"${found.path}" ${command}`
-  if (process.platform === 'win32') {
-    spawn('cmd.exe', ['/c', 'start', 'Parallax — Claude Code', 'cmd.exe', '/k', line], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: false,
-    })
-  } else if (process.platform === 'darwin') {
-    spawn('osascript', ['-e', `tell application "Terminal" to do script "${line}"`], { detached: true, stdio: 'ignore' })
-  } else {
-    spawn('x-terminal-emulator', ['-e', line], { detached: true, stdio: 'ignore' })
-  }
+  openTerminal('Parallax — Claude Code', `"${found.path}" ${command}`)
 }
 
 // ---------------------------------------------------------------------------
@@ -468,6 +496,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => {
     claudeCode.cancelAll()
+    cliAgents.cancelAll()
     if (process.platform !== 'darwin') app.quit()
   })
 }

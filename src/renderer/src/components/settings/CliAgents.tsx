@@ -1,0 +1,216 @@
+import { useEffect, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
+import type { CliAgentInfo } from '../../../../shared/bridge'
+import { bridge } from '../../lib/platform'
+import type { ProviderConfig } from '../../lib/types'
+import { useStore } from '../../store'
+import { Button, SettingRow, cn } from '../ui'
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+function useLogin() {
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const login = async (cliId: string) => {
+    const api = bridge?.cliAgents
+    if (!api) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.login(cliId)
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { login, busy, error }
+}
+
+function statusLabel(info: CliAgentInfo): string {
+  if (!info.installed) return 'Não encontrada'
+  return info.usable ? 'Pronta' : 'Detectada, não usada'
+}
+
+/** Card of one provider backed by an installed CLI. */
+export function CliAgentEditor({ provider }: { provider: ProviderConfig }) {
+  const info = useStore((s) => s.cliAgents.find((c) => c.id === provider.cliId))
+  const updateProvider = useStore((s) => s.updateProvider)
+  const removeProvider = useStore((s) => s.removeProvider)
+  const scan = useStore((s) => s.scanCliAgents)
+  const { login, busy, error } = useLogin()
+
+  if (!bridge?.cliAgents) {
+    return (
+      <SettingRow title={provider.name} description="As IAs por linha de comando só funcionam no aplicativo desktop.">
+        <span className="text-xs text-muted">Indisponível aqui</span>
+      </SettingRow>
+    )
+  }
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <h3 className="text-lg font-semibold">{provider.name}</h3>
+        <p className="mt-1 text-sm leading-relaxed text-muted">
+          Roda a {info?.name ?? 'CLI'} instalada nesta máquina, com o login dela. Sem chave no Parallax.
+        </p>
+      </div>
+      <SettingRow
+        title="Nesta máquina"
+        description={
+          info?.installed
+            ? `Versão ${info.version ?? '?'} · ${info.path ?? ''}`
+            : (info?.reason ?? 'Procurando a CLI instalada…')
+        }
+      >
+        <div className="flex items-center gap-2">
+          <span className={cn('inline-flex size-2 rounded-full', info?.usable ? 'bg-ok' : 'bg-line')} aria-hidden="true" />
+          <span className="text-xs text-muted">{info ? statusLabel(info) : 'Procurando…'}</span>
+          {info?.canLogin && (
+            <Button size="sm" variant="primary" disabled={busy || !info.installed} onClick={() => void login(info.id)}>
+              {busy ? 'Abrindo…' : 'Conectar'}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => void scan(true)} aria-label="Procurar de novo">
+            <RefreshCw className="size-4" />
+          </Button>
+        </div>
+      </SettingRow>
+      {info?.installed && !info.usable && info.reason && <p className="text-xs leading-relaxed text-warn">{info.reason}</p>}
+      {info && <p className="text-xs leading-relaxed text-subtle">Consumo: {info.billing}</p>}
+      <p className="text-xs leading-relaxed text-subtle">
+        Cada fala roda a CLI em modo só leitura, numa pasta temporária vazia, sem ferramentas nem servidores MCP. O Parallax não lê nem guarda o
+        login dela: “Conectar” abre um terminal com o login oficial da própria CLI. Se ela não estiver logada, a fala mostra o erro, sem trocar
+        de IA.
+      </p>
+      {error && <p className="text-xs text-danger">{error}</p>}
+      <div className="flex items-center justify-end gap-2">
+        {provider.enabled ? (
+          <Button size="sm" variant="ghost" onClick={() => updateProvider(provider.id, { enabled: false })}>
+            Desativar no Parallax
+          </Button>
+        ) : (
+          <Button size="sm" onClick={() => updateProvider(provider.id, { enabled: true })}>
+            Ativar no Parallax
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="danger"
+          onClick={() => {
+            if (window.confirm(`Remover ${provider.name}? A detecção automática não vai adicioná-la de novo; dá para voltar em "IAs pelo terminal (CLI)".`)) {
+              removeProvider(provider.id)
+            }
+          }}
+        >
+          Remover
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** Everything detection found (and did not find), with the reason for each. */
+export function CliAgentsPanel({ onSelect }: { onSelect: (providerId: string) => void }) {
+  const list = useStore((s) => s.cliAgents)
+  const providers = useStore((s) => s.providers)
+  const dismissed = useStore((s) => s.settings.cliDismissed ?? [])
+  const updateSettings = useStore((s) => s.updateSettings)
+  const scan = useStore((s) => s.scanCliAgents)
+  const [scanning, setScanning] = useState(false)
+  const { login, busy, error } = useLogin()
+
+  const rescan = async () => {
+    setScanning(true)
+    try {
+      await scan(true)
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  useEffect(() => {
+    void rescan()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!bridge?.cliAgents) {
+    return <p className="text-sm text-muted">As IAs por linha de comando só funcionam no aplicativo desktop.</p>
+  }
+
+  const restore = async (id: string) => {
+    updateSettings({ cliDismissed: dismissed.filter((d) => d !== id) })
+    await scan(true)
+  }
+
+  const installed = list.filter((c) => c.installed)
+  const missing = list.filter((c) => !c.installed)
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h3 className="text-lg font-semibold">IAs pelo terminal (CLI)</h3>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            O Parallax procura sozinho as CLIs de IA instaladas neste computador e adiciona como IA cada uma que pode rodar com segurança. A
+            busca roda ao abrir o app e quando a janela volta ao foco; só lê a versão, sem gastar cota.
+          </p>
+        </div>
+        <Button size="sm" onClick={() => void rescan()} disabled={scanning}>
+          <RefreshCw className={cn('size-4', scanning && 'animate-spin')} /> Procurar de novo
+        </Button>
+      </div>
+
+      {list.length === 0 && <p className="text-sm text-muted">{scanning ? 'Procurando…' : 'Nenhum resultado ainda.'}</p>}
+
+      <ul className="space-y-2">
+        {installed.map((info) => {
+          const provider = providers.find((p) => p.kind === 'cli-agent' && p.cliId === info.id) ??
+            (info.id === 'ollama' ? providers.find((p) => p.presetId === 'ollama') : undefined)
+          const removed = dismissed.includes(info.id)
+          return (
+            <li key={info.id} className="rounded-xl border border-line px-4 py-3">
+              <div className="flex items-center gap-3">
+                <span className={cn('size-2 shrink-0 rounded-full', info.usable || provider ? 'bg-ok' : 'bg-warn')} aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">
+                    {info.name} <span className="font-normal text-subtle">· {info.vendor}{info.version ? ` · ${info.version}` : ''}</span>
+                  </p>
+                  {!info.usable && info.reason && <p className="mt-0.5 text-xs leading-relaxed text-muted">{info.reason}</p>}
+                </div>
+                {info.canLogin && info.usable && (
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => void login(info.id)}>
+                    Conectar
+                  </Button>
+                )}
+                {provider ? (
+                  <Button size="sm" onClick={() => onSelect(provider.id)}>
+                    Abrir
+                  </Button>
+                ) : removed ? (
+                  <Button size="sm" onClick={() => void restore(info.id)}>
+                    Usar de novo
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+
+      {error && <p className="text-xs text-danger">{error}</p>}
+
+      {missing.length > 0 && (
+        <details className="rounded-xl border border-line px-4 py-3">
+          <summary className="cursor-pointer text-sm text-muted">Não encontradas neste computador ({missing.length})</summary>
+          <p className="mt-2 text-xs leading-relaxed text-subtle">
+            {missing.map((info) => `${info.name} (${info.vendor})`).join(' · ')}
+          </p>
+          <p className="mt-2 text-xs leading-relaxed text-subtle">Instale qualquer uma e volte para esta janela: ela aparece sozinha.</p>
+        </details>
+      )}
+    </div>
+  )
+}

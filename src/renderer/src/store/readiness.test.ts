@@ -55,3 +55,14 @@ describe('prontidão do provedor com conta OAuth', () => {
     expect(providerProblem(state(), claude)).not.toMatch(/chave de API/)
   })
 })
+
+describe('prontidão de IA por CLI', () => {
+  it('provedor de CLI nunca pede chave e, sem o app desktop, explica o motivo', async () => {
+    const { cliProvider } = await import('../lib/providers/presets')
+    const gemini = cliProvider({ id: 'gemini', name: 'Gemini CLI' })
+    expect(gemini).toMatchObject({ id: 'cli-gemini', kind: 'cli-agent', cliId: 'gemini', requiresKey: false, enabled: true })
+    expect(gemini.models).toEqual([{ id: 'default', label: 'Gemini CLI · modelo padrão da CLI' }])
+    expect(providerProblem(state(), gemini)).toMatch(/aplicativo desktop/)
+    expect(providerProblem(state(), gemini)).not.toMatch(/chave de API/)
+  })
+})

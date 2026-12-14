@@ -310,7 +310,7 @@ async function generate(
     const totalMs = performance.now() - started
     // A chunk boundary can split a credential-shaped run; re-check the whole
     // answer once for seats that come from the local CLI.
-    if (provider.kind === 'claude-code') {
+    if (provider.kind === 'claude-code' || provider.kind === 'cli-agent') {
       const current = store().sessions[sessionId]?.messages.find((m) => m.id === messageId)?.content ?? ''
       const clean = redactSecrets(current)
       if (clean !== current) store().patchMessage(sessionId, messageId, { content: clean })

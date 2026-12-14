@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ExternalLink, KeyRound, LoaderCircle, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ExternalLink, KeyRound, LoaderCircle, Plus, RefreshCw, Terminal, Trash2 } from 'lucide-react'
 import { removeKey, saveKey } from '../../lib/keys'
 import { bridge, hasBackend, openExternal, runtime } from '../../lib/platform'
 import { adapterFor } from '../../lib/providers'
@@ -10,6 +10,7 @@ import { Button, MenuItem, Popover, SettingRow, Switch, cn, inputClass } from '.
 import { ChatGPTEditor } from './ChatGPTEditor'
 import { OAuthSection } from './OAuthSection'
 import { ClaudeCodeEditor } from './ClaudeCodeEditor'
+import { CliAgentEditor, CliAgentsPanel } from './CliAgents'
 import { ModelList, StatusLine, type Status } from './ProviderParts'
 
 function originOf(url: string): string | null {
@@ -22,6 +23,7 @@ function originOf(url: string): string | null {
 
 function ProviderEditor({ provider }: { provider: ProviderConfig }) {
   const savedKeys = useStore((s) => s.savedKeys)
+  const cliAgents = useStore((s) => s.cliAgents)
   const settings = useStore((s) => s.settings)
   const chatgptAccounts = useStore((s) => s.chatgptAccounts)
   const updateProvider = useStore((s) => s.updateProvider)
@@ -45,6 +47,7 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
 
     if (provider.kind === 'chatgpt') return <ChatGPTEditor provider={provider} />
     if (provider.kind === 'claude-code') return <ClaudeCodeEditor provider={provider} />
+    if (provider.kind === 'cli-agent') return <CliAgentEditor provider={provider} />
 
   if (provider.kind === 'demo') {
     return (
@@ -228,7 +231,7 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
           <Button
             size="sm"
             onClick={() => void fetchModels()}
-            disabled={busy !== null || !providerReady({ savedKeys, settings, chatgptAccounts }, provider)}
+            disabled={busy !== null || !providerReady({ savedKeys, settings, chatgptAccounts, cliAgents }, provider)}
             title="Buscar a lista de modelos (também testa a conexão)"
           >
             {busy === 'models' ? <LoaderCircle className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
@@ -325,8 +328,11 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
   )
 }
 
+const CLI_PANEL = '__cli__'
+
 export function ProvidersTab() {
   const providers = useStore((s) => s.providers)
+  const cliAgents = useStore((s) => s.cliAgents)
   const savedKeys = useStore((s) => s.savedKeys)
   const settings = useStore((s) => s.settings)
   const chatgptAccounts = useStore((s) => s.chatgptAccounts)
@@ -359,8 +365,21 @@ export function ProvidersTab() {
     <div className="flex h-full min-h-0">
       <div className="flex w-56 shrink-0 flex-col border-r border-line">
         <div className="flex-1 space-y-0.5 overflow-y-auto p-2">
+          {bridge?.cliAgents && (
+            <button
+              type="button"
+              onClick={() => setSelectedId(CLI_PANEL)}
+              className={cn(
+                'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm',
+                selectedId === CLI_PANEL ? 'bg-hover' : 'hover:bg-hover',
+              )}
+            >
+              <Terminal className="size-4 shrink-0 text-muted" />
+              <span className="min-w-0 flex-1 truncate">IAs pelo terminal (CLI)</span>
+            </button>
+          )}
           {providers.map((provider) => {
-            const ready = providerReady({ savedKeys, settings, chatgptAccounts }, provider)
+            const ready = providerReady({ savedKeys, settings, chatgptAccounts, cliAgents }, provider)
             return (
               <button
                 key={provider.id}
@@ -368,7 +387,7 @@ export function ProvidersTab() {
                 onClick={() => setSelectedId(provider.id)}
                 className={cn(
                   'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm',
-                  selected?.id === provider.id ? 'bg-hover' : 'hover:bg-hover',
+                  selectedId !== CLI_PANEL && selected?.id === provider.id ? 'bg-hover' : 'hover:bg-hover',
                 )}
               >
                 <span
@@ -428,7 +447,13 @@ export function ProvidersTab() {
             navegador, e as requisições saem dele direto para cada provedor.
           </div>
         )}
-        {selected ? <ProviderEditor key={selected.id} provider={selected} /> : <p className="text-sm text-muted">Nenhum provedor.</p>}
+        {selectedId === CLI_PANEL ? (
+          <CliAgentsPanel onSelect={setSelectedId} />
+        ) : selected ? (
+          <ProviderEditor key={selected.id} provider={selected} />
+        ) : (
+          <p className="text-sm text-muted">Nenhum provedor.</p>
+        )}
       </div>
     </div>
   )

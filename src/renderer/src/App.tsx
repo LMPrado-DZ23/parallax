@@ -55,10 +55,24 @@ function useShortcuts() {
 
 let demoStarted = false
 
+/**
+ * A CLI installed while Parallax is open shows up on its own: detection runs
+ * again when the window regains focus (the main process caches it for 60 s).
+ */
+function useCliRescan(hydrated: boolean) {
+  useEffect(() => {
+    if (!hydrated) return
+    const onFocus = () => void useStore.getState().scanCliAgents()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [hydrated])
+}
+
 export default function App() {
   const hydrated = useStore((s) => s.hydrated)
   useTheme()
   useShortcuts()
+  useCliRescan(hydrated)
 
   // ?demo=compare or ?demo=group opens a ready-made demo (used for screenshots and the web version).
   useEffect(() => {
