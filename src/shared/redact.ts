@@ -82,6 +82,38 @@ export function createRedactingEmitter(emit: (text: string) => void): { push(tex
 }
 
 /**
+ * Above this, a paragraph with no blank line is released anyway (redacted). Kept
+ * small: redactSecrets slows down sharply on long unbroken runs of characters.
+ */
+const MAX_HELD_PARAGRAPH = 8_000
+
+/**
+ * Streams text one paragraph at a time, each redacted whole. None of the
+ * credential shapes above crosses a blank line (a bearer token, a URL, a
+ * `KEY=value` line, a PEM block), so cutting only at "\n\n" never splits one;
+ * the text still reaches the screen as the CLI writes it instead of at the end.
+ */
+export function createParagraphRedactor(emit: (text: string) => void): { push(text: string): void; flush(): void } {
+  let held = ''
+  const release = (upTo: number) => {
+    const out = redactSecrets(held.slice(0, upTo))
+    held = held.slice(upTo)
+    if (out) emit(out)
+  }
+  return {
+    push(text: string) {
+      held += text
+      const cut = held.lastIndexOf('\n\n')
+      if (cut >= 0) release(cut + 2)
+      else if (held.length > MAX_HELD_PARAGRAPH) release(held.length)
+    },
+    flush() {
+      if (held) release(held.length)
+    },
+  }
+}
+
+/**
  * Streams response text while guaranteeing that the exact credential sent with
  * the request never reaches the output, even when it is split across chunks.
  * Any tail that could be the beginning of the credential is held back.

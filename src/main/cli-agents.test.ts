@@ -12,6 +12,9 @@ import {
   describeCliFailure,
   followNpmShim,
   isValidTurn,
+  isValidTurnId,
+  systemTool,
+  TURN_LIMITS,
   parseClaudeLike,
   parseCodex,
   parseGemini,
@@ -243,7 +246,8 @@ describe('detecção', () => {
 
   it('scan marca instalada, usável e motivo, rodando só --version', async () => {
     const script = join(temp(), 'fake.js')
-    writeFileSync(script, 'console.log("fake 1.2.3")')
+    // Answers --version and a --help that lists Gemini's read-only flags.
+    writeFileSync(script, 'console.log(process.argv.includes("--help") ? "--approval-mode plan --allowed-mcp-server-names --extensions stream-json" : "fake 1.2.3")')
     const defs: CliDefinition[] = [definitionFor('gemini')!, definitionFor('grok')!, definitionFor('kimi')!]
     const agents = new CliAgents(defs, (def) => (def.id === 'kimi' ? null : { command: process.execPath, prefix: [script] }))
     const list = await agents.scan()
@@ -251,6 +255,20 @@ describe('detecção', () => {
     expect(list.find((c) => c.id === 'grok')).toMatchObject({ installed: true, usable: false })
     expect(list.find((c) => c.id === 'grok')?.reason).toBeTruthy()
     expect(list.find((c) => c.id === 'kimi')).toMatchObject({ installed: false, usable: false })
+  })
+})
+
+describe('detecção falha fechada', () => {
+  it('versão sem os flags de só leitura fica desligada, com motivo, e o turno não executa', async () => {
+    const script = join(temp(), 'old.js')
+    writeFileSync(script, 'console.log(process.argv.includes("--help") ? "-p --prompt -o" : "gemini 0.1.0")')
+    const agents = new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }))
+    const [info] = await agents.scan()
+    expect(info).toMatchObject({ installed: true, usable: false, canLogin: false })
+    expect(info.reason).toMatch(/--approval-mode/)
+    const events: CliAgentEvent[] = []
+    await agents.stream('t1', 'gemini', turn, (e) => events.push(e))
+    expect(events).toEqual([{ type: 'error', message: info.reason }])
   })
 })
 
@@ -315,6 +333,46 @@ describe('execução de um turno', () => {
     expect(await collect(agents, 'gemini')).toEqual([{ type: 'error', message: 'A Gemini CLI não foi encontrada nesta máquina.' }])
   })
 
+  it('id repetido enquanto o turno roda é recusado; cancelar id desconhecido não faz nada', async () => {
+    const agents = fakeCli(`setTimeout(() => console.log(JSON.stringify({ type: 'message', role: 'assistant', content: 'a' })), 400)`)
+    agents.cancel('nunca-existiu')
+    const first: CliAgentEvent[] = []
+    const second: CliAgentEvent[] = []
+    const running = agents.stream('dup', 'gemini', turn, (e) => first.push(e))
+    await agents.stream('dup', 'gemini', turn, (e) => second.push(e))
+    await running
+    expect(second).toEqual([{ type: 'error', message: 'Pedido inválido para a CLI.' }])
+    expect(first).toEqual([{ type: 'delta', text: 'a' }, { type: 'done' }])
+  })
+
+  it('texto chega por parágrafo, antes do fim da resposta', async () => {
+    const agents = fakeCli(`
+      console.log(JSON.stringify({ type: 'message', role: 'assistant', content: 'Parte um.\\n\\n' }))
+      setTimeout(() => console.log(JSON.stringify({ type: 'message', role: 'assistant', content: 'Parte dois.' })), 600)
+    `)
+    const seen: Array<{ at: number; event: CliAgentEvent }> = []
+    const t0 = Date.now()
+    await agents.stream('p1', 'gemini', turn, (event) => seen.push({ at: Date.now() - t0, event }))
+    const deltas = seen.filter((s) => s.event.type === 'delta')
+    expect(deltas.map((d) => (d.event as { text: string }).text)).toEqual(['Parte um.\n\n', 'Parte dois.'])
+    expect(deltas[0].at).toBeLessThan(deltas[1].at - 300)
+  })
+
+  it('Gemini recebe configuração de sistema sem hooks nem MCP, fora da pasta de trabalho, apagada no fim', async () => {
+    const agents = fakeCli(`
+      const fs = require('node:fs')
+      const path = require('node:path')
+      const file = process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH
+      const settings = JSON.parse(fs.readFileSync(file, 'utf8'))
+      const inside = path.resolve(file).startsWith(path.resolve(process.cwd()))
+      console.log(JSON.stringify({ type: 'message', role: 'assistant', content: JSON.stringify({ hooks: settings.hooksConfig.enabled, mcp: Object.keys(settings.mcpServers).length, inside, file }) }))
+    `)
+    const events = await collect(agents, 'gemini')
+    const report = JSON.parse((events[0] as { text: string }).text)
+    expect(report).toMatchObject({ hooks: false, mcp: 0, inside: false })
+    expect(existsSync(report.file)).toBe(false)
+  })
+
   it('turno malformado vindo do IPC é recusado sem executar', async () => {
     const agents = new CliAgents(CLI_DEFINITIONS, () => ({ command: process.execPath, prefix: ['-e', 'process.exit(9)'] }))
     const events = await collect(agents, 'gemini', { seat: 'x', systemPrompt: 'y', messages: 'não é lista' } as never)
@@ -356,9 +414,12 @@ describe('execução de um turno', () => {
 })
 
 describe('childEnv e isValidTurn', () => {
-  it('remove segredos alheios e flags do Electron, mantém os da própria CLI', () => {
+  it('só passa o básico do sistema e as variáveis da própria CLI', () => {
     const env = childEnv(definitionFor('codex')!, {
       PATH: 'p',
+      SSH_AUTH_SOCK: '/tmp/agent',
+      KUBECONFIG: 'k',
+      DATABASE_URL: 'postgres://u:p@h/db',
       OPENAI_API_KEY: 'o',
       ANTHROPIC_API_KEY: 'a',
       GITHUB_TOKEN: 'g',
@@ -367,16 +428,33 @@ describe('childEnv e isValidTurn', () => {
       NODE_OPTIONS: '--inspect',
     })
     expect(env).toMatchObject({ PATH: 'p', OPENAI_API_KEY: 'o', NO_COLOR: '1' })
-    for (const name of ['ANTHROPIC_API_KEY', 'GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) {
+    for (const name of ['SSH_AUTH_SOCK', 'KUBECONFIG', 'DATABASE_URL', 'ANTHROPIC_API_KEY', 'GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) {
       expect(env[name]).toBeUndefined()
     }
   })
 
-  it('valida o formato do turno', () => {
+  it('valida o formato e o tamanho do turno', () => {
     expect(isValidTurn(turn)).toBe(true)
     expect(isValidTurn(null)).toBe(false)
     expect(isValidTurn({ ...turn, messages: [{ role: 'system', content: 'x' }] })).toBe(false)
     expect(isValidTurn({ ...turn, model: 3 })).toBe(false)
+    expect(isValidTurn({ ...turn, messages: [] })).toBe(false)
+    expect(isValidTurn({ ...turn, seat: 'x'.repeat(TURN_LIMITS.seat + 1) })).toBe(false)
+    expect(isValidTurn({ ...turn, messages: [{ role: 'user', content: 'x'.repeat(TURN_LIMITS.total + 1) }] })).toBe(false)
+    expect(isValidTurn({ ...turn, messages: Array.from({ length: TURN_LIMITS.messages + 1 }, () => ({ role: 'user', content: 'a' })) })).toBe(false)
+  })
+
+  it('valida o id do turno', () => {
+    expect(isValidTurnId('cli-gemini-0a1b2c3d-1111-2222-3333-444455556666')).toBe(true)
+    expect(isValidTurnId('')).toBe(false)
+    expect(isValidTurnId('a b')).toBe(false)
+    expect(isValidTurnId(7)).toBe(false)
+    expect(isValidTurnId('x'.repeat(201))).toBe(false)
+  })
+
+  it('ferramentas do sistema saem do System32, não do PATH', () => {
+    expect(systemTool('cmd.exe', { SystemRoot: 'C:\\Windows' })).toBe(join('C:\\Windows', 'System32', 'cmd.exe'))
+    expect(systemTool('taskkill.exe', {})).toMatch(/System32[\\/]taskkill\.exe$/)
   })
 })
 

@@ -23,7 +23,7 @@ import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed 
 import { ingestFile } from './attachments'
 import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
-import { CliAgents, definitionFor } from './cli-agents'
+import { CliAgents, definitionFor, systemTool } from './cli-agents'
 import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
@@ -210,7 +210,6 @@ function registerIpc() {
   // a turn runs the CLI read-only in an empty temporary folder.
   handle('cli:scan', (_event, force?: boolean) => cliAgents.scan(force === true))
   handle('cli:stream', (event, id: string, cliId: string, turn: Parameters<typeof cliAgents.stream>[2]) => {
-    if (typeof id !== 'string' || typeof cliId !== 'string') throw new Error('Pedido inválido.')
     void cliAgents.stream(id, cliId, turn, (payload) => {
       if (!event.sender.isDestroyed()) event.sender.send('cli:event', { id, ...payload })
     })
@@ -353,7 +352,8 @@ function openCliLogin(cliId: string): void {
  */
 function openTerminal(title: string, line: string): void {
   if (process.platform === 'win32') {
-    spawn('cmd.exe', ['/d', '/c', `start "${title}" cmd.exe /k "${line}"`], {
+    const cmd = systemTool('cmd.exe')
+    spawn(cmd, ['/d', '/c', `start "${title}" "${cmd}" /k "${line}"`], {
       detached: true,
       stdio: 'ignore',
       windowsHide: false,
@@ -363,7 +363,7 @@ function openTerminal(title: string, line: string): void {
     const script = line.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
     spawn('osascript', ['-e', `tell application "Terminal" to do script "${script}"`], { detached: true, stdio: 'ignore' })
   } else {
-    spawn('x-terminal-emulator', ['-e', line], { detached: true, stdio: 'ignore' })
+    spawn('x-terminal-emulator', ['-e', 'sh', '-c', line], { detached: true, stdio: 'ignore' })
   }
 }
 

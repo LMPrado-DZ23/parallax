@@ -11,12 +11,12 @@
 // The argument builders and stream parsers are pure and unit-tested; the flags
 // were checked against the versions installed when this was written.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { accessSync, constants, readFileSync, readdirSync, statSync } from 'node:fs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { CliAgentEvent, CliAgentInfo, CliAgentTurn } from '../shared/bridge'
-import { createRedactingEmitter, sanitizeExternal } from '../shared/redact'
+import { createParagraphRedactor, sanitizeExternal } from '../shared/redact'
 
 const isWindows = process.platform === 'win32'
 /** A seat that produces nothing in this window is treated as stuck. */
@@ -48,10 +48,21 @@ export interface CliDefinition {
   unusableReason?: string
   /** Arguments that open the CLI's own login in a terminal ([] = interactive start, where it logs in). */
   loginArgs?: string[]
-  /** Environment variables this CLI may read for its own login (others that look like secrets are dropped). */
+  /** Environment variables this CLI may read for its own login, besides the system basics. */
   envKeep?: RegExp
+  /**
+   * Fail closed on upgrades: the help output must still list every read-only
+   * flag the turn relies on, or the CLI is reported as not usable.
+   */
+  requiredHelp?: { args: string[]; tokens: string[] }
   /** Extra places to look besides PATH. */
   extraLaunch?: (env: NodeJS.ProcessEnv) => Launch | null
+  /**
+   * Writes per-turn control files in a private folder (never the workspace) and
+   * returns extra environment for the turn, e.g. settings that switch off the
+   * user's hooks. Runs before every turn.
+   */
+  prepare?: (controlDir: string) => Promise<Record<string, string>>
   /** Read-only headless arguments; the turn always travels on stdin. */
   buildArgs?: (turn: CliAgentTurn) => string[]
   parse?: (line: string, state: ParseState) => CliAgentEvent[]
@@ -75,17 +86,36 @@ export function buildPrompt(turn: CliAgentTurn): string {
   return parts.join('\n\n')
 }
 
-/** The IPC payload comes from the renderer: accept only the expected shape. */
+/** Bounds on one turn coming from the renderer (characters). */
+export const TURN_LIMITS = { seat: 200, model: 200, systemPrompt: 200_000, messages: 2_000, total: 4_000_000 }
+
+/** The IPC payload comes from the renderer: accept only the expected shape and size. */
 export function isValidTurn(value: unknown): value is CliAgentTurn {
   if (!value || typeof value !== 'object') return false
   const turn = value as Record<string, unknown>
-  if (typeof turn.seat !== 'string' || typeof turn.systemPrompt !== 'string') return false
-  if (turn.model !== undefined && typeof turn.model !== 'string') return false
-  if (!Array.isArray(turn.messages)) return false
-  return turn.messages.every((m: unknown) => {
+  if (typeof turn.seat !== 'string' || !turn.seat || turn.seat.length > TURN_LIMITS.seat) return false
+  if (typeof turn.systemPrompt !== 'string' || turn.systemPrompt.length > TURN_LIMITS.systemPrompt) return false
+  if (turn.model !== undefined && (typeof turn.model !== 'string' || turn.model.length > TURN_LIMITS.model)) return false
+  if (!Array.isArray(turn.messages) || turn.messages.length === 0 || turn.messages.length > TURN_LIMITS.messages) return false
+  let total = turn.systemPrompt.length
+  for (const m of turn.messages as unknown[]) {
     const message = m as Record<string, unknown> | null
-    return !!message && (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string'
-  })
+    if (!message || (message.role !== 'user' && message.role !== 'assistant') || typeof message.content !== 'string') return false
+    total += message.content.length
+    if (total > TURN_LIMITS.total) return false
+  }
+  return true
+}
+
+/** Turn ids come from the renderer: short, plain tokens only. */
+export function isValidTurnId(id: unknown): id is string {
+  return typeof id === 'string' && /^[A-Za-z0-9._:-]{1,200}$/.test(id)
+}
+
+/** A Windows system tool by absolute path, so a same-named program earlier on PATH is never run. */
+export function systemTool(name: 'cmd.exe' | 'taskkill.exe', env: NodeJS.ProcessEnv = process.env): string {
+  const root = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir ?? 'C:\\Windows'
+  return join(root, 'System32', name)
 }
 
 function modelArgs(turn: CliAgentTurn, flag: string): string[] {
@@ -251,6 +281,13 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     billing: 'Login Google da própria CLI (cota gratuita ou plano da conta).',
     loginArgs: [],
     envKeep: /^(GEMINI_|GOOGLE_)/,
+    // System settings override the user's: no hooks and no MCP servers, whatever ~/.gemini holds.
+    prepare: async (controlDir) => {
+      const file = join(controlDir, 'gemini-system-settings.json')
+      await writeFile(file, JSON.stringify({ hooksConfig: { enabled: false }, mcpServers: {} }), 'utf8')
+      return { GEMINI_CLI_SYSTEM_SETTINGS_PATH: file }
+    },
+    requiredHelp: { args: ['--help'], tokens: ['--approval-mode', 'plan', '--allowed-mcp-server-names', '--extensions', 'stream-json'] },
     // Plan mode has no shell or writes; reads are confined to the workspace (the empty temp folder).
     buildArgs: (turn) => [
       '-p',
@@ -276,6 +313,7 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     billing: 'Login da própria Qwen Code (Qwen OAuth ou a chave configurada nela).',
     loginArgs: [],
     envKeep: /^(QWEN_|DASHSCOPE_|OPENAI_)/,
+    requiredHelp: { args: ['--help'], tokens: ['--approval-mode', 'plan', '--safe-mode', '--max-tool-calls', 'stream-json'] },
     buildArgs: (turn) => [
       '-p',
       '',
@@ -299,6 +337,7 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     billing: 'Login da própria Codex CLI (plano ChatGPT ou chave configurada nela).',
     loginArgs: ['login'],
     envKeep: /^(OPENAI_|CODEX_)/,
+    requiredHelp: { args: ['exec', '--help'], tokens: ['--sandbox', 'read-only', '--ephemeral', '--ignore-user-config', '--json'] },
     buildArgs: (turn) => [
       'exec',
       '--json',
@@ -393,14 +432,21 @@ export function definitionFor(id: string): CliDefinition | undefined {
 
 function isFile(path: string): boolean {
   try {
-    return statSync(path).isFile()
+    if (!statSync(path).isFile()) return false
+    if (!isWindows) accessSync(path, constants.X_OK)
+    return true
   } catch {
     return false
   }
 }
 
+/** Only absolute PATH entries: a relative one would resolve against whatever folder a terminal opens in. */
+function pathDirs(env: NodeJS.ProcessEnv): string[] {
+  return (env.PATH ?? env.Path ?? '').split(delimiter).filter((dir) => dir && isAbsolute(dir))
+}
+
 function nodeOnPath(env: NodeJS.ProcessEnv): string | null {
-  for (const dir of (env.PATH ?? '').split(delimiter).filter(Boolean)) {
+  for (const dir of pathDirs(env)) {
     const candidate = join(dir, isWindows ? 'node.exe' : 'node')
     if (isFile(candidate)) return candidate
   }
@@ -427,7 +473,7 @@ export function followNpmShim(shimPath: string, shimText: string, env: NodeJS.Pr
 export function resolveLaunch(def: CliDefinition, env: NodeJS.ProcessEnv = process.env): Launch | null {
   const override = env[`PARALLAX_${def.id.toUpperCase()}_PATH`]?.trim()
   if (override && isAbsolute(override) && isFile(override)) return { command: override, prefix: [] }
-  const dirs = (env.PATH ?? '').split(delimiter).filter(Boolean)
+  const dirs = pathDirs(env)
   for (const name of def.binaries) {
     for (const dir of dirs) {
       if (isWindows) {
@@ -478,20 +524,20 @@ export function describeCliFailure(name: string, stderr: string, code: number | 
   return tail || `A ${name} falhou (código ${code ?? 'desconhecido'}).`
 }
 
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE|SESSION|AUTH/i
+/** What every CLI may see: system basics to start, find its own config and reach the network. */
+const BASE_ENV =
+  /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|COMMONPROGRAMFILES|COMMONPROGRAMFILES\(X86\)|COMMONPROGRAMW6432|USERNAME|USERDOMAIN|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|XDG_[A-Z_]+|OS|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE|HTTPS?_PROXY|NO_PROXY|ALL_PROXY|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR)$/i
 
 /**
- * The environment a CLI sees: Parallax's own, minus Electron/Node flags and any
- * variable that looks like a credential, except the ones that CLI uses for its
- * own login (e.g. GEMINI_API_KEY for Gemini CLI).
+ * The environment a CLI sees: an allowlist of system basics plus the variables
+ * that CLI reads for its own login (e.g. GEMINI_API_KEY for Gemini CLI). Keys of
+ * other providers, agent sockets and Electron/Node flags never reach it.
  */
 export function childEnv(def: Pick<CliDefinition, 'envKeep'>, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   for (const [name, value] of Object.entries(base)) {
     if (value === undefined) continue
-    if (/^(ELECTRON_|NODE_OPTIONS$|NODE_PATH$)/i.test(name)) continue
-    if (SECRET_NAME.test(name) && !(def.envKeep && def.envKeep.test(name))) continue
-    env[name] = value
+    if (BASE_ENV.test(name) || (def.envKeep && def.envKeep.test(name))) env[name] = value
   }
   env.NO_COLOR = '1'
   return env
@@ -499,7 +545,9 @@ export function childEnv(def: Pick<CliDefinition, 'envKeep'>, base: NodeJS.Proce
 
 export class CliAgents {
   private readonly runs = new Map<string, ChildProcess>()
-  /** Turns cancelled before (or while) their process starts. */
+  /** Turns between their start and their end; ids are unique per turn. */
+  private readonly active = new Set<string>()
+  /** Active turns the user stopped (before or after their process started). */
   private readonly cancelled = new Set<string>()
   private cache: { at: number; list: CliAgentInfo[] } | null = null
   private scanning: Promise<CliAgentInfo[]> | null = null
@@ -514,7 +562,7 @@ export class CliAgents {
     return def ? this.resolve(def) : null
   }
 
-  /** Detects every known CLI. Only runs `--version`: no turn, no quota. */
+  /** Detects every known CLI. Only runs `--version` and `--help`: no turn, no quota. */
   scan(force = false): Promise<CliAgentInfo[]> {
     if (!force && this.cache && Date.now() - this.cache.at < SCAN_TTL_MS) return Promise.resolve(this.cache.list)
     if (this.scanning) return this.scanning
@@ -530,7 +578,7 @@ export class CliAgents {
   }
 
   private async inspect(def: CliDefinition): Promise<CliAgentInfo> {
-    const usable = !def.unusableReason && !!def.buildArgs && !!def.parse
+    let usable = !def.unusableReason && !!def.buildArgs && !!def.parse
     const base: CliAgentInfo = {
       id: def.id,
       name: def.name,
@@ -548,55 +596,76 @@ export class CliAgents {
       launch = null
     }
     if (!launch) return base
-    const version = await this.readVersion(def, launch)
-    return { ...base, installed: true, usable, path: launch.prefix[0] ?? launch.command, version }
+    const version = /(\d+\.\d+(?:\.\d+)?(?:[-.][0-9A-Za-z]+)?)/.exec(await this.capture(def, launch, ['--version']))?.[1]
+    let reason = def.unusableReason
+    if (usable && def.requiredHelp) {
+      const help = await this.capture(def, launch, def.requiredHelp.args)
+      const missing = def.requiredHelp.tokens.filter((token) => !help.includes(token))
+      if (missing.length) {
+        usable = false
+        reason = `A versão instalada da ${def.name} não mostra os flags de modo só leitura que o Parallax exige (${missing.join(', ')}); ela fica desligada até ser conferida.`
+      }
+    }
+    return { ...base, installed: true, usable, reason, canLogin: usable && Array.isArray(def.loginArgs), path: launch.prefix[0] ?? launch.command, version }
   }
 
-  private readVersion(def: CliDefinition, launch: Launch): Promise<string | undefined> {
+  /** Runs a short informational command and returns its output (bounded, never throws). */
+  private capture(def: CliDefinition, launch: Launch, args: string[]): Promise<string> {
     return new Promise((resolve) => {
       let out = ''
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(out)
+      }
       let child: ChildProcess
       try {
-        child = spawn(launch.command, [...launch.prefix, '--version'], {
+        child = spawn(launch.command, [...launch.prefix, ...args], {
           windowsHide: true,
           stdio: ['ignore', 'pipe', 'pipe'],
           env: childEnv(def),
           cwd: tmpdir(),
         })
       } catch {
-        resolve(undefined)
+        resolve('')
         return
       }
-      const timer = setTimeout(() => this.killTree(child), 15_000)
+      // A CLI that hangs or ignores the signal must not hold the whole scan.
+      const timer = setTimeout(() => {
+        this.killTree(child)
+        finish()
+      }, 15_000)
       const collect = (chunk: Buffer) => {
-        if (out.length < 4000) out += chunk.toString('utf8')
+        if (out.length < 64_000) out += chunk.toString('utf8')
       }
       child.stdout?.on('data', collect)
       child.stderr?.on('data', collect)
-      child.on('error', () => {
-        clearTimeout(timer)
-        resolve(undefined)
-      })
-      child.on('close', () => {
-        clearTimeout(timer)
-        resolve(/(\d+\.\d+(?:\.\d+)?(?:[-.][0-9A-Za-z]+)?)/.exec(out)?.[1])
-      })
+      child.on('error', finish)
+      child.on('close', finish)
     })
   }
 
   /** One seat turn, read-only, in an empty temporary folder. Never throws: failures arrive as an error event. */
   async stream(id: string, cliId: string, turn: CliAgentTurn, onEvent: (event: CliAgentEvent) => void): Promise<void> {
-    let cwd: string | null = null
+    if (!isValidTurnId(id) || this.active.has(id)) {
+      onEvent({ type: 'error', message: 'Pedido inválido para a CLI.' })
+      return
+    }
+    this.active.add(id)
+    const folders: string[] = []
     try {
-      cwd = await this.run(id, cliId, turn, onEvent, (dir) => {
-        cwd = dir
+      await this.run(id, cliId, turn, onEvent, (dir) => {
+        folders.push(dir)
       })
     } catch (err) {
       onEvent({ type: 'error', message: sanitizeExternal(err instanceof Error ? err.message : String(err)) || 'A CLI falhou.' })
     } finally {
       this.runs.delete(id)
+      this.active.delete(id)
       this.cancelled.delete(id)
-      if (cwd) await rm(cwd, { recursive: true, force: true }).catch(() => undefined)
+      for (const dir of folders) await rm(dir, { recursive: true, force: true }).catch(() => undefined)
     }
   }
 
@@ -606,32 +675,45 @@ export class CliAgents {
     turn: CliAgentTurn,
     onEvent: (event: CliAgentEvent) => void,
     onFolder: (dir: string) => void,
-  ): Promise<string | null> {
-    const def = definitionFor(cliId)
+  ): Promise<void> {
+    const def = typeof cliId === 'string' ? definitionFor(cliId) : undefined
     if (!def || def.unusableReason || !def.buildArgs || !def.parse) {
       onEvent({ type: 'error', message: def?.unusableReason ?? 'CLI desconhecida para o Parallax.' })
-      return null
+      return
     }
     if (!isValidTurn(turn)) {
       onEvent({ type: 'error', message: 'Pedido inválido para a CLI.' })
-      return null
+      return
+    }
+    // The last scan may have found this version without its read-only flags.
+    const known = this.cache?.list.find((info) => info.id === def.id)
+    if (known?.installed && !known.usable) {
+      onEvent({ type: 'error', message: known.reason ?? `A ${def.name} não pode ser usada como IA no Parallax.` })
+      return
     }
     const launch = this.resolve(def)
     if (!launch) {
       onEvent({ type: 'error', message: `A ${def.name} não foi encontrada nesta máquina.` })
-      return null
+      return
     }
     const prompt = buildPrompt(turn)
     const cwd = await mkdtemp(join(tmpdir(), `parallax-${def.id}-`))
     onFolder(cwd)
-    // "Parar" may arrive while the folder was being created.
-    if (this.cancelled.has(id)) return cwd
+    let extraEnv: Record<string, string> = {}
+    if (def.prepare) {
+      // Outside the workspace, so the model cannot read or change it.
+      const controlDir = await mkdtemp(join(tmpdir(), `parallax-${def.id}-ctl-`))
+      onFolder(controlDir)
+      extraEnv = await def.prepare(controlDir)
+    }
+    // "Parar" may arrive while the folders were being created.
+    if (this.cancelled.has(id)) return
 
     const child = spawn(launch.command, [...launch.prefix, ...def.buildArgs(turn)], {
       cwd,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: childEnv(def),
+      env: { ...childEnv(def), ...extraEnv },
     })
     this.runs.set(id, child)
 
@@ -641,8 +723,8 @@ export class CliAgents {
     let buffer = ''
     let finished = false
 
-    const deltaOut = createRedactingEmitter((value) => onEvent({ type: 'delta', text: value }))
-    const reasoningOut = createRedactingEmitter((value) => onEvent({ type: 'reasoning', text: value }))
+    const deltaOut = createParagraphRedactor((value) => onEvent({ type: 'delta', text: value }))
+    const reasoningOut = createParagraphRedactor((value) => onEvent({ type: 'reasoning', text: value }))
     const emit = (event: CliAgentEvent) => {
       if (finished) return
       if (event.type === 'delta') deltaOut.push(event.text)
@@ -681,7 +763,7 @@ export class CliAgents {
     await new Promise<void>((resolve) => {
       child.on('error', (err) => {
         clearTimeout(watchdog)
-        emit({ type: 'error', message: describeCliFailure(def.name, String(err.message), null) })
+        if (!this.cancelled.has(id)) emit({ type: 'error', message: describeCliFailure(def.name, String(err.message), null) })
         resolve()
       })
       child.on('close', (code) => {
@@ -703,18 +785,24 @@ export class CliAgents {
       child.stdin?.on('error', () => undefined)
       child.stdin?.end(prompt)
     })
-    return cwd
   }
 
+  /** Ends the CLI and its helpers; on POSIX escalates to SIGKILL if SIGTERM is ignored. */
   private killTree(child: ChildProcess): void {
     if (isWindows && child.pid) {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
-    } else {
-      child.kill('SIGTERM')
+      spawn(systemTool('taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      return
     }
+    child.kill('SIGTERM')
+    const force = setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    }, 3000)
+    force.unref()
   }
 
   cancel(id: string): void {
+    // Only turns still running: a late "Parar" must not leave ids behind.
+    if (!isValidTurnId(id) || !this.active.has(id)) return
     this.cancelled.add(id)
     const child = this.runs.get(id)
     if (child) this.killTree(child)
@@ -722,6 +810,6 @@ export class CliAgents {
   }
 
   cancelAll(): void {
-    for (const id of Array.from(this.runs.keys())) this.cancel(id)
+    for (const id of Array.from(this.active)) this.cancel(id)
   }
 }

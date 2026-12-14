@@ -147,3 +147,29 @@ describe('redactSecrets', () => {
     for (const line of lines) expect(redactSecrets(line)).toBe(line)
   })
 })
+
+describe('createParagraphRedactor', () => {
+  it('libera cada parágrafo assim que ele fecha, já redigido', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    stream.push('Primeiro parágrafo com Bearer abcdefghijklmnop')
+    expect(out).toEqual([])
+    stream.push('qrstuvwxyz0123\n\nSegundo')
+    expect(out).toHaveLength(1)
+    expect(out[0]).toContain('Primeiro parágrafo')
+    expect(out[0]).not.toContain('abcdefghijklmnopqrstuvwxyz0123')
+    stream.flush()
+    expect(out[1]).toBe('Segundo')
+  })
+
+  it('não guarda sem limite um texto sem linha em branco', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    stream.push('x'.repeat(20_000))
+    expect(out.length).toBeGreaterThan(0)
+    stream.flush()
+    expect(out.join('').length).toBe(20_000)
+  })
+})
