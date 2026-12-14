@@ -3,17 +3,16 @@
 // unmodified binary, logged in through that vendor's own flow, and never reads
 // any credential file.
 //
-// Every seat runs read-only: in an empty temporary directory, with the CLI's
-// plan/read-only mode, tools and MCP servers off where the CLI allows it. A CLI
-// without a proven read-only headless mode is listed as "not usable" with the
-// reason instead of being run.
+// A CLI is only used as a seat when it was proven, with a canary file outside
+// the working folder, that a headless turn can neither run tools nor read files
+// outside the empty temporary folder Parallax creates per turn. Every other CLI
+// it finds is listed with the reason it is not used. See docs/oauth-status.md.
 //
 // The argument builders and stream parsers are pure and unit-tested; the flags
-// were checked against the versions installed when this was written (see
-// docs/cli-agents.md).
+// were checked against the versions installed when this was written.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { CliAgentEvent, CliAgentInfo, CliAgentTurn } from '../shared/bridge'
@@ -22,8 +21,6 @@ import { createRedactingEmitter, sanitizeExternal } from '../shared/redact'
 const isWindows = process.platform === 'win32'
 /** A seat that produces nothing in this window is treated as stuck. */
 const TURN_TIMEOUT_MS = 300_000
-/** Windows caps a whole command line at 32 767 characters; leave room for the rest. */
-export const MAX_ARG_PROMPT = 24_000
 const SCAN_TTL_MS = 60_000
 
 /** What we spawn: the real executable plus any fixed leading arguments (a node script). */
@@ -33,8 +30,10 @@ export interface Launch {
 }
 
 export interface ParseState {
-  /** Text already emitted, to drop the final full-message echo some CLIs send. */
+  /** Text already emitted. */
   emitted: string
+  /** The CLI streamed partial deltas, so its final full message is an echo. */
+  partial: boolean
 }
 
 export interface CliDefinition {
@@ -45,15 +44,16 @@ export interface CliDefinition {
   binaries: string[]
   /** Who pays for the turns, shown on the card. */
   billing: string
-  /** Shown when the CLI is installed but cannot be used as a seat. */
+  /** Shown when the CLI is installed but is not used as a seat. */
   unusableReason?: string
-  /** Arguments that open the CLI's own login in a terminal ([] = interactive start). */
+  /** Arguments that open the CLI's own login in a terminal ([] = interactive start, where it logs in). */
   loginArgs?: string[]
-  /** How the transcript reaches the CLI. */
-  input?: 'stdin' | 'arg' | 'file'
+  /** Environment variables this CLI may read for its own login (others that look like secrets are dropped). */
+  envKeep?: RegExp
   /** Extra places to look besides PATH. */
   extraLaunch?: (env: NodeJS.ProcessEnv) => Launch | null
-  buildArgs?: (turn: CliAgentTurn, ctx: { prompt: string; promptFile: string }) => string[]
+  /** Read-only headless arguments; the turn always travels on stdin. */
+  buildArgs?: (turn: CliAgentTurn) => string[]
   parse?: (line: string, state: ParseState) => CliAgentEvent[]
 }
 
@@ -75,8 +75,22 @@ export function buildPrompt(turn: CliAgentTurn): string {
   return parts.join('\n\n')
 }
 
+/** The IPC payload comes from the renderer: accept only the expected shape. */
+export function isValidTurn(value: unknown): value is CliAgentTurn {
+  if (!value || typeof value !== 'object') return false
+  const turn = value as Record<string, unknown>
+  if (typeof turn.seat !== 'string' || typeof turn.systemPrompt !== 'string') return false
+  if (turn.model !== undefined && typeof turn.model !== 'string') return false
+  if (!Array.isArray(turn.messages)) return false
+  return turn.messages.every((m: unknown) => {
+    const message = m as Record<string, unknown> | null
+    return !!message && (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string'
+  })
+}
+
 function modelArgs(turn: CliAgentTurn, flag: string): string[] {
-  return turn.model && turn.model !== 'default' ? [flag, turn.model] : []
+  // Only plain model ids: a value starting with "-" would become a flag.
+  return turn.model && turn.model !== 'default' && /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(turn.model) ? [flag, turn.model] : []
 }
 
 // ---------------------------------------------------------------------------
@@ -96,10 +110,10 @@ function parseJson(line: string): Record<string, unknown> | null {
 const num = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined)
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 
-function textOnce(text: string, state: ParseState): CliAgentEvent[] {
-  if (!text) return []
-  state.emitted += text
-  return [{ type: 'delta', text }]
+function text(value: string, state: ParseState): CliAgentEvent[] {
+  if (!value) return []
+  state.emitted += value
+  return [{ type: 'delta', text: value }]
 }
 
 /** Gemini CLI `-o stream-json`. */
@@ -107,7 +121,7 @@ export function parseGemini(line: string, state: ParseState): CliAgentEvent[] {
   const json = parseJson(line)
   if (!json) return []
   if (json.type === 'init') return [{ type: 'init', model: sanitizeExternal(str(json.model) ?? '', 60) || undefined }]
-  if (json.type === 'message' && json.role === 'assistant') return textOnce(str(json.content) ?? '', state)
+  if (json.type === 'message' && json.role === 'assistant') return text(str(json.content) ?? '', state)
   if (json.type === 'error') return [{ type: 'error', message: sanitizeExternal(str(json.message) ?? 'A CLI retornou um erro.') }]
   if (json.type === 'result') {
     const stats = json.stats as Record<string, unknown> | undefined
@@ -123,10 +137,7 @@ export function parseGemini(line: string, state: ParseState): CliAgentEvent[] {
   return []
 }
 
-/**
- * The Claude-Code-like stream (Qwen Code, Grok, Cursor Agent): `system/init`,
- * `assistant` messages with content blocks, optional partial deltas, `result`.
- */
+/** The Claude-Code-like stream (Qwen Code): `system/init`, `assistant` messages, optional partial deltas, `result`. */
 export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[] {
   const json = parseJson(line)
   if (!json) return []
@@ -136,30 +147,29 @@ export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[
   if (json.type === 'stream_event') {
     const event = json.event as Record<string, unknown> | undefined
     const delta = event?.delta as Record<string, unknown> | undefined
-    if (event?.type === 'content_block_delta' && delta?.type === 'text_delta') return textOnce(str(delta.text) ?? '', state)
-    if (event?.type === 'content_block_delta' && delta?.type === 'thinking_delta') {
-      const text = str(delta.thinking)
-      return text ? [{ type: 'reasoning', text }] : []
+    if (event?.type !== 'content_block_delta') return []
+    if (delta?.type === 'text_delta') {
+      state.partial = true
+      return text(str(delta.text) ?? '', state)
+    }
+    if (delta?.type === 'thinking_delta') {
+      state.partial = true
+      const value = str(delta.thinking)
+      return value ? [{ type: 'reasoning', text: value }] : []
     }
     return []
   }
-  if (json.type === 'thinking' && json.subtype === 'delta') {
-    const text = str(json.text)
-    return text ? [{ type: 'reasoning', text }] : []
-  }
   if (json.type === 'assistant') {
+    // With partial deltas the full message repeats what was already streamed.
+    if (state.partial) return []
     const message = json.message as Record<string, unknown> | undefined
     const content = Array.isArray(message?.content) ? (message.content as Array<Record<string, unknown>>) : []
     const events: CliAgentEvent[] = []
     for (const block of content) {
-      if (block.type === 'text') {
-        const text = str(block.text) ?? ''
-        // Partial streams finish with the whole message again; skip that echo.
-        if (text && state.emitted.endsWith(text)) continue
-        events.push(...textOnce(text, state))
-      } else if (block.type === 'thinking') {
-        const text = str(block.thinking)
-        if (text) events.push({ type: 'reasoning', text })
+      if (block.type === 'text') events.push(...text(str(block.text) ?? '', state))
+      else if (block.type === 'thinking') {
+        const value = str(block.thinking)
+        if (value) events.push({ type: 'reasoning', text: value })
       }
     }
     return events
@@ -167,18 +177,12 @@ export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[
   if (json.type === 'result') {
     const usage = json.usage as Record<string, unknown> | undefined
     const events: CliAgentEvent[] = []
-    if (usage) {
-      events.push({
-        type: 'usage',
-        input: num(usage.input_tokens) ?? num(usage.inputTokens),
-        output: num(usage.output_tokens) ?? num(usage.outputTokens),
-      })
-    }
+    if (usage) events.push({ type: 'usage', input: num(usage.input_tokens), output: num(usage.output_tokens) })
     if (json.is_error === true || (json.subtype !== undefined && json.subtype !== 'success')) {
       events.push({ type: 'error', message: sanitizeExternal(str(json.result) ?? 'A CLI terminou com erro.') })
     } else {
-      // Some CLIs only put the answer in the result.
-      if (!state.emitted) events.push(...textOnce(str(json.result) ?? '', state))
+      // Some runs only put the answer in the result.
+      if (!state.emitted) events.push(...text(str(json.result) ?? '', state))
       events.push({ type: 'done' })
     }
     return events
@@ -192,10 +196,10 @@ export function parseCodex(line: string, state: ParseState): CliAgentEvent[] {
   if (!json) return []
   if (json.type === 'item.completed') {
     const item = json.item as Record<string, unknown> | undefined
-    if (item?.type === 'agent_message') return textOnce(str(item.text) ?? '', state)
+    if (item?.type === 'agent_message') return text(state.emitted ? `\n\n${str(item.text) ?? ''}` : (str(item.text) ?? ''), state)
     if (item?.type === 'reasoning') {
-      const text = str(item.text)
-      return text ? [{ type: 'reasoning', text }] : []
+      const value = str(item.text)
+      return value ? [{ type: 'reasoning', text: value }] : []
     }
     // Non-fatal notices (e.g. skills budget) arrive as error items: ignore.
     return []
@@ -209,46 +213,6 @@ export function parseCodex(line: string, state: ParseState): CliAgentEvent[] {
     return [{ type: 'error', message: sanitizeExternal(str(error?.message) ?? 'O Codex terminou com erro.') }]
   }
   if (json.type === 'error') return [{ type: 'error', message: sanitizeExternal(str(json.message) ?? 'O Codex terminou com erro.') }]
-  return []
-}
-
-/** OpenCode `run --format json`. */
-export function parseOpenCode(line: string, state: ParseState): CliAgentEvent[] {
-  const json = parseJson(line)
-  if (!json) return []
-  const part = json.part as Record<string, unknown> | undefined
-  if (json.type === 'text') return textOnce(str(part?.text) ?? '', state)
-  if (json.type === 'reasoning') {
-    const text = str(part?.text)
-    return text ? [{ type: 'reasoning', text }] : []
-  }
-  if (json.type === 'step_finish' && part?.reason === 'stop') {
-    const tokens = part.tokens as Record<string, unknown> | undefined
-    return [{ type: 'usage', input: num(tokens?.input), output: num(tokens?.output) }, { type: 'done' }]
-  }
-  if (json.type === 'error') {
-    const error = json.error as Record<string, unknown> | undefined
-    const data = error?.data as Record<string, unknown> | undefined
-    return [{ type: 'error', message: sanitizeExternal(str(data?.message) ?? str(error?.name) ?? 'O OpenCode terminou com erro.') }]
-  }
-  return []
-}
-
-/** GitHub Copilot CLI `--output-format json`. */
-export function parseCopilot(line: string, state: ParseState): CliAgentEvent[] {
-  const json = parseJson(line)
-  if (!json || json.ephemeral === true) return []
-  const data = json.data as Record<string, unknown> | undefined
-  if (json.type === 'assistant.message') {
-    const content = str(data?.content) ?? ''
-    if (!content.trim()) return []
-    return textOnce(state.emitted ? `\n\n${content}` : content, state)
-  }
-  if (json.type === 'session.error') return [{ type: 'error', message: sanitizeExternal(str(data?.message) ?? 'O Copilot terminou com erro.') }]
-  if (json.type === 'result') {
-    const code = num(json.exitCode)
-    return code && code !== 0 ? [{ type: 'error', message: `O Copilot terminou com erro (código ${code}).` }] : [{ type: 'done' }]
-  }
   return []
 }
 
@@ -275,7 +239,8 @@ function cursorLaunch(env: NodeJS.ProcessEnv): Launch | null {
   return null
 }
 
-const NOT_USABLE_AGENT = 'Esta CLI não tem um modo só leitura comprovado para pergunta única; o Parallax não a executa para não arriscar mudanças no seu computador.'
+const NOT_PROVEN =
+  'Ainda não foi comprovado que esta CLI responde sem ferramentas e sem ler arquivos fora da pasta temporária; o Parallax não a executa.'
 
 export const CLI_DEFINITIONS: CliDefinition[] = [
   {
@@ -285,7 +250,8 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     binaries: ['gemini'],
     billing: 'Login Google da própria CLI (cota gratuita ou plano da conta).',
     loginArgs: [],
-    input: 'stdin',
+    envKeep: /^(GEMINI_|GOOGLE_)/,
+    // Plan mode has no shell or writes; reads are confined to the workspace (the empty temp folder).
     buildArgs: (turn) => [
       '-p',
       '',
@@ -309,7 +275,7 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     binaries: ['qwen'],
     billing: 'Login da própria Qwen Code (Qwen OAuth ou a chave configurada nela).',
     loginArgs: [],
-    input: 'stdin',
+    envKeep: /^(QWEN_|DASHSCOPE_|OPENAI_)/,
     buildArgs: (turn) => [
       '-p',
       '',
@@ -317,7 +283,7 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
       'stream-json',
       '--approval-mode',
       'plan',
-      // No context files, hooks, extensions, skills or MCP; and not a single tool call.
+      // No context files, hooks, extensions, skills or MCP; the first tool call aborts the run.
       '--safe-mode',
       '--max-tool-calls',
       '0',
@@ -332,7 +298,7 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     binaries: ['codex'],
     billing: 'Login da própria Codex CLI (plano ChatGPT ou chave configurada nela).',
     loginArgs: ['login'],
-    input: 'stdin',
+    envKeep: /^(OPENAI_|CODEX_)/,
     buildArgs: (turn) => [
       'exec',
       '--json',
@@ -352,84 +318,61 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     name: 'Cursor Agent',
     vendor: 'Cursor',
     binaries: ['cursor-agent'],
-    billing: 'Login da própria Cursor Agent (plano Cursor).',
-    loginArgs: ['login'],
-    input: 'stdin',
+    billing: 'Plano Cursor.',
     extraLaunch: cursorLaunch,
-    // --trust only covers the empty temporary folder Parallax creates per turn.
-    buildArgs: (turn) => ['-p', '--output-format', 'stream-json', '--mode', 'plan', '--trust', ...modelArgs(turn, '--model')],
-    parse: parseClaudeLike,
+    unusableReason: 'No teste, a Cursor Agent leu um arquivo fora da pasta temporária mesmo em modo plan.',
   },
   {
     id: 'opencode',
     name: 'OpenCode',
     vendor: 'OpenCode',
     binaries: ['opencode'],
-    billing: 'Provedor configurado no próprio OpenCode.',
-    loginArgs: ['auth', 'login'],
-    input: 'stdin',
-    buildArgs: (turn) => ['run', '--format', 'json', '--agent', 'plan', ...modelArgs(turn, '-m')],
-    parse: parseOpenCode,
+    billing: 'Provedor configurado no OpenCode.',
+    unusableReason: 'O OpenCode carrega os servidores MCP e plugins configurados por você, e não há como desligá-los numa pergunta única.',
   },
   {
     id: 'copilot',
     name: 'GitHub Copilot CLI',
     vendor: 'GitHub',
     binaries: ['copilot'],
-    billing: 'Login GitHub da própria Copilot CLI (requisições do seu plano Copilot).',
-    loginArgs: ['login'],
-    // Piped stdin is not shown to the model when no tool is available, so the
-    // turn travels as the prompt argument (bounded by MAX_ARG_PROMPT).
-    input: 'arg',
-    buildArgs: (turn, ctx) => [
-      '-p',
-      ctx.prompt,
-      '--output-format',
-      'json',
-      '-s',
-      '--no-color',
-      '--disable-builtin-mcps',
-      // An empty list: the model gets no tool at all.
-      '--available-tools=',
-      ...modelArgs(turn, '--model'),
-    ],
-    parse: parseCopilot,
+    billing: 'Plano Copilot.',
+    unusableReason:
+      'Sem ferramentas, a Copilot CLI só aceita a conversa como argumento de linha de comando, visível a outros processos do computador.',
   },
   {
     id: 'grok',
     name: 'Grok CLI',
     vendor: 'xAI',
     binaries: ['grok'],
-    billing: 'Login xAI da própria Grok CLI.',
-    unusableReason:
-      'No teste, a Grok CLI leu arquivos fora da pasta temporária mesmo em modo plan; fica desligada até haver um modo sem ferramentas comprovado.',
+    billing: 'Login xAI.',
+    unusableReason: 'No teste, a Grok CLI leu arquivos fora da pasta temporária mesmo em modo plan.',
   },
   { id: 'kimi', name: 'Kimi Code', vendor: 'Moonshot AI', binaries: ['kimi'], billing: 'Login Kimi.', unusableReason: 'A Kimi Code não aceita modo plan junto com pergunta única (-p).' },
-  { id: 'vibe', name: 'Mistral Vibe', vendor: 'Mistral AI', binaries: ['vibe'], billing: 'Plano Mistral.', unusableReason: NOT_USABLE_AGENT },
+  { id: 'vibe', name: 'Mistral Vibe', vendor: 'Mistral AI', binaries: ['vibe'], billing: 'Plano Mistral.', unusableReason: NOT_PROVEN },
   { id: 'cline', name: 'Cline CLI', vendor: 'Cline', binaries: ['cline'], billing: 'Provedor do Cline.', unusableReason: 'O Cline roda em modo yolo (aprova tudo) por padrão com pergunta única.' },
   { id: 'aider', name: 'Aider', vendor: 'Aider', binaries: ['aider'], billing: 'Chave configurada no Aider.', unusableReason: 'O Aider trabalha editando um repositório; não tem modo de conversa só leitura.' },
   { id: 'gh', name: 'GitHub CLI', vendor: 'GitHub', binaries: ['gh'], billing: '—', unusableReason: 'O gh não é um chat; o assistente do GitHub é a Copilot CLI (`copilot`).' },
-  { id: 'agy', name: 'Antigravity CLI', vendor: 'Google', binaries: ['agy'], billing: 'Login Google.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'kiro', name: 'Kiro CLI', vendor: 'Amazon', binaries: ['kiro-cli', 'kiro'], billing: 'Login AWS Builder ID.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'goose', name: 'Goose', vendor: 'Block', binaries: ['goose'], billing: 'Provedor do Goose.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'kilo', name: 'Kilo CLI', vendor: 'Kilo Code', binaries: ['kilo'], billing: 'Provedor do Kilo.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'continue', name: 'Continue CLI', vendor: 'Continue', binaries: ['cn'], billing: 'Provedor do Continue.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'crush', name: 'Crush', vendor: 'Charm', binaries: ['crush'], billing: 'Provedor do Crush.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'pi', name: 'Pi', vendor: 'Pi', binaries: ['pi'], billing: 'Provedor do Pi.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'openhands', name: 'OpenHands', vendor: 'All Hands AI', binaries: ['openhands'], billing: 'Provedor do OpenHands.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'hermes', name: 'Hermes Agent', vendor: 'Nous Research', binaries: ['hermes'], billing: 'Provedor do Hermes.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'amp', name: 'Amp', vendor: 'Sourcegraph', binaries: ['amp'], billing: 'Plano Amp.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'deepseek', name: 'DeepSeek Harness', vendor: 'DeepSeek', binaries: ['deepseek'], billing: 'Chave DeepSeek.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'droid', name: 'Factory Droid', vendor: 'Factory', binaries: ['droid'], billing: 'Plano Factory.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'auggie', name: 'Auggie', vendor: 'Augment Code', binaries: ['auggie'], billing: 'Plano Augment.', unusableReason: NOT_USABLE_AGENT },
+  { id: 'agy', name: 'Antigravity CLI', vendor: 'Google', binaries: ['agy'], billing: 'Login Google.', unusableReason: NOT_PROVEN },
+  { id: 'kiro', name: 'Kiro CLI', vendor: 'Amazon', binaries: ['kiro-cli', 'kiro'], billing: 'Login AWS Builder ID.', unusableReason: NOT_PROVEN },
+  { id: 'goose', name: 'Goose', vendor: 'Block', binaries: ['goose'], billing: 'Provedor do Goose.', unusableReason: NOT_PROVEN },
+  { id: 'kilo', name: 'Kilo CLI', vendor: 'Kilo Code', binaries: ['kilo'], billing: 'Provedor do Kilo.', unusableReason: NOT_PROVEN },
+  { id: 'continue', name: 'Continue CLI', vendor: 'Continue', binaries: ['cn'], billing: 'Provedor do Continue.', unusableReason: NOT_PROVEN },
+  { id: 'crush', name: 'Crush', vendor: 'Charm', binaries: ['crush'], billing: 'Provedor do Crush.', unusableReason: NOT_PROVEN },
+  { id: 'pi', name: 'Pi', vendor: 'Pi', binaries: ['pi'], billing: 'Provedor do Pi.', unusableReason: NOT_PROVEN },
+  { id: 'openhands', name: 'OpenHands', vendor: 'All Hands AI', binaries: ['openhands'], billing: 'Provedor do OpenHands.', unusableReason: NOT_PROVEN },
+  { id: 'hermes', name: 'Hermes Agent', vendor: 'Nous Research', binaries: ['hermes'], billing: 'Provedor do Hermes.', unusableReason: NOT_PROVEN },
+  { id: 'amp', name: 'Amp', vendor: 'Sourcegraph', binaries: ['amp'], billing: 'Plano Amp.', unusableReason: NOT_PROVEN },
+  { id: 'deepseek', name: 'DeepSeek Harness', vendor: 'DeepSeek', binaries: ['deepseek'], billing: 'Chave DeepSeek.', unusableReason: NOT_PROVEN },
+  { id: 'droid', name: 'Factory Droid', vendor: 'Factory', binaries: ['droid'], billing: 'Plano Factory.', unusableReason: NOT_PROVEN },
+  { id: 'auggie', name: 'Auggie', vendor: 'Augment Code', binaries: ['auggie'], billing: 'Plano Augment.', unusableReason: NOT_PROVEN },
   { id: 'llama', name: 'llama.cpp', vendor: 'ggml', binaries: ['llama-server', 'llama-cli'], billing: 'Local (sem custo).', unusableReason: 'Use o llama-server com o provedor compatível com OpenAI (URL do servidor local).' },
-  { id: 'lms', name: 'LM Studio CLI', vendor: 'LM Studio', binaries: ['lms'], billing: 'Local (sem custo).', unusableReason: 'Use o provedor "LM Studio" (API local), já disponível em Provedores.' },
-  { id: 'llm', name: 'LLM (Simon Willison)', vendor: 'Comunidade', binaries: ['llm'], billing: 'Chaves configuradas no llm.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'sgpt', name: 'ShellGPT', vendor: 'Comunidade', binaries: ['sgpt'], billing: 'Chave OpenAI do sgpt.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'fabric', name: 'Fabric', vendor: 'Comunidade', binaries: ['fabric'], billing: 'Provedor do Fabric.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'mods', name: 'Mods', vendor: 'Charm', binaries: ['mods'], billing: 'Provedor do Mods.', unusableReason: NOT_USABLE_AGENT },
-  { id: 'amux', name: 'amux', vendor: 'Comunidade', binaries: ['amux'], billing: '—', unusableReason: NOT_USABLE_AGENT },
-  { id: 'aichat', name: 'AIChat', vendor: 'Comunidade', binaries: ['aichat'], billing: 'Provedor do AIChat.', unusableReason: NOT_USABLE_AGENT },
+  { id: 'lms', name: 'LM Studio CLI', vendor: 'LM Studio', binaries: ['lms'], billing: 'Local (sem custo).', unusableReason: 'Use o provedor "LM Studio" (API local), disponível em Provedores.' },
+  { id: 'llm', name: 'LLM (Simon Willison)', vendor: 'Comunidade', binaries: ['llm'], billing: 'Chaves configuradas no llm.', unusableReason: NOT_PROVEN },
+  { id: 'sgpt', name: 'ShellGPT', vendor: 'Comunidade', binaries: ['sgpt'], billing: 'Chave OpenAI do sgpt.', unusableReason: NOT_PROVEN },
+  { id: 'fabric', name: 'Fabric', vendor: 'Comunidade', binaries: ['fabric'], billing: 'Provedor do Fabric.', unusableReason: NOT_PROVEN },
+  { id: 'mods', name: 'Mods', vendor: 'Charm', binaries: ['mods'], billing: 'Provedor do Mods.', unusableReason: NOT_PROVEN },
+  { id: 'amux', name: 'amux', vendor: 'Comunidade', binaries: ['amux'], billing: '—', unusableReason: NOT_PROVEN },
+  { id: 'aichat', name: 'AIChat', vendor: 'Comunidade', binaries: ['aichat'], billing: 'Provedor do AIChat.', unusableReason: NOT_PROVEN },
   {
     id: 'ollama',
     name: 'Ollama',
@@ -468,9 +411,9 @@ function nodeOnPath(env: NodeJS.ProcessEnv): string | null {
  * npm writes a `.cmd` shim that runs `node <script>` or an `.exe`; follow it to
  * the real program so nothing goes through a shell.
  */
-export function followNpmShim(shimPath: string, text: string, env: NodeJS.ProcessEnv): Launch | null {
+export function followNpmShim(shimPath: string, shimText: string, env: NodeJS.ProcessEnv): Launch | null {
   const dir = dirname(shimPath)
-  const match = /"%dp0%\\([^"]+)"\s+%\*/i.exec(text) ?? /"%~dp0\\?([^"]+)"\s+%\*/i.exec(text)
+  const match = /"%dp0%\\([^"]+)"\s+%\*/i.exec(shimText) ?? /"%~dp0\\?([^"]+)"\s+%\*/i.exec(shimText)
   if (!match) return null
   const target = join(dir, match[1])
   if (!isFile(target)) return null
@@ -521,32 +464,43 @@ export function resolveLaunch(def: CliDefinition, env: NodeJS.ProcessEnv = proce
 // ---------------------------------------------------------------------------
 
 export function describeCliFailure(name: string, stderr: string, code: number | null): string {
-  const text = stderr.toLowerCase()
-  if (/not (logged|signed) in|please (log|sign) ?in|unauthori[sz]ed|authenticat|login required|no credentials|401/.test(text)) {
+  const lower = stderr.toLowerCase()
+  if (/not (logged|signed) in|please (log|sign) ?in|unauthori[sz]ed|authenticat|login required|no credentials|401/.test(lower)) {
     return `A ${name} não está logada. Use "Conectar" no card dela em Configurações → Provedores.`
   }
-  if (/rate limit|quota|usage limit|429|too many requests|resource_exhausted/.test(text)) {
+  if (/rate limit|quota|usage limit|429|too many requests|resource_exhausted/.test(lower)) {
     return `Limite ou cota da ${name} atingido. Tente de novo mais tarde.`
   }
-  if (/plan upgrade|requires a (paid )?plan|forbidden|403/.test(text)) {
+  if (/plan upgrade|requires a (paid )?plan|forbidden|403/.test(lower)) {
     return `Sua conta não tem acesso a este modelo na ${name}.`
   }
   const tail = sanitizeExternal(stderr.trim().split('\n').slice(-3).join(' '))
   return tail || `A ${name} falhou (código ${code ?? 'desconhecido'}).`
 }
 
-/** Minimal environment noise filter: Electron flags must not leak into node-based CLIs. */
-function childEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env }
-  delete env.ELECTRON_RUN_AS_NODE
-  delete env.ELECTRON_NO_ATTACH_CONSOLE
-  delete env.NODE_OPTIONS
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE|SESSION|AUTH/i
+
+/**
+ * The environment a CLI sees: Parallax's own, minus Electron/Node flags and any
+ * variable that looks like a credential, except the ones that CLI uses for its
+ * own login (e.g. GEMINI_API_KEY for Gemini CLI).
+ */
+export function childEnv(def: Pick<CliDefinition, 'envKeep'>, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [name, value] of Object.entries(base)) {
+    if (value === undefined) continue
+    if (/^(ELECTRON_|NODE_OPTIONS$|NODE_PATH$)/i.test(name)) continue
+    if (SECRET_NAME.test(name) && !(def.envKeep && def.envKeep.test(name))) continue
+    env[name] = value
+  }
   env.NO_COLOR = '1'
   return env
 }
 
 export class CliAgents {
   private readonly runs = new Map<string, ChildProcess>()
+  /** Turns cancelled before (or while) their process starts. */
+  private readonly cancelled = new Set<string>()
   private cache: { at: number; list: CliAgentInfo[] } | null = null
   private scanning: Promise<CliAgentInfo[]> | null = null
 
@@ -576,6 +530,7 @@ export class CliAgents {
   }
 
   private async inspect(def: CliDefinition): Promise<CliAgentInfo> {
+    const usable = !def.unusableReason && !!def.buildArgs && !!def.parse
     const base: CliAgentInfo = {
       id: def.id,
       name: def.name,
@@ -584,21 +539,20 @@ export class CliAgents {
       installed: false,
       usable: false,
       reason: def.unusableReason,
-      canLogin: Array.isArray(def.loginArgs),
+      canLogin: usable && Array.isArray(def.loginArgs),
     }
-    const launch = this.resolve(def)
+    let launch: Launch | null
+    try {
+      launch = this.resolve(def)
+    } catch {
+      launch = null
+    }
     if (!launch) return base
-    const version = await this.readVersion(launch)
-    return {
-      ...base,
-      installed: true,
-      usable: !def.unusableReason && !!def.buildArgs && !!def.parse,
-      path: launch.prefix[0] ?? launch.command,
-      version,
-    }
+    const version = await this.readVersion(def, launch)
+    return { ...base, installed: true, usable, path: launch.prefix[0] ?? launch.command, version }
   }
 
-  private readVersion(launch: Launch): Promise<string | undefined> {
+  private readVersion(def: CliDefinition, launch: Launch): Promise<string | undefined> {
     return new Promise((resolve) => {
       let out = ''
       let child: ChildProcess
@@ -606,7 +560,7 @@ export class CliAgents {
         child = spawn(launch.command, [...launch.prefix, '--version'], {
           windowsHide: true,
           stdio: ['ignore', 'pipe', 'pipe'],
-          env: childEnv(),
+          env: childEnv(def),
           cwd: tmpdir(),
         })
       } catch {
@@ -614,12 +568,11 @@ export class CliAgents {
         return
       }
       const timer = setTimeout(() => this.killTree(child), 15_000)
-      child.stdout?.on('data', (chunk: Buffer) => {
+      const collect = (chunk: Buffer) => {
         if (out.length < 4000) out += chunk.toString('utf8')
-      })
-      child.stderr?.on('data', (chunk: Buffer) => {
-        if (out.length < 4000) out += chunk.toString('utf8')
-      })
+      }
+      child.stdout?.on('data', collect)
+      child.stderr?.on('data', collect)
       child.on('error', () => {
         clearTimeout(timer)
         resolve(undefined)
@@ -631,49 +584,65 @@ export class CliAgents {
     })
   }
 
-  /** One seat turn, read-only, in an empty temporary folder. */
+  /** One seat turn, read-only, in an empty temporary folder. Never throws: failures arrive as an error event. */
   async stream(id: string, cliId: string, turn: CliAgentTurn, onEvent: (event: CliAgentEvent) => void): Promise<void> {
+    let cwd: string | null = null
+    try {
+      cwd = await this.run(id, cliId, turn, onEvent, (dir) => {
+        cwd = dir
+      })
+    } catch (err) {
+      onEvent({ type: 'error', message: sanitizeExternal(err instanceof Error ? err.message : String(err)) || 'A CLI falhou.' })
+    } finally {
+      this.runs.delete(id)
+      this.cancelled.delete(id)
+      if (cwd) await rm(cwd, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  private async run(
+    id: string,
+    cliId: string,
+    turn: CliAgentTurn,
+    onEvent: (event: CliAgentEvent) => void,
+    onFolder: (dir: string) => void,
+  ): Promise<string | null> {
     const def = definitionFor(cliId)
     if (!def || def.unusableReason || !def.buildArgs || !def.parse) {
       onEvent({ type: 'error', message: def?.unusableReason ?? 'CLI desconhecida para o Parallax.' })
-      return
+      return null
+    }
+    if (!isValidTurn(turn)) {
+      onEvent({ type: 'error', message: 'Pedido inválido para a CLI.' })
+      return null
     }
     const launch = this.resolve(def)
     if (!launch) {
       onEvent({ type: 'error', message: `A ${def.name} não foi encontrada nesta máquina.` })
-      return
+      return null
     }
     const prompt = buildPrompt(turn)
-    if (def.input === 'arg' && prompt.length > MAX_ARG_PROMPT) {
-      onEvent({
-        type: 'error',
-        message: `A conversa passou do tamanho que a ${def.name} aceita por linha de comando (${MAX_ARG_PROMPT.toLocaleString('pt-BR')} caracteres). Use outra IA neste turno ou comece uma conversa nova.`,
-      })
-      return
-    }
     const cwd = await mkdtemp(join(tmpdir(), `parallax-${def.id}-`))
-    const promptFile = join(cwd, 'conversa.md')
-    if (def.input === 'file') await writeFile(promptFile, prompt, 'utf8')
-    const args = [...launch.prefix, ...def.buildArgs(turn, { prompt, promptFile })]
+    onFolder(cwd)
+    // "Parar" may arrive while the folder was being created.
+    if (this.cancelled.has(id)) return cwd
 
-    let child: ChildProcess
-    try {
-      child = spawn(launch.command, args, { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv() })
-    } catch (err) {
-      onEvent({ type: 'error', message: describeCliFailure(def.name, String(err), null) })
-      await rm(cwd, { recursive: true, force: true }).catch(() => undefined)
-      return
-    }
+    const child = spawn(launch.command, [...launch.prefix, ...def.buildArgs(turn)], {
+      cwd,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: childEnv(def),
+    })
     this.runs.set(id, child)
 
-    const state: ParseState = { emitted: '' }
+    const state: ParseState = { emitted: '', partial: false }
+    const parse = def.parse
     let stderr = ''
     let buffer = ''
     let finished = false
-    let timedOut = false
 
-    const deltaOut = createRedactingEmitter((text) => onEvent({ type: 'delta', text }))
-    const reasoningOut = createRedactingEmitter((text) => onEvent({ type: 'reasoning', text }))
+    const deltaOut = createRedactingEmitter((value) => onEvent({ type: 'delta', text: value }))
+    const reasoningOut = createRedactingEmitter((value) => onEvent({ type: 'reasoning', text: value }))
     const emit = (event: CliAgentEvent) => {
       if (finished) return
       if (event.type === 'delta') deltaOut.push(event.text)
@@ -686,11 +655,10 @@ export class CliAgents {
       }
     }
     const feed = (line: string) => {
-      for (const event of def.parse!(line, state)) emit(event)
+      for (const event of parse(line, state)) emit(event)
     }
 
     const watchdog = setTimeout(() => {
-      timedOut = true
       emit({ type: 'error', message: `A ${def.name} não respondeu em ${TURN_TIMEOUT_MS / 60_000} minutos.` })
       this.cancel(id)
     }, TURN_TIMEOUT_MS)
@@ -718,21 +686,24 @@ export class CliAgents {
       })
       child.on('close', (code) => {
         clearTimeout(watchdog)
+        // A cancelled turn ends quietly: the renderer already stopped it.
+        if (this.cancelled.has(id)) {
+          resolve()
+          return
+        }
         if (buffer.trim()) feed(buffer)
         deltaOut.flush()
         reasoningOut.flush()
-        if (!finished && !timedOut) {
+        if (!finished) {
           if (code === 0 && state.emitted) emit({ type: 'done' })
           else emit({ type: 'error', message: describeCliFailure(def.name, stderr, code) })
         }
         resolve()
       })
       child.stdin?.on('error', () => undefined)
-      child.stdin?.end(def.input === 'stdin' ? prompt : '')
+      child.stdin?.end(prompt)
     })
-
-    this.runs.delete(id)
-    await rm(cwd, { recursive: true, force: true }).catch(() => undefined)
+    return cwd
   }
 
   private killTree(child: ChildProcess): void {
@@ -744,9 +715,9 @@ export class CliAgents {
   }
 
   cancel(id: string): void {
+    this.cancelled.add(id)
     const child = this.runs.get(id)
-    if (!child) return
-    this.killTree(child)
+    if (child) this.killTree(child)
     this.runs.delete(id)
   }
 

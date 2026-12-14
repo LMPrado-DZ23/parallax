@@ -334,7 +334,7 @@ async function openExternalSafe(url: string) {
 /** Opens a terminal on another CLI's own login (or its interactive start, where it logs in). */
 function openCliLogin(cliId: string): void {
   const def = typeof cliId === 'string' ? definitionFor(cliId) : undefined
-  if (!def || !Array.isArray(def.loginArgs)) throw new Error('Esta CLI não tem login pelo Parallax.')
+  if (!def || def.unusableReason || !Array.isArray(def.loginArgs)) throw new Error('Esta CLI não tem login pelo Parallax.')
   const launch = cliAgents.launchFor(def.id)
   if (!launch) throw new Error(`A ${def.name} não foi encontrada nesta máquina.`)
   const parts = [launch.command, ...launch.prefix, ...def.loginArgs]
@@ -343,14 +343,25 @@ function openCliLogin(cliId: string): void {
   if (!isAbsolute(launch.command) || !existsSync(launch.command) || parts.some((part) => /["'`$;&|<>^%\n\r]/.test(part))) {
     throw new Error(`O caminho da ${def.name} não é seguro para abrir um terminal. Faça o login dela manualmente.`)
   }
-  openTerminal(`Parallax — ${def.name}`, parts.map((part) => (/\s/.test(part) || part.includes('\\') ? `"${part}"` : part)).join(' '))
+  openTerminal(`Parallax — ${def.name}`, parts.map((part) => `"${part}"`).join(' '))
 }
 
+/**
+ * Opens a terminal running `line` (already quoted and validated by the caller).
+ * On Windows the command line goes to cmd.exe verbatim: Node's default escaping
+ * (\") is not understood by cmd, and `/k ""a" "b""` keeps the inner quotes.
+ */
 function openTerminal(title: string, line: string): void {
   if (process.platform === 'win32') {
-    spawn('cmd.exe', ['/c', 'start', title, 'cmd.exe', '/k', line], { detached: true, stdio: 'ignore', windowsHide: false })
+    spawn('cmd.exe', ['/d', '/c', `start "${title}" cmd.exe /k "${line}"`], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false,
+      windowsVerbatimArguments: true,
+    })
   } else if (process.platform === 'darwin') {
-    spawn('osascript', ['-e', `tell application "Terminal" to do script "${line}"`], { detached: true, stdio: 'ignore' })
+    const script = line.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    spawn('osascript', ['-e', `tell application "Terminal" to do script "${script}"`], { detached: true, stdio: 'ignore' })
   } else {
     spawn('x-terminal-emulator', ['-e', line], { detached: true, stdio: 'ignore' })
   }

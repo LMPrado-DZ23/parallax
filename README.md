@@ -145,12 +145,13 @@ Keyboard shortcuts:
   [Claude Console](https://console.anthropic.com/settings/keys).
 - **Other AI CLIs you already use: found automatically, in the desktop app.**
   Parallax looks for the AI command-line tools installed on your computer when it starts and whenever its
-  window gets focus (it only runs `--version`). Each one with a proven read-only mode becomes an AI you can
-  pick, with no key: **Gemini CLI**, **Qwen Code**, **Codex CLI**, **Cursor Agent**, **OpenCode** and
-  **GitHub Copilot CLI**. Every turn runs your own unmodified CLI, logged in through its own flow, in an empty
-  temporary folder, in plan/read-only mode with tools and MCP servers off; Parallax never reads their
-  credentials. Other CLIs it finds (Grok, Kimi, Mistral Vibe, Cline, Aider…) are listed under
-  **Settings → Providers → IAs pelo terminal (CLI)** with the reason they are not used. Ollama is added
+  window gets focus (it only runs `--version`). A CLI becomes an AI you can pick, with no key, only when it
+  was proven — with a canary file outside the working folder — that a headless turn can neither run tools
+  nor read your files: today **Gemini CLI**, **Qwen Code** and **Codex CLI**. Every turn runs your own
+  unmodified CLI, logged in through its own flow, in an empty temporary folder, with MCP servers off and
+  without other providers' keys in its environment; Parallax never reads its credentials. Every other CLI
+  it finds (Cursor, OpenCode, Copilot, Grok, Kimi, Mistral Vibe, Cline, Aider…) is listed under
+  **Settings → Providers → IAs pelo terminal (CLI)** with the reason it is not used. Ollama is added
   through its local API. Turns count toward each CLI's own plan or quota.
 
 ## Use Parallax in Claude and Codex

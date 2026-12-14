@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -6,16 +6,15 @@ import type { CliAgentEvent, CliAgentTurn } from '../shared/bridge'
 import {
   CLI_DEFINITIONS,
   CliAgents,
-  MAX_ARG_PROMPT,
   buildPrompt,
+  childEnv,
   definitionFor,
   describeCliFailure,
   followNpmShim,
+  isValidTurn,
   parseClaudeLike,
   parseCodex,
-  parseCopilot,
   parseGemini,
-  parseOpenCode,
   resolveLaunch,
   type CliDefinition,
   type ParseState,
@@ -32,7 +31,7 @@ const turn: CliAgentTurn = {
 }
 
 function run(parse: (line: string, state: ParseState) => CliAgentEvent[], lines: string[]): CliAgentEvent[] {
-  const state: ParseState = { emitted: '' }
+  const state: ParseState = { emitted: '', partial: false }
   return lines.flatMap((line) => parse(line, state))
 }
 
@@ -61,37 +60,34 @@ describe('buildPrompt', () => {
 
 describe('argumentos de cada CLI usável', () => {
   const usable = CLI_DEFINITIONS.filter((d) => !d.unusableReason)
-  const ctx = { prompt: 'PROMPT', promptFile: 'C:\\tmp\\conversa.md' }
 
-  it('a lista usável é a que foi comprovada em modo só leitura', () => {
-    expect(usable.map((d) => d.id).sort()).toEqual(['codex', 'copilot', 'cursor', 'gemini', 'opencode', 'qwen'])
+  it('a lista usável é só a comprovada com o arquivo canário (sem ferramentas nem leitura fora da pasta)', () => {
+    expect(usable.map((d) => d.id).sort()).toEqual(['codex', 'gemini', 'qwen'])
   })
 
   it.each(usable.map((d) => [d.id, d] as const))('%s nunca liga yolo, auto-aprovação ou bypass', (_id, def) => {
-    const args = def.buildArgs!(turn, ctx).join(' ').toLowerCase()
+    const args = def.buildArgs!(turn).join(' ').toLowerCase()
     expect(args).not.toMatch(/yolo|always-approve|allow-all|dangerously|bypass|auto-edit|--auto\b|full-auto/)
   })
 
   it('gemini: plan, sem MCP nem extensões, transcrição pelo stdin', () => {
     const def = definitionFor('gemini')!
-    const args = def.buildArgs!(turn, ctx)
-    expect(def.input).toBe('stdin')
+    const args = def.buildArgs!(turn)
     expect(args[args.indexOf('--approval-mode') + 1]).toBe('plan')
     expect(args[args.indexOf('-e') + 1]).toBe('none')
     expect(args).toContain('--allowed-mcp-server-names')
     expect(args[args.indexOf('-o') + 1]).toBe('stream-json')
-    expect(args).not.toContain('PROMPT')
   })
 
   it('qwen: plan, modo seguro e zero chamadas de ferramenta', () => {
-    const args = definitionFor('qwen')!.buildArgs!(turn, ctx)
+    const args = definitionFor('qwen')!.buildArgs!(turn)
     expect(args[args.indexOf('--approval-mode') + 1]).toBe('plan')
     expect(args).toContain('--safe-mode')
     expect(args[args.indexOf('--max-tool-calls') + 1]).toBe('0')
   })
 
   it('codex: sandbox só leitura, efêmero, sem config do usuário, prompt pelo stdin', () => {
-    const args = definitionFor('codex')!.buildArgs!(turn, ctx)
+    const args = definitionFor('codex')!.buildArgs!(turn)
     expect(args[0]).toBe('exec')
     expect(args[args.indexOf('--sandbox') + 1]).toBe('read-only')
     expect(args).toContain('--ephemeral')
@@ -99,31 +95,20 @@ describe('argumentos de cada CLI usável', () => {
     expect(args[args.length - 1]).toBe('-')
   })
 
-  it('cursor: modo plan', () => {
-    const args = definitionFor('cursor')!.buildArgs!(turn, ctx)
-    expect(args[args.indexOf('--mode') + 1]).toBe('plan')
-  })
-
-  it('opencode: agente plan', () => {
-    const args = definitionFor('opencode')!.buildArgs!(turn, ctx)
-    expect(args[args.indexOf('--agent') + 1]).toBe('plan')
-  })
-
-  it('copilot: nenhuma ferramenta disponível e sem MCP embutido', () => {
-    const args = definitionFor('copilot')!.buildArgs!(turn, ctx)
-    expect(args).toContain('--available-tools=')
-    expect(args).toContain('--disable-builtin-mcps')
-    expect(args[args.indexOf('-p') + 1]).toBe('PROMPT')
-  })
-
   it('modelo "default" deixa a CLI escolher; outro modelo é repassado', () => {
-    expect(definitionFor('gemini')!.buildArgs!(turn, ctx)).not.toContain('-m')
-    const args = definitionFor('gemini')!.buildArgs!({ ...turn, model: 'gemini-3-pro' }, ctx)
+    expect(definitionFor('gemini')!.buildArgs!(turn)).not.toContain('-m')
+    const args = definitionFor('gemini')!.buildArgs!({ ...turn, model: 'gemini-3-pro' })
     expect(args[args.indexOf('-m') + 1]).toBe('gemini-3-pro')
   })
 
+  it('modelo com cara de flag não é repassado', () => {
+    expect(definitionFor('codex')!.buildArgs!({ ...turn, model: '--dangerously-bypass-approvals-and-sandbox' })).not.toContain(
+      '--dangerously-bypass-approvals-and-sandbox',
+    )
+  })
+
   it('CLIs sem modo só leitura comprovado ficam fora, com motivo', () => {
-    for (const id of ['grok', 'kimi', 'cline', 'aider', 'vibe', 'gh']) {
+    for (const id of ['cursor', 'opencode', 'copilot', 'grok', 'kimi', 'cline', 'aider', 'vibe', 'gh']) {
       const def = definitionFor(id)!
       expect(def.unusableReason).toBeTruthy()
     }
@@ -167,15 +152,14 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
     ])
   })
 
-  it('Cursor Agent: deltas de pensamento e eco final da mensagem ignorado', () => {
+  it('deltas parciais seguidos da mensagem completa não duplicam o texto', () => {
     const events = run(parseClaudeLike, [
-      '{"type":"thinking","subtype":"delta","text":"The user"}',
-      '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"OK"}]}}',
-      '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"OK"}]}}',
-      '{"type":"result","subtype":"success","is_error":false,"result":"OK"}',
+      '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello"}}}',
+      '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":" world"}}}',
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"Hello world"}]}}',
+      '{"type":"result","subtype":"success","is_error":false,"result":"Hello world"}',
     ])
-    expect(events.filter((e) => e.type === 'delta')).toEqual([{ type: 'delta', text: 'OK' }])
-    expect(events[0]).toEqual({ type: 'reasoning', text: 'The user' })
+    expect(events.filter((e) => e.type === 'delta').map((e) => (e as { text: string }).text).join('')).toBe('Hello world')
     expect(events[events.length - 1]).toEqual({ type: 'done' })
   })
 
@@ -204,26 +188,6 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
     expect(run(parseCodex, ['{"type":"turn.failed","error":{"message":"401 Unauthorized"}}'])).toEqual([
       { type: 'error', message: '401 Unauthorized' },
     ])
-  })
-
-  it('OpenCode', () => {
-    const events = run(parseOpenCode, [
-      '{"type":"step_start","part":{"type":"step-start"}}',
-      '{"type":"text","part":{"type":"text","text":"OK"}}',
-      '{"type":"step_finish","part":{"reason":"stop","type":"step-finish","tokens":{"total":32420,"input":32396,"output":3}}}',
-    ])
-    expect(events).toEqual([{ type: 'delta', text: 'OK' }, { type: 'usage', input: 32396, output: 3 }, { type: 'done' }])
-  })
-
-  it('Copilot: ignora eventos efêmeros e mensagens vazias, junta as falas', () => {
-    const events = run(parseCopilot, [
-      '{"type":"commands.changed","data":{"commands":[]},"ephemeral":true}',
-      '{"type":"assistant.message","data":{"content":""}}',
-      '{"type":"assistant.message","data":{"content":"Primeira."}}',
-      '{"type":"assistant.message","data":{"content":"Segunda."}}',
-      '{"type":"result","exitCode":0}',
-    ])
-    expect(events).toEqual([{ type: 'delta', text: 'Primeira.' }, { type: 'delta', text: '\n\nSegunda.' }, { type: 'done' }])
   })
 
   it('linhas que não são JSON (avisos da CLI) são ignoradas', () => {
@@ -327,14 +291,14 @@ describe('execução de um turno', () => {
   })
 
   it('termina com done quando a CLI sai com 0 depois de responder sem evento final', async () => {
-    const agents = fakeCli(`console.log(JSON.stringify({ type: 'text', part: { text: 'oi' } }))`)
-    const events = await collect(agents, 'opencode')
+    const agents = fakeCli(`console.log(JSON.stringify({ type: 'message', role: 'assistant', content: 'oi' }))`)
+    const events = await collect(agents, 'gemini')
     expect(events).toEqual([{ type: 'delta', text: 'oi' }, { type: 'done' }])
   })
 
   it('redige credencial que aparece na resposta', async () => {
-    const agents = fakeCli(`console.log(JSON.stringify({ type: 'text', part: { text: 'chave ghp_abcdefghijklmnopqrstuvwxyz0123' } }))`)
-    const text = (await collect(agents, 'opencode')).filter((e) => e.type === 'delta').map((e) => (e as { text: string }).text).join('')
+    const agents = fakeCli(`console.log(JSON.stringify({ type: 'message', role: 'assistant', content: 'chave ghp_abcdefghijklmnopqrstuvwxyz0123' }))`)
+    const text = (await collect(agents, 'gemini')).filter((e) => e.type === 'delta').map((e) => (e as { text: string }).text).join('')
     expect(text).not.toContain('ghp_abcdefghijklmnopqrstuvwxyz0123')
   })
 
@@ -351,20 +315,68 @@ describe('execução de um turno', () => {
     expect(await collect(agents, 'gemini')).toEqual([{ type: 'error', message: 'A Gemini CLI não foi encontrada nesta máquina.' }])
   })
 
-  it('conversa grande demais para argumento é recusada antes de executar', async () => {
+  it('turno malformado vindo do IPC é recusado sem executar', async () => {
     const agents = new CliAgents(CLI_DEFINITIONS, () => ({ command: process.execPath, prefix: ['-e', 'process.exit(9)'] }))
-    const big = { ...turn, messages: [{ role: 'user' as const, content: 'x'.repeat(MAX_ARG_PROMPT + 10) }] }
-    const events = await collect(agents, 'copilot', big)
-    expect(events).toEqual([{ type: 'error', message: expect.stringMatching(/linha de comando/) }])
+    const events = await collect(agents, 'gemini', { seat: 'x', systemPrompt: 'y', messages: 'não é lista' } as never)
+    expect(events).toEqual([{ type: 'error', message: 'Pedido inválido para a CLI.' }])
   })
 
-  it('cancelar encerra a CLI', async () => {
+  it('a CLI não recebe variáveis com cara de segredo de outros provedores', async () => {
+    const agents = fakeCli(`console.log(JSON.stringify({ type: 'message', role: 'assistant', content: [process.env.ANTHROPIC_API_KEY ?? 'sem-anthropic', process.env.GEMINI_API_KEY ?? 'sem-gemini'].join('|') }))`)
+    const before = { a: process.env.ANTHROPIC_API_KEY, g: process.env.GEMINI_API_KEY }
+    process.env.ANTHROPIC_API_KEY = 'valor-anthropic'
+    process.env.GEMINI_API_KEY = 'valor-gemini'
+    try {
+      const text = (await collect(agents, 'gemini')).filter((e) => e.type === 'delta').map((e) => (e as { text: string }).text).join('')
+      expect(text).toBe('sem-anthropic|valor-gemini')
+    } finally {
+      if (before.a === undefined) delete process.env.ANTHROPIC_API_KEY
+      else process.env.ANTHROPIC_API_KEY = before.a
+      if (before.g === undefined) delete process.env.GEMINI_API_KEY
+      else process.env.GEMINI_API_KEY = before.g
+    }
+  })
+
+  it('cancelar encerra a CLI em silêncio (sem erro enganoso)', async () => {
     const agents = fakeCli(`setTimeout(() => {}, 60000)`)
     const done = collect(agents, 'gemini')
-    await new Promise((resolve) => setTimeout(resolve, 300))
+    await new Promise((resolve) => setTimeout(resolve, 500))
     agents.cancel('run-1')
-    const events = await done
-    expect(events.some((e) => e.type === 'done')).toBe(false)
+    expect(await done).toEqual([])
+  })
+
+  it('cancelar antes de a CLI subir impede a execução', async () => {
+    const marker = join(temp(), 'rodou.txt')
+    const agents = fakeCli(`require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'x')`)
+    const done = collect(agents, 'gemini')
+    agents.cancel('run-1')
+    expect(await done).toEqual([])
+    expect(existsSync(marker)).toBe(false)
+  })
+})
+
+describe('childEnv e isValidTurn', () => {
+  it('remove segredos alheios e flags do Electron, mantém os da própria CLI', () => {
+    const env = childEnv(definitionFor('codex')!, {
+      PATH: 'p',
+      OPENAI_API_KEY: 'o',
+      ANTHROPIC_API_KEY: 'a',
+      GITHUB_TOKEN: 'g',
+      AWS_SECRET_ACCESS_KEY: 's',
+      ELECTRON_RUN_AS_NODE: '1',
+      NODE_OPTIONS: '--inspect',
+    })
+    expect(env).toMatchObject({ PATH: 'p', OPENAI_API_KEY: 'o', NO_COLOR: '1' })
+    for (const name of ['ANTHROPIC_API_KEY', 'GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) {
+      expect(env[name]).toBeUndefined()
+    }
+  })
+
+  it('valida o formato do turno', () => {
+    expect(isValidTurn(turn)).toBe(true)
+    expect(isValidTurn(null)).toBe(false)
+    expect(isValidTurn({ ...turn, messages: [{ role: 'system', content: 'x' }] })).toBe(false)
+    expect(isValidTurn({ ...turn, model: 3 })).toBe(false)
   })
 })
 
