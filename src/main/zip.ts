@@ -25,6 +25,8 @@ export interface ZipReadOptions {
   maxEntryBytes?: number
   /** Stop decoding after this many entries (the rest are listed only). */
   maxEntries?: number
+  /** Total decompressed bytes we are willing to hold at once. */
+  maxTotalBytes?: number
 }
 
 export interface ZipReadResult {
@@ -57,6 +59,8 @@ export function readZip(buf: Buffer, options: ZipReadOptions = {}): ZipReadResul
 
   const maxEntryBytes = options.maxEntryBytes ?? 256 * 1024
   const maxEntries = options.maxEntries ?? 4000
+  const maxTotalBytes = options.maxTotalBytes ?? 32 * 1024 * 1024
+  let totalBytes = 0
   const entries: ZipEntry[] = []
   let truncated = false
   let cursor = cdOffset
@@ -129,6 +133,13 @@ export function readZip(buf: Buffer, options: ZipReadOptions = {}): ZipReadResul
         truncated = true
         continue
       }
+      // Aggregate budget: many small entries can still add up to gigabytes.
+      if (totalBytes + data.length > maxTotalBytes) {
+        entries.push({ path: name, size, error: 'orçamento total de descompressão excedido' })
+        truncated = true
+        continue
+      }
+      totalBytes += data.length
       entries.push({ path: name, size, data })
     } catch (err) {
       entries.push({ path: name, size, error: err instanceof Error ? err.message : 'falha ao descomprimir' })

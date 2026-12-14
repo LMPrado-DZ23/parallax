@@ -96,6 +96,21 @@ describe('readZip', () => {
     expect(() => readZip(Buffer.from('não sou um zip'))).toThrow(/ZIP inválido|menor que/)
   })
 
+  it('para de decodificar quando o orçamento total de descompressão estoura', () => {
+    const chunk = Buffer.alloc(64, 0x61)
+    const zip = makeZip([
+      { name: 'a.txt', data: chunk, deflate: true },
+      { name: 'b.txt', data: chunk, deflate: true },
+      { name: 'c.txt', data: chunk, deflate: true }
+    ])
+    const result = readZip(zip, { maxTotalBytes: 100 })
+    const decodificados = result.entries.filter((entry) => entry.data)
+    expect(decodificados.length).toBeGreaterThanOrEqual(1)
+    expect(decodificados.length).toBeLessThan(3)
+    expect(result.truncated).toBe(true)
+    expect(result.entries.some((entry) => /orçamento total/.test(entry.error ?? ''))).toBe(true)
+  })
+
   it('recusa zip truncado', () => {
     const zip = makeZip([{ name: 'a.txt', data: Buffer.from('a') }])
     expect(() => readZip(zip.subarray(0, zip.length - 10))).toThrow(/inválido|truncado/)
