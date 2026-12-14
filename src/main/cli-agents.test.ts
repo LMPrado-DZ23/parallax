@@ -358,7 +358,7 @@ describe('detecção', () => {
     expect(list.find((c) => c.id === 'gemini')).toMatchObject({ installed: true, usable: true, version: '1.2.3' })
     expect(list.find((c) => c.id === 'grok')).toMatchObject({ installed: true, usable: false })
     expect(list.find((c) => c.id === 'grok')?.reason).toBeTruthy()
-    expect(list.find((c) => c.id === 'kimi')).toMatchObject({ installed: false, usable: false })
+    expect(list.find((c) => c.id === 'kimi')).toMatchObject({ installed: false, usable: false, canLogin: false })
   })
 })
 
