@@ -6,6 +6,9 @@ import type {
   HttpEvent,
   OAuthConnectResult,
   OAuthConnectionInfo,
+  ClaudeCodeEvent,
+  ClaudeCodeStatus,
+  ClaudeCodeTurn,
   ParallaxBridge,
   SavedKeyInfo
 } from '../shared/bridge'
@@ -51,6 +54,18 @@ const bridge: ParallaxBridge = {
     cancel: () => ipcRenderer.invoke('oauth:cancel'),
     disconnect: (providerId) => ipcRenderer.invoke('oauth:disconnect', providerId) as Promise<{ revoked: boolean }>,
     forget: (providerId) => ipcRenderer.invoke('oauth:forget', providerId),
+  },
+  claudeCode: {
+    status: () => ipcRenderer.invoke('claude:status') as Promise<ClaudeCodeStatus>,
+    stream: (id, turn) => ipcRenderer.invoke('claude:stream', id, turn as ClaudeCodeTurn),
+    cancel: (id) => ipcRenderer.invoke('claude:cancel', id),
+    onEvent: (listener) => {
+      const handler = (_event: IpcRendererEvent, payload: ClaudeCodeEvent & { id: string }) => listener(payload)
+      ipcRenderer.on('claude:event', handler)
+      return () => {
+        ipcRenderer.removeListener('claude:event', handler)
+      }
+    },
   },
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
 }

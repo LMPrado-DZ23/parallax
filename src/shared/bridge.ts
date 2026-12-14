@@ -91,6 +91,34 @@ export type OAuthConnectResult =
   | { status: 'cancelled' }
   | { status: 'error'; message: string }
 
+/** The user's own Claude Code installation, as reported by the CLI itself. */
+export interface ClaudeCodeStatus {
+  installed: boolean
+  version?: string
+  path?: string
+  loggedIn: boolean
+  /** "api_key", "claudeai" (subscription) or whatever the CLI reports. */
+  authMethod?: string
+  /** e.g. ANTHROPIC_API_KEY — shown to the user, never a value. */
+  apiKeySource?: string
+  error?: string
+}
+
+export interface ClaudeCodeTurn {
+  seat: string
+  systemPrompt: string
+  model?: string
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>
+}
+
+export type ClaudeCodeEvent =
+  | { type: 'init'; model?: string; apiKeySource?: string; sessionId?: string }
+  | { type: 'delta'; text: string }
+  | { type: 'reasoning'; text: string }
+  | { type: 'usage'; input?: number; output?: number }
+  | { type: 'done'; stopReason?: string }
+  | { type: 'error'; message: string }
+
 /** A file — usually a whole project ZIP — turned into bounded text context. */
 export interface AttachmentInfo {
   name: string
@@ -148,6 +176,12 @@ export interface ParallaxBridge {
      */
     disconnect(providerId: string): Promise<{ revoked: boolean; revokeUrl?: string }>
     forget(providerId: string): Promise<void>
+  }
+  claudeCode?: {
+    status(): Promise<ClaudeCodeStatus>
+    stream(id: string, turn: ClaudeCodeTurn): Promise<void>
+    cancel(id: string): Promise<void>
+    onEvent(listener: (event: ClaudeCodeEvent & { id: string }) => void): () => void
   }
   openExternal(url: string): Promise<void>
 }

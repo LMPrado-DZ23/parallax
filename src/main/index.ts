@@ -20,6 +20,7 @@ import { KeyStore, prepareUpstream } from './backend'
 import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed } from './chatgpt'
 import { ingestFile } from './attachments'
 import { OAuthConnections, defaultConnectors } from './oauth'
+import { ClaudeCode } from './claude-code'
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const REPO_URL = 'https://github.com/Houchen181/parallax'
@@ -53,6 +54,7 @@ function unseal(stored: Sealed): string {
 
 let chatgpt: ChatGPTAuth
 let oauth: OAuthConnections
+const claudeCode = new ClaudeCode()
 
 function createChatGPTAuth(): ChatGPTAuth {
   const fetchViaElectron = ((input: string | URL | Request, init?: RequestInit) =>
@@ -161,6 +163,16 @@ function registerIpc() {
   handle('oauth:cancel', () => oauth.cancel())
   handle('oauth:disconnect', (_event, providerId: string) => oauth.disconnect(providerId))
   handle('oauth:forget', (_event, providerId: string) => oauth.forget(providerId))
+
+  // Claude Code: the user's own binary, run as a child process. Parallax never
+  // reads its credentials; it only relays what the CLI streams back.
+  handle('claude:status', () => claudeCode.status())
+  handle('claude:stream', (event, id: string, turn: Parameters<typeof claudeCode.stream>[1]) => {
+    void claudeCode.stream(id, turn, (payload) => {
+      if (!event.sender.isDestroyed()) event.sender.send('claude:event', { id, ...payload })
+    })
+  })
+  handle('claude:cancel', (_event, id: string) => claudeCode.cancel(id))
 
   // Attachments: the file is chosen by the user in the system dialog, so the
   // renderer never names a path. The result is text, never the raw archive.
@@ -381,6 +393,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => {
+    claudeCode.cancelAll()
     if (process.platform !== 'darwin') app.quit()
   })
 }
