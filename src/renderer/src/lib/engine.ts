@@ -12,6 +12,7 @@ import {
   synthesisSystemPrompt,
   systemPromptFor,
 } from './prompt'
+import { redactSecrets } from '../../../shared/redact'
 import { adapterFor } from './providers'
 import { DEMO_COMPARE_PROMPT, DEMO_GROUP_PROMPT } from './providers/demo'
 import { DEMO_MODELS, DEMO_PROVIDER_ID } from './providers/presets'
@@ -307,6 +308,13 @@ async function generate(
     )
     buffer.flush()
     const totalMs = performance.now() - started
+    // A chunk boundary can split a credential-shaped run; re-check the whole
+    // answer once for seats that come from the local CLI.
+    if (provider.kind === 'claude-code') {
+      const current = store().sessions[sessionId]?.messages.find((m) => m.id === messageId)?.content ?? ''
+      const clean = redactSecrets(current)
+      if (clean !== current) store().patchMessage(sessionId, messageId, { content: clean })
+    }
     store().patchMessage(sessionId, messageId, (m) => ({
       status: result.refusal ? 'refused' : 'done',
       notice: result.refusal ? refusalNotice(result.refusal) : result.notice,

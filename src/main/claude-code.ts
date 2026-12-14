@@ -14,7 +14,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { ClaudeCodeEvent, ClaudeCodeStatus, ClaudeCodeTurn } from '../shared/bridge'
-import { sanitizeExternal } from './redact'
+import { redactSecrets, sanitizeExternal } from '../shared/redact'
 
 export interface ClaudeDetection {
   /** Absolute path to the executable we spawn (never a shell). */
@@ -317,7 +317,9 @@ export class ClaudeCode {
         buffer = buffer.slice(index + 1)
         for (const event of parseClaudeLine(line)) {
           if (event.type === 'error') sawError = true
-          onEvent(event)
+          // The CLI's output is third-party text: mask credential-shaped runs
+          // before they are streamed, stored or exported.
+          onEvent(event.type === 'delta' || event.type === 'reasoning' ? { ...event, text: redactSecrets(event.text) } : event)
         }
         index = buffer.indexOf('\n')
       }
@@ -339,7 +341,9 @@ export class ClaudeCode {
         if (buffer.trim()) {
           for (const event of parseClaudeLine(buffer)) {
             if (event.type === 'error') sawError = true
-            onEvent(event)
+            onEvent(
+              event.type === 'delta' || event.type === 'reasoning' ? { ...event, text: redactSecrets(event.text) } : event,
+            )
           }
         }
         if (code !== 0 && !sawError && !timedOut) onEvent({ type: 'error', message: describeClaudeFailure(stderr, code) })
