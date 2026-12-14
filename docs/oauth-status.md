@@ -193,6 +193,26 @@ Suíte no commit da release 0.4.4: **154 testes, 0 falhas, 0 pulados**; `typeche
 
 **Status: PASS** para "Claude via Claude Code oficial", separado do OAuth da Claude Platform.
 
+## IAs pelas CLIs instaladas (branch `cli-providers`, 14/12/2026)
+
+O OAuth do Google no Parallax continua dando 400 (Vertex desligada no projeto). A alternativa entregue: o Parallax
+detecta sozinho as CLIs de IA do PC e roda cada uma com o login dela, em modo só leitura, numa pasta temporária vazia,
+sem shell, sem ferramentas e sem MCP. Ele não lê credencial de nenhuma CLI. Evidência: `parallax-build\smoke-cli-agents.txt`.
+
+| CLI | Versão testada | Flags só leitura | Situação |
+|---|---|---|---|
+| Gemini CLI | 0.71.1 | `-p "" -o stream-json --approval-mode plan --allowed-mcp-server-names <nenhum> -e none` | **PASS** |
+| Qwen Code | 0.29.1 | `-p "" -o stream-json --approval-mode plan --safe-mode --max-tool-calls 0` | **PASS** |
+| Codex CLI | 0.172.0 | `exec --json --sandbox read-only --ephemeral --ignore-user-config -` | **PASS** |
+| Cursor Agent | 2026.12.10 | `-p --output-format stream-json --mode plan --trust` (pasta temporária) | **PASS** |
+| OpenCode | 1.19.6 | `run --format json --agent plan` | **PASS** |
+| GitHub Copilot CLI | 1.0.121 | `-p <conversa> --output-format json --available-tools= --disable-builtin-mcps` | **PASS** (conversa até 24 mil caracteres) |
+| Grok CLI | 1.0.104 | — | NÃO USADA: leu arquivos fora da pasta temporária mesmo em plan |
+| Kimi Code | 2.8.1 | — | NÃO USADA: não aceita plan com `-p` |
+| Mistral Vibe | 3.1.5 | — | NÃO USADA: sem modo só leitura comprovado (e a conta pediu upgrade de plano) |
+| Cline / Aider / gh | — | — | NÃO USADAS: yolo por padrão / edita repositório / não é chat |
+| Ollama | 0.40.16 | API local `localhost:11434/v1` | adicionado automaticamente pelo preset |
+
 ## Google via Vertex — BLOCKED (continua)
 
 A rota foi decidida (Vertex AI OpenAI-compatible), mas a API está **desligada** no projeto.
