@@ -25,6 +25,7 @@ import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
 import { sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
+import { sealWith, unsealWith } from './seal'
 
 // Test seams are development-only. In a packaged build an inherited
 // VITE_DEV_SERVER_URL would make the app render (and trust) a foreign origin
@@ -52,15 +53,11 @@ if (process.env.PARALLAX_USER_DATA) app.setPath('userData', process.env.PARALLAX
 let keys: KeyStore
 
 function seal(plain: string): Sealed {
-  if (safeStorage.isEncryptionAvailable()) {
-    return { data: safeStorage.encryptString(plain).toString('base64'), encrypted: true }
-  }
-  return { data: Buffer.from(plain, 'utf8').toString('base64'), encrypted: false }
+  return sealWith(safeStorage, plain)
 }
 
 function unseal(stored: Sealed): string {
-  const buf = Buffer.from(stored.data, 'base64')
-  return stored.encrypted ? safeStorage.decryptString(buf) : buf.toString('utf8')
+  return unsealWith(safeStorage, stored)
 }
 
 // ---------------------------------------------------------------------------
