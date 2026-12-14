@@ -2,7 +2,7 @@
 // that implements the same API (Gemini's compatibility endpoint, OpenRouter,
 // Groq, DeepSeek, Mistral, Ollama, LM Studio, vLLM, ...).
 import type { AuthSpec } from '../../../../shared/bridge'
-import { abortError, describeHttpError, httpFetch, isAbortError } from '../http'
+import { abortError, describeHttpError, describeProviderError, httpFetch, isAbortError } from '../http'
 import { runtime } from '../platform'
 import { parseSSE, textChunks } from '../sse'
 import type { ModelInfo, ProviderConfig } from '../types'
@@ -80,8 +80,7 @@ export const openaiAdapter: ProviderAdapter = {
           continue
         }
         if (chunk.error) {
-          const message = typeof chunk.error === 'string' ? chunk.error : (chunk.error.message ?? 'Erro desconhecido')
-          throw new ProviderError(`${provider.name}: ${message}`)
+          throw new ProviderError(`${provider.name}: ${describeProviderError(chunk.error)}`)
         }
         const choice = chunk.choices?.[0]
         const delta = choice?.delta

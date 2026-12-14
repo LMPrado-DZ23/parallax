@@ -42,4 +42,26 @@ describe('describeHttpError', () => {
     expect(message).toContain('502 Bad Gateway')
     expect(message).toContain('upstream exploded')
   })
+
+  it('mostra provedor e motivo real do 429 do OpenRouter', async () => {
+    const message = await describeHttpError(
+      response(
+        {
+          error: {
+            message: 'Provider returned error',
+            code: 429,
+            metadata: {
+              raw: 'z-ai/glm-5.3:free is temporarily rate-limited upstream. Please retry shortly.',
+              provider_name: 'Z.AI'
+            }
+          }
+        },
+        429
+      )
+    )
+    expect(message).toContain('Provider returned error')
+    expect(message).toContain('[provedor: Z.AI]')
+    expect(message).toContain('rate-limited upstream')
+    expect(message).toContain('limite de requisições')
+  })
 })

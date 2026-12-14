@@ -177,7 +177,13 @@ export async function describeHttpError(response: Response): Promise<string> {
       const reasons = details
         .map((entry) => (entry && typeof entry === 'object' ? (entry as Record<string, unknown>).reason : undefined))
         .filter((reason): reason is string => typeof reason === 'string' && reason.length > 0)
-      detail = reasons.length ? `${message} [${[...new Set(reasons)].join(', ')}]` : message
+      // OpenRouter hides the real cause in error.metadata (provider_name/raw).
+      const { providerName, rawDetail } = errorMeta(error)
+      const tags: string[] = []
+      if (reasons.length) tags.push(`[${[...new Set(reasons)].join(', ')}]`)
+      if (providerName) tags.push(`[provedor: ${providerName}]`)
+      detail = tags.length ? `${message} ${tags.join(' ')}` : message
+      if (rawDetail) detail += ` — ${rawDetail.slice(0, 200)}`
     } catch {
       detail = text.slice(0, 300)
     }
@@ -185,5 +191,34 @@ export async function describeHttpError(response: Response): Promise<string> {
     // Body unreadable; fall back to the status line.
   }
   const prefix = response.status === 401 || response.status === 403 ? 'O provedor rejeitou a chave de API' : 'A requisição falhou'
-  return `${prefix} (${response.status}${response.statusText ? ` ${response.statusText}` : ''})${detail ? `: ${detail}` : ''}`
+  const hint =
+    response.status === 429
+      ? ' — limite de requisições do provedor; aguarde ou escolha outro modelo'
+      : response.status === 402
+        ? ' — sem créditos no provedor'
+        : ''
+  return `${prefix} (${response.status}${response.statusText ? ` ${response.statusText}` : ''})${detail ? `: ${detail}` : ''}${hint}`
+}
+
+/** Extrai o que o OpenRouter/normal OpenRouter-style esconde em error.metadata. */
+export function errorMeta(error: unknown): { providerName?: string; rawDetail?: string } {
+  const meta =
+    error && typeof error === 'object' && (error as Record<string, unknown>).metadata
+      ? ((error as Record<string, unknown>).metadata as Record<string, unknown>)
+      : undefined
+  return {
+    providerName: typeof meta?.provider_name === 'string' ? meta.provider_name : undefined,
+    rawDetail: typeof meta?.raw === 'string' ? meta.raw : undefined,
+  }
+}
+
+/** Texto de erro de um objeto {message, metadata} vindo em SSE. */
+export function describeProviderError(error: unknown): string {
+  if (typeof error === 'string') return error
+  const message =
+    error && typeof error === 'object' && typeof (error as Record<string, unknown>).message === 'string'
+      ? ((error as Record<string, unknown>).message as string)
+      : 'Erro desconhecido'
+  const { providerName, rawDetail } = errorMeta(error)
+  return `${message}${providerName ? ` [provedor: ${providerName}]` : ''}${rawDetail ? ` — ${rawDetail.slice(0, 200)}` : ''}`
 }
