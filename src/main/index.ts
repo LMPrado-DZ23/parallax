@@ -349,7 +349,7 @@ function openCliLogin(cliId: string): void {
   }
   // The login terminal gets the same filtered environment as the CLI's turns:
   // no other providers' keys, tokens or agent sockets.
-  openTerminal(`Parallax — ${def.name}`, parts.map((part) => `"${part}"`).join(' '), childEnv(def))
+  openTerminal(`Parallax — ${def.name}`, parts.map((part) => `"${part}"`).join(' '), childEnv(def, process.env, { terminal: true }))
 }
 
 /**

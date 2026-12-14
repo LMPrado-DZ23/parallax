@@ -23,6 +23,7 @@ const isWindows = process.platform === 'win32'
 /** A seat that produces nothing in this window is treated as stuck. */
 const TURN_TIMEOUT_MS = 300_000
 const SCAN_TTL_MS = 60_000
+const MIN_FORCED_SCAN_MS = 15_000
 /** Turns running at once, across all CLIs. */
 const MAX_ACTIVE_TURNS = 8
 /** A single stdout line or a whole answer beyond this ends the turn. */
@@ -625,7 +626,7 @@ export function describeCliFailure(name: string, stderr: string, code: number | 
 
 /** What every CLI may see: system basics to start, find its own config and reach the network. */
 const BASE_ENV =
-  /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|COMMONPROGRAMFILES|COMMONPROGRAMFILES\(X86\)|COMMONPROGRAMW6432|USERNAME|USERDOMAIN|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|XDG_[A-Z_]+|OS|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS|HTTPS?_PROXY|NO_PROXY|ALL_PROXY|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR)$/i
+  /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|COMMONPROGRAMFILES|COMMONPROGRAMFILES\(X86\)|COMMONPROGRAMW6432|USERNAME|USERDOMAIN|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|XDG_[A-Z_]+|OS|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE|HTTPS?_PROXY|NO_PROXY|ALL_PROXY|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR)$/i
 
 /**
  * The environment a CLI sees: an allowlist of system basics plus the variables
@@ -724,11 +725,19 @@ export function missingHelpTokens(help: string, tokens: HelpToken[]): string[] {
   return missing
 }
 
-export function childEnv(def: Pick<CliDefinition, 'envKeep'>, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+/** Only a visible terminal window needs the graphical session; headless turns never get it. */
+const TERMINAL_ENV = /^(DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS)$/
+
+export function childEnv(
+  def: Pick<CliDefinition, 'envKeep'>,
+  base: NodeJS.ProcessEnv = process.env,
+  options: { terminal?: boolean } = {},
+): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   for (const [name, value] of Object.entries(base)) {
     if (value === undefined) continue
-    if (BASE_ENV.test(name) || (def.envKeep && def.envKeep.test(name))) env[name] = value
+    const allowed = BASE_ENV.test(name) || (def.envKeep && def.envKeep.test(name)) || (options.terminal && TERMINAL_ENV.test(name))
+    if (allowed) env[name] = value
   }
   env.NO_COLOR = '1'
   return env
@@ -759,7 +768,9 @@ export class CliAgents {
 
   /** Detects every known CLI. Only runs `--version` and `--help`: no turn, no quota. */
   scan(force = false): Promise<CliAgentInfo[]> {
-    if (!force && this.cache && Date.now() - this.cache.at < SCAN_TTL_MS) return Promise.resolve(this.cache.list)
+    const age = this.cache ? Date.now() - this.cache.at : Infinity
+    // A forced scan still reuses one from the last few seconds, so repeated clicks do not pile up processes.
+    if (this.cache && age < (force ? MIN_FORCED_SCAN_MS : SCAN_TTL_MS)) return Promise.resolve(this.cache.list)
     if (this.scanning) return this.scanning
     this.scanning = Promise.all(this.definitions.map((def) => this.inspect(def)))
       .then((list) => {

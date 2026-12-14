@@ -362,6 +362,19 @@ describe('detecção', () => {
   })
 })
 
+describe('busca forçada', () => {
+  it('cliques repetidos dentro de 15 s reaproveitam a última busca', async () => {
+    let probes = 0
+    const agents = new CliAgents([definitionFor('kimi')!], () => {
+      probes++
+      return null
+    })
+    await agents.scan(true)
+    await agents.scan(true)
+    expect(probes).toBe(1)
+  })
+})
+
 describe('detecção falha fechada', () => {
   it('flag só conta como opção inteira, e o valor precisa vir depois do flag dele', () => {
     expect(missingHelpTokens('  -s, --sandbox <MODE>\n   [possible values: read-only, workspace-write]', [['--sandbox', 'read-only'], '--sandbox'])).toEqual([])
@@ -626,6 +639,12 @@ describe('childEnv e isValidTurn', () => {
     for (const name of ['SSH_AUTH_SOCK', 'KUBECONFIG', 'DATABASE_URL', 'ANTHROPIC_API_KEY', 'GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) {
       expect(env[name]).toBeUndefined()
     }
+  })
+
+  it('sessão gráfica só vai para o terminal de login, nunca para as falas', () => {
+    const base = { PATH: 'p', DISPLAY: ':0', DBUS_SESSION_BUS_ADDRESS: 'unix:x' }
+    expect(childEnv(definitionFor('gemini')!, base)).toEqual({ PATH: 'p', NO_COLOR: '1' })
+    expect(childEnv(definitionFor('gemini')!, base, { terminal: true })).toMatchObject({ DISPLAY: ':0', DBUS_SESSION_BUS_ADDRESS: 'unix:x' })
   })
 
   it('valida o formato e o tamanho do turno', () => {
