@@ -48,7 +48,11 @@ function ensureSubscribed(): void {
         entry.fail(new ProviderError(event.message))
         break
       case 'init':
-        // The CLI reports where the credential came from; the UI shows it.
+        // The CLI reports where the credential came from. If it is not the
+        // subscription, say so on the message instead of silently billing a key.
+        if (event.apiKeySource && /api[_-]?key/i.test(event.apiKeySource)) {
+          entry.result.notice = `Esta resposta usou a chave de API (${event.apiKeySource}), não a assinatura Claude.`
+        }
         break
     }
   })

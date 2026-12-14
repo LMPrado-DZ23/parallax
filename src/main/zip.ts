@@ -110,9 +110,22 @@ export function readZip(buf: Buffer, options: ZipReadOptions = {}): ZipReadResul
       continue
     }
     try {
-      const data = method === 0 ? Buffer.from(raw) : method === 8 ? inflateRawSync(raw) : null
+      // Never inflate past the declared size: a crafted central directory could
+      // otherwise expand to gigabytes inside the main process.
+      const limit = Math.max(size, 1)
+      const data =
+        method === 0
+          ? Buffer.from(raw)
+          : method === 8
+            ? inflateRawSync(raw, { maxOutputLength: limit })
+            : null
       if (!data) {
         entries.push({ path: name, size, error: `método de compressão ${method} não suportado` })
+        truncated = true
+        continue
+      }
+      if (data.length !== size) {
+        entries.push({ path: name, size, error: 'tamanho declarado não confere' })
         truncated = true
         continue
       }
