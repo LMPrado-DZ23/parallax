@@ -131,6 +131,8 @@ function failure(err: unknown, signal: AbortSignal): { status: ReplyStatus; erro
 export interface AskInput {
   prompt: string
   system?: string
+  /** The app's master instruction, layered before the request's system prompt. */
+  master?: string
   models: ResolvedModel[]
   /** Requested models that couldn't be used, reported next to the answers. */
   problems?: Array<{ ref: string; error: string }>
@@ -154,7 +156,12 @@ export class AskJob extends Job {
       try {
         const out = await streamReply(
           target,
-          { system: input.system, messages: [{ role: 'user', content: input.prompt }], maxOutputTokens: input.maxOutputTokens, temperature: input.temperature },
+          {
+            system: layerSystem(input.master, input.system),
+            messages: [{ role: 'user', content: input.prompt }],
+            maxOutputTokens: input.maxOutputTokens,
+            temperature: input.temperature,
+          },
           signal,
           (text) => {
             reply.text = text
@@ -187,13 +194,22 @@ export interface GroupMember {
 export interface GroupInput {
   topic: string
   system?: string
+  /** The app's master instruction, passed by the caller (same layer order as the app). */
+  master?: string
   members: GroupMember[]
   rounds: number
   order: 'sequential' | 'random'
   maxOutputTokens: number
 }
 
-const GROUP_SETTINGS: PromptSettings = { defaultSystemPrompt: '', group: { announceRoster: true } }
+export const groupSettings = (master?: string): PromptSettings => ({
+  defaultSystemPrompt: (master ?? '').trim(),
+  group: { announceRoster: true },
+})
+
+/** Layers the master instruction before the caller's system prompt. */
+export const layerSystem = (master?: string, system?: string): string | undefined =>
+  [master?.trim(), system?.trim()].filter(Boolean).join('\n\n') || undefined
 
 function shuffled<T>(items: T[]): T[] {
   const copy = [...items]
@@ -270,7 +286,7 @@ export class GroupJob extends Job {
           const out = await streamReply(
             member.target,
             {
-              system: systemPromptFor(session, participant, GROUP_SETTINGS),
+      system: systemPromptFor(session, participant, groupSettings(input.master)),
               messages: groupTurns(session, participant, session.messages),
               maxOutputTokens: input.maxOutputTokens,
               temperature: null,

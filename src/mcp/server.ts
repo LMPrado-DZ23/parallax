@@ -214,13 +214,14 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
           .max(8)
           .optional()
           .describe('provider:model ids from list_models, e.g. ["anthropic:claude-opus-5-5", "openai:gpt-5"]. Optional when the user set default models.'),
-        system: z.string().optional().describe('A system prompt for every model.'),
+      system: z.string().optional().describe('A system prompt for every model.'),
+      master: z.string().optional().describe("The app's master instruction; applied before the system prompt."),
         max_output_tokens: z.number().int().min(16).max(128_000).optional().describe('Output limit per model, including any thinking (default 8000).'),
         temperature: z.number().min(0).max(2).optional().describe('Sampling temperature, for models that accept one.'),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ prompt, models, system, max_output_tokens, temperature }, extra) => {
+      async ({ prompt, models, system, master, max_output_tokens, temperature }, extra) => {
       await registry.refresh()
       const refs = [...new Set((models?.length ? models : defaultModels).map((m) => m.trim()).filter(Boolean))]
       if (!refs.length) return text(`Say which models to ask, as provider:model ids. ${readySummary(registry)}`, true)
@@ -232,6 +233,7 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
         new AskJob({
           prompt,
           system,
+          master,
           models: targets,
           problems,
           maxOutputTokens: max_output_tokens ?? 8000,
@@ -264,11 +266,12 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
         rounds: z.number().int().min(1).max(4).optional().describe('How many times each participant speaks (default 2).'),
         order: z.enum(['sequential', 'random']).optional().describe('Speaking order within a round (default sequential).'),
         system: z.string().optional().describe('Instructions shared by every participant.'),
+        master: z.string().optional().describe("The app's master instruction; applied before the shared instructions."),
         max_output_tokens_per_turn: z.number().int().min(16).max(32_000).optional().describe('Output limit for each turn (default 1500).'),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ topic, participants, rounds, order, system, max_output_tokens_per_turn }, extra) => {
+      async ({ topic, participants, rounds, order, system, master, max_output_tokens_per_turn }, extra) => {
       await registry.refresh()
       const resolved = (await resolveAll(participants.map((p) => p.model))).map(({ result }, i) => ({ p: participants[i], result }))
       const problems = resolved.flatMap(({ p, result }) => ('error' in result ? [withPlanHint(p.model, result.error)] : []))
@@ -287,6 +290,7 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
         new GroupJob({
           topic,
           system,
+          master,
           members,
           rounds: rounds ?? 2,
           order: order ?? 'sequential',
