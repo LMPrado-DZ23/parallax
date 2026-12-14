@@ -55,7 +55,11 @@ describe('redactSecrets', () => {
       'const apiKey = process.env.OPENAI_API_KEY',
       'const apiKey = getKey()',
       'api_key: process.env.API_KEY',
-      'const token = refreshToken()'
+      'const token = refreshToken()',
+      'const token = refreshToken',
+      'token: RefreshTokenPayload',
+      'apiKey: ApiKeyConfig;',
+      'password: PasswordValidationResult'
     ]
     for (const line of lines) expect(redactSecrets(line)).toBe(line)
   })

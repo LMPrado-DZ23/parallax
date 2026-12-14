@@ -27,7 +27,6 @@ const PATTERNS: RegExp[] = [
   // "api_key": "…" | password: value | SECRET_KEY = "…" — quoted or bare key,
   // quoted or bare value. A bare value needs 12+ chars with a digit and cannot
   // contain '.', '(' or ')' so `apiKey = process.env.X` and `getKey()` are safe.
-  /((?<![A-Za-z0-9_-])["']?(?:(?:access|refresh|id)[ _-]?token|api[ _-]?key|client[ _-]?secret|password|passwd|secret(?:[ _-]?key)?|token)["']?\s*[:=]\s*)(?:"[^"\s]{8,}"|'[^'\s]{8,}'|[A-Za-z0-9_~+/-]{12,}(?=[\s,;'"}\]]|$))/gi,
   // Credentials inside a URL: postgres://user:pass@host → postgres://[redacted]@host
   /([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi,
   // Bare SECRET=value lines (env files, tfvars): only for credential-ish names.
@@ -42,6 +41,18 @@ export function redactSecrets(text: string): string {
   for (const pattern of PATTERNS) {
     out = out.replace(pattern, (_match, first: unknown) => `${typeof first === 'string' ? first : ''}[redacted]`)
   }
+  // `name: value` / `"name": "value"`. A bare value is masked only when it
+  // looks like a secret (has a digit, or is all lowercase/uppercase); mixed-case
+  // identifiers and types (requestToken, RefreshTokenPayload) stay intact.
+  out = out.replace(
+    /(?<![A-Za-z0-9_-])(["']?(?:(?:access|refresh|id)[ _-]?token|api[ _-]?key|client[ _-]?secret|password|passwd|secret(?:[ _-]?key)?|token)["']?\s*[:=]\s*)(?:"([^"\s]{8,})"|'([^'\s]{8,})'|([A-Za-z0-9_~+/-]{12,})(?=[\s,;'"}\]]|$))/gi,
+    (match, prefix: string, dq?: string, sq?: string, bare?: string) => {
+      if (dq !== undefined || sq !== undefined) return `${prefix}[redacted]`
+      const value = bare ?? ''
+      const looksSecret = /[0-9]/.test(value) || /^[a-z0-9_~+/-]+$/.test(value) || /^[A-Z0-9_~+/-]+$/.test(value)
+      return looksSecret ? `${prefix}[redacted]` : match
+    },
+  )
   return out
 }
 
