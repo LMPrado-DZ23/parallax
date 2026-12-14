@@ -164,6 +164,7 @@ do Claude.ai, não lê `~/.claude/.credentials.json` e não intermedeia token.
 | Preset **Plano Claude** (fable/opus/sonnet/haiku, sem chave) | feito, entra por padrão |
 | Card em Ajustes com versão, login e **fonte real** | feito — mostra `api_key`/`ANTHROPIC_API_KEY` quando for o caso |
 | Proteção contra travamento | feito — watchdog de 240 s e mensagem específica para a precedência da chave |
+| Isolamento do CLI | feito — `--safe-mode` (sem hooks, plugins ou CLAUDE.md do usuário), `--tools ""`, `--strict-mcp-config`, sem `--bare` |
 | Smoke real (A4) | **BLOCKED**: nesta máquina `claude auth status` responde `authMethod: api_key`, com a chave em `~/.claude/settings.json`; nesse modo o CLI trava. Trocar para a assinatura exige `claude auth login` após remover a chave. |
 
 Testes: `src/main/claude-code.test.ts` (11), `readiness` (5, inclui plano Claude sem chave).
@@ -188,7 +189,7 @@ Evidências: `parallax-build/smoke-claude-card.txt`, `smoke-claude-chat.txt`,
 (+ prints `smoke-claude-*.png`). Todas recapturadas no build cujo código é o de `e379127`; os
 commits posteriores só tocaram documentação.
 
-Suíte no mesmo commit: **145 testes, 0 falhas, 0 pulados**; `typecheck` exit 0; `lint` (oxlint) 0 erros/0 avisos.
+Suíte no mesmo commit: **148 testes, 0 falhas, 0 pulados**; `typecheck` exit 0; `lint` (oxlint) 0 erros/0 avisos.
 
 **Status: PASS** para "Claude via Claude Code oficial", separado do OAuth da Claude Platform.
 
