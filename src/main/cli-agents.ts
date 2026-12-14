@@ -162,8 +162,8 @@ function text(value: string, state: ParseState): CliAgentEvent[] {
 /** Gemini's bookkeeping tools that touch nothing outside the session. */
 const GEMINI_HARMLESS_TOOLS = new Set(['update_topic'])
 
-/** Codex items that mean a tool ran (or tried to): a seat must never get there. */
-const CODEX_ACTION_ITEMS = new Set(['command_execution', 'file_change', 'mcp_tool_call', 'web_search', 'collab_tool_call'])
+/** The only Codex items a text-only seat produces; any other item type (a command, a file change, a tool, or one a future version adds) ends the turn. */
+const CODEX_TEXT_ITEMS = new Set(['agent_message', 'reasoning', 'error', 'todo_list'])
 
 /** Gemini CLI `-o stream-json`. */
 export function parseGemini(line: string, state: ParseState): CliAgentEvent[] {
@@ -192,13 +192,26 @@ export function parseGemini(line: string, state: ParseState): CliAgentEvent[] {
 
 const TOOL_BLOCKS = new Set(['tool_use', 'tool_call', 'tool_result', 'server_tool_use'])
 
-/** True if any object inside `value` (to a bounded depth) is a tool block. */
-export function containsToolBlock(value: unknown, depth = 0): boolean {
-  if (depth > 12 || value === null || typeof value !== 'object') return false
-  if (Array.isArray(value)) return value.some((item) => containsToolBlock(item, depth + 1))
-  const record = value as Record<string, unknown>
-  if (typeof record.type === 'string' && TOOL_BLOCKS.has(record.type)) return true
-  return Object.values(record).some((item) => containsToolBlock(item, depth + 1))
+/** More nodes than this in one event is not examined: it counts as a tool block (fail closed). */
+const MAX_EVENT_NODES = 100_000
+
+/** True if any object anywhere inside `value` is a tool block. Iterative: no depth limit to slip past. */
+export function containsToolBlock(value: unknown): boolean {
+  const pending: unknown[] = [value]
+  let visited = 0
+  while (pending.length) {
+    const current = pending.pop()
+    if (current === null || typeof current !== 'object') continue
+    if (++visited > MAX_EVENT_NODES) return true
+    if (Array.isArray(current)) {
+      for (const item of current) pending.push(item)
+      continue
+    }
+    const record = current as Record<string, unknown>
+    if (typeof record.type === 'string' && TOOL_BLOCKS.has(record.type)) return true
+    for (const item of Object.values(record)) pending.push(item)
+  }
+  return false
 }
 
 /** The Claude-Code-like stream (Qwen Code): `system/init`, `assistant` messages, optional partial deltas, `result`. */
@@ -291,8 +304,9 @@ export function parseCodex(line: string, state: ParseState): CliAgentEvent[] {
   if (!json) return []
   if (json.type === 'item.started' || json.type === 'item.completed') {
     const item = json.item as Record<string, unknown> | undefined
-    if (typeof item?.type === 'string' && CODEX_ACTION_ITEMS.has(item.type)) {
-      return [{ type: 'error', message: `O Codex tentou executar uma ação (${item.type}); o Parallax interrompeu a fala por segurança.` }]
+    if (!item || typeof item.type !== 'string' || !CODEX_TEXT_ITEMS.has(item.type)) {
+      const kind = sanitizeExternal(typeof item?.type === 'string' ? item.type : 'desconhecida', 40)
+      return [{ type: 'error', message: `O Codex tentou executar uma ação (${kind}); o Parallax interrompeu a fala por segurança.` }]
     }
     if (json.type === 'item.started') return []
     if (item?.type === 'agent_message') return text(state.emitted ? `\n\n${str(item.text) ?? ''}` : (str(item.text) ?? ''), state)
@@ -617,8 +631,12 @@ const BASE_ENV =
 /** Hashes already computed, keyed by everything a write changes (ctime cannot be set back by a normal write). */
 const hashCache = new Map<string, string>()
 
+/** Only big files (the node runtime) are cached; scripts and manifests are hashed every time. */
+const HASH_CACHE_MIN_BYTES = 8 * 1024 * 1024
+
 async function sha256(path: string): Promise<string> {
   const info = statSync(path)
+  if (info.size < HASH_CACHE_MIN_BYTES) return hashFile(path)
   const key = `${path}|${info.size}|${info.mtimeMs}|${info.ctimeMs}|${info.ino}`
   const cached = hashCache.get(key)
   if (cached) return cached
@@ -772,11 +790,14 @@ export class CliAgents {
       return base
     }
     const identity = usable ? await launchIdentity(launch) : null
+    let reason = def.unusableReason
     // Without a readable hash there is nothing to bind the check to: fail closed.
-    if (usable && !identity) usable = false
+    if (usable && !identity) {
+      usable = false
+      reason = `Não foi possível ler os arquivos da ${def.name} para conferi-la; tente "Procurar de novo".`
+    }
     const versionRun = await this.capture(def, launch, ['--version'])
     const version = /(\d+\.\d+(?:\.\d+)?(?:[-.][0-9A-Za-z]+)?)/.exec(versionRun.stdout || versionRun.stderr)?.[1]
-    let reason = def.unusableReason
     if (usable && def.requiredHelp) {
       const help = await this.capture(def, launch, def.requiredHelp.args)
       const missing = help.code === 0 ? missingHelpTokens(help.stdout, def.requiredHelp.tokens) : def.requiredHelp.tokens

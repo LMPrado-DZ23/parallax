@@ -187,6 +187,8 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
       expect(run(parseCodex, [`{"type":"item.started","item":{"id":"i","type":"${type}"}}`])[0].type).toBe('error')
     }
     expect(run(parseCodex, ['{"type":"item.started","item":{"id":"i","type":"reasoning"}}'])).toEqual([])
+    // A type a future version adds is refused too.
+    expect(run(parseCodex, ['{"type":"item.started","item":{"id":"i","type":"local_shell_call"}}'])[0].type).toBe('error')
   })
 
   it('Qwen que tenta usar ferramenta vira erro', () => {
@@ -205,6 +207,10 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
     ).toBe('error')
     expect(containsToolBlock({ a: [{ b: { type: 'tool_call' } }] })).toBe(true)
     expect(containsToolBlock({ type: 'text', text: 'tool_use é só uma palavra aqui' })).toBe(false)
+    // No depth to hide behind.
+    let deep: unknown = { type: 'tool_result' }
+    for (let i = 0; i < 500; i++) deep = { wrap: [deep] }
+    expect(containsToolBlock(deep)).toBe(true)
   })
 
   it('evento tool_use no nível de cima aborta, antes ou depois do init', () => {
