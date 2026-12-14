@@ -1,0 +1,110 @@
+# Conexões oficiais por login — estado da execução
+
+Branch: `oauth-v1` (local até o push). Baseline: typecheck 0, 79 testes passando.
+Data: 2026-12-14.
+
+Este documento registra **o que existe, o que foi provado e o que está bloqueado**.
+Nenhum conector é declarado homologado sem login real; os testes abaixo são
+determinísticos (servidor de identidade falso), não smoke com conta real.
+
+## Resumo
+
+| ID | Provedor | Implementação | Teste determinístico | Login real | Status |
+|----|----------|---------------|----------------------|------------|--------|
+| OAUTH-01 | OpenAI / ChatGPT | preservado (já existia) | 9 testes (`chatgpt.test.ts`) | não executado | BLOCKED — sem conta autorizada nesta sessão |
+| OAUTH-02 | Google / Gemini | conector OIDC definido | — | não | BLOCKED — projeto GCP + client OAuth + faturamento |
+| OAUTH-03 | GitHub Copilot | conector OIDC definido, desligado | — | não | BLOCKED — GitHub OAuth App e prova de isolamento do SDK |
+| OAUTH-04 | OpenRouter | completo (PKCE sem client id) | 7 testes (`oauth.test.ts`) | não executado | IMPLEMENTADO / BLOCKED só na homologação |
+| OAUTH-05 | Hugging Face | conector com escopo `inference-api` | coberto no teste OIDC genérico | não | BLOCKED — client id + backend para secret |
+| OAUTH-06 | Qwen / Qwen Code | conector desligado | — | não | BLOCKED — sem integração de terceiro documentada |
+| OAUTH-07 | Claude Platform | conector desligado | — | não | BLOCKED — Linked billing em beta, elegibilidade + backend |
+
+## O que foi construído
+
+- `src/main/oauth.ts` — motor de conexões: authorization code + PKCE, loopback em
+  `127.0.0.1`, validação de `state`, troca de código, cofre cifrado (o mesmo
+  `safeStorage` do resto do app), renovação com *single-flight* por provedor,
+  revogação, e credencial **presa a uma origem**: `credentials()` recusa qualquer
+  URL fora de `apiOrigin`.
+- `src/main/backend.ts` — `prepareUpstream` aprende a origem `oauth`; a credencial
+  é anexada no processo principal, nunca no renderer.
+- `src/main/index.ts` — instancia o motor, registra `oauth:list/connect/cancel/
+  disconnect/forget`, e passa o motor para o transporte HTTP.
+- `src/preload/index.ts` + `src/shared/bridge.ts` — ponte tipada, sem expor tokens.
+- `src/renderer/src/components/settings/OAuthSection.tsx` — bloco "Conexão
+  oficial" no editor do provedor: status, conta, fonte de consumo, escopos,
+  Conectar/Reconectar/Desconectar e último erro. Conector sem client id mostra
+  **Indisponível** e o motivo, com o botão desligado.
+- `src/renderer/src/lib/providers/openai.ts` — quando o provedor está conectado
+  por OAuth, o adapter pede a credencial ao main (`source: 'oauth'`) em vez de
+  ler a chave salva. Chave manual continua funcionando como alternativa.
+
+## OAUTH-04 · OpenRouter (o único com fluxo completo)
+
+Documentação: <https://openrouter.ai/docs/guides/overview/auth/oauth> (PKCE,
+`/auth` + `/api/v1/auth/keys`, sem client id).
+
+Fluxo implementado:
+1. `GET https://openrouter.ai/auth?callback_url=http://127.0.0.1:<porta>/oauth/callback&code_challenge=<S256>&code_challenge_method=S256&state=<32 bytes>`
+2. Callback conferido por `state`; callback inválido falha na hora (não fica pendurado).
+3. `POST https://openrouter.ai/api/v1/auth/keys` com `code`, `code_verifier`, `code_challenge_method`.
+4. A chave devolvida é cifrada em `oauth.json` e presa a `https://openrouter.ai`.
+
+Prova determinística (`src/main/oauth.test.ts`): verifica que o `code_challenge`
+enviado é o SHA-256 do `code_verifier` usado na troca; que a credencial só sai
+para a origem do conector; que `state` forjado e recusa do usuário são tratados;
+que desconectar apaga o segredo.
+
+**O que falta para PASS:** um login real em uma conta OpenRouter, um modelo na
+lista e uma resposta pelo chat. Não foi feito porque não há conta autorizada
+nesta sessão.
+
+## OAUTH-01 · ChatGPT
+
+Já existia no snapshot (`src/main/chatgpt.ts`: registro dinâmico de cliente,
+PKCE, validação de ID token, refresh, revogação). Foi preservado sem alteração de
+comportamento e continua coberto por `chatgpt.test.ts` (9 testes). O bloco OAuth
+genérico não interfere nele: o ChatGPT tem seção própria.
+
+**O que falta para PASS:** login real com conta elegível.
+
+## OAUTH-02/03/05/06/07 · bloqueios concretos
+
+| ID | Dependência que falta | Onde o conector está |
+|----|-----------------------|----------------------|
+| 02 Google | projeto no Google Cloud com Gemini API, faturamento e client OAuth de app instalado (`PARALLAX_OAUTH_GOOGLE_CLOUD_CLIENT_ID`) | `defaultConnectors()`, escopo `cloud-platform`, origem `generativelanguage.googleapis.com` |
+| 03 Copilot | GitHub OAuth App registrado e prova de que o Copilot SDK roda sem ferramentas operacionais no debate | `defaultConnectors()`, desligado com motivo |
+| 05 Hugging Face | app OAuth registrado e, se exigir secret, backend autorizado (secret não entra no Electron) | `defaultConnectors()`, escopo `inference-api` |
+| 06 Qwen | integração de terceiro documentada; a franquia OAuth do Qwen Code terminou em 15/04/2026 | desligado; alternativa é QwenCloud/Model Studio ou OpenRouter com chave |
+| 07 Anthropic | Linked billing em beta: organização elegível, termos aceitos, backend autorizado e aprovação do responsável de faturamento | desligado com motivo |
+
+Nenhum desses foi "meio implementado": o conector existe, o app mostra o motivo e
+o botão não abre o navegador. Sem client id, `signIn` devolve erro antes de tocar
+a rede (teste: "conector sem client id fica bloqueado").
+
+## Regressão do grupo
+
+`src/renderer/src/lib/group9.test.ts` — 9 participantes, 2 rodadas, fixture
+determinística. Verifica que:
+- cada participante vê apenas as próprias 2 falas como `assistant`;
+- as 16 falas dos outros chegam como `user` com `[Nome]:` — nenhuma das 18 se perde;
+- o número de rodadas vem das configurações, não do número de participantes;
+- `@handle` seleciona quem responde (e prefixo de 3+ letras atinge o grupo).
+
+O motor, a ordem de turnos e os limites não foram alterados.
+
+## Comandos usados
+
+```
+npm run typecheck                  # exit 0
+npx vitest run                     # 79 passed, 1 skipped
+npx vitest run src/main/oauth.test.ts src/renderer/src/lib/group9.test.ts
+npm run build && npx asar pack ... # instala em %LOCALAPPDATA%\Programs\Parallax
+```
+
+Falha conhecida e não relacionada: `src/mcp/packaging.test.ts` não consegue
+gravar em `%TEMP%` (Acesso negado) — acontece desde a baseline.
+
+## Estado do push
+
+Alterações locais na branch `oauth-v1`. Nada em `main`.

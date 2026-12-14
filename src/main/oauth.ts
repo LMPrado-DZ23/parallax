@@ -153,6 +153,8 @@ function startLoopback(expectedState: string): Promise<Loopback> {
       if (url.searchParams.get('state') !== expectedState) {
         res.writeHead(400, { 'content-type': 'text/html; charset=utf-8' })
         res.end(callbackPage('Este link de autorização não é mais válido. Volte ao Parallax e tente de novo.'))
+        // A forged or stale callback must not leave the flow waiting: fail fast.
+        settle.reject(new Error('O retorno da autorização não corresponde a esta tentativa. Tente conectar de novo.'))
         return
       }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })

@@ -14,6 +14,10 @@ function endpoint(provider: ProviderConfig, path: string): string {
 }
 
 function auth(provider: ProviderConfig): AuthSpec | undefined {
+  if (provider.oauth) {
+    // Official account connection: the main process attaches its own credential.
+    return { providerId: provider.id, header: 'authorization', prefix: 'Bearer ', source: 'oauth' }
+  }
   return provider.requiresKey ? { providerId: provider.id, header: 'authorization', prefix: 'Bearer ' } : undefined
 }
 

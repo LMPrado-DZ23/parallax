@@ -4,6 +4,8 @@ import type {
   ChatGPTAccount,
   ChatGPTSignInResult,
   HttpEvent,
+  OAuthConnectResult,
+  OAuthConnectionInfo,
   ParallaxBridge,
   SavedKeyInfo
 } from '../shared/bridge'
@@ -42,6 +44,13 @@ const bridge: ParallaxBridge = {
   },
   attachments: {
     pick: () => ipcRenderer.invoke('attachments:pick') as Promise<AttachmentInfo | null>,
+  },
+  oauth: {
+    list: () => ipcRenderer.invoke('oauth:list') as Promise<OAuthConnectionInfo[]>,
+    connect: (providerId) => ipcRenderer.invoke('oauth:connect', providerId) as Promise<OAuthConnectResult>,
+    cancel: () => ipcRenderer.invoke('oauth:cancel'),
+    disconnect: (providerId) => ipcRenderer.invoke('oauth:disconnect', providerId) as Promise<{ revoked: boolean }>,
+    forget: (providerId) => ipcRenderer.invoke('oauth:forget', providerId),
   },
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
 }

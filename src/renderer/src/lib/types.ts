@@ -39,6 +39,11 @@ export interface ProviderConfig {
   effort?: Effort
   /** Anthropic: let the API retry on a fallback model when a request is declined. */
   refusalFallback?: boolean
+  /**
+   * The account is connected through an official OAuth flow, so the main
+   * process attaches its credential instead of a saved API key.
+   */
+  oauth?: boolean
 }
 
 export interface ModelRef {

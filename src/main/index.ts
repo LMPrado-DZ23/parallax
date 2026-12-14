@@ -19,6 +19,7 @@ import type { HttpEvent, HttpRequest } from '../shared/bridge'
 import { KeyStore, prepareUpstream } from './backend'
 import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed } from './chatgpt'
 import { ingestFile } from './attachments'
+import { OAuthConnections, defaultConnectors } from './oauth'
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const REPO_URL = 'https://github.com/Houchen181/parallax'
@@ -51,6 +52,7 @@ function unseal(stored: Sealed): string {
 // ---------------------------------------------------------------------------
 
 let chatgpt: ChatGPTAuth
+let oauth: OAuthConnections
 
 function createChatGPTAuth(): ChatGPTAuth {
   const fetchViaElectron = ((input: string | URL | Request, init?: RequestInit) =>
@@ -70,6 +72,25 @@ function createChatGPTAuth(): ChatGPTAuth {
           }
         : (url) => shell.openExternal(url),
   })
+}
+
+/**
+ * Official account connections (OpenRouter today; the others stay blocked until
+ * a client id and, where required, an authorized backend exist).
+ */
+function createOAuthConnections(): OAuthConnections {
+  const fetchViaElectron = ((input: string | URL | Request, init?: RequestInit) =>
+    net.fetch(typeof input === 'string' ? input : input instanceof URL ? input.href : input, init)) as typeof fetch
+  return new OAuthConnections(
+    {
+      dataDir: app.getPath('userData'),
+      seal,
+      unseal,
+      fetch: fetchViaElectron,
+      openUrl: (url) => shell.openExternal(url),
+    },
+    defaultConnectors(),
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -121,6 +142,21 @@ function registerIpc() {
   handle('chatgpt:signOut', (_event, providerId: string) => chatgpt.signOut(providerId))
   handle('chatgpt:forget', (_event, providerId: string) => chatgpt.forget(providerId))
 
+  handle('oauth:list', () => oauth.list())
+  handle('oauth:connect', async (_event, providerId: string) => {
+    const result = await oauth.signIn(providerId)
+    // The user authorized in the browser; bring Parallax back to the front.
+    if (result.status === 'connected' && mainWindow && !process.env.PARALLAX_HIDDEN) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+    }
+    return result
+  })
+  handle('oauth:cancel', () => oauth.cancel())
+  handle('oauth:disconnect', (_event, providerId: string) => oauth.disconnect(providerId))
+  handle('oauth:forget', (_event, providerId: string) => oauth.forget(providerId))
+
   // Attachments: the file is chosen by the user in the system dialog, so the
   // renderer never names a path. The result is text, never the raw archive.
   handle('attachments:pick', async (event) => {
@@ -156,7 +192,7 @@ async function runRequest(sender: WebContents, request: HttpRequest, controller:
     if (!sender.isDestroyed()) sender.send('http:event', event)
   }
   try {
-    const { url, init } = await prepareUpstream(request, keys, chatgpt)
+    const { url, init } = await prepareUpstream(request, keys, chatgpt, oauth)
     const response = await net.fetch(url, { ...init, signal: controller.signal })
     const responseHeaders: Record<string, string> = {}
     response.headers.forEach((value, name) => {
@@ -320,6 +356,8 @@ if (!app.requestSingleInstanceLock()) {
     await keys.load()
     chatgpt = createChatGPTAuth()
     await chatgpt.load()
+    oauth = createOAuthConnections()
+    await oauth.load()
     registerIpc()
     buildMenu()
     createWindow()

@@ -8,6 +8,7 @@ import type { Effort, MaxTokensParam, ProviderConfig } from '../../lib/types'
 import { providerReady, useStore } from '../../store'
 import { Button, MenuItem, Popover, SettingRow, Switch, cn, inputClass } from '../ui'
 import { ChatGPTEditor } from './ChatGPTEditor'
+import { OAuthSection } from './OAuthSection'
 import { ModelList, StatusLine, type Status } from './ProviderParts'
 
 function originOf(url: string): string | null {
@@ -213,6 +214,8 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
           </div>
         )}
       </div>
+
+      <OAuthSection provider={provider} />
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">

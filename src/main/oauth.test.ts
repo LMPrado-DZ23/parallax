@@ -1,0 +1,297 @@
+import { createHash } from 'node:crypto'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { OAuthConnections, type OAuthConnector } from './oauth'
+
+const b64url = (buf: Buffer) => buf.toString('base64url')
+
+const dirs: string[] = []
+const servers: Server[] = []
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'parallax-oauth-'))
+  dirs.push(dir)
+  return dir
+}
+
+afterEach(async () => {
+  for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve))
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
+})
+
+interface Idp {
+  base: string
+  requests: Array<{ path: string; body: Record<string, string> }>
+  server: Server
+}
+
+/** Fake identity provider: authorization page is never browsed, token endpoints are real. */
+async function startIdp(tokenResponse: (body: Record<string, string>) => Record<string, unknown>): Promise<Idp> {
+  const requests: Idp['requests'] = []
+  const server = createServer((req, res) => {
+    let raw = ''
+    req.on('data', (chunk) => {
+      raw += chunk
+    })
+    req.on('end', () => {
+      const body = Object.fromEntries(new URLSearchParams(raw))
+      if (req.url === '/auth/keys') {
+        requests.push({ path: '/auth/keys', body: JSON.parse(raw || '{}') })
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(tokenResponse(JSON.parse(raw || '{}'))))
+        return
+      }
+      if (req.url === '/token') {
+        requests.push({ path: '/token', body })
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(tokenResponse(body)))
+        return
+      }
+      res.writeHead(404)
+      res.end()
+    })
+  })
+  servers.push(server)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as AddressInfo).port
+  return { base: `http://127.0.0.1:${port}`, requests, server }
+}
+
+function makeConnections(
+  dir: string,
+  connectors: OAuthConnector[],
+  openUrl: (url: string) => Promise<void>,
+): OAuthConnections {
+  return new OAuthConnections(
+    {
+      dataDir: dir,
+      seal: (plain) => ({ data: Buffer.from(plain).toString('base64'), encrypted: true }),
+      unseal: (sealed) => Buffer.from(sealed.data, 'base64').toString('utf8'),
+      openUrl,
+      fetch: fetch,
+    },
+    connectors,
+  )
+}
+
+/** Opens the "browser": reads the authorization URL and calls the loopback callback. */
+function browser(callback: (url: URL) => { code?: string; state?: string; error?: string }) {
+  return async (authorizeUrl: string) => {
+    const url = new URL(authorizeUrl)
+    const redirect = url.searchParams.get('callback_url') ?? url.searchParams.get('redirect_uri')!
+    const result = callback(url)
+    const back = new URL(redirect)
+    if (result.state) back.searchParams.set('state', result.state)
+    if (result.code) back.searchParams.set('code', result.code)
+    if (result.error) back.searchParams.set('error', result.error)
+    await fetch(back.toString())
+  }
+}
+
+describe('OAuthConnections · OpenRouter (PKCE sem client id)', () => {
+  it('autoriza, troca o código por chave e guarda cifrado', async () => {
+    const dir = await tempDir()
+    const idp = await startIdp(() => ({ key: 'sk-or-v1-teste' }))
+    let seenChallenge = ''
+    let seenVerifier = ''
+    const connector: OAuthConnector = {
+      id: 'openrouter',
+      label: 'OpenRouter',
+      flavour: 'openrouter',
+      authorizationUrl: `${idp.base}/auth`,
+      tokenUrl: `${idp.base}/auth/keys`,
+      apiOrigin: idp.base,
+    }
+    const oauth = makeConnections(
+      dir,
+      [connector],
+      browser((url) => {
+        seenChallenge = url.searchParams.get('code_challenge') ?? ''
+        return { code: 'code-123', state: url.searchParams.get('state') ?? undefined }
+      }),
+    )
+    const result = await oauth.signIn('openrouter')
+    expect(result.status).toBe('connected')
+
+    const exchange = idp.requests.find((r) => r.path === '/auth/keys')
+    expect(exchange?.body.code).toBe('code-123')
+    seenVerifier = exchange?.body.code_verifier ?? ''
+    expect(seenChallenge).not.toBe('')
+    expect(b64url(createHash('sha256').update(seenVerifier).digest())).toBe(seenChallenge)
+
+    const credential = await oauth.credentials('openrouter', new URL(`${idp.base}/api/v1/chat/completions`))
+    expect(credential).toEqual({ header: 'authorization', value: 'Bearer sk-or-v1-teste' })
+
+    const listed = oauth.list()[0]
+    expect(listed.connected).toBe(true)
+    expect(listed.ready).toBe(true)
+    expect(listed.source).toContain('OAuth')
+  })
+
+  it('recusa credencial para outra origem', async () => {
+    const dir = await tempDir()
+    const idp = await startIdp(() => ({ key: 'k' }))
+    const oauth = makeConnections(
+      dir,
+      [
+        {
+          id: 'openrouter',
+          label: 'OpenRouter',
+          flavour: 'openrouter',
+          authorizationUrl: `${idp.base}/auth`,
+          tokenUrl: `${idp.base}/auth/keys`,
+          apiOrigin: idp.base,
+        },
+      ],
+      browser((url) => ({ code: 'c', state: url.searchParams.get('state') ?? undefined })),
+    )
+    await oauth.signIn('openrouter')
+    await expect(oauth.credentials('openrouter', new URL('https://evil.example/v1'))).rejects.toThrow(/só funciona com/)
+  })
+
+  it('rejeita callback com state diferente', async () => {
+    const dir = await tempDir()
+    const idp = await startIdp(() => ({ key: 'k' }))
+    const oauth = makeConnections(
+      dir,
+      [
+        {
+          id: 'openrouter',
+          label: 'OpenRouter',
+          flavour: 'openrouter',
+          authorizationUrl: `${idp.base}/auth`,
+          tokenUrl: `${idp.base}/auth/keys`,
+          apiOrigin: idp.base,
+        },
+      ],
+      browser(() => ({ code: 'c', state: 'state-forjado' })),
+    )
+    const result = await oauth.signIn('openrouter')
+    expect(result.status).toBe('error')
+    expect(oauth.list()[0].connected).toBe(false)
+  })
+
+  it('trata recusa do usuário', async () => {
+    const dir = await tempDir()
+    const idp = await startIdp(() => ({ key: 'k' }))
+    const oauth = makeConnections(
+      dir,
+      [
+        {
+          id: 'openrouter',
+          label: 'OpenRouter',
+          flavour: 'openrouter',
+          authorizationUrl: `${idp.base}/auth`,
+          tokenUrl: `${idp.base}/auth/keys`,
+          apiOrigin: idp.base,
+        },
+      ],
+      browser((url) => ({ error: 'access_denied', state: url.searchParams.get('state') ?? undefined })),
+    )
+    const result = await oauth.signIn('openrouter')
+    expect(result.status).toBe('declined')
+  })
+
+  it('desconecta e apaga a credencial', async () => {
+    const dir = await tempDir()
+    const idp = await startIdp(() => ({ key: 'k' }))
+    const oauth = makeConnections(
+      dir,
+      [
+        {
+          id: 'openrouter',
+          label: 'OpenRouter',
+          flavour: 'openrouter',
+          authorizationUrl: `${idp.base}/auth`,
+          tokenUrl: `${idp.base}/auth/keys`,
+          apiOrigin: idp.base,
+        },
+      ],
+      browser((url) => ({ code: 'c', state: url.searchParams.get('state') ?? undefined })),
+    )
+    await oauth.signIn('openrouter')
+    await oauth.disconnect('openrouter')
+    expect(oauth.list()[0].connected).toBe(false)
+    await expect(oauth.credentials('openrouter', new URL(`${idp.base}/x`))).rejects.toThrow(/Conecte/)
+  })
+})
+
+describe('OAuthConnections · OIDC', () => {
+  it('conector sem client id fica bloqueado e não abre o navegador', async () => {
+    const dir = await tempDir()
+    let opened = false
+    const oauth = makeConnections(
+      dir,
+      [
+        {
+          id: 'huggingface',
+          label: 'Hugging Face',
+          flavour: 'oidc',
+          authorizationUrl: 'https://example.test/auth',
+          tokenUrl: 'https://example.test/token',
+          apiOrigin: 'https://example.test',
+          scopes: ['inference-api'],
+        },
+      ],
+      async () => {
+        opened = true
+      },
+    )
+    const listed = oauth.list()[0]
+    expect(listed.ready).toBe(false)
+    expect(listed.blockedReason).toMatch(/client id/i)
+    const result = await oauth.signIn('huggingface')
+    expect(result.status).toBe('error')
+    expect(opened).toBe(false)
+  })
+
+  it('faz PKCE, guarda token e renova uma vez só em chamadas concorrentes', async () => {
+    const dir = await tempDir()
+    let tokenCalls = 0
+    const idp = await startIdp((body) => {
+      tokenCalls += 1
+      if (body.grant_type === 'refresh_token') {
+        return { access_token: 'novo', refresh_token: 'r2', expires_in: 3600, scope: 'inference-api' }
+      }
+      return { access_token: 'inicial', refresh_token: 'r1', expires_in: 1, scope: 'inference-api' }
+    })
+    const oauth = makeConnections(
+      dir,
+      [
+        {
+          id: 'huggingface',
+          label: 'Hugging Face',
+          flavour: 'oidc',
+          authorizationUrl: `${idp.base}/authorize`,
+          tokenUrl: `${idp.base}/token`,
+          apiOrigin: idp.base,
+          scopes: ['inference-api'],
+          clientId: 'client-abc',
+        },
+      ],
+      browser((url) => {
+        expect(url.searchParams.get('client_id')).toBe('client-abc')
+        expect(url.searchParams.get('scope')).toBe('inference-api')
+        return { code: 'code-1', state: url.searchParams.get('state') ?? undefined }
+      }),
+    )
+    const result = await oauth.signIn('huggingface')
+    expect(result.status).toBe('connected')
+    const exchange = idp.requests.find((r) => r.path === '/token')
+    expect(exchange?.body.grant_type).toBe('authorization_code')
+    expect(exchange?.body.client_id).toBe('client-abc')
+    expect(exchange?.body.code_verifier).toBeTruthy()
+
+    // expires_in 1 -> already inside the refresh margin, so both calls refresh once.
+    tokenCalls = 0
+    const url = new URL(`${idp.base}/models`)
+    const [a, b] = await Promise.all([oauth.credentials('huggingface', url), oauth.credentials('huggingface', url)])
+    expect(a.value).toBe('Bearer novo')
+    expect(b.value).toBe('Bearer novo')
+    expect(tokenCalls).toBe(1)
+  })
+})

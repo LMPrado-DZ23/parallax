@@ -8,8 +8,11 @@ export interface AuthSpec {
   header: string
   /** Text placed before the key, e.g. "Bearer ". */
   prefix?: string
-  /** "chatgpt" attaches the OAuth access token from Sign in with ChatGPT instead of an API key. */
-  source?: 'key' | 'chatgpt'
+  /**
+   * "chatgpt" attaches the OAuth access token from Sign in with ChatGPT.
+   * "oauth" attaches the credential of an official account connection.
+   */
+  source?: 'key' | 'chatgpt' | 'oauth'
 }
 
 export interface HttpRequest {
@@ -122,6 +125,13 @@ export interface ParallaxBridge {
   attachments?: {
     /** Opens the system file picker and ingests the chosen file. */
     pick(): Promise<AttachmentInfo | null>
+  }
+  oauth?: {
+    list(): Promise<OAuthConnectionInfo[]>
+    connect(providerId: string): Promise<OAuthConnectResult>
+    cancel(): Promise<void>
+    disconnect(providerId: string): Promise<{ revoked: boolean }>
+    forget(providerId: string): Promise<void>
   }
   openExternal(url: string): Promise<void>
 }

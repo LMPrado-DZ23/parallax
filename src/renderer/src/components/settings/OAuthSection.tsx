@@ -1,0 +1,127 @@
+import { useEffect, useState } from 'react'
+import type { OAuthConnectionInfo } from '../../../../shared/bridge'
+import { bridge } from '../../lib/platform'
+import type { ProviderConfig } from '../../lib/types'
+import { useStore } from '../../store'
+import { Button, SettingRow, cn } from '../ui'
+
+/**
+ * Official account connection for a provider (Connect / Reconnect /
+ * Disconnect). Shown only when the main process knows a connector for it; a
+ * connector that needs an external step says so instead of pretending.
+ */
+export function OAuthSection({ provider }: { provider: ProviderConfig }) {
+  const updateProvider = useStore((s) => s.updateProvider)
+  const [info, setInfo] = useState<OAuthConnectionInfo | null>(null)
+  const [busy, setBusy] = useState<'connect' | 'disconnect' | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const connectorId = provider.presetId ?? provider.id
+  const available = !!bridge?.oauth
+
+  useEffect(() => {
+    let alive = true
+    if (!available) return
+    void bridge!.oauth!.list().then((list) => {
+      if (!alive) return
+      const found = list.find((c) => c.providerId === connectorId) ?? null
+      setInfo(found)
+      // Keep the provider's flag in sync with the credential that actually exists.
+      if (found && found.connected !== !!provider.oauth) updateProvider(provider.id, { oauth: found.connected })
+    })
+    return () => {
+      alive = false
+    }
+    // provider.oauth is only read for the initial sync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connectorId, available])
+
+  if (!available || !info) return null
+
+  const connect = async () => {
+    setBusy('connect')
+    setError(null)
+    try {
+      const result = await bridge!.oauth!.connect(connectorId)
+      if (result.status === 'connected') {
+        setInfo(result.info)
+        updateProvider(provider.id, { oauth: true })
+      } else if (result.status === 'error') {
+        setError(result.message)
+      } else if (result.status === 'declined') {
+        setError('Autorização recusada no navegador.')
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(null)
+      void bridge!.oauth!.list().then((list) => {
+        const found = list.find((c) => c.providerId === connectorId)
+        if (found) setInfo(found)
+      })
+    }
+  }
+
+  const disconnect = async () => {
+    setBusy('disconnect')
+    setError(null)
+    try {
+      await bridge!.oauth!.disconnect(connectorId)
+      updateProvider(provider.id, { oauth: false })
+      const list = await bridge!.oauth!.list()
+      const found = list.find((c) => c.providerId === connectorId)
+      if (found) setInfo(found)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <SettingRow
+      title={`Conexão oficial · ${info.label}`}
+      description={
+        info.connected
+          ? [
+              info.account ? `Conta: ${info.account}` : 'Conta conectada',
+              info.source ? `Fonte de consumo: ${info.source}` : null,
+              info.scopes.length ? `Escopos: ${info.scopes.join(', ')}` : null
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : (info.blockedReason ?? 'Conecte sua conta sem criar ou colar uma chave.')
+      }
+    >
+      <div className="flex flex-col items-end gap-1.5">
+        <div className="flex items-center gap-2">
+          <span
+            className={cn(
+              'inline-flex size-2 rounded-full',
+              info.connected ? 'bg-ok' : info.ready ? 'bg-warn' : 'bg-line',
+            )}
+            aria-hidden="true"
+          />
+          <span className="text-xs text-muted">
+            {info.connected ? 'Conectado' : info.ready ? 'Não conectado' : 'Indisponível'}
+          </span>
+          {info.connected ? (
+            <>
+              <Button size="sm" onClick={() => void connect()} disabled={busy !== null}>
+                {busy === 'connect' ? 'Reconectando…' : 'Reconectar'}
+              </Button>
+              <Button size="sm" variant="danger" onClick={() => void disconnect()} disabled={busy !== null}>
+                {busy === 'disconnect' ? 'Desconectando…' : 'Desconectar'}
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant="primary" onClick={() => void connect()} disabled={busy !== null || !info.ready}>
+              {busy === 'connect' ? 'Aguardando o navegador…' : 'Conectar'}
+            </Button>
+          )}
+        </div>
+        {error && <p className="max-w-[26rem] text-right text-xs text-danger">{error}</p>}
+        {!error && info.lastError && <p className="max-w-[26rem] text-right text-xs text-danger">{info.lastError}</p>}
+      </div>
+    </SettingRow>
+  )
+}
