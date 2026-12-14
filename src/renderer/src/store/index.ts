@@ -180,6 +180,15 @@ export function modelLabel(provider: ProviderConfig | undefined, modelId: string
   return provider?.models.find((m) => m.id === modelId)?.label ?? modelId
 }
 
+/**
+ * A seat's name after its model changes: a name that was still the old model's
+ * label follows the new model; a name the user typed is kept.
+ */
+export function nameAfterModelChange(currentName: string, oldLabel: string, newLabel: string): string {
+  const name = currentName.trim()
+  return !name || name === oldLabel.trim() ? newLabel : currentName
+}
+
 export function effectiveFeatures(settings: Settings): FeatureFlags {
   const f = settings.features
   const broadcast = f.splitView && f.broadcast

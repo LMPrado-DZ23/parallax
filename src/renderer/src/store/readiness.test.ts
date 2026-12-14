@@ -66,3 +66,12 @@ describe('prontidão de IA por CLI', () => {
     expect(providerProblem(state(), gemini)).not.toMatch(/chave de API/)
   })
 })
+
+describe('nome do participante ao trocar de modelo', () => {
+  it('nome automático acompanha o modelo novo; nome digitado fica', async () => {
+    const { nameAfterModelChange } = await import('../store')
+    expect(nameAfterModelChange('GPT-6.3-Astra', 'GPT-6.3-Astra', 'Qwen Code · modelo padrão da CLI')).toBe('Qwen Code · modelo padrão da CLI')
+    expect(nameAfterModelChange('Revisor', 'GPT-6.3-Astra', 'Qwen Code')).toBe('Revisor')
+    expect(nameAfterModelChange('  ', 'X', 'Y')).toBe('Y')
+  })
+})

@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { Plus, SlidersHorizontal, Trash2, VolumeX, Volume2, Replace } from 'lucide-react'
+import { ChevronDown, Plus, SlidersHorizontal, Trash2, VolumeX, Volume2, Replace } from 'lucide-react'
 import { handleFor } from '../lib/prompt'
 import { GROUP_TEMPLATES } from '../lib/groupTemplates'
 import { ROLE_PRESETS } from '../lib/roles'
 import type { Participant, Session, SpeakingOrder } from '../lib/types'
-import { modelLabel, useStore } from '../store'
+import { modelLabel, nameAfterModelChange, useStore } from '../store'
 import { ModelPicker } from './ModelPicker'
 import { Avatar, Button, IconButton, Popover, Segmented, Switch, cn, inputClass } from './ui'
 
@@ -22,6 +22,7 @@ function ParticipantEditor({
   const update = useStore((s) => s.updateParticipant)
   const remove = useStore((s) => s.removeParticipant)
   const provider = useStore((s) => s.providers.find((p) => p.id === participant.providerId))
+  const providers = useStore((s) => s.providers)
   const [picker, setPicker] = useState<HTMLElement | null>(null)
 
   return (
@@ -35,10 +36,10 @@ function ParticipantEditor({
               {provider?.name ?? 'Provedor removido'} · {modelLabel(provider, participant.modelId)}
             </div>
           </div>
-          <IconButton label="Trocar modelo" onClick={(e) => setPicker(e.currentTarget)}>
-            <Replace className="size-4" />
-          </IconButton>
         </div>
+        <Button size="sm" className="w-full" onClick={(e) => setPicker(e.currentTarget)}>
+          <Replace className="size-3.5" /> Trocar IA ou modelo
+        </Button>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-muted">
             Nome <span className="font-normal text-subtle">(mention with @{handleFor(participant.name) || 'name'})</span>
@@ -97,7 +98,9 @@ function ParticipantEditor({
         onClose={() => setPicker(null)}
         selected={{ providerId: participant.providerId, modelId: participant.modelId }}
         onSelect={(ref) => {
-          update(session.id, participant.id, { ...ref })
+          const next = providers.find((p) => p.id === ref.providerId)
+          const name = nameAfterModelChange(participant.name, modelLabel(provider, participant.modelId), modelLabel(next, ref.modelId))
+          update(session.id, participant.id, { ...ref, name })
           setPicker(null)
         }}
       />
@@ -193,7 +196,8 @@ export function ParticipantsBar({ session }: { session: Session }) {
           <button
             key={p.id}
             type="button"
-            title={`${p.name}${p.muted ? ' (de fora)' : ''}`}
+            title={`${p.name}${p.muted ? ' (de fora)' : ''} — clique para trocar a IA, renomear ou remover`}
+            aria-label={`${p.name}: trocar a IA, renomear ou remover`}
             onClick={(e) => setEditing({ id: p.id, anchor: e.currentTarget })}
             className={cn(
               'flex shrink-0 items-center gap-1.5 rounded-full border border-line py-0.5 pl-0.5 pr-2.5 text-xs hover:bg-hover',
@@ -202,6 +206,7 @@ export function ParticipantsBar({ session }: { session: Session }) {
           >
             <Avatar color={p.color} name={p.name} size="sm" />
             <span className="max-w-28 truncate">{p.name}</span>
+            <ChevronDown className="size-3 shrink-0 text-subtle" aria-hidden="true" />
           </button>
         ))}
       </div>
