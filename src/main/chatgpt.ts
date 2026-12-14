@@ -9,6 +9,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { sanitizeExternal } from './redact'
 import { calculateJwkThumbprintUri, createRemoteJWKSet, customFetch, exportJWK, generateKeyPair, jwtVerify } from 'jose'
 import {
   CHATGPT_PLAN_NOT_ENABLED,
@@ -324,8 +325,9 @@ export class ChatGPTAuth {
     }
     if (!res.ok || typeof json.access_token !== 'string') {
       const code = typeof json.error === 'string' ? json.error : String(res.status)
-      const detail = json.error_description ?? json.message ?? json.detail ?? text.slice(0, 200)
-    throw new OAuthError(code, `Falha no login da OpenAI (${code}): ${String(detail)}`, res.status)
+      // The token endpoint's error text can echo codes or tokens back.
+      const detail = sanitizeExternal(String(json.error_description ?? json.message ?? json.detail ?? text), 200)
+      throw new OAuthError(code, `Falha no login da OpenAI (${code}): ${detail}`, res.status)
     }
     return json as unknown as TokenResponse
   }
