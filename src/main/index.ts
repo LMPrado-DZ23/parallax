@@ -149,12 +149,16 @@ function registerIpc() {
   handle('shell:openExternal', (_event, url: string) => openExternalSafe(url))
 
   // Save a synthesis as Markdown: the path is chosen in the system dialog.
-  handle('file:saveMarkdown', async (_event, name: string, content: string) => {
+  handle('file:saveMarkdown', async (event, name: string, content: string) => {
     const options = {
+      title: 'Salvar síntese',
+      buttonLabel: 'Salvar',
       defaultPath: join(app.getPath('documents'), name.replace(/[\\/:*?"<>|]/g, '-')),
       filters: [{ name: 'Markdown', extensions: ['md'] }],
     }
-    const choice = await dialog.showSaveDialog(options)
+    // Anchor to our window: a parentless dialog can open behind the app.
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const choice = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
     if (choice.canceled || !choice.filePath) return { status: 'canceled' as const }
     await writeFile(choice.filePath, content, 'utf8')
     return { status: 'saved' as const, path: choice.filePath }
