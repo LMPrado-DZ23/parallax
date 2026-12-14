@@ -353,6 +353,7 @@ export class OAuthConnections {
 
       const tokens = await this.exchange(connector, code, verifier, loopback.redirectUri)
       const secret = this.secretFrom(connector, tokens)
+      const previousAccount = this.data.connections[providerId]?.account
       const record: ConnectionRecord = {
         providerId,
         clientId: connector.clientId,
@@ -367,7 +368,8 @@ export class OAuthConnections {
       await this.persist()
       // Best effort: OpenRouter reports the credits this key may spend.
       void this.refreshKeyInfo(providerId)
-      return { status: 'connected', info: this.list().find((c) => c.providerId === providerId)! }
+      const switchedFrom = previousAccount && previousAccount !== record.account ? previousAccount : undefined
+      return { status: 'connected', info: this.list().find((c) => c.providerId === providerId)!, switchedFrom }
     } catch (err) {
       if (cancelled) return { status: 'cancelled' }
       this.recordError(providerId, messageOf(err))
@@ -474,6 +476,7 @@ export class OAuthConnections {
   private async connectAdc(connector: OAuthConnector): Promise<OAuthConnectResult> {
     const file = this.adcPathFor(connector)
     try {
+      const previousAccount = this.data.connections[connector.id]?.account
       const adc = await this.readAdc(file)
       const token = await this.adcToken(connector, adc)
       const secret: SecretBearer = {
@@ -493,7 +496,8 @@ export class OAuthConnections {
         adcFile: file,
       }
       await this.persist()
-      return { status: 'connected', info: this.list().find((c) => c.providerId === connector.id)! }
+      const switchedFrom = previousAccount && previousAccount !== this.data.connections[connector.id].account ? previousAccount : undefined
+      return { status: 'connected', info: this.list().find((c) => c.providerId === connector.id)!, switchedFrom }
     } catch (err) {
       this.recordError(connector.id, messageOf(err))
       return { status: 'error', message: messageOf(err) }

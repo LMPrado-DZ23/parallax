@@ -1,6 +1,6 @@
 # Conexões oficiais por login — estado da execução
 
-Branch: `oauth-v1` (local até o push). Baseline: typecheck 0, 79 testes passando.
+Branch: `oauth-v1`. Baseline: typecheck 0; 93 testes passando.
 Data: 2026-12-14.
 
 Este documento registra **o que existe, o que foi provado e o que está bloqueado**.
@@ -46,6 +46,23 @@ determinísticos (servidor de identidade falso), não smoke com conta real.
 - OpenRouter: depois do connect, o app lê `/api/v1/key` (best effort) e mostra
   **uso e limite** da chave criada (`US$ 1,25 de US$ 10,00`), sem invalidar a
   conexão se a leitura falhar.
+- Troca de conta: se outra conta autorizar no mesmo slot, o resultado traz
+  `switchedFrom` e a UI avisa "Conta trocada: antes X, agora Y". O segredo
+  anterior é substituído, nunca somado.
+
+## Transporte (o elo adapter → main → provedor)
+
+`src/main/transport.test.ts` — 4 testes com o transporte real
+(`prepareUpstream`), sem rede:
+
+- requisição com `source: 'oauth'` recebe `Authorization: Bearer` do conector e
+  **não** usa a chave manual salva para o mesmo provedor;
+- `source: 'key'` continua usando a chave manual;
+- processo sem motor OAuth falha explícito em vez de cair na chave;
+- origem diferente da emitida é recusada pelo conector.
+
+Cabeçalhos perigosos do renderer (`cookie`, `origin`) continuam removidos antes
+de sair — verificado no mesmo teste.
 
 ## Ajustes de idioma desta rodada
 

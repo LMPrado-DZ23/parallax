@@ -362,6 +362,42 @@ describe('OAuthConnections · Google Cloud via ADC', () => {
     expect(b.value).toBe('Bearer ya29.2')
     expect(calls).toBe(2)
   })
+
+  it('avisa quando a conta conectada é diferente da anterior', async () => {
+    const dir = await tempDir()
+    const idp = await startIdp(() => ({ access_token: 'ya29.x', expires_in: 3600 }))
+    const file = adcFile(dir)
+    const write = (project: string) =>
+      writeFile(
+        file,
+        JSON.stringify({ type: 'authorized_user', client_id: 'c', client_secret: 's', refresh_token: 'r', quota_project_id: project }),
+      )
+    const connectors = [
+      {
+        id: 'gemini',
+        label: 'Google Cloud',
+        flavour: 'adc' as const,
+        authorizationUrl: '',
+        tokenUrl: `${idp.base}/token`,
+        apiOrigin: idp.base,
+        adcFile: file,
+      },
+    ]
+    const oauth = makeConnections(dir, connectors, async () => undefined)
+
+    await write('projeto-a')
+    const first = await oauth.signIn('gemini')
+    expect(first.status).toBe('connected')
+    if (first.status === 'connected') expect(first.switchedFrom).toBeUndefined()
+
+    await write('projeto-b')
+    const second = await oauth.signIn('gemini')
+    expect(second.status).toBe('connected')
+    if (second.status === 'connected') {
+      expect(second.switchedFrom).toBe('projeto-a')
+      expect(second.info.account).toBe('projeto-b')
+    }
+  })
 })
 
 describe('OAuthConnections · OIDC', () => {

@@ -49,6 +49,11 @@ export function OAuthSection({ provider }: { provider: ProviderConfig }) {
       if (result.status === 'connected') {
         setInfo(result.info)
         updateProvider(provider.id, { oauth: true })
+        if (result.switchedFrom) {
+          setNotice({
+            text: `Conta trocada: antes ${result.switchedFrom}, agora ${result.info.account ?? result.info.label}.`,
+          })
+        }
         // The connected account already authorizes the catalog: bring the models
         // into the picker without asking for a key.
         try {

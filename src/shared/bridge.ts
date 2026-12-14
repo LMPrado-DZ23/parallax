@@ -81,7 +81,12 @@ export interface OAuthConnectionInfo {
 }
 
 export type OAuthConnectResult =
-  | { status: 'connected'; info: OAuthConnectionInfo }
+  | {
+      status: 'connected'
+      info: OAuthConnectionInfo
+      /** Set when a different account replaced the previous one in this slot. */
+      switchedFrom?: string
+    }
   | { status: 'declined' }
   | { status: 'cancelled' }
   | { status: 'error'; message: string }
