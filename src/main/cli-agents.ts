@@ -632,8 +632,8 @@ const BASE_ENV =
  * that CLI reads for its own login (e.g. GEMINI_API_KEY for Gemini CLI). Keys of
  * other providers, agent sockets and Electron/Node flags never reach it.
  */
-/** Hashes already computed, keyed by everything a write changes (ctime cannot be set back by a normal write). */
-const hashCache = new Map<string, string>()
+/** Last hash per file path, with the file signature it was computed for (one entry per path: bounded). */
+const hashCache = new Map<string, { signature: string; digest: string }>()
 
 /** Only big files (the node runtime) are cached; scripts and manifests are hashed every time. */
 const HASH_CACHE_MIN_BYTES = 8 * 1024 * 1024
@@ -641,11 +641,11 @@ const HASH_CACHE_MIN_BYTES = 8 * 1024 * 1024
 async function sha256(path: string): Promise<string> {
   const info = statSync(path)
   if (info.size < HASH_CACHE_MIN_BYTES) return hashFile(path)
-  const key = `${path}|${info.size}|${info.mtimeMs}|${info.ctimeMs}|${info.ino}`
-  const cached = hashCache.get(key)
-  if (cached) return cached
+  const signature = `${info.size}|${info.mtimeMs}|${info.ctimeMs}|${info.ino}`
+  const cached = hashCache.get(path)
+  if (cached?.signature === signature) return cached.digest
   const digest = await hashFile(path)
-  hashCache.set(key, digest)
+  hashCache.set(path, { signature, digest })
   return digest
 }
 
