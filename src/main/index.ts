@@ -24,7 +24,20 @@ import { ingestFile } from './attachments'
 import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
 import { sanitizeExternal } from './redact'
+import { isTrustedRendererUrl } from './trust'
 
+// Test seams are development-only. In a packaged build an inherited
+// VITE_DEV_SERVER_URL would make the app render (and trust) a foreign origin
+// with the whole preload bridge, so the seams are ignored there.
+const testSeams: string[] = []
+if (app.isPackaged) {
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith('PARALLAX_') || key === 'VITE_DEV_SERVER_URL') {
+      testSeams.push(key)
+      delete process.env[key]
+    }
+  }
+}
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const REPO_URL = 'https://github.com/Houchen181/parallax'
 
@@ -108,30 +121,7 @@ function createOAuthConnections(): OAuthConnections {
 // ---------------------------------------------------------------------------
 
 function isTrustedSender(event: IpcMainInvokeEvent): boolean {
-  const raw = event.senderFrame?.url ?? ''
-  let url: URL
-  try {
-    url = new URL(raw)
-  } catch {
-    return false
-  }
-  if (devServerUrl) {
-    // Exact origin, never a prefix: http://localhost:5173.evil must not pass.
-    try {
-      return url.origin === new URL(devServerUrl).origin
-    } catch {
-      return false
-    }
-  }
-  // Production: only our own bundled index.html, by exact path.
-  if (url.protocol !== 'file:') return false
-  try {
-    const expected = join(__dirname, '../renderer/index.html').replace(/\\/g, '/').toLowerCase()
-    const actual = decodeURIComponent(url.pathname).replace(/\\/g, '/').toLowerCase()
-    return actual === expected || actual === `/${expected}`
-  } catch {
-    return false
-  }
+  return isTrustedRendererUrl(event.senderFrame?.url ?? '', devServerUrl, join(__dirname, '../renderer/index.html'))
 }
 
 function handle(channel: string, fn: (event: IpcMainInvokeEvent, ...args: never[]) => unknown) {
