@@ -188,7 +188,7 @@ Evidências: `parallax-build/smoke-claude-card.txt`, `smoke-claude-chat.txt`,
 (+ prints `smoke-claude-*.png`). Todas recapturadas no build cujo código é o de `e379127`; os
 commits posteriores só tocaram documentação.
 
-Suíte no mesmo commit: **139 testes, 0 falhas, 0 pulados**; `typecheck` exit 0; `lint` (oxlint) 0 erros/0 avisos.
+Suíte no mesmo commit: **145 testes, 0 falhas, 0 pulados**; `typecheck` exit 0; `lint` (oxlint) 0 erros/0 avisos.
 
 **Status: PASS** para "Claude via Claude Code oficial", separado do OAuth da Claude Platform.
 
