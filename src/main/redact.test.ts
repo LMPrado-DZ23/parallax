@@ -236,4 +236,21 @@ describe('createParagraphRedactor', () => {
     expect(out).toContain('Antes.')
     expect(out).toContain('Depois.')
   })
+
+  it('muitos pedaços pequenos sem linha em branco não ficam quadráticos', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    const t0 = Date.now()
+    for (let i = 0; i < 20_000; i++) stream.push('palavra ')
+    stream.flush()
+    expect(Date.now() - t0).toBeLessThan(2_000)
+    expect(out.join('').length).toBe(160_000)
+  })
+
+  it('credencial em URL de esquema longo também é redigida', () => {
+    const out = redactSecrets(`${'a'.repeat(60)}+custom://usuario:senhaLonga42@host/x`)
+    expect(out).not.toContain('senhaLonga42')
+    expect(out).toContain('://[redacted]host/x')
+  })
 })

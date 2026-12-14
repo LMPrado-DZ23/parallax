@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -46,6 +46,12 @@ function temp(): string {
   temps.push(dir)
   return dir
 }
+/** An empty file marked executable (detection requires X_OK outside Windows). */
+function touchExec(path: string): void {
+  writeFileSync(path, '')
+  chmodSync(path, 0o755)
+}
+
 afterEach(() => {
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
@@ -182,6 +188,14 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
     expect(run(parseCodex, ['{"type":"item.started","item":{"id":"i","type":"reasoning"}}'])).toEqual([])
   })
 
+  it('Qwen que tenta usar ferramenta vira erro', () => {
+    const init = '{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permission_mode":"plan"}'
+    expect(run(parseClaudeLike, [init, '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"read_file"}]}}'])[1].type).toBe('error')
+    expect(
+      run(parseClaudeLike, [init, '{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","name":"x"}}}'])[1].type,
+    ).toBe('error')
+  })
+
   it('Qwen que sobe com MCP do usuário ou fora do plan vira erro na inicialização', () => {
     expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":["read_file","mcp__x__y"],"mcp_servers":[]}'])[0].type).toBe('error')
     expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":[],"mcp_servers":[{"name":"x"}]}'])[0].type).toBe('error')
@@ -247,8 +261,8 @@ describe('detecção', () => {
     const dir = temp()
     mkdirSync(join(dir, 'node_modules', '@google', 'gemini-cli', 'bundle'), { recursive: true })
     const script = join(dir, 'node_modules', '@google', 'gemini-cli', 'bundle', 'gemini.js')
-    writeFileSync(script, '')
-    writeFileSync(join(dir, 'node.exe'), '')
+    touchExec(script)
+    touchExec(join(dir, 'node.exe'))
     const shim = join(dir, 'gemini.cmd')
     const text = 'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@google\\gemini-cli\\bundle\\gemini.js" %*'
     expect(followNpmShim(shim, text, {})).toEqual({ command: join(dir, 'node.exe'), prefix: [script] })
@@ -258,7 +272,7 @@ describe('detecção', () => {
     const dir = temp()
     mkdirSync(join(dir, 'node_modules', 'opencode-ai', 'bin'), { recursive: true })
     const exe = join(dir, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe')
-    writeFileSync(exe, '')
+    touchExec(exe)
     expect(followNpmShim(join(dir, 'opencode.cmd'), '"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe"   %*', {})).toEqual({
       command: exe,
       prefix: [],
@@ -273,7 +287,7 @@ describe('detecção', () => {
     const dir = temp()
     const def = definitionFor(process.platform === 'win32' ? 'codex' : 'codex')!
     const exe = join(dir, process.platform === 'win32' ? 'codex.exe' : 'codex')
-    writeFileSync(exe, '')
+    touchExec(exe)
     expect(resolveLaunch(def, { PATH: dir, USERPROFILE: dir, HOME: dir })).toEqual({ command: exe, prefix: [] })
     expect(resolveLaunch(def, { PATH: temp(), USERPROFILE: temp(), HOME: temp() })).toBeNull()
   })
@@ -283,7 +297,7 @@ describe('detecção', () => {
     const rel = join('.', 'perfil')
     mkdirSync(join(rel, '.local', 'bin'), { recursive: true })
     const exe = join(rel, '.local', 'bin', process.platform === 'win32' ? 'codex.exe' : 'codex')
-    writeFileSync(exe, '')
+    touchExec(exe)
     try {
       expect(resolveLaunch(def, { PATH: temp(), USERPROFILE: rel, HOME: rel })).toBeNull()
     } finally {
@@ -299,7 +313,7 @@ describe('detecção', () => {
   it('scan marca instalada, usável e motivo, rodando só --version', async () => {
     const script = join(temp(), 'fake.js')
     // Answers --version and a --help that lists Gemini's read-only flags.
-    writeFileSync(script, 'console.log(process.argv.includes("--help") ? "--approval-mode plan --allowed-mcp-server-names --extensions --output-format stream-json" : "fake 1.2.3")')
+    writeFileSync(script, 'console.log(process.argv.includes("--help") ? "--approval-mode plan --allowed-mcp-server-names [array] --extensions [array] --output-format stream-json" : "fake 1.2.3")')
     const defs: CliDefinition[] = [definitionFor('gemini')!, definitionFor('grok')!, definitionFor('kimi')!]
     const agents = new CliAgents(defs, (def) => (def.id === 'kimi' ? null : { command: process.execPath, prefix: [script] }))
     const list = await agents.scan()
@@ -320,7 +334,7 @@ describe('detecção falha fechada', () => {
 
   it('help com código de saída diferente de zero não aprova a CLI', async () => {
     const script = join(temp(), 'fail.js')
-    writeFileSync(script, 'if (process.argv.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names --extensions --output-format stream-json"); process.exit(2) } console.log("1.0.0")')
+    writeFileSync(script, 'if (process.argv.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names [array] --extensions [array] --output-format stream-json"); process.exit(2) } console.log("1.0.0")')
     const agents = new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }))
     const [info] = await agents.scan()
     expect(info.usable).toBe(false)
@@ -329,7 +343,7 @@ describe('detecção falha fechada', () => {
   it('executável trocado depois da checagem é conferido de novo antes do turno', async () => {
     const dir = temp()
     const script = join(dir, 'cli.js')
-    const good = 'const a = process.argv.slice(2); if (a.includes("--version")) { console.log("1.0.0"); process.exit(0) } if (a.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names --extensions --output-format stream-json"); process.exit(0) } console.log(JSON.stringify({ type: "message", role: "assistant", content: "ok" }))'
+    const good = 'const a = process.argv.slice(2); if (a.includes("--version")) { console.log("1.0.0"); process.exit(0) } if (a.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names [array] --extensions [array] --output-format stream-json"); process.exit(0) } console.log(JSON.stringify({ type: "message", role: "assistant", content: "ok" }))'
     writeFileSync(script, good)
     const agents = new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }))
     expect((await agents.scan())[0].usable).toBe(true)
@@ -463,6 +477,19 @@ describe('execução de um turno', () => {
     expect(report).toMatchObject({ hooks: false, mcp: 0, inside: false })
     expect(existsSync(report.file)).toBe(false)
   })
+
+  it('CLI que responde mas não encerra é finalizada logo depois do fim da resposta', async () => {
+    const agents = fakeCli(`
+      console.log(JSON.stringify({ type: 'message', role: 'assistant', content: 'ok' }))
+      console.log(JSON.stringify({ type: 'result', status: 'success' }))
+      setInterval(() => {}, 1000)
+    `)
+    await agents.scan()
+    const t0 = Date.now()
+    const events = await collect(agents, 'gemini')
+    expect(events).toEqual([{ type: 'delta', text: 'ok' }, { type: 'done' }])
+    expect(Date.now() - t0).toBeLessThan(15_000)
+  }, 20_000)
 
   it('erro na inicialização interrompe a CLI na hora, sem esperar o fim', async () => {
     const agents = fakeCli(`

@@ -61,9 +61,11 @@ export function CliAgentEditor({ provider }: { provider: ProviderConfig }) {
       <SettingRow
         title="Nesta máquina"
         description={
-          info?.installed
-            ? `Versão ${info.version ?? '?'} · ${info.path ?? ''}`
-            : (info?.reason ?? 'Procurando a CLI instalada…')
+          !info
+            ? 'Procurando a CLI instalada…'
+            : info.installed
+              ? `Versão ${info.version ?? '?'} · ${info.path ?? ''}`
+              : 'Não encontrada nesta máquina. Instale a CLI e volte para esta janela.'
         }
       >
         <div className="flex items-center gap-2">

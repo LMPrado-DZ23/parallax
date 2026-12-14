@@ -33,8 +33,8 @@ const PATTERNS: RegExp[] = [
   // quoted or bare value. A bare value needs 12+ chars with a digit and cannot
   // contain '.', '(' or ')' so `apiKey = process.env.X` and `getKey()` are safe.
   // Credentials inside a URL: postgres://user:pass@host → postgres://[redacted]@host
-  // The scheme is capped at 32 characters, which keeps this linear on long unbroken text.
-  /([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/:@]+:[^\s/@]+@/gi,
+  // Anchored on "://" (any scheme, any length), which also keeps it linear on long text.
+  /(:\/\/)[^\s/:@]+:[^\s/@]+@/g,
   // Bare SECRET=value lines (env files, tfvars): only for credential-ish names.
   /^([ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]*[ \t]*=[ \t]*)([A-Za-z0-9+/=_.-]{16,})[ \t]*$/gm,
 ]
@@ -99,31 +99,47 @@ const KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/g
  * the answer size; redactSecrets is linear, so a long unbroken text is fine.
  */
 export function createParagraphRedactor(emit: (text: string) => void): { push(text: string): void; flush(): void } {
-  let held = ''
+  // Text is kept as a list of pieces and joined only when a paragraph is
+  // released; positions are tracked from the newly added text alone, so a long
+  // answer streamed in many small pieces costs linear time, not quadratic.
+  let parts: string[] = []
+  let length = 0
+  let tail = ''
+  let lastBegin = -1
+  let lastEnd = -1
+  let lastBreak = -1
+  const OVERLAP = 64
   const release = (upTo: number) => {
+    const held = parts.join('')
     const out = redactSecrets(held.slice(0, upTo))
-    held = held.slice(upTo)
+    const rest = held.slice(upTo)
+    parts = rest ? [rest] : []
+    length = rest.length
+    tail = rest.slice(-OVERLAP)
+    lastBegin = lastBegin >= upTo ? lastBegin - upTo : -1
+    lastEnd = lastEnd >= upTo ? lastEnd - upTo : -1
+    lastBreak = -1
     if (out) emit(out)
-  }
-  /** Where a cut may start: after the last closed key block, or -1 while one is still open. */
-  const safeFrom = (): number => {
-    const begins = Array.from(held.matchAll(KEY_BEGIN), (m) => m.index)
-    if (!begins.length) return 0
-    const ends = Array.from(held.matchAll(KEY_END), (m) => m.index + m[0].length)
-    const lastBegin = begins[begins.length - 1]
-    const lastEnd = ends.length ? ends[ends.length - 1] : -1
-    return lastEnd > lastBegin ? lastEnd : -1
   }
   return {
     push(text: string) {
-      held += text
-      const from = safeFrom()
-      if (from < 0) return
-      const cut = held.lastIndexOf('\n\n')
-      if (cut >= from) release(cut + 2)
+      if (!text) return
+      const region = tail + text
+      const start = length - tail.length
+      for (const m of region.matchAll(KEY_BEGIN)) lastBegin = Math.max(lastBegin, start + m.index)
+      for (const m of region.matchAll(KEY_END)) lastEnd = Math.max(lastEnd, start + m.index + m[0].length)
+      const brk = region.lastIndexOf('\n\n')
+      if (brk >= 0) lastBreak = Math.max(lastBreak, start + brk)
+      parts.push(text)
+      length += text.length
+      tail = region.slice(-OVERLAP)
+      // While a key block is open nothing is released; a cut never lands before
+      // the end of the last closed block.
+      const from = lastBegin < 0 ? 0 : lastEnd > lastBegin ? lastEnd : -1
+      if (from >= 0 && lastBreak >= from) release(lastBreak + 2)
     },
     flush() {
-      if (held) release(held.length)
+      if (length) release(length)
     },
   }
 }

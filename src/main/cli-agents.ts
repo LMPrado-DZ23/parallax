@@ -218,6 +218,10 @@ export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[
   if (json.type === 'stream_event') {
     const event = json.event as Record<string, unknown> | undefined
     const delta = event?.delta as Record<string, unknown> | undefined
+    const startBlock = event?.content_block as Record<string, unknown> | undefined
+    if (event?.type === 'content_block_start' && startBlock?.type === 'tool_use') {
+      return [{ type: 'error', message: 'A CLI tentou usar uma ferramenta; o Parallax interrompeu a fala por segurança.' }]
+    }
     if (event?.type !== 'content_block_delta') return []
     if (delta?.type === 'text_delta') {
       state.partial = true
@@ -240,6 +244,8 @@ export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[
       else if (block.type === 'thinking') {
         const value = str(block.thinking)
         if (value) events.push({ type: 'reasoning', text: value })
+      } else if (block.type === 'tool_use') {
+        return [{ type: 'error', message: 'A CLI tentou usar uma ferramenta; o Parallax interrompeu a fala por segurança.' }]
       }
     }
     return events
@@ -333,7 +339,7 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     },
     requiredHelp: {
       args: ['--help'],
-      tokens: [['--approval-mode', 'plan'], '--allowed-mcp-server-names', '--extensions', ['--output-format', 'stream-json']],
+      tokens: [['--approval-mode', 'plan'], ['--allowed-mcp-server-names', 'array'], ['--extensions', 'array'], ['--output-format', 'stream-json']],
     },
     // Plan mode has no shell or writes; reads are confined to the workspace (the empty temp folder).
     buildArgs: (turn) => [
@@ -362,7 +368,7 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     envKeep: /^(QWEN_|DASHSCOPE_)/,
     requiredHelp: {
       args: ['--help'],
-      tokens: [['--approval-mode', 'plan'], '--safe-mode', '--max-tool-calls', ['--output-format', 'stream-json']],
+      tokens: [['--approval-mode', 'plan'], '--safe-mode', ['--max-tool-calls', '0'], ['--output-format', 'stream-json']],
     },
     buildArgs: (turn) => [
       '-p',
@@ -894,7 +900,16 @@ export class CliAgents {
       else {
         deltaOut.flush()
         reasoningOut.flush()
-        if (event.type === 'done' || event.type === 'error') finished = true
+        if (event.type === 'done' || event.type === 'error') {
+          finished = true
+          // The answer is complete; a CLI that does not exit is ended shortly after.
+          setTimeout(() => {
+            if (!this.active.has(id) || this.stops.get(id) === undefined) return
+            this.cancelled.add(id)
+            this.killTree(child, true)
+            this.stops.get(id)?.()
+          }, 10_000).unref()
+        }
         onEvent(event)
       }
     }
