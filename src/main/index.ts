@@ -393,9 +393,16 @@ function openTerminal(title: string, line: string, env: NodeJS.ProcessEnv = proc
     child.once('error', (err) => reject(new Error(`Não foi possível abrir o terminal: ${err.message}`)))
     if (process.platform === 'darwin') {
       // osascript fails with a non-zero code when Terminal refuses (e.g. Automation permission denied).
-      child.once('exit', (code) =>
-        code === 0 ? resolve() : reject(new Error('O macOS não deixou abrir o Terminal. Permita o Parallax em Ajustes → Privacidade → Automação.'))
-      )
+      // A permission prompt left unanswered must not hold the call forever.
+      const timer = setTimeout(() => {
+        child.unref()
+        reject(new Error('O Terminal não respondeu. Confira se o macOS está pedindo permissão de Automação para o Parallax.'))
+      }, 60_000)
+      child.once('exit', (code) => {
+        clearTimeout(timer)
+        if (code === 0) resolve()
+        else reject(new Error('O macOS não deixou abrir o Terminal. Permita o Parallax em Ajustes → Privacidade → Automação.'))
+      })
       return
     }
     child.once('spawn', () => {
