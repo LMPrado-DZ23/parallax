@@ -380,7 +380,7 @@ function openTerminal(title: string, line: string, env: NodeJS.ProcessEnv = proc
   } else if (process.platform === 'darwin') {
     // Terminal.app runs the script with its own environment, not osascript's:
     // `env -i` rebuilds exactly the filtered one inside the new window.
-    const filtered = env === process.env ? line : `/usr/bin/env -i ${Object.entries(env)
+    const filtered = env === process.env ? line : `/usr/bin/env -i -- ${Object.entries(env)
       .filter(([, value]) => value !== undefined)
       .map(([name, value]) => shellQuote(`${name}=${value}`))
       .join(' ')} ${line}`
@@ -390,11 +390,18 @@ function openTerminal(title: string, line: string, env: NodeJS.ProcessEnv = proc
     child = spawn('x-terminal-emulator', ['-e', 'sh', '-c', line], { detached: true, stdio: 'ignore', env })
   }
   return new Promise((resolve, reject) => {
+    child.once('error', (err) => reject(new Error(`Não foi possível abrir o terminal: ${err.message}`)))
+    if (process.platform === 'darwin') {
+      // osascript fails with a non-zero code when Terminal refuses (e.g. Automation permission denied).
+      child.once('exit', (code) =>
+        code === 0 ? resolve() : reject(new Error('O macOS não deixou abrir o Terminal. Permita o Parallax em Ajustes → Privacidade → Automação.'))
+      )
+      return
+    }
     child.once('spawn', () => {
       child.unref()
       resolve()
     })
-    child.once('error', (err) => reject(new Error(`Não foi possível abrir o terminal: ${err.message}`)))
   })
 }
 
