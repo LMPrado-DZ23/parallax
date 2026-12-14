@@ -58,12 +58,18 @@ export interface AttachmentResult {
   truncated: boolean
 }
 
+/** File names that usually hold secrets; they are left out of the digest. */
+const SECRET_FILES =
+  /^(?:\.env(\..*)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|credentials(\.json)?|secrets?\.(json|ya?ml)|id_(?:rsa|dsa|ecdsa|ed25519)(\.pub)?|.*\.(?:pem|key|p12|pfx|keystore|jks)|service-account.*\.json|.*\.tfstate(\.backup)?)$/i
+
 function isIgnoredPath(path: string): boolean {
   const parts = path.split('/')
   if (parts.some((p) => IGNORED_DIRS.has(p))) return true
   const file = parts[parts.length - 1] ?? ''
   if (IGNORED_FILES.has(file)) return true
   if (file.endsWith('.min.js') || file.endsWith('.map')) return true
+  // Never ship credentials to a provider: the digest goes to third-party models.
+  if (SECRET_FILES.test(file)) return true
   return false
 }
 

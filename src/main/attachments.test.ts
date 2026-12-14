@@ -74,6 +74,22 @@ describe('ingestZipBuffer', () => {
     expect(result.omitted).toBeGreaterThanOrEqual(3)
   })
 
+  it('nunca inclui arquivos de credencial no digest', () => {
+    const zip = makeZip([
+      { name: 'src/index.ts', text: 'export const x = 1\n' },
+      { name: '.env', text: 'API_KEY=segredo\n' },
+      { name: '.env.local', text: 'TOKEN=segredo\n' },
+      { name: 'id_rsa', text: '-----BEGIN OPENSSH PRIVATE KEY-----\n' },
+      { name: 'cert.pem', text: '-----BEGIN CERTIFICATE-----\n' },
+      { name: 'credentials.json', text: '{"key":"x"}\n' }
+    ])
+    const result = ingestZipBuffer(zip, 'app.zip')
+    expect(result.digest).toContain('src/index.ts')
+    for (const secret of ['.env', 'TOKEN=', 'PRIVATE KEY', 'CERTIFICATE', 'credentials.json']) {
+      expect(result.digest).not.toContain(secret)
+    }
+  })
+
   it('respeita o limite total e marca truncado', () => {
     const zip = makeZip([
       { name: 'a.txt', text: 'a'.repeat(500) },
