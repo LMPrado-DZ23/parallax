@@ -150,6 +150,24 @@ determinística. Verifica que:
 
 O motor, a ordem de turnos e os limites não foram alterados.
 
+## OAUTH-07 — Claude via Claude Code oficial (separado do OAuth da Claude Platform)
+
+O OAuth da Claude Platform continua **BLOCKED** (linked billing em beta, elegibilidade e backend).
+
+A rota implementada é outra, permitida pelos termos: o Parallax executa o **binário do Claude Code
+que já está instalado** e o usuário entra nele pelo fluxo oficial da Anthropic. O app não oferece login
+do Claude.ai, não lê `~/.claude/.credentials.json` e não intermedeia token.
+
+| Item | Estado |
+|---|---|
+| Ponte no main (`src/main/claude-code.ts`) | feito — detect do binário nativo, `auth status`, stream com `--tools ""`/`--strict-mcp-config`/`--no-session-persistence`, cwd temporário, cancelamento por árvore |
+| Preset **Plano Claude** (fable/opus/sonnet/haiku, sem chave) | feito, entra por padrão |
+| Card em Ajustes com versão, login e **fonte real** | feito — mostra `api_key`/`ANTHROPIC_API_KEY` quando for o caso |
+| Proteção contra travamento | feito — watchdog de 240 s e mensagem específica para a precedência da chave |
+| Smoke real (A4) | **BLOCKED**: nesta máquina `claude auth status` responde `authMethod: api_key`, com a chave em `~/.claude/settings.json`; nesse modo o CLI trava. Trocar para a assinatura exige `claude auth login` após remover a chave. |
+
+Testes: `src/main/claude-code.test.ts` (11), `readiness` (5, inclui plano Claude sem chave).
+
 ## Smoke determinístico no app instalado (provedor simulado)
 
 Não é homologação: é o fluxo real do produto com um provedor de mentira,

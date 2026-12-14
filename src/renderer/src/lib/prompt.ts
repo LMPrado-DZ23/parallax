@@ -23,6 +23,31 @@ export const DEFAULT_MASTER_PROMPT = [
   'Inclua sempre critérios de aceite verificáveis, riscos com a mitigação e o próximo passo.',
 ].join(' ')
 
+/** Default closing instruction when the conversation has no synthesis of its own. */
+export const SYNTHESIS_RULES = [
+  'Você está encerrando um debate entre várias IAs.',
+  'Leia todas as falas anteriores e entregue SOMENTE a versão final consolidada, em Markdown.',
+  'Não repita o debate, não resuma quem disse o quê e não fale em nome dos outros participantes.',
+  'Incorpore as melhores contribuições e resolva as divergências; se algo continuar em aberto, diga em uma linha.',
+].join(' ')
+
+/**
+ * The synthesis turn: the seat's normal layers plus the closing instruction.
+ * A conversation may replace the closing text with its own (session.synthesisPrompt).
+ */
+export function synthesisSystemPrompt(
+  session: Session,
+  participant: Participant,
+  settings: PromptSettings,
+): string | undefined {
+  return [
+    systemPromptFor(session, participant, settings),
+    (session.synthesisPrompt ?? '').trim() || SYNTHESIS_RULES,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
 export function systemPromptFor(session: Session, participant: Participant, settings: PromptSettings): string | undefined {
   // Fixed order, summed: master -> conversation -> persona -> group rules.
   const master = settings.defaultSystemPrompt.trim()

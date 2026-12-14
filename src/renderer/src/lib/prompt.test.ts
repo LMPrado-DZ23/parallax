@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatTurns, groupTurns, parseMentions, stripSpeakerPrefix, systemPromptFor } from './prompt'
+import { chatTurns, groupTurns, parseMentions, stripSpeakerPrefix, synthesisSystemPrompt, systemPromptFor } from './prompt'
 import type { Message, Participant, Session, Settings } from './types'
 
 const alice: Participant = { id: 'a', providerId: 'p', modelId: 'm1', name: 'Claude Opus 5.5', color: '#000' }
@@ -111,6 +111,21 @@ describe('systemPromptFor', () => {
     const prompt = systemPromptFor(withConversation, alice, custom)!
     expect(prompt).not.toContain('MESTRE')
     expect(prompt).toContain('CONVERSA')
+  })
+
+  it('a síntese soma as camadas e acrescenta a instrução de fechamento padrão', () => {
+    const custom = { ...settings, defaultSystemPrompt: 'MESTRE' } as Settings
+    const prompt = synthesisSystemPrompt({ ...group([]), systemPrompt: 'CONVERSA' }, alice, custom)!
+    expect(prompt.indexOf('MESTRE')).toBeGreaterThanOrEqual(0)
+    expect(prompt.indexOf('CONVERSA')).toBeGreaterThan(prompt.indexOf('MESTRE'))
+    expect(prompt).toContain('entregue SOMENTE a versão final consolidada')
+  })
+
+  it('a síntese usa o texto do modelo de objetivo quando existe', () => {
+    const custom = { ...settings, defaultSystemPrompt: 'MESTRE' } as Settings
+    const prompt = synthesisSystemPrompt({ ...group([]), synthesisPrompt: 'Entregue o PLANO em fatias.' }, alice, custom)!
+    expect(prompt).toContain('Entregue o PLANO em fatias.')
+    expect(prompt).not.toContain('entregue SOMENTE a versão final consolidada')
   })
 })
 

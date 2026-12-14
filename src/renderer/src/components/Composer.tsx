@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUp, FastForward, Paperclip, Sparkles, Square, X } from 'lucide-react'
 import type { AttachmentInfo } from '../../../shared/bridge'
 import { continueGroup, sendPrompt, stop, synthesize } from '../lib/engine'
+import { systemPromptFor } from '../lib/prompt'
 import { openExternal } from '../lib/platform'
 import { CHATGPT_USAGE_URL } from '../lib/providers/chatgpt'
 import type { Session } from '../lib/types'
@@ -55,6 +56,10 @@ export function Composer() {
   // OpenAI's guidelines ask apps to show when a request will use the ChatGPT plan.
   const chatgptProviders = new Set(providers.filter((p) => p.kind === 'chatgpt').map((p) => p.id))
   const usesPlan = targets.some((id) => sessions[id]?.participants.some((p) => !p.muted && chatgptProviders.has(p.providerId)))
+  const settings = useStore((s) => s.settings)
+  const focusSession = focused ? sessions[focused] : undefined
+  const previewTarget = focusSession?.participants.find((p) => !p.muted)
+  const preview = focusSession && previewTarget ? systemPromptFor(focusSession, previewTarget, settings) : undefined
 
   useLayoutEffect(() => {
     const el = input.current
@@ -149,6 +154,16 @@ export function Composer() {
           </div>
         )}
         {attachError && <p className="mb-1 px-1 text-xs text-danger">{attachError}</p>}
+        {preview && focusSession && (
+          <details className="mb-1 px-2 text-[11px] text-subtle">
+            <summary className="cursor-pointer select-none hover:text-fg">
+              {focusSession.ignoreMaster ? 'Instrução mestre ignorada nesta conversa' : 'Instrução mestre ativa'} · ver prévia
+            </summary>
+            <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-sidebar p-2 text-[11px] leading-relaxed text-muted">
+              {preview}
+            </pre>
+          </details>
+        )}
         <textarea
           ref={input}
           rows={1}

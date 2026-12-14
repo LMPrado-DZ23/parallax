@@ -3,7 +3,15 @@
 import { findModel, flushPersist, providerProblem, useStore } from '../store'
 import { isAbortError } from './http'
 import { newId } from './platform'
-import { chatTurns, estimateTokens, groupTurns, parseMentions, stripSpeakerPrefix, systemPromptFor } from './prompt'
+import {
+  chatTurns,
+  estimateTokens,
+  groupTurns,
+  parseMentions,
+  stripSpeakerPrefix,
+  synthesisSystemPrompt,
+  systemPromptFor,
+} from './prompt'
 import { adapterFor } from './providers'
 import { DEMO_COMPARE_PROMPT, DEMO_GROUP_PROMPT } from './providers/demo'
 import { DEMO_MODELS, DEMO_PROVIDER_ID } from './providers/presets'
@@ -232,13 +240,6 @@ function describeError(err: unknown): string {
   return String(err)
 }
 
-const SYNTHESIS_RULES = [
-  'Você está encerrando um debate entre várias IAs.',
-  'Leia todas as falas anteriores e entregue SOMENTE a versão final consolidada, em Markdown.',
-  'Não repita o debate, não resuma quem disse o quê e não fale em nome dos outros participantes.',
-  'Incorpore as melhores contribuições e resolva as divergências; se algo continuar em aberto, diga em uma linha.',
-].join(' ')
-
 async function generate(
   sessionId: string,
   participant: Participant,
@@ -284,12 +285,7 @@ async function generate(
         provider,
         model: findModel(provider, participant.modelId),
         system: options.synthesis
-          ? [
-              systemPromptFor(session, participant, state.settings),
-              (session.synthesisPrompt ?? '').trim() || SYNTHESIS_RULES,
-            ]
-              .filter(Boolean)
-              .join('\n\n')
+          ? synthesisSystemPrompt(session, participant, state.settings)
           : [systemPromptFor(session, participant, state.settings), options.extraInstruction]
               .filter(Boolean)
               .join('\n\n') || undefined,
