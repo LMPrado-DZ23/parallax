@@ -68,6 +68,14 @@ describe('chatTurns', () => {
 })
 
 describe('systemPromptFor', () => {
+  it('não corta instruções longas (32.768+ caracteres)', () => {
+    const long = 'x'.repeat(40_000)
+    const withLong = { ...settings, defaultSystemPrompt: long } as unknown as Settings
+    const prompt = systemPromptFor(group([]), alice, withLong)!
+    expect(prompt.length).toBeGreaterThanOrEqual(40_000)
+    expect(prompt).toContain(long)
+  })
+
   it('adds group instructions with the roster', () => {
     const prompt = systemPromptFor(group([]), alice, settings)!
     expect(prompt).toContain('You are "Claude Opus 5.5"')

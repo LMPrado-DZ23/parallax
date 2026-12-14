@@ -205,6 +205,19 @@ export function GeneralTab() {
           placeholder="ex.: Seja conciso. Use unidades métricas."
           className={cn(inputClass, 'min-h-24 resize-y')}
         />
+        <div className="mt-1 flex items-center justify-between gap-3 text-[11px]">
+          <span className="text-subtle">
+            Sem limite no Parallax; a referência de 32.768 caracteres é a que o Claude usa como orientação.
+          </span>
+          <span
+            className={cn(
+              'shrink-0 font-mono',
+              settings.defaultSystemPrompt.length > 32768 ? 'text-warn' : 'text-subtle',
+            )}
+          >
+            {settings.defaultSystemPrompt.length.toLocaleString('pt-BR')} / 32.768
+          </span>
+        </div>
       </div>
     </div>
   )
