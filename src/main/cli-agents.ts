@@ -194,6 +194,10 @@ export function parseGemini(line: string, state: ParseState): CliAgentEvent[] {
 export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[] {
   const json = parseJson(line)
   if (!json) return []
+  // A tool call in any shape, at any moment, ends the turn.
+  if (json.type === 'tool_use' || json.type === 'tool_call' || json.type === 'tool_result') {
+    return [{ type: 'error', message: 'A CLI tentou usar uma ferramenta; o Parallax interrompeu a fala por segurança.' }]
+  }
   if (json.type === 'system' && json.subtype === 'init') {
     // Runtime proof of the read-only setup: the CLI must report plan mode, its
     // tool list and its MCP servers; anything missing or unexpected fails closed.
@@ -234,10 +238,14 @@ export function parseClaudeLike(line: string, state: ParseState): CliAgentEvent[
     return []
   }
   if (json.type === 'assistant') {
-    // With partial deltas the full message repeats what was already streamed.
-    if (state.partial) return []
     const message = json.message as Record<string, unknown> | undefined
     const content = Array.isArray(message?.content) ? (message.content as Array<Record<string, unknown>>) : []
+    // Checked before anything else, even when the text was already streamed.
+    if (content.some((block) => block.type === 'tool_use')) {
+      return [{ type: 'error', message: 'A CLI tentou usar uma ferramenta; o Parallax interrompeu a fala por segurança.' }]
+    }
+    // With partial deltas the full message repeats what was already streamed.
+    if (state.partial) return []
     const events: CliAgentEvent[] = []
     for (const block of content) {
       if (block.type === 'text') events.push(...text(str(block.text) ?? '', state))
@@ -618,14 +626,42 @@ function hashFile(path: string): Promise<string> {
   })
 }
 
+/** The package.json of the package an entry script belongs to (npm rewrites it on every update). */
+function packageManifest(entry: string): string | null {
+  let dir = dirname(entry)
+  for (let depth = 0; depth < 5; depth++) {
+    const manifest = join(dir, 'package.json')
+    if (isRegularFile(manifest)) return manifest
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return null
+}
+
+/** Exists as a regular file (no execute permission needed, unlike isFile). */
+function isRegularFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
 /**
- * Content hash (SHA-256) of the files a launch starts: the executable and its
- * entry script. Null if any is missing. A replaced file with the same size and
- * time still changes the hash; the rest of a CLI's package is not hashed.
+ * Content hash (SHA-256) of what a launch starts: the executable, its entry
+ * script and that package's package.json, so an npm update of the CLI makes the
+ * read-only check run again. Null if any is missing. Other files of the package
+ * are not hashed.
  */
 export async function launchIdentity(launch: Launch): Promise<string | null> {
   try {
-    const parts = await Promise.all([launch.command, ...launch.prefix].map(async (path) => `${path}:${await sha256(path)}`))
+    const files = [launch.command, ...launch.prefix]
+    for (const entry of launch.prefix) {
+      const manifest = packageManifest(entry)
+      if (manifest) files.push(manifest)
+    }
+    const parts = await Promise.all(files.map(async (path) => `${path}:${await sha256(path)}`))
     return parts.join('|')
   } catch {
     return null
@@ -873,6 +909,12 @@ export class CliAgents {
       extraEnv = await def.prepare(controlDir)
     }
     // "Parar" may arrive while the folders were being created.
+    if (this.cancelled.has(id)) return
+    // Last look right before starting it: the files must still be the checked ones.
+    if ((await launchIdentity(launch)) !== this.verified.get(def.id)) {
+      onEvent({ type: 'error', message: `A ${def.name} mudou durante a preparação da fala; tente de novo.` })
+      return
+    }
     if (this.cancelled.has(id)) return
 
     const child = spawn(launch.command, [...launch.prefix, ...def.buildArgs(turn)], {

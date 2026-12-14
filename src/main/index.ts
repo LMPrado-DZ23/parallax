@@ -215,7 +215,12 @@ function registerIpc() {
     })
   })
   handle('cli:cancel', (_event, id: string) => cliAgents.cancel(id))
-  handle('cli:login', (_event, cliId: string) => openCliLogin(cliId))
+  handle('cli:login', async (_event, cliId: string) => {
+    // Only a CLI whose installed version passed the read-only check opens a login.
+    const info = (await cliAgents.scan()).find((c) => c.id === cliId)
+    if (!info?.usable || !info.canLogin) throw new Error('Esta CLI não está liberada para uso no Parallax.')
+    openCliLogin(cliId)
+  })
 
   // Attachments: the file is chosen by the user in the system dialog, so the
   // renderer never names a path. The result is text, never the raw archive.

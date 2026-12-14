@@ -6,6 +6,8 @@ import type { ProviderConfig } from '../../lib/types'
 import { useStore } from '../../store'
 import { Button, SettingRow, cn } from '../ui'
 
+const NONE: string[] = []
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
@@ -119,7 +121,8 @@ export function CliAgentEditor({ provider }: { provider: ProviderConfig }) {
 export function CliAgentsPanel({ onSelect }: { onSelect: (providerId: string) => void }) {
   const list = useStore((s) => s.cliAgents)
   const providers = useStore((s) => s.providers)
-  const dismissed = useStore((s) => s.settings.cliDismissed ?? [])
+  // A stable empty list: a new [] from the selector would re-render forever.
+  const dismissed = useStore((s) => s.settings.cliDismissed) ?? NONE
   const updateSettings = useStore((s) => s.updateSettings)
   const scan = useStore((s) => s.scanCliAgents)
   const [scanning, setScanning] = useState(false)

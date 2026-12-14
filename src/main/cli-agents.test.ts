@@ -196,6 +196,22 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
     ).toBe('error')
   })
 
+  it('evento tool_use no nível de cima aborta, antes ou depois do init', () => {
+    const init = '{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permission_mode":"plan"}'
+    expect(run(parseClaudeLike, ['{"type":"tool_use","name":"read_file"}'])[0].type).toBe('error')
+    expect(run(parseClaudeLike, [init, '{"type":"tool_call","name":"x"}'])[1].type).toBe('error')
+  })
+
+  it('tool_use na mensagem completa aborta mesmo depois de deltas parciais', () => {
+    const init = '{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permission_mode":"plan"}'
+    const events = run(parseClaudeLike, [
+      init,
+      '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Vou ler"}}}',
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"Vou ler"},{"type":"tool_use","name":"read_file"}]}}',
+    ])
+    expect(events[events.length - 1].type).toBe('error')
+  })
+
   it('Qwen que sobe com MCP do usuário ou fora do plan vira erro na inicialização', () => {
     expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":["read_file","mcp__x__y"],"mcp_servers":[]}'])[0].type).toBe('error')
     expect(run(parseClaudeLike, ['{"type":"system","subtype":"init","tools":[],"mcp_servers":[{"name":"x"}]}'])[0].type).toBe('error')
@@ -330,6 +346,17 @@ describe('detecção falha fechada', () => {
     expect(missingHelpTokens('--sandbox-image  read-only-ish', ['--sandbox'])).toEqual(['--sandbox'])
     // "plan" in unrelated prose does not count for --approval-mode.
     expect(missingHelpTokens('Make a plan first.\n  --approval-mode  default | yolo', [['--approval-mode', 'plan']])).toEqual(['--approval-mode plan'])
+  })
+
+  it('atualização do pacote (package.json) muda a identidade mesmo sem tocar no script', async () => {
+    const dir = temp()
+    const script = join(dir, 'bin', 'cli.js')
+    mkdirSync(join(dir, 'bin'))
+    writeFileSync(script, 'console.log(1)')
+    writeFileSync(join(dir, 'package.json'), '{"version":"1.0.0"}')
+    const before = await launchIdentity({ command: process.execPath, prefix: [script] })
+    writeFileSync(join(dir, 'package.json'), '{"version":"1.0.1"}')
+    expect(await launchIdentity({ command: process.execPath, prefix: [script] })).not.toBe(before)
   })
 
   it('help com código de saída diferente de zero não aprova a CLI', async () => {
