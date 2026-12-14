@@ -18,7 +18,7 @@ let apiBase: Promise<string> | null = null
 
 function base(): Promise<string> {
   if (!bridge) {
-    return Promise.reject(new ProviderError('Sign in with ChatGPT works in the desktop app or when Parallax runs on your computer.'))
+    return Promise.reject(new ProviderError('O login com ChatGPT funciona no aplicativo desktop ou quando o Parallax roda no seu computador.'))
   }
   apiBase ??= bridge.chatgpt.apiBase()
   return apiBase
@@ -65,24 +65,24 @@ export function planError(status: number | undefined, body: ErrorBody | undefine
   switch (code) {
     case 'subscription_sharing_usage_limit_exceeded':
       return new ProviderError(
-        "You've reached a ChatGPT usage limit for Parallax. It can be your plan's limit or the weekly limit you set for this app.",
+        "Você atingiu um limite de uso do ChatGPT no Parallax. Pode ser o limite do seu plano ou o limite semanal que você definiu para este app.",
         status,
         CHATGPT_USAGE_LIMIT,
       )
     case 'subscription_sharing_user_not_eligible':
-      return new ProviderError("ChatGPT plan usage isn't available for this account or workspace.", status, code)
+      return new ProviderError("O uso do plano ChatGPT não está disponível para esta conta ou espaço de trabalho.", status, code)
     case 'subscription_sharing_unsupported_capability':
       return new ProviderError(
-        `Your ChatGPT plan can't be used for part of this request${error?.param ? ` (${error.param})` : ''}.`,
+      `Seu plano ChatGPT não pode ser usado em parte desta requisição${error?.param ? ` (${error.param})` : ''}.`,
         status,
         code,
       )
     case 'subscription_sharing_usage_unavailable':
     case 'subscription_sharing_user_unavailable':
-      return new ProviderError("ChatGPT couldn't check your plan usage just now. Try again in a moment.", status, code)
+      return new ProviderError("O ChatGPT não conseguiu verificar o uso do seu plano agora. Tente novamente em instantes.", status, code)
     case 'subscription_sharing_invalid_user':
       return new ProviderError(
-        "ChatGPT couldn't validate your sign-in. Sign in again in Settings → Providers.",
+        "O ChatGPT não conseguiu validar seu login. Entre novamente em Configurações → Provedores.",
         status,
         CHATGPT_SIGN_IN_REQUIRED,
       )
@@ -103,7 +103,7 @@ export function planError(status: number | undefined, body: ErrorBody | undefine
 function transportError(err: unknown): ProviderError {
   const code = (err as { code?: string } | null)?.code
   const message = err instanceof Error ? err.message : String(err)
-  return code ? new ProviderError(message, undefined, code) : new ProviderError(`Could not reach ChatGPT: ${message}`)
+  return code ? new ProviderError(message, undefined, code) : new ProviderError(`Não foi possível alcançar o ChatGPT: ${message}`)
 }
 
 async function post(url: string, body: Record<string, unknown>, request: ChatRequest): Promise<Response> {
@@ -122,9 +122,9 @@ async function post(url: string, body: Record<string, unknown>, request: ChatReq
 }
 
 function incompleteNotice(reason: string | undefined): string {
-  if (reason === 'max_output_tokens') return 'The reply reached its output limit.'
-  if (reason === 'content_filter') return 'Part of this reply was filtered.'
-  return `The reply stopped early${reason ? ` (${reason})` : ''}.`
+  if (reason === 'max_output_tokens') return 'A resposta atingiu o limite de saída.'
+  if (reason === 'content_filter') return 'Parte desta resposta foi filtrada.'
+  return `A resposta parou antes do fim${reason ? ` (${reason})` : ''}.`
 }
 
 export const chatgptAdapter: ProviderAdapter = {
@@ -152,7 +152,7 @@ export const chatgptAdapter: ProviderAdapter = {
       response = await post(url, body, request)
     }
     if (!response.ok) throw planError(response.status, await readBody(response))
-    if (!response.body) throw new ProviderError('ChatGPT returned an empty response.')
+    if (!response.body) throw new ProviderError('O ChatGPT retornou uma resposta vazia.')
 
     const result: ChatResult = {}
     let finished = false
@@ -197,7 +197,7 @@ export const chatgptAdapter: ProviderAdapter = {
       throw err
     }
     // Only response.completed (or .incomplete) means the reply really finished.
-    if (!finished) throw new ProviderError('The connection closed before ChatGPT finished the reply.')
+    if (!finished) throw new ProviderError('A conexão fechou antes de o ChatGPT terminar a resposta.')
     return result
   },
 

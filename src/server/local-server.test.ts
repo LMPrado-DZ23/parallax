@@ -135,7 +135,7 @@ describe('local web server', () => {
     })
     expect(res.status).toBe(502)
     expect(res.headers.get('x-parallax-error')).toBe('1')
-    expect(((await res.json()) as { message: string }).message).toContain('only works with')
+    expect(((await res.json()) as { message: string }).message).toContain('só funciona com')
   })
 
   it('signs out and revokes the session', async () => {

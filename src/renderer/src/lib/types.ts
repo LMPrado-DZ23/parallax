@@ -142,7 +142,7 @@ export interface Settings {
   maxOutputTokens: number
   features: FeatureFlags
   group: GroupSettings
-  /** The one-time "You're using your ChatGPT plan" message was dismissed. */
+  /** The one-time "Você está usando seu plano ChatGPT" message was dismissed. */
   chatgptWelcomeSeen?: boolean
   /** The ChatGPT plan provider was added once for existing installs. */
   chatgptOffered?: boolean

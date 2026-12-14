@@ -42,7 +42,7 @@ export function NewCompareDialog() {
   }
 
   return (
-    <Dialog open={open} onClose={close} title="Compare models side by side" className="max-w-2xl">
+    <Dialog open={open} onClose={close} title="Comparar modelos lado a lado" className="max-w-2xl">
       <div className="flex min-h-0 flex-col gap-4 p-5">
         <p className="text-sm text-muted">
           Each model gets its own chat in a separate pane. Whatever you type goes to all of them, and you can compare the replies
@@ -53,7 +53,7 @@ export function NewCompareDialog() {
             <div className="p-4 text-center text-sm text-muted">
               No models available.{' '}
               <button type="button" className="text-accent underline" onClick={() => (close(), openSettings('providers'))}>
-                Add an API key
+                Adicionar uma chave de API
               </button>
             </div>
           )}
@@ -91,11 +91,11 @@ export function NewCompareDialog() {
           ))}
         </div>
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-muted">First message (optional)</span>
+          <span className="mb-1 block text-xs font-medium text-muted">Primeira mensagem (opcional)</span>
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Ask all of them the same question…"
+            placeholder="Pergunte a mesma coisa a todos…"
             className={cn(inputClass, 'min-h-20 resize-y')}
           />
         </label>

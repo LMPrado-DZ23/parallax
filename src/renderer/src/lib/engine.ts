@@ -52,7 +52,7 @@ export function sendPrompt(text: string, sessionIds: string[]): void {
     state.addMessage(id, { id: newId(), role: 'user', content: prompt, createdAt: Date.now(), broadcastId })
     // Broadcast chats share a prompt, so lead their titles with the model to tell them apart.
     const session = state.sessions[id]
-    const prefix = broadcastId ? (session.kind === 'group' ? 'Group' : session.participants[0]?.name) : undefined
+    const prefix = broadcastId ? (session.kind === 'group' ? 'Grupo' : session.participants[0]?.name) : undefined
     state.autoTitle(id, prompt, prefix)
     void respond(id, { prompt, broadcastId })
   }
@@ -167,7 +167,7 @@ class DeltaBuffer {
 
 function refusalNotice(refusal: NonNullable<ChatResult['refusal']>): string {
   const category = refusal.category ? ` (${refusal.category.replace(/_/g, ' ')})` : ''
-  return `The model declined to answer${category}.${refusal.explanation ? ` ${refusal.explanation}` : ''}`
+  return `O modelo se recusou a responder${category}.${refusal.explanation ? ` ${refusal.explanation}` : ''}`
 }
 
 function describeError(err: unknown): string {
@@ -195,7 +195,7 @@ async function generate(sessionId: string, participant: Participant, signal: Abo
 
   const problem = providerProblem(state, provider)
   if (problem || !provider) {
-    store().patchMessage(sessionId, messageId, { status: 'error', error: problem ?? 'Unknown provider.' })
+    store().patchMessage(sessionId, messageId, { status: 'error', error: problem ?? 'Provedor desconhecido.' })
     return
   }
 

@@ -14,7 +14,7 @@ export interface HttpOptions {
 }
 
 export function abortError(): DOMException {
-  return new DOMException('The request was stopped.', 'AbortError')
+  return new DOMException('A requisição foi interrompida.', 'AbortError')
 }
 
 export function isAbortError(err: unknown): boolean {
@@ -45,7 +45,7 @@ async function webFetch(url: string, options: HttpOptions): Promise<Response> {
   const headers = { ...options.headers }
   if (options.auth) {
     const key = webKey(options.auth.providerId)
-    if (!key) throw new Error('No API key is saved for this provider. Add one in Settings → Providers.')
+    if (!key) throw new Error('Nenhuma chave de API salva para este provedor. Adicione uma em Configurações → Provedores.')
     headers[options.auth.header] = (options.auth.prefix ?? '') + key
   }
   return fetch(url, { method: options.method ?? 'GET', headers, body: options.body, signal: options.signal })
@@ -176,6 +176,6 @@ export async function describeHttpError(response: Response): Promise<string> {
   } catch {
     // Body unreadable; fall back to the status line.
   }
-  const prefix = response.status === 401 || response.status === 403 ? 'The provider rejected the API key' : 'Request failed'
+  const prefix = response.status === 401 || response.status === 403 ? 'O provedor rejeitou a chave de API' : 'A requisição falhou'
   return `${prefix} (${response.status}${response.statusText ? ` ${response.statusText}` : ''})${detail ? `: ${detail}` : ''}`
 }

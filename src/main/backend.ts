@@ -62,8 +62,8 @@ export class KeyStore {
   }
 
   async set(providerId: string, key: string, baseUrl: string): Promise<void> {
-    if (typeof providerId !== 'string' || !providerId) throw new Error('Missing provider id')
-    if (typeof key !== 'string' || !key.trim()) throw new Error('The API key is empty')
+    if (typeof providerId !== 'string' || !providerId) throw new Error('Id do provedor ausente')
+    if (typeof key !== 'string' || !key.trim()) throw new Error('A chave de API está vazia')
     const sealed = { ...this.seal(key.trim()), origin: new URL(baseUrl).origin }
     await this.update((keys) => {
       keys[providerId] = sealed
@@ -85,9 +85,9 @@ export class KeyStore {
   /** The key for a request to `url`; refuses any origin other than the one it was saved for. */
   keyFor(providerId: string, url: URL): string {
     const stored = this.keys[providerId]
-    if (!stored) throw new Error('No API key is saved for this provider. Add one in Settings → Providers.')
+    if (!stored) throw new Error('Nenhuma chave de API salva para este provedor. Adicione uma em Configurações → Provedores.')
     if (stored.origin !== url.origin) {
-      throw new Error(`The saved API key is locked to ${stored.origin}. Save the key again after changing the base URL.`)
+      throw new Error(`A chave salva está vinculada a ${stored.origin}. Salve a chave novamente após mudar a URL base.`)
     }
     return this.unseal(stored)
   }
@@ -102,7 +102,7 @@ export async function prepareUpstream(
   chatgpt: ChatGPTAuth,
 ): Promise<{ url: string; init: { method: string; headers: Record<string, string>; body?: string } }> {
   const url = new URL(request.url)
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`Unsupported URL scheme: ${url.protocol}`)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`Esquema de URL não suportado: ${url.protocol}`)
   const headers: Record<string, string> = {}
   for (const [name, value] of Object.entries(request.headers ?? {})) {
     const lower = name.toLowerCase()
@@ -110,7 +110,7 @@ export async function prepareUpstream(
   }
   if (request.auth?.source === 'chatgpt') {
     // OAuth tokens from Sign in with ChatGPT only ever go to the OpenAI API.
-    if (url.origin !== chatgpt.apiOrigin) throw new Error(`ChatGPT sign-in only works with ${chatgpt.apiOrigin}.`)
+    if (url.origin !== chatgpt.apiOrigin) throw new Error(`O login do ChatGPT só funciona com ${chatgpt.apiOrigin}.`)
     headers.authorization = `Bearer ${await chatgpt.accessToken(request.auth.providerId)}`
   } else if (request.auth) {
     headers[request.auth.header.toLowerCase()] = (request.auth.prefix ?? '') + keys.keyFor(request.auth.providerId, url)

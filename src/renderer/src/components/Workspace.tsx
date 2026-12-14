@@ -13,10 +13,10 @@ export function Workspace() {
 
   const leading = sidebarOpen ? null : (
     <>
-      <IconButton label="Show sidebar (Ctrl+B)" onClick={toggleSidebar}>
+      <IconButton label="Mostrar barra lateral (Ctrl+B)" onClick={toggleSidebar}>
         <PanelLeft className="size-4" />
       </IconButton>
-      <IconButton label="New chat (Ctrl+N)" onClick={() => createSession({ kind: 'chat', placement: 'replace' })}>
+      <IconButton label="Nova conversa (Ctrl+N)" onClick={() => createSession({ kind: 'chat', placement: 'replace' })}>
         <SquarePen className="size-4" />
       </IconButton>
     </>

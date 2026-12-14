@@ -37,13 +37,13 @@ export function createLocalBridge(token: string): ParallaxBridge {
         body: body === undefined ? undefined : JSON.stringify(body),
       })
     } catch {
-      throw new LocalServerError('The local Parallax server is not running. Start it again with "npm run serve".')
+      throw new LocalServerError('O servidor local do Parallax não está rodando. Inicie novamente com "npm run serve".')
     }
     const text = await response.text()
     const json = text ? (JSON.parse(text) as unknown) : undefined
     if (!response.ok) {
       const error = json as { message?: string; code?: string } | undefined
-      throw new LocalServerError(error?.message ?? `The local server returned ${response.status}.`, error?.code)
+      throw new LocalServerError(error?.message ?? `O servidor local retornou ${response.status}.`, error?.code)
     }
     return json as T
   }
@@ -63,7 +63,7 @@ export function createLocalBridge(token: string): ParallaxBridge {
       })
       if (!response.ok || response.headers.get('x-parallax-error')) {
         const error = (await response.json().catch(() => ({}))) as { message?: string; code?: string }
-        emit({ id: request.id, type: 'error', message: error.message ?? `Local server error ${response.status}`, aborted: false, code: error.code })
+        emit({ id: request.id, type: 'error', message: error.message ?? `Erro no servidor local ${response.status}`, aborted: false, code: error.code })
         return
       }
       emit({

@@ -80,7 +80,7 @@ function isTrustedSender(event: IpcMainInvokeEvent): boolean {
 
 function handle(channel: string, fn: (event: IpcMainInvokeEvent, ...args: never[]) => unknown) {
   ipcMain.handle(channel, (event, ...args: unknown[]) => {
-    if (!isTrustedSender(event)) throw new Error('Blocked IPC call from an untrusted page')
+    if (!isTrustedSender(event)) throw new Error('Chamada IPC bloqueada de uma página não confiável')
     return fn(event, ...(args as never[]))
   })
 }
@@ -255,7 +255,7 @@ function buildMenu() {
     { role: 'fileMenu' },
     { role: 'editMenu' },
     {
-      label: 'View',
+      label: 'Ver',
       submenu: [
         { role: 'reload' },
         { role: 'toggleDevTools' },
@@ -271,8 +271,8 @@ function buildMenu() {
     {
       role: 'help',
       submenu: [
-        { label: 'Parallax on GitHub', click: () => void openExternalSafe(REPO_URL) },
-        { label: 'Report an issue', click: () => void openExternalSafe(`${REPO_URL}/issues`) },
+        { label: 'Parallax no GitHub', click: () => void openExternalSafe(REPO_URL) },
+        { label: 'Relatar um problema', click: () => void openExternalSafe(`${REPO_URL}/issues`) },
       ],
     },
   ]

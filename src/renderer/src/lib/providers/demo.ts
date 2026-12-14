@@ -5,8 +5,8 @@ import type { ModelInfo } from '../types'
 import { DEMO_MODELS } from './presets'
 import type { ChatRequest, ChatResult, ChatTurn, ProviderAdapter, StreamHandlers } from './types'
 
-export const DEMO_COMPARE_PROMPT = "What's the fastest way to get productive in a new programming language?"
-export const DEMO_GROUP_PROMPT = 'Should a beginner learn Python or JavaScript first?'
+export const DEMO_COMPARE_PROMPT = 'Qual é o jeito mais rápido de ficar produtivo em uma nova linguagem de programação?'
+export const DEMO_GROUP_PROMPT = 'Quem está começando deve aprender Python ou JavaScript primeiro?'
 
 type Persona = 'concise' | 'thorough' | 'skeptic'
 

@@ -8,17 +8,17 @@ import { modelLabel, useFeatures, useStore } from '../store'
 import { Dot, cn } from './ui'
 
 function paneLabel(session: Session, providers: ReturnType<typeof useStore.getState>['providers']): string {
-  if (session.kind === 'group') return `Group (${session.participants.length})`
+  if (session.kind === 'group') return `Grupo (${session.participants.length})`
   const p = session.participants[0]
-  if (!p) return 'No model'
+  if (!p) return 'Sem modelo'
   return modelLabel(providers.find((x) => x.id === p.providerId), p.modelId)
 }
 
 function whyBlocked(session: Session | undefined): string | null {
-  if (!session) return 'Open a chat first.'
-  if (session.kind === 'chat' && session.participants.length === 0) return 'Choose a model for this chat first.'
+  if (!session) return 'Abra uma conversa primeiro.'
+  if (session.kind === 'chat' && session.participants.length === 0) return 'Escolha um modelo para esta conversa primeiro.'
   if (session.kind === 'group' && session.participants.filter((p) => !p.muted).length === 0) {
-    return 'Add a model to the group chat first.'
+    return 'Adicione um modelo à conversa em grupo primeiro.'
   }
   return null
 }
@@ -73,18 +73,18 @@ export function Composer() {
   const focusedSession = focused ? sessions[focused] : undefined
   const placeholder =
     targets.length > 1
-      ? `Message ${targets.length} chats at once`
+      ? `Mensagem para ${targets.length} conversas de uma vez`
       : focusedSession?.kind === 'group'
-        ? 'Message the group (start with @name to pick who replies)'
+        ? 'Mensagem para o grupo (comece com @nome para escolher quem responde)'
         : focusedSession?.participants[0]
-          ? `Message ${paneLabel(focusedSession, providers)}`
-          : 'Message'
+          ? `Mensagem para ${paneLabel(focusedSession, providers)}`
+          : 'Mensagem'
 
   return (
     <div className={cn('shrink-0 px-4 pb-4 pt-2', multi ? 'w-full' : 'mx-auto w-full max-w-3xl')}>
       {broadcasting && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-muted">Send to</span>
+          <span className="text-muted">Enviar para</span>
           {panes.map((id) => {
             const session = sessions[id]
             if (!session) return null
@@ -128,32 +128,32 @@ export function Composer() {
         />
         <div className="flex items-center justify-between gap-2 pl-2">
           <div className="min-w-0 truncate text-xs text-subtle">
-            {blocked ?? (busy.length ? 'Generating… press Esc to stop' : sendOnEnter ? 'Enter to send, Shift+Enter for a new line' : 'Ctrl+Enter to send')}
+            {blocked ?? (busy.length ? 'Gerando… pressione Esc para parar' : sendOnEnter ? 'Enter envia, Shift+Enter quebra a linha' : 'Ctrl+Enter para enviar')}
           </div>
           <div className="flex items-center gap-1.5">
             {usesPlan && (
               <span className="mr-1 hidden items-center gap-1 text-xs text-muted sm:inline-flex">
-                Using ChatGPT plan ·
+                Usando o plano ChatGPT ·
                 <button type="button" onClick={() => openExternal(CHATGPT_USAGE_URL)} className="text-accent hover:underline">
-                  Manage usage
+                  Gerenciar uso
                 </button>
               </span>
             )}
             {groupTargets.length > 0 && busy.length === 0 && (
               <button
                 type="button"
-                title="Let the models keep talking for one more round"
+                title="Deixe os modelos conversarem por mais uma rodada"
                 onClick={() => groupTargets.forEach(continueGroup)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-xs text-muted hover:bg-hover hover:text-fg"
               >
-                <FastForward className="size-3.5" /> Continue
+                <FastForward className="size-3.5" /> Continuar
               </button>
             )}
             {busy.length > 0 ? (
               <button
                 type="button"
-                aria-label="Stop generating"
-                title="Stop (Esc)"
+                aria-label="Parar geração"
+                title="Parar (Esc)"
                 onClick={() => busy.forEach(stop)}
                 className="inline-flex size-8 items-center justify-center rounded-full bg-fg text-app hover:opacity-80"
               >
@@ -162,7 +162,7 @@ export function Composer() {
             ) : (
               <button
                 type="button"
-                aria-label="Send"
+                aria-label="Enviar"
                 disabled={!canSend}
                 onClick={send}
                 className="inline-flex size-8 items-center justify-center rounded-full bg-fg text-app transition-opacity hover:opacity-80 disabled:opacity-25"

@@ -17,7 +17,7 @@ function ContinueWithChatGPT({ onClick, disabled }: { onClick: () => void; disab
       disabled={disabled}
       className="inline-flex h-10 items-center justify-center rounded-full bg-fg px-5 text-sm font-medium text-app transition-opacity hover:opacity-85 disabled:opacity-40"
     >
-      Continue with ChatGPT
+      Continuar com o ChatGPT
     </button>
   )
 }
@@ -38,7 +38,7 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
 
   const fetchModels = async () => {
     setBusy('models')
-    setStatus({ kind: 'info', text: 'Loading the models on your plan…' })
+    setStatus({ kind: 'info', text: 'Carregando os modelos do seu plano…' })
     try {
       const models = await adapterFor('chatgpt').listModels(provider)
       setProviderModels(provider.id, models)
@@ -53,7 +53,7 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
   const signIn = async (enablePlan = false) => {
     if (!bridge) return
     setBusy('signin')
-    setStatus({ kind: 'info', text: 'Finish signing in in the browser tab that just opened.' })
+    setStatus({ kind: 'info', text: 'Conclua o login na aba do navegador que acabou de abrir.' })
     try {
       const result = await bridge.chatgpt.signIn(provider.id, { enablePlan })
       await refreshChatGPT()
@@ -65,11 +65,11 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
         } else {
           setStatus({
             kind: 'info',
-            text: "You're signed in, but Parallax isn't allowed to use your ChatGPT plan. Enable plan use to chat with it.",
+            text: "Você está conectado, mas o Parallax não tem permissão para usar seu plano ChatGPT. Habilite o uso do plano para conversar.",
           })
         }
       } else if (result.status === 'declined') {
-        setStatus({ kind: 'info', text: 'Sign-in was cancelled in the browser. Nothing was changed.' })
+        setStatus({ kind: 'info', text: 'O login foi cancelado no navegador. Nada foi alterado.' })
       } else if (result.status === 'cancelled') {
         setStatus(null)
       } else {
@@ -90,10 +90,10 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
       await refreshChatGPT()
       setStatus(
         revoked
-          ? { kind: 'info', text: 'Signed out of ChatGPT.' }
+          ? { kind: 'info', text: 'Sessão do ChatGPT encerrada.' }
           : {
               kind: 'info',
-              text: "Signed out on this computer, but OpenAI didn't confirm it. You can disconnect Parallax in ChatGPT settings.",
+              text: "Sessão encerrada neste computador, mas a OpenAI não confirmou. Você pode desconectar o Parallax nas configurações do ChatGPT.",
             },
       )
     } finally {
@@ -109,18 +109,18 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
             value={provider.name}
             onChange={(e) => updateProvider(provider.id, { name: e.target.value })}
             className="w-full rounded-md bg-transparent text-lg font-semibold outline-none focus:bg-sidebar"
-            aria-label="Provider name"
+            aria-label="Nome do provedor"
           />
-          <p className="text-sm text-muted">Sign in with ChatGPT. Replies go through the OpenAI Responses API.</p>
+          <p className="text-sm text-muted">Entre com o ChatGPT. As respostas passam pela API Responses da OpenAI.</p>
         </div>
         <div className="flex items-center gap-2 pt-1">
-          <span className="text-sm text-muted">Enabled</span>
-          <Switch label="Enabled" checked={provider.enabled} onChange={(v) => updateProvider(provider.id, { enabled: v })} />
+          <span className="text-sm text-muted">Ativado</span>
+          <Switch label="Ativado" checked={provider.enabled} onChange={(v) => updateProvider(provider.id, { enabled: v })} />
         </div>
       </div>
 
       <div className="rounded-2xl border border-line p-5">
-        <div className="text-base font-semibold">Use your ChatGPT plan</div>
+        <div className="text-base font-semibold">Usar seu plano ChatGPT</div>
         <p className="mt-1 text-sm leading-relaxed text-muted">
           Chat in Parallax with the usage included in your ChatGPT Plus or Pro plan, instead of paying for an API key. Parallax
           can't see your ChatGPT conversations or other account data.
@@ -134,17 +134,17 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
             </p>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => openExternal(`${REPO_URL}/releases/latest`)}>
-                Download the desktop app <ExternalLink className="size-3.5" />
+                Baixar o aplicativo desktop <ExternalLink className="size-3.5" />
               </Button>
               <Button onClick={() => openExternal(RUN_LOCALLY_URL)}>
-                Run it on your computer <ExternalLink className="size-3.5" />
+                Execute no seu computador <ExternalLink className="size-3.5" />
               </Button>
             </div>
           </div>
         ) : busy === 'signin' ? (
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-2 text-sm text-muted">
-              <LoaderCircle className="size-4 animate-spin" /> Waiting for you to finish in the browser…
+              <LoaderCircle className="size-4 animate-spin" /> Aguardando você concluir no navegador…
             </span>
             <Button size="sm" variant="ghost" onClick={() => void bridge?.chatgpt.cancelSignIn()}>
               Cancel
@@ -153,24 +153,24 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
         ) : account?.signedIn ? (
           <div className="mt-4 space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-muted">Signed in as</span>
-              <span className="font-medium">{account.email ?? 'your ChatGPT account'}</span>
+              <span className="text-muted">Conectado como</span>
+              <span className="font-medium">{account.email ?? 'sua conta do ChatGPT'}</span>
               {account.planEnabled ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent">
-                  <CircleCheck className="size-3.5" /> Using ChatGPT plan
+                  <CircleCheck className="size-3.5" /> Usando o plano ChatGPT
                 </span>
               ) : (
-                <span className="rounded-full bg-warn-soft px-2.5 py-0.5 text-xs font-medium text-warn">Plan use not enabled</span>
+                <span className="rounded-full bg-warn-soft px-2.5 py-0.5 text-xs font-medium text-warn">Uso do plano não habilitado</span>
               )}
             </div>
             <div className="flex flex-wrap gap-2">
               {!account.planEnabled && (
                 <Button variant="primary" onClick={() => void signIn(true)}>
-                  Enable ChatGPT plan use
+                  Habilitar uso do plano ChatGPT
                 </Button>
               )}
               <Button onClick={() => openExternal(CHATGPT_USAGE_URL)}>
-                Manage usage <ExternalLink className="size-3.5" />
+                Gerenciar uso <ExternalLink className="size-3.5" />
               </Button>
               <Button variant="ghost" onClick={() => void signOut()} disabled={busy !== null}>
                 {busy === 'signout' && <LoaderCircle className="size-4 animate-spin" />}
@@ -181,7 +181,7 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
         ) : (
           <div className="mt-4 space-y-2">
             {account?.needsSignIn && (
-              <p className="text-sm text-warn">Your ChatGPT sign-in has expired or was disconnected. Sign in again to keep chatting.</p>
+              <p className="text-sm text-warn">Seu login do ChatGPT expirou ou foi desconectado. Entre novamente para continuar conversando.</p>
             )}
             <ContinueWithChatGPT onClick={() => void signIn()} disabled={busy !== null} />
           </div>
@@ -198,7 +198,7 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
 
       <div className={cn('space-y-2', !account?.signedIn && 'opacity-60')}>
         <div className="flex items-center justify-between">
-          <div className="text-sm font-medium">Models on your plan</div>
+          <div className="text-sm font-medium">Modelos do seu plano</div>
           <Button size="sm" onClick={() => void fetchModels()} disabled={busy !== null || !ready}>
             {busy === 'models' ? <LoaderCircle className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
             Refresh models
@@ -207,8 +207,8 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
         <ModelList provider={provider} />
       </div>
 
-      <SettingRow title="Show reasoning summaries" description="Stream a summary of the model's reasoning above its answer, when the model provides one.">
-        <Switch label="Show reasoning summaries" checked={provider.thinking !== false} onChange={(v) => updateProvider(provider.id, { thinking: v })} />
+      <SettingRow title="Mostrar resumos de raciocínio" description="Exibe um resumo do raciocínio do modelo acima da resposta, quando o modelo oferece um.">
+        <Switch label="Mostrar resumos de raciocínio" checked={provider.thinking !== false} onChange={(v) => updateProvider(provider.id, { thinking: v })} />
       </SettingRow>
 
       <div className="flex justify-end border-t border-line pt-4">
@@ -218,7 +218,7 @@ export function ChatGPTEditor({ provider }: { provider: ProviderConfig }) {
             if (window.confirm(`Remove ${provider.name}? You'll be signed out of ChatGPT in Parallax.`)) removeProvider(provider.id)
           }}
         >
-          <Trash2 className="size-4" /> Remove provider
+          <Trash2 className="size-4" /> Remover provedor
         </Button>
       </div>
     </div>

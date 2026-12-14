@@ -130,22 +130,22 @@ export function providerReady(state: ReadinessState, provider: ProviderConfig | 
 
 /** Why a provider cannot be used right now, or null when it can. */
 export function providerProblem(state: ReadinessState, provider: ProviderConfig | undefined): string | null {
-  if (!provider) return 'This model belongs to a provider that was removed. Pick another model.'
-  if (!provider.enabled) return `${provider.name} is turned off in Settings → Providers.`
-  if (provider.kind === 'demo') return state.settings.features.demoProvider ? null : 'The demo provider is turned off in Settings → Features.'
+  if (!provider) return 'Este modelo pertence a um provedor removido. Escolha outro modelo.'
+  if (!provider.enabled) return `${provider.name} está desligado em Configurações → Provedores.`
+  if (provider.kind === 'demo') return state.settings.features.demoProvider ? null : 'O provedor de demonstração está desligado em Configurações → Recursos.'
   if (provider.kind === 'chatgpt') {
-    if (!hasBackend) return 'Sign in with ChatGPT works in the desktop app or when Parallax runs on your computer. See Settings → Providers → ChatGPT plan.'
+    if (!hasBackend) return 'O login com ChatGPT funciona no aplicativo desktop ou quando o Parallax roda no seu computador. Veja Configurações → Provedores → Plano ChatGPT.'
     const account = state.chatgptAccounts[provider.id]
     if (!account?.signedIn) {
       return account?.needsSignIn
-        ? 'Your ChatGPT sign-in has expired. Continue with ChatGPT in Settings → Providers.'
-        : 'Sign in with ChatGPT in Settings → Providers to use your plan.'
+        ? 'Seu login do ChatGPT expirou. Continue com o ChatGPT em Configurações → Provedores.'
+        : 'Entre com o ChatGPT em Configurações → Provedores para usar seu plano.'
     }
-    if (!account.planEnabled) return "ChatGPT plan use isn't enabled for this sign-in. Enable it in Settings → Providers."
+    if (!account.planEnabled) return "O uso do plano ChatGPT não está habilitado para esta conta. Habilite em Configurações → Provedores."
     return null
   }
-  if (!provider.baseUrl) return `Set a base URL for ${provider.name} in Settings → Providers.`
-  if (provider.requiresKey && !(provider.id in state.savedKeys)) return `Add an API key for ${provider.name} in Settings → Providers.`
+    if (!provider.baseUrl) return `Defina uma URL base para ${provider.name} em Configurações → Provedores.`
+    if (provider.requiresKey && !(provider.id in state.savedKeys)) return `Adicione uma chave de API para ${provider.name} em Configurações → Provedores.`
   return null
 }
 
@@ -241,7 +241,7 @@ export function flushPersist() {
   if (!pending) return
   const { name, value } = pending
   pending = null
-  idbSet(name, value).catch((err: unknown) => console.error('Could not save Parallax data', err))
+  idbSet(name, value).catch((err: unknown) => console.error('Não foi possível salvar os dados do Parallax', err))
 }
 
 const storage: PersistStorage<PersistedState> = {
@@ -268,7 +268,7 @@ function newSession(kind: SessionKind, participants: Participant[]): Session {
   const now = Date.now()
   return {
     id: newId(),
-    title: kind === 'group' ? 'New group chat' : 'New chat',
+    title: kind === 'group' ? 'Nova conversa em grupo' : 'Nova conversa',
     kind,
     participants,
     messages: [],
@@ -342,7 +342,7 @@ export const useStore = create<AppState>()(
           const [savedKeys, chatgptAccounts] = await Promise.all([listSavedKeys(), loadChatGPTAccounts()])
           set({ savedKeys, chatgptAccounts })
         } catch (err) {
-          console.error('Could not read saved credentials', err)
+          console.error('Não foi possível ler as credenciais salvas', err)
         }
         if (panes.length === 0) get().createSession({ kind: 'chat', placement: 'replace' })
         else set({ focusedPane: state.focusedPane && panes.includes(state.focusedPane) ? state.focusedPane : panes[0] })
@@ -353,7 +353,7 @@ export const useStore = create<AppState>()(
         try {
           set({ savedKeys: await listSavedKeys() })
         } catch (err) {
-          console.error('Could not read saved API keys', err)
+          console.error('Não foi possível ler as chaves de API salvas', err)
           return
         }
         adoptRealModel()
@@ -363,7 +363,7 @@ export const useStore = create<AppState>()(
         try {
           set({ chatgptAccounts: await loadChatGPTAccounts() })
         } catch (err) {
-          console.error('Could not read ChatGPT accounts', err)
+          console.error('Não foi possível ler as contas do ChatGPT', err)
           return
         }
         adoptRealModel()
@@ -553,7 +553,7 @@ export const useStore = create<AppState>()(
 
       addProvider(presetId) {
         const preset = PRESETS.find((p) => p.id === presetId)
-        if (!preset) throw new Error(`Unknown provider preset: ${presetId}`)
+        if (!preset) throw new Error(`Preset de provedor desconhecido: ${presetId}`)
         const taken = new Set(get().providers.map((p) => p.id))
         const id = taken.has(preset.id) ? `${preset.id}-${newId().slice(0, 8)}` : preset.id
         const provider = providerFromPreset(preset, id)
@@ -578,9 +578,9 @@ export const useStore = create<AppState>()(
           void bridge?.chatgpt
             .forget(id)
             .then(() => get().refreshChatGPT())
-            .catch((err: unknown) => console.error('Could not sign out of ChatGPT', err))
+            .catch((err: unknown) => console.error('Não foi possível sair do ChatGPT', err))
         } else {
-          void removeKey(id).catch((err: unknown) => console.error('Could not remove API key', err))
+          void removeKey(id).catch((err: unknown) => console.error('Não foi possível remover a chave de API', err))
         }
       },
 
@@ -669,7 +669,7 @@ export const useStore = create<AppState>()(
         sidebarOpen: s.sidebarOpen,
       }),
       onRehydrateStorage: () => (state, error) => {
-        if (error) console.error('Could not load saved data', error)
+        if (error) console.error('Não foi possível carregar os dados salvos', error)
         void (state ?? useStore.getState()).finishHydration()
       },
     },

@@ -96,7 +96,7 @@ export function parseMentions(text: string, participants: Participant[]): string
 
 export function autoTitle(text: string): string {
   const line = text.trim().split('\n')[0].replace(/\s+/g, ' ')
-  return line.length > 52 ? `${line.slice(0, 51)}…` : line || 'New chat'
+  return line.length > 52 ? `${line.slice(0, 51)}…` : line || 'Nova conversa'
 }
 
 export function estimateTokens(text: string): number {

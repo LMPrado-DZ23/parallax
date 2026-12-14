@@ -159,12 +159,12 @@ function startLoopback(expectedState: string): Promise<Loopback> {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
       if (url.pathname !== CALLBACK_PATH) {
         res.writeHead(404, { 'content-type': 'text/plain' })
-        res.end('Not found')
+        res.end('Não encontrado')
         return
       }
       if (url.searchParams.get('state') !== expectedState) {
         res.writeHead(400, { 'content-type': 'text/html; charset=utf-8' })
-        res.end(callbackPage('This sign-in link is no longer valid. Return to Parallax and try again.'))
+        res.end(callbackPage('Este link de login não é mais válido. Volte ao Parallax e tente novamente.'))
         return
       }
       const failed = url.searchParams.has('error')
@@ -172,16 +172,16 @@ function startLoopback(expectedState: string): Promise<Loopback> {
       res.end(
         callbackPage(
           failed
-            ? 'Sign-in was not completed. You can close this tab and return to Parallax.'
-            : 'You’re signed in. You can close this tab and return to Parallax.',
+            ? 'O login não foi concluído. Você pode fechar esta aba e voltar ao Parallax.'
+            : 'Você está conectado. Pode fechar esta aba e voltar ao Parallax.',
         ),
       )
       settle.resolve(url.searchParams)
     })
 
     let closed = false
-    const timer = setTimeout(() => close(new Error('Sign-in timed out. Try again.')), SIGN_IN_TIMEOUT_MS)
-    const close = (reason = new Error('Sign-in was cancelled.')) => {
+    const timer = setTimeout(() => close(new Error('O login expirou. Tente novamente.')), SIGN_IN_TIMEOUT_MS)
+    const close = (reason = new Error('O login foi cancelado.')) => {
       if (closed) return
       closed = true
       clearTimeout(timer)
@@ -298,9 +298,9 @@ export class ChatGPTAuth {
       const res = await this.fetchImpl(`${this.issuer}/.well-known/openid-configuration`, {
         headers: { accept: 'application/json' },
       })
-      if (!res.ok) throw new Error(`ChatGPT sign-in is unavailable right now (discovery returned ${res.status}).`)
+    if (!res.ok) throw new Error(`O login do ChatGPT está indisponível agora (a descoberta retornou ${res.status}).`)
       const doc = (await res.json()) as Discovery
-      if (doc.issuer !== this.issuer) throw new Error('The OpenAI discovery document names an unexpected issuer.')
+    if (doc.issuer !== this.issuer) throw new Error('O documento de descoberta da OpenAI indica um emissor inesperado.')
       return doc
     })().catch((err: unknown) => {
       this.discovery = undefined
@@ -325,13 +325,13 @@ export class ChatGPTAuth {
     if (!res.ok || typeof json.access_token !== 'string') {
       const code = typeof json.error === 'string' ? json.error : String(res.status)
       const detail = json.error_description ?? json.message ?? json.detail ?? text.slice(0, 200)
-      throw new OAuthError(code, `OpenAI sign-in failed (${code}): ${String(detail)}`, res.status)
+    throw new OAuthError(code, `Falha no login da OpenAI (${code}): ${String(detail)}`, res.status)
     }
     return json as unknown as TokenResponse
   }
 
   private async verifyIdToken(doc: Discovery, idToken: string | undefined, clientId: string, nonce: string) {
-    if (!idToken) throw new Error('OpenAI did not return an ID token.')
+    if (!idToken) throw new Error('A OpenAI não retornou um token de ID.')
     this.jwks ??= createRemoteJWKSet(new URL(doc.jwks_uri), { [customFetch]: this.fetchImpl })
     const { payload } = await jwtVerify(idToken, this.jwks, {
       issuer: doc.issuer,
@@ -340,8 +340,8 @@ export class ChatGPTAuth {
       requiredClaims: ['sub', 'exp', 'iat'],
       clockTolerance: 5,
     })
-    if (payload.nonce !== nonce) throw new Error('The ID token nonce did not match.')
-    if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('The ID token has no subject.')
+    if (payload.nonce !== nonce) throw new Error('O nonce do token de ID não correspondeu.')
+    if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('O token de ID não tem identificador de usuário.')
     return { sub: payload.sub, email: typeof payload.email === 'string' ? payload.email : undefined }
   }
 
@@ -414,20 +414,20 @@ export class ChatGPTAuth {
 
       const error = callback.get('error')
       if (error === 'access_denied') return { status: 'declined' }
-      if (error) return { status: 'error', message: `ChatGPT sign-in failed: ${callback.get('error_description') ?? error}` }
+    if (error) return { status: 'error', message: `Falha no login do ChatGPT: ${callback.get('error_description') ?? error}` }
       const code = callback.get('code')
-      if (!code) return { status: 'error', message: 'ChatGPT sign-in did not return an authorization code.' }
+    if (!code) return { status: 'error', message: 'O login do ChatGPT não retornou um código de autorização.' }
 
       const returnedClient = callback.get('client_id') ?? undefined
       let clientId: string
       if (!savedClient) {
         if (!returnedClient || returnedClient === 'dynamic_agent_client') {
-          return { status: 'error', message: 'ChatGPT did not finish registering Parallax. Try signing in again.' }
+      return { status: 'error', message: 'O ChatGPT não concluiu o registro do Parallax. Tente entrar novamente.' }
         }
         clientId = returnedClient
       } else {
         if (returnedClient && returnedClient !== savedClient) {
-          return { status: 'error', message: 'ChatGPT returned a different app registration than expected. Try again.' }
+      return { status: 'error', message: 'O ChatGPT retornou um registro de aplicativo diferente do esperado. Tente novamente.' }
         }
         clientId = savedClient
       }
@@ -444,7 +444,7 @@ export class ChatGPTAuth {
       if (record?.subject && identity.sub !== record.subject) {
         return {
           status: 'error',
-          message: 'You signed in with a different ChatGPT account. To use another account, add a second "ChatGPT plan" provider.',
+          message: 'Você entrou com outra conta do ChatGPT. Para usar outra conta, adicione um segundo provedor "Plano ChatGPT".',
         }
       }
 
@@ -486,12 +486,12 @@ export class ChatGPTAuth {
     const record = this.data.accounts[providerId]
     const secrets = this.readSecrets(record)
     if (!record || !secrets || record.needsSignIn) {
-      throw new ChatGPTError(CHATGPT_SIGN_IN_REQUIRED, 'Sign in with ChatGPT in Settings → Providers to use your ChatGPT plan.')
+    throw new ChatGPTError(CHATGPT_SIGN_IN_REQUIRED, 'Entre com o ChatGPT em Configurações → Provedores para usar seu plano ChatGPT.')
     }
     if (!secrets.scopes.includes(PLAN_SCOPE)) {
       throw new ChatGPTError(
         CHATGPT_PLAN_NOT_ENABLED,
-        "ChatGPT plan use isn't enabled for this sign-in. Enable it in Settings → Providers.",
+        "O uso do plano ChatGPT não está habilitado para esta conta. Habilite em Configurações → Provedores.",
       )
     }
     const now = Date.now()
@@ -510,7 +510,7 @@ export class ChatGPTAuth {
   private async refresh(providerId: string, record: AccountRecord, secrets: Secrets): Promise<string> {
     const signInAgain = new ChatGPTError(
       CHATGPT_SIGN_IN_REQUIRED,
-      'Your ChatGPT sign-in has expired. Continue with ChatGPT in Settings → Providers to sign in again.',
+      'Seu login do ChatGPT expirou. Continue com o ChatGPT em Configurações → Provedores para entrar novamente.',
     )
     if (!secrets.refreshToken || !record.clientId) {
       record.secret = null
@@ -546,7 +546,7 @@ export class ChatGPTAuth {
         throw signInAgain
       }
       if (err instanceof OAuthError && err.code === 'invalid_client') {
-        throw new ChatGPTError('chatgpt_invalid_client', 'OpenAI no longer recognizes this app registration. Sign out and sign in again.')
+    throw new ChatGPTError('chatgpt_invalid_client', 'A OpenAI não reconhece mais este registro de aplicativo. Saia e entre novamente.')
       }
       // Network trouble or a server error: keep the credentials and let the caller retry later.
       throw err

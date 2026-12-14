@@ -91,31 +91,31 @@ export function CompareDialog() {
   const award = (id: string | undefined, label: string) => {
     if (id) (badges[id] ??= []).push(label)
   }
-  award(pick((e) => e.message.metrics?.firstTokenMs, 'min'), 'Fastest start')
-  award(pick((e) => e.message.metrics?.totalMs, 'min'), 'Finished first')
-  award(pick((e) => e.message.metrics?.outputTokens, 'max'), 'Most detailed')
-  award(pick((e) => e.message.metrics?.outputTokens, 'min'), 'Most concise')
+  award(pick((e) => e.message.metrics?.firstTokenMs, 'min'), 'Início mais rápido')
+  award(pick((e) => e.message.metrics?.totalMs, 'min'), 'Terminou primeiro')
+  award(pick((e) => e.message.metrics?.outputTokens, 'max'), 'Mais detalhada')
+  award(pick((e) => e.message.metrics?.outputTokens, 'min'), 'Mais concisa')
 
   const base = entries[Math.min(baseline, entries.length - 1)]
 
   return (
-    <Dialog open={!!broadcastId} onClose={close} title="Compare replies" className="h-[88vh] max-w-[min(96vw,1680px)]">
+    <Dialog open={!!broadcastId} onClose={close} title="Comparar respostas" className="h-[88vh] max-w-[min(96vw,1680px)]">
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-subtle">Prompt</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-subtle">Pergunta</div>
           <div className="line-clamp-2 text-sm">{prompt}</div>
         </div>
         <Segmented<View>
           value={view}
           onChange={setView}
           options={[
-            { value: 'rendered', label: 'Formatted' },
-            { value: 'diff', label: 'Differences' },
+            { value: 'rendered', label: 'Formatado' },
+            { value: 'diff', label: 'Diferenças' },
           ]}
         />
         {view === 'diff' && entries.length > 1 && (
           <label className="flex items-center gap-2 text-sm text-muted">
-            Compared with
+            Comparado com
             <select
               value={baseline}
               onChange={(e) => setBaseline(Number(e.target.value))}
@@ -123,7 +123,7 @@ export function CompareDialog() {
             >
               {entries.map((entry, i) => (
                 <option key={entry.message.id} value={i}>
-                  {entry.participant?.name ?? entry.message.model?.label ?? `Reply ${i + 1}`}
+                  {entry.participant?.name ?? entry.message.model?.label ?? `Resposta ${i + 1}`}
                 </option>
               ))}
             </select>
@@ -132,12 +132,12 @@ export function CompareDialog() {
       </div>
 
       {entries.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center text-sm text-muted">No replies to compare yet.</div>
+        <div className="flex flex-1 items-center justify-center text-sm text-muted">Nenhuma resposta para comparar ainda.</div>
       ) : (
         <div className="grid min-h-0 flex-1 auto-cols-[minmax(320px,1fr)] grid-flow-col overflow-x-auto">
           {entries.map((entry, index) => {
             const { message, session, participant } = entry
-            const name = participant?.name ?? message.model?.label ?? 'Assistant'
+  const name = participant?.name ?? message.model?.label ?? 'Assistente'
             const isBase = view === 'diff' && base?.message.id === message.id
             const overlap =
               view === 'diff' && !isBase && base && message.content && base.message.content
@@ -151,18 +151,18 @@ export function CompareDialog() {
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold">{name}</div>
                       <div className="truncate text-xs text-subtle">
-                        {session.kind === 'group' ? `${session.title} (group)` : (message.model?.modelId ?? '')}
+                        {session.kind === 'group' ? `${session.title} (grupo)` : (message.model?.modelId ?? '')}
                       </div>
                     </div>
                     <IconButton
-                      label={message.starred ? 'Unstar' : 'Star this reply'}
+        label={message.starred ? 'Remover destaque' : 'Destacar esta resposta'}
                       onClick={() => patchMessage(session.id, message.id, { starred: !message.starred })}
                     >
                       <Star className={cn('size-4', message.starred && 'fill-current text-warn')} />
                     </IconButton>
                     <CopyButton text={message.content} />
                     <IconButton
-                      label="Open this chat"
+                      label="Abrir esta conversa"
                       onClick={() => {
                         openSession(session.id, 'replace')
                         close()
@@ -177,7 +177,7 @@ export function CompareDialog() {
                         {label}
                       </span>
                     ))}
-                    {isBase && <span className="rounded-full bg-hover px-2 py-0.5 text-[11px] text-muted">Baseline</span>}
+                    {isBase && <span className="rounded-full bg-hover px-2 py-0.5 text-[11px] text-muted">Referência</span>}
                     {overlap != null && (
                       <span className="rounded-full bg-hover px-2 py-0.5 text-[11px] text-muted">
                         {Math.round(overlap * 100)}% same wording
@@ -186,9 +186,9 @@ export function CompareDialog() {
                   </div>
                   <div className="text-[11px] text-subtle">
                     {message.status === 'streaming'
-                      ? 'Generating…'
+                      ? 'Gerando…'
                       : message.status === 'error'
-                        ? 'Failed'
+                        ? 'Falhou'
                         : metricParts(message.metrics).join(' · ')}
                   </div>
                 </header>
@@ -203,7 +203,7 @@ export function CompareDialog() {
                     <Markdown text={message.content || (message.status === 'streaming' ? '…' : '')} />
                   )}
                   {index === 0 && entries.length === 1 && (
-                    <p className="mt-4 text-xs text-subtle">Only one reply so far. Broadcast to more chats to compare.</p>
+                    <p className="mt-4 text-xs text-subtle">Só uma resposta até agora. Envie para mais conversas para comparar.</p>
                   )}
                 </div>
               </section>
