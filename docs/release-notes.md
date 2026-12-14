@@ -25,7 +25,7 @@ Instalador: `Parallax-Setup-0.4.3.exe` (não assinado; o Windows SmartScreen pod
 
 | Rota | Estado nesta versão |
 |---|---|
-| Claude Code local (assinatura Claude) | **PASS** — smoke real no build desta versão (chat, CLI deslogado, grupo misto) |
+| Claude Code local (assinatura Claude) | **PASS** — smoke real feito no build da branch `oauth-v1` com o mesmo código desta versão, exceto a redação final (coberta por testes) |
 | Google via ADC/Vertex | Implementado e coberto por testes; uso real **BLOCKED** (Vertex AI API desligada no projeto, sem login gcloud validado) |
 | OpenRouter (OAuth PKCE) | Implementado e coberto por testes; login real **não** executado |
 | OpenAI / plano ChatGPT | Preservado da versão anterior; não revalidado nesta rodada |
@@ -38,7 +38,10 @@ Ollama, LM Studio) continuam como antes. Nenhum outro login é anunciado como ho
 ## Verificação
 
 - `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` (154 testes, 0 falhas, 0 pulados) e
-  `npm run dist:win` rodados no Windows a partir do lockfile.
-- Instalador instalado em diretório próprio, aberto, versão conferida, chat/grupo exercitados e atualização
-  sobre a versão anterior verificada.
-- SHA-256 publicado em `SHA256SUMS.txt`; o binário não tem assinatura Authenticode.
+  `npm run dist:win` rodados no Windows a partir do lockfile, no commit desta tag.
+- O instalador publicado é gerado pelo GitHub Actions a partir da tag; o workflow roda typecheck, lint e
+  testes antes de empacotar. O SHA-256 do `.exe` está em `SHA256SUMS.txt` (release).
+- O binário não tem assinatura Authenticode.
+- A instalação interativa do `.exe` não pôde ser concluída automaticamente no ambiente de desenvolvimento
+  (o Windows deste ambiente recusou a cópia de arquivos em `%LOCALAPPDATA%\Programs`); confirme a instalação
+  na sua máquina ao executar o instalador baixado, como em qualquer release do fork.

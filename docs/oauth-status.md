@@ -165,7 +165,7 @@ do Claude.ai, não lê `~/.claude/.credentials.json` e não intermedeia token.
 | Card em Ajustes com versão, login e **fonte real** | feito — mostra `api_key`/`ANTHROPIC_API_KEY` quando for o caso |
 | Proteção contra travamento | feito — watchdog de 240 s e mensagem específica para a precedência da chave |
 | Isolamento do CLI | feito — `--safe-mode` (sem hooks, plugins ou CLAUDE.md do usuário), `--tools ""`, `--strict-mcp-config`, sem `--bare` |
-| Smoke real (A4) | **PASS** no build cujo código é o de `e379127` (ver "Resultado da homologação" abaixo); reconfirmado no build 0.4.3 publicado |
+| Smoke real (A4) | **PASS** no build cujo código é o de `e379127` (ver "Resultado da homologação" abaixo); o código da 0.4.3 difere apenas nas correções de redação, cobertas por testes |
 
 Testes: `src/main/claude-code.test.ts` (12), `readiness` (5, inclui plano Claude sem chave).
 
