@@ -90,6 +90,27 @@ describe('ingestZipBuffer', () => {
     }
   })
 
+  it('mascara credenciais dentro de arquivos comuns do projeto', () => {
+    const zip = makeZip([
+      {
+        name: 'config.json',
+        text: JSON.stringify({
+          oauthClient: '1234.apps.googleusercontent.com',
+          clientSecret: 'GOCSPX-abcdefghijklmnopqrstuvwx',
+          aws: 'AKIAABCDEFGHIJKLMNOP',
+          token: 'sk-or-v1-abcdef0123456789abcdef'
+        }) + '\n'
+      },
+      { name: 'src/key.ts', text: 'const k = "sk-ant-api03-abcdefghijklmnopqrst"\n' }
+    ])
+    const result = ingestZipBuffer(zip, 'app.zip')
+    expect(result.digest).toContain('config.json')
+    expect(result.digest).toContain('[redacted]')
+    for (const raw of ['GOCSPX-abc', 'AKIAABCDEFGHIJKLMNOP', 'sk-or-v1-abcdef', 'sk-ant-api03']) {
+      expect(result.digest).not.toContain(raw)
+    }
+  })
+
   it('respeita o limite total e marca truncado', () => {
     const zip = makeZip([
       { name: 'a.txt', text: 'a'.repeat(500) },

@@ -733,7 +733,8 @@ export class OAuthConnections {
     const record = this.data.connections[providerId]
     if (!record) return { revoked: true }
     const secret = this.readSecret(record)
-    let revoked = true
+    // Only a provider-confirmed revocation counts; forgetting locally is not one.
+    let revoked = false
     if (connector.revokeUrl && secret) {
       const token = secret.kind === 'bearer' ? secret.refreshToken ?? secret.accessToken : secret.apiKey
       try {

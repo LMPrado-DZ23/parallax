@@ -4,6 +4,7 @@
 import { readFile, stat } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { readZip } from './zip'
+import { redactSecrets } from '../shared/redact'
 
 /** Folders that never help a model understand a project. */
 const IGNORED_DIRS = new Set([
@@ -121,7 +122,9 @@ export function buildDigest(
   let out = header
   let truncated = omitted > 0 || included.length > 300
   for (const file of included) {
-    const body = clip(file.text.replace(/\r\n/g, '\n'), cfg.maxPerFileChars)
+    // Credentials can live inside ordinary files (config.json, source
+    // constants); mask them before the text leaves for a provider.
+    const body = clip(redactSecrets(file.text.replace(/\r\n/g, '\n')), cfg.maxPerFileChars)
     const block = `\n\n### ${file.path}\n\`\`\`${fenceFor(file.path)}\n${body.text}\n\`\`\``
     if (out.length + block.length > cfg.maxDigestChars) {
       out += `\n\n… digest truncado: ${included.length} arquivos, limite de ${cfg.maxDigestChars} caracteres atingido.`

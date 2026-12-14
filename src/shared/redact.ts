@@ -10,7 +10,11 @@ const PATTERNS: RegExp[] = [
   /(?<![A-Za-z0-9_-])sk-(?:ant-|proj-|live-|test-)?[A-Za-z0-9_-]{12,}/g,
   /(?<![A-Za-z0-9_-])gh[pousr]_[A-Za-z0-9]{16,}/g,
   /(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{30,}/g,
+  /(?<![A-Za-z0-9_-])GOCSPX-[A-Za-z0-9_-]{20,}/g,
+  /(?<![A-Za-z0-9_-])AKIA[0-9A-Z]{16}/g,
+  /(?<![A-Za-z0-9_-])github_pat_[A-Za-z0-9_]{30,}/g,
   /(?<![A-Za-z0-9_-])xox[baprs]-[A-Za-z0-9-]{10,}/g,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
   // A bearer token is long and opaque; "Bearer authentication" is prose, not a secret.
   /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
