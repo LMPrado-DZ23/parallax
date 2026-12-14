@@ -176,14 +176,18 @@ Estado lido do próprio CLI (sem dado de conta): `loggedIn: true`, `authMethod: 
 
 | Verificação | Resultado |
 |---|---|
-| card em Ajustes | "Versão 2.1.332 · login ativo · fonte: **Assinatura Claude**" |
-| resposta real no chat | **PASS** — modelo Sonnet, "ok", 12 s até o primeiro token, 124 tokens em um turno |
-| CLI deslogado simulado (config isolado) | **PASS** — erro claro em português, provedor e modelo **não** mudaram |
-| grupo misto, 1 rodada | **PASS** — Fable (assinatura) + Demo responderam na ordem; a fala do Fable trouxe métricas reais |
+| card em Ajustes | "Versão 2.1.332 · login ativo · fonte: **Assinatura Claude**" (`smoke-claude-card.txt` + `.png`, build `6a58a87`) |
+| resposta real no chat | **PASS** — Sonnet, "ok", **7,0 s** até o primeiro token, **7,1 s** no total, 4 tokens (`smoke-claude-chat.txt`) |
+| CLI deslogado simulado (config isolado) | **PASS** — "O Claude Code não está logado…", provedor e modelo **não** mudaram (`smoke-claude-loggedout.txt`) |
+| grupo misto, 1 rodada | **PASS** — Fable (assinatura, 5,2 s / 161 tokens) respondeu e o Demo falou em seguida citando o Fable (`smoke-claude-group.txt`) |
+| Salvar .md | **PASS** — arquivo de 5.301 caracteres, 9 cabeçalhos, com as 8 seções do template (`smoke-d-plano.md`) |
 | síntese da conversa | ver `docs/smoke-c4-sintese.md` e `docs/smoke-d-plano.md` |
 
 Evidências: `parallax-build/smoke-claude-card.txt`, `smoke-claude-chat.txt`,
-`smoke-claude-loggedout.txt`, `smoke-claude-group.txt` (+ prints correspondentes).
+`smoke-claude-loggedout.txt`, `smoke-claude-group.txt`, `smoke-d-plano.md`
+(+ prints `smoke-claude-*.png`). Todas recapturadas no build instalado a partir de `6a58a87`.
+
+Suíte no mesmo commit: **132 testes, 0 falhas, 0 pulados**; `typecheck` exit 0; `lint` (oxlint) 0 erros/0 avisos.
 
 **Status: PASS** para "Claude via Claude Code oficial", separado do OAuth da Claude Platform.
 
