@@ -23,7 +23,7 @@ import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed 
 import { ingestFile } from './attachments'
 import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
-import { sanitizeExternal } from './redact'
+import { redactSecrets, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
 
@@ -241,8 +241,14 @@ async function runRequest(sender: WebContents, request: HttpRequest, controller:
   try {
     const { url, init } = await prepareUpstream(request, keys, chatgpt, oauth)
     const response = await net.fetch(url, { ...init, signal: controller.signal })
+    // The credential we just sent: a hostile provider may echo it back in a
+    // header or in the body, in a format the generic redactor would miss.
+    const sentAuth = String((init.headers as Record<string, string> | undefined)?.authorization ?? '')
+    const usedSecret = sentAuth.replace(/^Bearer\s+/i, '').trim()
     const responseHeaders: Record<string, string> = {}
     response.headers.forEach((value, name) => {
+      // Never forward response cookies or echoed credentials.
+      if (/^(set-cookie|authorization|proxy-authorization|x-api-key|api-key)$/i.test(name)) return
       responseHeaders[name] = value
     })
     send({
@@ -266,20 +272,32 @@ async function runRequest(sender: WebContents, request: HttpRequest, controller:
       // Error bodies are provider text: redact before the renderer sees them.
       if (response.status >= 400) {
         const raw = await response.text()
-        send({ id: request.id, type: 'data', chunk: sanitizeExternal(raw, 800) })
+        const withoutSecret = usedSecret ? raw.split(usedSecret).join('[redacted]') : raw
+        send({ id: request.id, type: 'data', chunk: sanitizeExternal(withoutSecret, 800) })
         send({ id: request.id, type: 'end' })
         return
       }
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
+      // Hold back enough text that a credential split across two chunks is
+      // still matched whole, then redact both the exact value and known shapes.
+      const keep = usedSecret.length > 0 ? usedSecret.length - 1 : 0
+      let carry = ''
+      const scrub = (text: string) => (usedSecret ? text.split(usedSecret).join('[redacted]') : text)
       for (;;) {
         const { done, value } = await reader.read()
         if (done) break
         const chunk = decoder.decode(value, { stream: true })
-        if (chunk) send({ id: request.id, type: 'data', chunk })
+        if (!chunk) continue
+        const data = carry + chunk
+        const cut = Math.max(0, data.length - keep)
+        carry = data.slice(cut)
+        const out = scrub(data.slice(0, cut))
+        if (out) send({ id: request.id, type: 'data', chunk: redactSecrets(out) })
       }
       const tail = decoder.decode()
-      if (tail) send({ id: request.id, type: 'data', chunk: tail })
+      const finalText = scrub(carry + tail)
+      if (finalText) send({ id: request.id, type: 'data', chunk: redactSecrets(finalText) })
     }
     send({ id: request.id, type: 'end' })
   } catch (err) {

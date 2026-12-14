@@ -142,12 +142,15 @@ export function parseClaudeLine(line: string): ClaudeEvent[] {
   }
   const type = json.type
   if (type === 'system' && json.subtype === 'init') {
+    // Only a known-safe subset reaches the renderer: the session id and any
+    // unexpected field could carry a credential from a hostile CLI.
+    const source = typeof json.apiKeySource === 'string' ? json.apiKeySource : undefined
+    const apiKeySource = source && /^(NONE|ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH_TOKEN|API_KEY)$/.test(source) ? source : source ? 'OTHER' : undefined
     return [
       {
         type: 'init',
-        model: typeof json.model === 'string' ? json.model : undefined,
-        apiKeySource: typeof json.apiKeySource === 'string' ? json.apiKeySource : undefined,
-        sessionId: typeof json.session_id === 'string' ? json.session_id : undefined,
+        model: typeof json.model === 'string' ? sanitizeExternal(json.model, 60) : undefined,
+        apiKeySource,
       },
     ]
   }

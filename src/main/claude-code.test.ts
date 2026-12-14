@@ -60,8 +60,22 @@ describe('parseClaudeLine', () => {
       session_id: 's1'
     })
     expect(parseClaudeLine(line)).toEqual([
-      { type: 'init', model: 'claude-opus-5-5', apiKeySource: 'NONE', sessionId: 's1' }
+      { type: 'init', model: 'claude-opus-5-5', apiKeySource: 'NONE' }
     ])
+  })
+
+  it('não repassa session_id nem fonte desconhecida do CLI', () => {
+    const line = JSON.stringify({
+      type: 'system',
+      subtype: 'init',
+      model: 'claude-opus-5-5',
+      apiKeySource: 'sk-live-secret-value-123456',
+      session_id: 'segredo-na-sessao'
+    })
+    const events = parseClaudeLine(line)
+    expect(events).toEqual([{ type: 'init', model: 'claude-opus-5-5', apiKeySource: 'OTHER' }])
+    expect(JSON.stringify(events)).not.toContain('segredo-na-sessao')
+    expect(JSON.stringify(events)).not.toContain('sk-live')
   })
 
   it('converte text_delta e thinking_delta', () => {
