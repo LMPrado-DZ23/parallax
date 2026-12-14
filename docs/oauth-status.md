@@ -173,6 +173,20 @@ Isso prova o encadeamento inteiro (OAuth → cofre → catálogo → seletor →
 streaming). **Não** prova o OpenRouter real: o host era `127.0.0.1`. Para PASS,
 o mesmo roteiro precisa rodar contra a conta do usuário.
 
+### Conversa em grupo com o conector recém-criado
+
+No mesmo perfil descartável, após conectar:
+
+1. **Nova conversa em grupo** abriu com **Mock Fast + Mock Smart**, os dois
+   vindos do provedor conectado por OAuth;
+2. adicionei **Demo · Conciso** pelo botão "+" do grupo — três participantes,
+   dois do conector novo e um provedor local sem OAuth;
+3. a mensagem "Grupo misto com OAuth" gerou resposta dos dois modelos OAuth
+   pelo adapter existente e, na sequência, a fala do participante demo.
+
+Ordem de turnos, rodadas e o motor do debate não foram alterados: o teste usa
+as mesmas funções (`groupTurns`) cobertas por `group9.test.ts`.
+
 ## Comandos usados
 
 ```

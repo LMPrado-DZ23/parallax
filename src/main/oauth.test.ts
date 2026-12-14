@@ -233,6 +233,38 @@ describe('OAuthConnections · OpenRouter (PKCE sem client id)', () => {
     expect(removed.revokeUrl).toMatch(/^https:\/\/openrouter\.ai\/keys\/[0-9a-f]{64}$/)
     await expect(oauth.credentials('openrouter', new URL(`${idp.base}/x`))).rejects.toThrow(/Conecte/)
   })
+
+  it('401 do provedor marca a conexão como expirada e permite reconectar', async () => {
+    const dir = await tempDir()
+    const idp = await startIdp(() => ({ key: 'sk-or-v1-teste' }))
+    const oauth = makeConnections(
+      dir,
+      [
+        {
+          id: 'openrouter',
+          label: 'OpenRouter',
+          flavour: 'openrouter',
+          authorizationUrl: `${idp.base}/auth`,
+          tokenUrl: `${idp.base}/auth/keys`,
+          apiOrigin: idp.base,
+        },
+      ],
+      browser((url) => ({ code: 'c', state: url.searchParams.get('state') ?? undefined })),
+    )
+    await oauth.signIn('openrouter')
+    await oauth.markNeedsSignIn('openrouter', 'O provedor recusou a credencial (401).')
+
+    const listed = oauth.list()[0]
+    expect(listed.connected).toBe(false)
+    expect(listed.needsSignIn).toBe(true)
+    expect(listed.lastError).toContain('401')
+    await expect(oauth.credentials('openrouter', new URL(`${idp.base}/x`))).rejects.toThrow(/Conecte/)
+
+    const again = await oauth.signIn('openrouter')
+    expect(again.status).toBe('connected')
+    expect(oauth.list()[0].needsSignIn).toBe(false)
+    expect(oauth.list()[0].connected).toBe(true)
+  })
 })
 
 describe('OAuthConnections · Google Cloud via ADC', () => {

@@ -124,30 +124,41 @@ export function OAuthSection({ provider }: { provider: ProviderConfig }) {
     >
       <div className="flex flex-col items-end gap-1.5">
         <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              'inline-flex size-2 rounded-full',
-              info.connected ? 'bg-ok' : info.ready ? 'bg-warn' : 'bg-line',
-            )}
-            aria-hidden="true"
-          />
-          <span className="text-xs text-muted">
-            {info.connected
-              ? `Conectado${imported ? ` · ${imported} modelos` : ''}`
-              : info.ready
-                ? 'Não conectado'
-                : 'Indisponível'}
-          </span>
-          {info.connected ? (
-            <>
-              <Button size="sm" onClick={() => void connect()} disabled={busy !== null}>
-                {busy === 'connect' ? 'Reconectando…' : 'Reconectar'}
-              </Button>
-              <Button size="sm" variant="danger" onClick={() => void disconnect()} disabled={busy !== null}>
-                {busy === 'disconnect' ? 'Desconectando…' : 'Desconectar'}
-              </Button>
-            </>
-          ) : (
+            <span
+              className={cn(
+                'inline-flex size-2 rounded-full',
+                info.connected ? 'bg-ok' : info.needsSignIn ? 'bg-danger' : info.ready ? 'bg-warn' : 'bg-line',
+              )}
+              aria-hidden="true"
+            />
+            <span className="text-xs text-muted">
+              {info.connected
+                ? `Conectado${imported ? ` · ${imported} modelos` : ''}`
+                : info.needsSignIn
+                  ? 'Sessão expirada'
+                  : info.ready
+                    ? 'Não conectado'
+                    : 'Indisponível'}
+            </span>
+            {info.connected ? (
+              <>
+                <Button size="sm" onClick={() => void connect()} disabled={busy !== null}>
+                  {busy === 'connect' ? 'Reconectando…' : 'Reconectar'}
+                </Button>
+                <Button size="sm" variant="danger" onClick={() => void disconnect()} disabled={busy !== null}>
+                  {busy === 'disconnect' ? 'Desconectando…' : 'Desconectar'}
+                </Button>
+              </>
+            ) : info.needsSignIn ? (
+              <>
+                <Button size="sm" variant="primary" onClick={() => void connect()} disabled={busy !== null}>
+                  {busy === 'connect' ? 'Aguardando o navegador…' : 'Reconectar'}
+                </Button>
+                <Button size="sm" variant="danger" onClick={() => void disconnect()} disabled={busy !== null}>
+                  Desconectar
+                </Button>
+              </>
+            ) : (
             <Button size="sm" variant="primary" onClick={() => void connect()} disabled={busy !== null || !info.ready}>
               {busy === 'connect' ? 'Aguardando o navegador…' : 'Conectar'}
             </Button>

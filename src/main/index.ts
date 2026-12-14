@@ -211,6 +211,15 @@ async function runRequest(sender: WebContents, request: HttpRequest, controller:
       headers: responseHeaders,
     })
 
+    // A connection that the provider no longer accepts must stop pretending to
+    // work: mark it for reconnection instead of showing raw 401 forever.
+    if ((response.status === 401 || response.status === 403) && request.auth?.source === 'oauth') {
+      void oauth.markNeedsSignIn(
+        request.auth.providerId,
+        `O provedor recusou a credencial (${response.status}). Reconecte a conta em Configurações → Provedores.`,
+      )
+    }
+
     if (response.body) {
       const reader = response.body.getReader()
       const decoder = new TextDecoder()

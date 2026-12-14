@@ -751,6 +751,18 @@ export class OAuthConnections {
     delete this.data.connections[providerId]
     await this.persist()
   }
+
+  /**
+   * A request came back 401/403 while using this connection: the credential was
+   * revoked or expired upstream. Keep the record (account, scopes) but require
+   * a new authorization instead of silently retrying with the same token.
+   */
+  async markNeedsSignIn(providerId: string, reason = 'O provedor recusou a credencial. Reconecte a conta.'): Promise<void> {
+    const record = this.data.connections[providerId]
+    if (!record) return
+    this.data.connections[providerId] = { ...record, needsSignIn: true, lastError: reason }
+    await this.persist()
+  }
 }
 
 function messageOf(err: unknown): string {
