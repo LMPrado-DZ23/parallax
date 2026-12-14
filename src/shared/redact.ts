@@ -27,7 +27,7 @@ const PATTERNS: RegExp[] = [
   // "api_key": "…" | password: value | SECRET_KEY = "…" — quoted or bare key,
   // quoted or bare value. A bare value needs 12+ chars with a digit and cannot
   // contain '.', '(' or ')' so `apiKey = process.env.X` and `getKey()` are safe.
-  /((?<![A-Za-z0-9_-])["']?(?:(?:access|refresh|id)[ _-]?token|api[ _-]?key|client[ _-]?secret|password|passwd|secret(?:[ _-]?key)?|token)["']?\s*[:=]\s*)(?:"[^"\s]{8,}"|'[^'\s]{8,}'|(?=[A-Za-z0-9_~+/-]{12,}\b)(?=[A-Za-z0-9_~+/-]*[0-9])[A-Za-z0-9_~+/-]{12,})/gi,
+  /((?<![A-Za-z0-9_-])["']?(?:(?:access|refresh|id)[ _-]?token|api[ _-]?key|client[ _-]?secret|password|passwd|secret(?:[ _-]?key)?|token)["']?\s*[:=]\s*)(?:"[^"\s]{8,}"|'[^'\s]{8,}'|[A-Za-z0-9_~+/-]{12,}(?=[\s,;'"}\]]|$))/gi,
   // Credentials inside a URL: postgres://user:pass@host → postgres://[redacted]@host
   /([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi,
   // Bare SECRET=value lines (env files, tfvars): only for credential-ish names.

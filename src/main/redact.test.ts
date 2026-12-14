@@ -97,6 +97,10 @@ describe('redactSecrets', () => {
     expect(redactSecrets('SECRET_KEY = "django-insecure-abcdef0123456789abcdef"')).toContain('[redacted]')
     expect(redactSecrets('refresh_token: 1//0gXyZabcdefghijklmnopqrstuvwxyz')).toContain('[redacted]')
     expect(redactSecrets('access_token: ya29.a0AfB_byC0d1e2f3g4h5i6j7k8l9')).toContain('[redacted]')
+    // YAML/JSON plano sem dígito (frase-senha) também precisa de máscara.
+    expect(redactSecrets('password: correcthorsebatterystaple')).toBe('password: [redacted]')
+    expect(redactSecrets('api_key: abcdefghijklmnop')).toBe('api_key: [redacted]')
+    expect(redactSecrets('token: abcdefghijklmnop')).toBe('token: [redacted]')
   })
 
   it('não confunde nome de credencial com prosa ou acesso a ambiente', () => {
