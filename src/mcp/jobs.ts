@@ -48,7 +48,9 @@ abstract class Job {
   }
 
   protected changed() {
-    for (const listener of [...this.listeners]) listener()
+    for (const listener of Array.from(this.listeners)) {
+      listener()
+    }
   }
 
   protected finish() {

@@ -90,7 +90,8 @@ function lastUserText(messages) {
 function replyFor(model, messages, system) {
   const asked = lastUserText(messages).replace(/\s+/g, ' ')
   const excerpt = asked.length > 120 ? `${asked.slice(0, 119)}…` : asked
-  const speaker = /You are "([^"]+)"/.exec(system ?? '')?.[1]
+  // The group instruction is Portuguese since v1; keep matching both wordings.
+  const speaker = /(?:You are|Você é) "([^"]+)"/.exec(system ?? '')?.[1]
   return [
     speaker ? `Speaking as **${speaker}** (model \`${model}\`).` : `This is **${model}**, a mock model.`,
     '',

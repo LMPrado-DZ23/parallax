@@ -362,6 +362,8 @@ export class ClaudeCode {
   }
 
   cancelAll(): void {
-    for (const id of [...this.runs.keys()]) this.cancel(id)
+    for (const id of Array.from(this.runs.keys())) {
+      this.cancel(id)
+    }
   }
 }

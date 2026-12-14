@@ -147,7 +147,9 @@ describe('Parallax MCP server', () => {
   })
 
   it('runs a group discussion where each model sees the others', async () => {
-    const { client } = await connect()
+    // Four turns of real timers: give the inline wait room on a loaded machine,
+    // otherwise the tool returns a job handle instead of the transcript.
+    const { client } = await connect({ waitMs: 60_000 })
     const { text, isError } = await call(client, 'group_discussion', {
       topic: 'Tabs or spaces?',
       participants: [{ model: 'anthropic:mock-claude' }, { model: 'openai:mock-gpt', name: 'Skeptic', persona: 'Disagree politely.' }],

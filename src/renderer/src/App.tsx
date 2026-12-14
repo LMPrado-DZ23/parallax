@@ -44,7 +44,8 @@ function useShortcuts() {
         state.toggleSidebar()
       } else if (key === ',') {
         event.preventDefault()
-        state.settingsOpen ? state.closeSettings() : state.openSettings()
+        if (state.settingsOpen) state.closeSettings()
+        else state.openSettings()
       }
     }
     window.addEventListener('keydown', onKey)

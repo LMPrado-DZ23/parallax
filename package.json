@@ -26,7 +26,8 @@
     "dist:win": "npm run build && electron-builder --win --x64",
     "mock": "node scripts/mock-llm-server.mjs",
     "icon": "node scripts/make-icon.mjs",
-    "postinstall": "node node_modules/electron/install.js"
+    "postinstall": "node node_modules/electron/install.js",
+    "lint": "oxlint src scripts"
   },
   "devDependencies": {
     "@anthropic-ai/mcpb": "^2.1.2",
@@ -46,6 +47,7 @@
     "jose": "^6.2.12",
     "katex": "^0.18.10",
     "lucide-react": "^1.49.0",
+    "oxlint": "^1.97.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-markdown": "^10.1.0",
