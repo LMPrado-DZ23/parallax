@@ -49,4 +49,30 @@ describe('redactSecrets', () => {
     expect(parts.join('')).not.toContain('def0123456789')
     expect(parts.join('')).toContain('texto antes')
   })
+
+  it('não altera atribuições de código comuns', () => {
+    const lines = [
+      'const apiKey = process.env.OPENAI_API_KEY',
+      'const apiKey = getKey()',
+      'api_key: process.env.API_KEY',
+      'const token = refreshToken()'
+    ]
+    for (const line of lines) expect(redactSecrets(line)).toBe(line)
+  })
+
+  it('redige literal citado atribuído a nome de credencial', () => {
+    expect(redactSecrets('password: "hunter2hunter2"')).toBe('password: [redacted]')
+  })
+
+  it('segredo longo (>48) num único delta não vaza sufixo', () => {
+    const key = `sk-or-v1-${'A'.repeat(60)}abcdefghijklmnopqrstuvwxyz0123456789`
+    const parts: string[] = []
+    const emitter = createRedactingEmitter((text) => parts.push(text))
+    emitter.push(`antes ${key} depois`)
+    emitter.flush()
+    const out = parts.join('')
+    expect(out).toContain('[redacted]')
+    expect(out).not.toContain('abcdefghijklmnopqrstuvwxyz')
+    expect(out).not.toContain('A'.repeat(20))
+  })
 })

@@ -731,7 +731,7 @@ export class OAuthConnections {
   async disconnect(providerId: string): Promise<{ revoked: boolean; revokeUrl?: string }> {
     const connector = this.connector(providerId)
     const record = this.data.connections[providerId]
-    if (!record) return { revoked: true }
+    if (!record) return { revoked: false }
     const secret = this.readSecret(record)
     // Only a provider-confirmed revocation counts; forgetting locally is not one.
     let revoked = false
