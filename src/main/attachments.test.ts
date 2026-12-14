@@ -81,11 +81,23 @@ describe('ingestZipBuffer', () => {
       { name: '.env.local', text: 'TOKEN=segredo\n' },
       { name: 'id_rsa', text: '-----BEGIN OPENSSH PRIVATE KEY-----\n' },
       { name: 'cert.pem', text: '-----BEGIN CERTIFICATE-----\n' },
-      { name: 'credentials.json', text: '{"key":"x"}\n' }
+      { name: 'credentials.json', text: '{"key":"x"}\n' },
+      { name: 'prod.tfvars', text: 'secret = "x"\n' },
+      { name: 'application_default_credentials.json', text: '{"refresh_token":"x"}\n' },
+      { name: 'vault.kdbx', text: 'not-a-real-vault\n' }
     ])
     const result = ingestZipBuffer(zip, 'app.zip')
     expect(result.digest).toContain('src/index.ts')
-    for (const secret of ['.env', 'TOKEN=', 'PRIVATE KEY', 'CERTIFICATE', 'credentials.json']) {
+    for (const secret of [
+      '.env',
+      'TOKEN=',
+      'PRIVATE KEY',
+      'CERTIFICATE',
+      'credentials.json',
+      'prod.tfvars',
+      'application_default_credentials.json',
+      'vault.kdbx'
+    ]) {
       expect(result.digest).not.toContain(secret)
     }
   })
