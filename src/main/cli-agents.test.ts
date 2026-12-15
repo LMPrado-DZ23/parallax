@@ -399,6 +399,16 @@ describe('cópias da conversa no perfil do usuário', () => {
     expect(profileCopies([gem], join(tmp, 'meu-projeto'))).toEqual([])
   })
 
+  it('o que não dá para ler não conta como vazio e fica', () => {
+    const qwen = temp()
+    const folder = join(temp(), 'parallax-qwen-unr123')
+    const entry = join(qwen, flat(folder))
+    mkdirSync(entry, { recursive: true })
+    // "chats" is a file, so listing it fails with something other than "not there".
+    writeFileSync(join(entry, 'chats'), 'x')
+    expect(profileCopies([qwen], folder)).toEqual([])
+  })
+
   it('a prova vale quando a pasta temporária passa por um atalho (como /var no macOS)', () => {
     const real = temp()
     const link = join(temp(), 'atalho')
