@@ -88,7 +88,7 @@ export function CliAgentEditor({ provider }: { provider: ProviderConfig }) {
       <p className="text-xs leading-relaxed text-subtle">
         Cada fala roda a CLI em modo só leitura, numa pasta temporária vazia, sem ferramentas nem servidores MCP. O Parallax não lê nem guarda o
         login dela: “Conectar” abre um terminal com o login oficial da própria CLI. Se ela não estiver logada, a fala mostra o erro, sem trocar
-        de IA.
+        de IA. Se a CLI guardar uma cópia da conversa no seu perfil, o Parallax apaga essa cópia ao fim de cada fala.
       </p>
       {error && <p className="text-xs text-danger">{error}</p>}
       <div className="flex items-center justify-end gap-2">
@@ -213,7 +213,7 @@ export function CliAgentsPanel({ onSelect }: { onSelect: (providerId: string) =>
           <p className="mt-2 text-xs leading-relaxed text-subtle">
             {missing.map((info) => `${info.name} (${info.vendor})`).join(' · ')}
           </p>
-          <p className="mt-2 text-xs leading-relaxed text-subtle">Instale qualquer uma e volte para esta janela: ela aparece sozinha.</p>
+          <p className="mt-2 text-xs leading-relaxed text-subtle">Instale qualquer uma e volte para esta janela; se ela não aparecer, feche e abra o Parallax de novo. Só as que passam na checagem de só leitura viram IA.</p>
         </details>
       )}
     </div>

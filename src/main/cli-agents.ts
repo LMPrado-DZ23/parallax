@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto'
 import { accessSync, constants, createReadStream, readFileSync, readdirSync, statSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { CliAgentEvent, CliAgentInfo, CliAgentTurn } from '../shared/bridge'
 import { createParagraphRedactor, sanitizeExternal } from '../shared/redact'
 
@@ -75,6 +75,12 @@ export interface CliDefinition {
    * user's hooks. Runs before every turn.
    */
   prepare?: (controlDir: string) => Promise<Record<string, string>>
+  /**
+   * Folders in the user's profile where this CLI keeps a copy of each session,
+   * one entry per working folder (named after it). Parallax deletes the entries
+   * of its own temporary folders, so conversations do not pile up there.
+   */
+  historyRoots?: (home: string) => string[]
   /** Read-only headless arguments; the turn always travels on stdin. */
   buildArgs?: (turn: CliAgentTurn) => string[]
   parse?: (line: string, state: ParseState) => CliAgentEvent[]
@@ -369,6 +375,7 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     billing: 'Login Google da própria CLI (cota gratuita ou plano da conta).',
     loginArgs: [],
     envKeep: /^(GEMINI_|GOOGLE_)/,
+    historyRoots: (home) => [join(home, '.gemini', 'tmp'), join(home, '.gemini', 'history')],
     // System settings override the user's: no hooks and no MCP servers, whatever ~/.gemini holds.
     prepare: async (controlDir) => {
       const file = join(controlDir, 'gemini-system-settings.json')
@@ -404,6 +411,7 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     billing: 'Login da própria Qwen Code (Qwen OAuth ou a chave configurada nela).',
     loginArgs: [],
     envKeep: /^(QWEN_|DASHSCOPE_)/,
+    historyRoots: (home) => [join(home, '.qwen', 'projects')],
     requiredHelp: {
       args: ['--help'],
       tokens: [['--approval-mode', 'plan'], '--safe-mode', ['--max-tool-calls', '0'], ['--output-format', 'stream-json']],
@@ -628,11 +636,64 @@ export function describeCliFailure(name: string, stderr: string, code: number | 
 const BASE_ENV =
   /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|COMMONPROGRAMFILES|COMMONPROGRAMFILES\(X86\)|COMMONPROGRAMW6432|USERNAME|USERDOMAIN|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|XDG_[A-Z_]+|OS|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE|HTTPS?_PROXY|NO_PROXY|ALL_PROXY|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR)$/i
 
+/** Our temporary folders: "parallax-<cli>-" (or "-ctl-") plus mkdtemp's 6 random characters. */
+const OWN_FOLDER = /^parallax-(?:gemini|qwen|codex)(?:-ctl)?-[A-Za-z0-9]{6}$/
+const OWN_COPY = /(?:^|-)parallax-(?:gemini|qwen|codex)-[a-z0-9]{6}$/i
+
 /**
- * The environment a CLI sees: an allowlist of system basics plus the variables
- * that CLI reads for its own login (e.g. GEMINI_API_KEY for Gemini CLI). Keys of
- * other providers, agent sockets and Electron/Node flags never reach it.
+ * Entries a CLI wrote in the user's profile for one of Parallax's temporary
+ * folders. Only names that end in that folder's unique random name match, so
+ * nothing the user made elsewhere is ever touched.
  */
+export function profileCopies(roots: string[], folderName: string): string[] {
+  const own = folderName.toLowerCase()
+  if (!OWN_FOLDER.test(folderName)) return []
+  const found: string[] = []
+  for (const root of roots) {
+    let names: string[]
+    try {
+      names = readdirSync(root)
+    } catch {
+      continue
+    }
+    for (const name of names) {
+      const lower = name.toLowerCase()
+      if (lower === own || lower.endsWith(`-${own}`)) found.push(join(root, name))
+    }
+  }
+  return found
+}
+
+/**
+ * Leftovers of earlier runs (a crash, an app closed mid-turn): Parallax's own
+ * temporary folders older than `minAgeMs`, and the session copies CLIs kept for
+ * them in the user's profile. Matches only Parallax's own naming.
+ */
+export function findLeftovers(roots: string[], temp: string, minAgeMs: number, now = Date.now()): string[] {
+  const found: string[] = []
+  try {
+    for (const name of readdirSync(temp)) {
+      if (!OWN_FOLDER.test(name)) continue
+      const path = join(temp, name)
+      try {
+        if (now - statSync(path).mtimeMs >= minAgeMs) found.push(path)
+      } catch {
+        // Gone already.
+      }
+    }
+  } catch {
+    // No temp folder listing: nothing to sweep there.
+  }
+  for (const root of roots) {
+    try {
+      for (const name of readdirSync(root)) if (OWN_COPY.test(name)) found.push(join(root, name))
+    } catch {
+      // The CLI never wrote here.
+    }
+  }
+  return found
+}
+
 /** Last hash per file path, with the file signature it was computed for (one entry per path: bounded). */
 const hashCache = new Map<string, { signature: string; digest: string }>()
 
@@ -728,6 +789,11 @@ export function missingHelpTokens(help: string, tokens: HelpToken[]): string[] {
 /** Only a visible terminal window needs the graphical session; headless turns never get it. */
 const TERMINAL_ENV = /^(DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS)$/
 
+/**
+ * The environment a CLI sees: an allowlist of system basics plus the variables
+ * that CLI reads for its own login (e.g. GEMINI_API_KEY for Gemini CLI). Keys of
+ * other providers, agent sockets and Electron/Node flags never reach it.
+ */
 export function childEnv(
   def: Pick<CliDefinition, 'envKeep'>,
   base: NodeJS.ProcessEnv = process.env,
@@ -759,7 +825,22 @@ export class CliAgents {
   constructor(
     private readonly definitions: CliDefinition[] = CLI_DEFINITIONS,
     private readonly resolve: (def: CliDefinition) => Launch | null = (def) => resolveLaunch(def),
+    /** sweepLeftovers: clean what earlier runs left in the temp folder and in the CLIs' profile folders (the app turns it on). */
+    private readonly options: { sweepLeftovers?: boolean } = {},
   ) {}
+
+  private swept = false
+
+  /** Once per app run: removes what earlier runs left behind (never a running turn's folders). */
+  private sweepOnce(): void {
+    if (this.swept || !this.options.sweepLeftovers) return
+    this.swept = true
+    const roots = this.definitions.flatMap((def) => def.historyRoots?.(homedir()) ?? [])
+    // Ten minutes: older than any folder a turn of this run could still be using.
+    for (const path of findLeftovers(roots, tmpdir(), 10 * 60_000)) {
+      void rm(path, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
 
   launchFor(id: string): Launch | null {
     const def = definitionFor(id)
@@ -772,6 +853,7 @@ export class CliAgents {
     // A forced scan still reuses one from the last few seconds, so repeated clicks do not pile up processes.
     if (this.cache && age < (force ? MIN_FORCED_SCAN_MS : SCAN_TTL_MS)) return Promise.resolve(this.cache.list)
     if (this.scanning) return this.scanning
+    this.sweepOnce()
     this.scanning = Promise.all(this.definitions.map((def) => this.inspect(def)))
       .then((list) => {
         this.cache = { at: Date.now(), list }
@@ -862,7 +944,7 @@ export class CliAgents {
         code = null
         this.killTree(child, true)
         finish()
-      }, 15_000)
+      }, 30_000)
       child.stdout?.on('data', (chunk: Buffer) => {
         if (stdout.length < 64_000) stdout += chunk.toString('utf8')
       })
@@ -903,8 +985,11 @@ export class CliAgents {
       this.stops.delete(id)
       // A killed process may still hold its folder for a moment on Windows: retry,
       // and do not make a stopped turn wait for that.
+      // The CLI's own copy of this session in the user's profile goes too.
+      const roots = definitionFor(cliId)?.historyRoots?.(homedir()) ?? []
+      const copies = folders.flatMap((dir) => profileCopies(roots, basename(dir)))
       const cleanup = Promise.all(
-        folders.map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined)),
+        [...folders, ...copies].map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined)),
       )
       if (!stopped) await cleanup
     }
@@ -927,8 +1012,14 @@ export class CliAgents {
       return
     }
     // Fail closed: the installed version must have passed the read-only flag
-    // check (waits for the first scan if none has finished yet).
-    const known = (await this.scan()).find((info) => info.id === def.id)
+    // check. Only this CLI is checked (not the whole list) when nothing usable is
+    // on record; a recorded pass is re-bound to the executable's hash below.
+    let known = (this.scanning ? await this.scanning : this.cache?.list)?.find((info) => info.id === def.id)
+    if (!known?.usable) {
+      known = await this.inspect(def)
+      const fresh = known
+      if (this.cache) this.cache.list = this.cache.list.map((info) => (info.id === def.id ? fresh : info))
+    }
     if (!known?.installed) {
       onEvent({ type: 'error', message: `A ${def.name} não foi encontrada nesta máquina.` })
       return
@@ -1118,7 +1209,6 @@ export class CliAgents {
     }, 3000)
     force.unref()
   }
-
 
   cancel(id: string): void {
     // Only turns still running: a late "Parar" must not leave ids behind.

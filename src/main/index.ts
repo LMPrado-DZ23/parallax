@@ -69,7 +69,7 @@ function unseal(stored: Sealed): string {
 let chatgpt: ChatGPTAuth
 let oauth: OAuthConnections
 const claudeCode = new ClaudeCode()
-const cliAgents = new CliAgents()
+const cliAgents = new CliAgents(undefined, undefined, { sweepLeftovers: true })
 
 function createChatGPTAuth(): ChatGPTAuth {
   const fetchViaElectron = ((input: string | URL | Request, init?: RequestInit) =>

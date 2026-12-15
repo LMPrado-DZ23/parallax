@@ -11,6 +11,8 @@ import {
   childEnv,
   definitionFor,
   describeCliFailure,
+  findLeftovers,
+  profileCopies,
   followNpmShim,
   isValidTurn,
   isValidTurnId,
@@ -359,6 +361,57 @@ describe('detecção', () => {
     expect(list.find((c) => c.id === 'grok')).toMatchObject({ installed: true, usable: false })
     expect(list.find((c) => c.id === 'grok')?.reason).toBeTruthy()
     expect(list.find((c) => c.id === 'kimi')).toMatchObject({ installed: false, usable: false, canLogin: false })
+  })
+})
+
+describe('cópias da conversa no perfil do usuário', () => {
+  it('acha só as entradas da pasta temporária do Parallax, nunca outras', () => {
+    const home = temp()
+    const gem = join(home, '.gemini', 'tmp')
+    const qwen = join(home, '.qwen', 'projects')
+    for (const dir of [join(gem, 'parallax-gemini-ab12cd'), join(gem, 'meu-projeto'), join(qwen, 'c--users-x-appdata-local-temp-parallax-qwen-zz99yy'), join(qwen, 'c--users-x-projeto')]) {
+      mkdirSync(dir, { recursive: true })
+    }
+    expect(profileCopies([gem], 'parallax-gemini-AB12cd')).toEqual([join(gem, 'parallax-gemini-ab12cd')])
+    expect(profileCopies([qwen], 'parallax-qwen-zz99yy')).toEqual([join(qwen, 'c--users-x-appdata-local-temp-parallax-qwen-zz99yy')])
+    // A name that is not one of Parallax's temporary folders matches nothing.
+    expect(profileCopies([gem], 'meu-projeto')).toEqual([])
+  })
+
+  it('a varredura de sobras pega só o que tem o nome do Parallax e já é antigo', () => {
+    const home = temp()
+    const tmp = temp()
+    const gem = join(home, '.gemini', 'tmp')
+    mkdirSync(join(gem, 'parallax-gemini-ab12cd'), { recursive: true })
+    mkdirSync(join(gem, 'lmpra'), { recursive: true })
+    mkdirSync(join(tmp, 'parallax-qwen-Q1w2E3'))
+    mkdirSync(join(tmp, 'parallax-gemini-ctl-x9y8z7'))
+    mkdirSync(join(tmp, 'outro-app-123456'))
+    const later = Date.now() + 60 * 60_000
+    expect(findLeftovers([gem], tmp, 10 * 60_000, later).sort()).toEqual(
+      [join(gem, 'parallax-gemini-ab12cd'), join(tmp, 'parallax-gemini-ctl-x9y8z7'), join(tmp, 'parallax-qwen-Q1w2E3')].sort(),
+    )
+    // Recent temp folders (a turn may be using them) are left alone.
+    expect(findLeftovers([], tmp, 10 * 60_000)).toEqual([])
+  })
+})
+
+describe('fala sem esperar a busca completa', () => {
+  it('confere só a CLI da fala, não as outras', async () => {
+    const script = join(temp(), 'cli.js')
+    writeFileSync(
+      script,
+      `const a = process.argv.slice(2); if (a.includes('--version')) { console.log('1.0.0'); process.exit(0) } if (a.includes('--help')) { console.log('--approval-mode plan --allowed-mcp-server-names [array] --extensions [array] --output-format stream-json'); process.exit(0) } console.log(JSON.stringify({ type: 'message', role: 'assistant', content: 'ok' }))`,
+    )
+    const asked: string[] = []
+    const agents = new CliAgents(CLI_DEFINITIONS, (def) => {
+      asked.push(def.id)
+      return def.id === 'gemini' ? { command: process.execPath, prefix: [script] } : null
+    })
+    const events: CliAgentEvent[] = []
+    await agents.stream('solo', 'gemini', turn, (e) => events.push(e))
+    expect(events).toEqual([{ type: 'delta', text: 'ok' }, { type: 'done' }])
+    expect(new Set(asked)).toEqual(new Set(['gemini']))
   })
 })
 

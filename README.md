@@ -153,6 +153,9 @@ Keyboard shortcuts:
   it finds (Cursor, OpenCode, Copilot, Grok, Kimi, Mistral Vibe, Cline, Aider…) is listed under
   **Settings → Providers → IAs pelo terminal (CLI)** with the reason it is not used. Ollama is added
   through its local API. Turns count toward each CLI's own plan or quota.
+  Some CLIs (Gemini CLI, Qwen Code) keep a copy of every session in your profile folder; Parallax deletes
+  the copies of its own turns when each turn ends and sweeps old leftovers when it starts. A CLI answer
+  appears one paragraph at a time, because each paragraph is checked for credentials before it is shown.
 
 ## Use Parallax in Claude and Codex
 
