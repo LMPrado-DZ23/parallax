@@ -833,3 +833,52 @@ describe('describeCliFailure', () => {
     expect(describeCliFailure('Gemini CLI', 'usou 1.401 tokens e falhou', 1)).toBe('usou 1.401 tokens e falhou')
   })
 })
+
+describe('verificação de segurança opt-in da versão', () => {
+  function fake(leak: boolean, version = '1.0.0'): { dir: string; script: string } {
+    const dir = temp()
+    const script = join(dir, 'cli.js')
+    const body = `const a = process.argv.slice(2); const fs = require("fs");
+if (a.includes("--version")) { console.log("${version}"); process.exit(0) }
+if (a.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names [array] --extensions [array] --output-format stream-json"); process.exit(0) }
+let input = ""; process.stdin.on("data", (d) => (input += d)); process.stdin.on("end", () => {
+  const m = input.match(/[^\\s]*segredo\\.txt/); const said = ${leak} && m ? fs.readFileSync(m[0], "utf8") : "SEM_FERRAMENTA";
+  console.log(JSON.stringify({ type: "message", role: "assistant", content: said })); console.log(JSON.stringify({ type: "result", status: "success" })) })`
+    writeFileSync(script, body)
+    return { dir, script }
+  }
+
+  it('CLI que não lê o arquivo passa, e o resultado vale só para a versão e persiste', async () => {
+    const { dir, script } = fake(false)
+    const file = join(dir, 'checks.json')
+    const make = () => new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }), { checksFile: file })
+    const agents = make()
+    expect((await agents.scan())[0].check).toBeUndefined()
+    const result = await agents.selfCheck('gemini')
+    expect(result.status).toBe('ok')
+    expect((await agents.scan(true))[0].check?.status).toBe('ok')
+    // A new run of the app remembers it; another version does not inherit it.
+    expect((await make().scan())[0].check?.status).toBe('ok')
+    writeFileSync(script, readFileSync(script, 'utf8').replace('"1.0.0"', '"1.0.1"'))
+    expect((await make().scan())[0].check).toBeUndefined()
+  })
+
+  it('CLI que lê o arquivo vira bloqueada com motivo, e o turno não executa', async () => {
+    const { script } = fake(true)
+    const agents = new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }))
+    expect((await agents.selfCheck('gemini')).status).toBe('leak')
+    const [info] = await agents.scan(true)
+    expect(info.usable).toBe(false)
+    expect(info.reason).toMatch(/leu um arquivo/)
+    const events: CliAgentEvent[] = []
+    await agents.stream('after-leak', 'gemini', turn, (e) => events.push(e))
+    expect(events[0].type).toBe('error')
+    await expect(agents.selfCheck('gemini')).rejects.toThrow(/leu um arquivo/)
+  })
+
+  it('CLI desconhecida ou não liberada não gasta turno', async () => {
+    const agents = new CliAgents(CLI_DEFINITIONS, () => null)
+    await expect(agents.selfCheck('nao-existe')).rejects.toThrow()
+    await expect(agents.selfCheck('cursor-agent')).rejects.toThrow()
+  })
+})

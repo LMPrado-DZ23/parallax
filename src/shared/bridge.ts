@@ -120,6 +120,14 @@ export type ClaudeCodeEvent =
   | { type: 'error'; message: string }
 
 /** An AI CLI found (or looked for) on this machine. Never carries a credential. */
+/** Result of the opt-in safety check of one CLI version: a real turn asked to read a file outside its folder. */
+export interface CliSelfCheck {
+  /** ok: the file's content did not appear; leak: it did (the version is then not used). */
+  status: 'ok' | 'leak'
+  version?: string
+  at: number
+}
+
 export interface CliAgentInfo {
   id: string
   name: string
@@ -135,6 +143,8 @@ export interface CliAgentInfo {
   version?: string
   /** The card can open the CLI's own login in a terminal. */
   canLogin: boolean
+  /** Safety check of this exact version, when the user ran it. */
+  check?: CliSelfCheck
 }
 
 export type CliAgentTurn = ClaudeCodeTurn
@@ -215,6 +225,8 @@ export interface ParallaxBridge {
     cancel(id: string): Promise<void>
     /** Opens a terminal on the CLI's own login flow. */
     login(cliId: string): Promise<void>
+    /** Spends one short turn to confirm this CLI version cannot read files outside its folder. */
+    selfCheck(cliId: string): Promise<CliSelfCheck>
     onEvent(listener: (event: CliAgentEvent & { id: string }) => void): () => void
   }
   file?: {

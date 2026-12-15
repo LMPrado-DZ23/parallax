@@ -77,6 +77,7 @@ const bridge: ParallaxBridge = {
     stream: (id, cliId, turn) => ipcRenderer.invoke('cli:stream', id, cliId, turn as CliAgentTurn),
     cancel: (id) => ipcRenderer.invoke('cli:cancel', id),
     login: (cliId) => ipcRenderer.invoke('cli:login', cliId),
+    selfCheck: (cliId) => ipcRenderer.invoke('cli:selfcheck', cliId),
     onEvent: (listener) => {
       const handler = (_event: IpcRendererEvent, payload: CliAgentEvent & { id: string }) => listener(payload)
       ipcRenderer.on('cli:event', handler)

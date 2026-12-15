@@ -31,6 +31,45 @@ function useLogin() {
   return { login, busy, error }
 }
 
+/** Opt-in: one short turn that confirms this CLI version cannot read files outside its folder. */
+function SelfCheck({ info }: { info: CliAgentInfo }) {
+  const scan = useStore((s) => s.scanCliAgents)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!info.installed || (!info.usable && !info.check)) return null
+  const run = async () => {
+    const api = bridge?.cliAgents
+    if (!api) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.selfCheck(info.id)
+      await scan(true)
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      {info.check?.status === 'ok' ? (
+        <span className="text-ok">Segurança desta versão verificada</span>
+      ) : info.check?.status === 'leak' ? (
+        <span className="text-danger">Esta versão falhou na verificação de segurança</span>
+      ) : (
+        <>
+          <span className="text-subtle">Versão ainda não verificada.</span>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run()} title="Gasta uma pergunta curta da cota desta CLI">
+            {busy ? 'Verificando…' : 'Verificar segurança (gasta uma pergunta)'}
+          </Button>
+        </>
+      )}
+      {error && <span className="text-danger">{error}</span>}
+    </div>
+  )
+}
+
 function statusLabel(info: CliAgentInfo): string {
   if (!info.installed) return 'Não encontrada'
   return info.usable ? 'Pronta' : 'Detectada, não usada'
@@ -84,6 +123,7 @@ export function CliAgentEditor({ provider }: { provider: ProviderConfig }) {
         </div>
       </SettingRow>
       {info?.installed && !info.usable && info.reason && <p className="text-xs leading-relaxed text-warn">{info.reason}</p>}
+      {info && <SelfCheck info={info} />}
       {info && <p className="text-xs leading-relaxed text-subtle">Consumo: {info.billing}</p>}
       <p className="text-xs leading-relaxed text-subtle">
         Cada fala roda a CLI em modo só leitura, numa pasta temporária vazia, sem ferramentas nem servidores MCP. O Parallax não lê nem guarda o
@@ -184,6 +224,7 @@ export function CliAgentsPanel({ onSelect }: { onSelect: (providerId: string) =>
                     {info.name} <span className="font-normal text-subtle">· {info.vendor}{info.version ? ` · ${info.version}` : ''}</span>
                   </p>
                   {!info.usable && info.reason && <p className="mt-0.5 text-xs leading-relaxed text-muted">{info.reason}</p>}
+                  {info.id !== 'ollama' && <SelfCheck info={info} />}
                 </div>
                 {info.canLogin && info.usable && (
                   <Button size="sm" variant="ghost" disabled={busy} onClick={() => void login(info.id)}>
