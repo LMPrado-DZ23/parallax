@@ -12,7 +12,7 @@
 // were checked against the versions installed when this was written.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { accessSync, constants, createReadStream, readFileSync, readdirSync, statSync } from 'node:fs'
+import { accessSync, constants, createReadStream, lstatSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
@@ -640,67 +640,80 @@ const BASE_ENV =
 const OWN_FOLDER = /^parallax-(?:gemini|qwen|codex)(?:-ctl)?-[A-Za-z0-9]{6}$/
 const OWN_COPY = /(?:^|-)(parallax-(?:gemini|qwen|codex)-[a-z0-9]{6})$/i
 
+/** A real folder, not a symlink or junction that could point somewhere else. */
+function isPlainDir(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+const normalPath = (path: string): string => path.trim().replace(/[\\/]+$/, '').toLowerCase()
+
 /**
- * Entries a CLI wrote in the user's profile for one of Parallax's temporary
- * folders. Only names that end in that folder's unique random name match, so
- * nothing the user made elsewhere is ever touched.
+ * True only when `entry` provably belongs to the turn that ran in `folder`: its
+ * name is the whole temporary path flattened (Qwen Code), or it is named like
+ * the folder and its .project_root file says that exact path (Gemini CLI). A
+ * similar name alone is never enough: nothing of the user's is deleted.
  */
-export function profileCopies(roots: string[], folderName: string): string[] {
-  const own = folderName.toLowerCase()
-  if (!OWN_FOLDER.test(folderName)) return []
-  const found: string[] = []
-  for (const root of roots) {
-    let names: string[]
+export function isCopyOf(entry: string, name: string, folder: string): boolean {
+  if (!isPlainDir(entry)) return false
+  const lower = name.toLowerCase()
+  if (lower === folder.toLowerCase().replace(/[^a-z0-9]/g, '-')) return true
+  if (lower !== basename(folder).toLowerCase()) return false
+  try {
+    return normalPath(readFileSync(join(entry, '.project_root'), 'utf8')) === normalPath(folder)
+  } catch {
+    return false
+  }
+}
+
+/** Entries a CLI wrote in the user's profile for one of Parallax's temporary folders. */
+export function profileCopies(roots: string[], folder: string): string[] {
+  if (!OWN_FOLDER.test(basename(folder))) return []
+  return roots
+    .filter(isPlainDir)
+    .flatMap((root) => readdirSafe(root).filter((name) => isCopyOf(join(root, name), name, folder)).map((name) => join(root, name)))
+}
+
+/**
+ * Leftovers of earlier runs (a crash, an app closed mid-turn): Parallax's own
+ * temporary folders older than `minAgeMs`, and the profile copies proven to
+ * belong to a temporary folder that no longer exists, equally old.
+ */
+export function findLeftovers(roots: string[], temp: string, minAgeMs: number, now = Date.now()): string[] {
+  const isOld = (path: string): boolean => {
     try {
-      names = readdirSync(root)
+      return now - statSync(path).mtimeMs >= minAgeMs
     } catch {
-      continue
+      return false // Gone already.
     }
-    for (const name of names) {
-      const lower = name.toLowerCase()
-      if (lower === own || lower.endsWith(`-${own}`)) found.push(join(root, name))
+  }
+  const entries = readdirSafe(temp)
+  const found = entries.filter((name) => OWN_FOLDER.test(name)).map((name) => join(temp, name)).filter((path) => isPlainDir(path) && isOld(path))
+  const existing = new Set(entries.map((name) => name.toLowerCase()))
+  for (const root of roots.filter(isPlainDir)) {
+    for (const name of readdirSafe(root)) {
+      const folderName = OWN_COPY.exec(name)?.[1]
+      // Only a copy whose turn is over: its temporary folder is gone.
+      if (!folderName || existing.has(folderName.toLowerCase())) continue
+      const path = join(root, name)
+      // The random suffix keeps its own case in the folder name; read it from the proof file or the name.
+      const folder = join(temp, projectRootName(path) ?? folderName)
+      if (isCopyOf(path, name, folder) && isOld(path)) found.push(path)
     }
   }
   return found
 }
 
-/**
- * Leftovers of earlier runs (a crash, an app closed mid-turn): Parallax's own
- * temporary folders older than `minAgeMs`, and the session copies CLIs kept for
- * them in the user's profile. Matches only Parallax's own naming.
- */
-export function findLeftovers(roots: string[], temp: string, minAgeMs: number, now = Date.now()): string[] {
-  const found: string[] = []
+/** The folder name written in an entry's .project_root, if any. */
+function projectRootName(entry: string): string | null {
   try {
-    for (const name of readdirSync(temp)) {
-      if (!OWN_FOLDER.test(name)) continue
-      const path = join(temp, name)
-      try {
-        if (now - statSync(path).mtimeMs >= minAgeMs) found.push(path)
-      } catch {
-        // Gone already.
-      }
-    }
+    return basename(readFileSync(join(entry, '.project_root'), 'utf8').trim()) || null
   } catch {
-    // No temp folder listing: nothing to sweep there.
+    return null
   }
-  const turnFolders = new Set(readdirSafe(temp).map((entry) => entry.toLowerCase()))
-  for (const root of roots) {
-    for (const name of readdirSafe(root)) {
-      const match = OWN_COPY.exec(name)
-      if (!match) continue
-      // Only a copy whose turn is over: its temporary folder is gone and the copy
-      // itself is old enough that no turn (of this or another window) still writes to it.
-      if (turnFolders.has(match[1].toLowerCase())) continue
-      const path = join(root, name)
-      try {
-        if (now - statSync(path).mtimeMs >= minAgeMs) found.push(path)
-      } catch {
-        // Gone already.
-      }
-    }
-  }
-  return found
 }
 
 function readdirSafe(dir: string): string[] {
@@ -1015,7 +1028,7 @@ export class CliAgents {
       // and do not make a stopped turn wait for that.
       // The CLI's own copy of this session in the user's profile goes too.
       const roots = definitionFor(cliId)?.historyRoots?.(homedir()) ?? []
-      const copies = folders.flatMap((dir) => profileCopies(roots, basename(dir)))
+      const copies = folders.flatMap((dir) => profileCopies(roots, dir))
       const cleanup = Promise.all(
         [...folders, ...copies].map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined)),
       )

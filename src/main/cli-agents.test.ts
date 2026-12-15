@@ -365,39 +365,53 @@ describe('detecção', () => {
 })
 
 describe('cópias da conversa no perfil do usuário', () => {
-  it('acha só as entradas da pasta temporária do Parallax, nunca outras', () => {
-    const home = temp()
-    const gem = join(home, '.gemini', 'tmp')
-    const qwen = join(home, '.qwen', 'projects')
-    for (const dir of [join(gem, 'parallax-gemini-ab12cd'), join(gem, 'meu-projeto'), join(qwen, 'c--users-x-appdata-local-temp-parallax-qwen-zz99yy'), join(qwen, 'c--users-x-projeto')]) {
-      mkdirSync(dir, { recursive: true })
-    }
-    expect(profileCopies([gem], 'parallax-gemini-AB12cd')).toEqual([join(gem, 'parallax-gemini-ab12cd')])
-    expect(profileCopies([qwen], 'parallax-qwen-zz99yy')).toEqual([join(qwen, 'c--users-x-appdata-local-temp-parallax-qwen-zz99yy')])
-    // A name that is not one of Parallax's temporary folders matches nothing.
-    expect(profileCopies([gem], 'meu-projeto')).toEqual([])
+  const flat = (path: string) => path.toLowerCase().replace(/[^a-z0-9]/g, '-')
+  function geminiCopy(root: string, name: string, project: string | null): string {
+    const entry = join(root, name)
+    mkdirSync(entry, { recursive: true })
+    if (project) writeFileSync(join(entry, '.project_root'), project.toLowerCase())
+    return entry
+  }
+
+  it('só apaga o que comprovadamente é daquela fala', () => {
+    const gem = temp()
+    const qwen = temp()
+    const tmp = temp()
+    const folder = join(tmp, 'parallax-gemini-AB12cd')
+    const qwenFolder = join(tmp, 'parallax-qwen-zz99yy')
+    const mine = geminiCopy(gem, 'parallax-gemini-ab12cd', folder)
+    // Same-looking names of the user's: another project, no proof file, or a suffix match.
+    geminiCopy(gem, 'meu-projeto', 'c:\\meu-projeto')
+    geminiCopy(gem, 'backup-parallax-gemini-ab12cd', folder)
+    expect(profileCopies([gem], folder)).toEqual([mine])
+    writeFileSync(join(mine, '.project_root'), 'c:\\outro\\parallax-gemini-ab12cd')
+    expect(profileCopies([gem], folder)).toEqual([])
+
+    mkdirSync(join(qwen, flat(qwenFolder)))
+    mkdirSync(join(qwen, 'projeto-parallax-qwen-zz99yy'))
+    expect(profileCopies([qwen], qwenFolder)).toEqual([join(qwen, flat(qwenFolder))])
+    // A folder that is not one of Parallax's temporary ones matches nothing.
+    expect(profileCopies([gem], join(tmp, 'meu-projeto'))).toEqual([])
   })
 
-  it('a varredura de sobras pega só o que tem o nome do Parallax e já é antigo', () => {
-    const home = temp()
+  it('a varredura de sobras pega só cópia comprovada, antiga e de fala encerrada', () => {
+    const gem = temp()
+    const qwen = temp()
     const tmp = temp()
-    const gem = join(home, '.gemini', 'tmp')
-    mkdirSync(join(gem, 'parallax-gemini-ab12cd'), { recursive: true })
-    mkdirSync(join(gem, 'lmpra'), { recursive: true })
-    mkdirSync(join(tmp, 'parallax-qwen-Q1w2E3'))
-    mkdirSync(join(tmp, 'parallax-gemini-ctl-x9y8z7'))
-    mkdirSync(join(tmp, 'outro-app-123456'))
-    // A copy whose turn folder still exists (a turn in progress) is never taken.
-    mkdirSync(join(gem, 'parallax-gemini-run111'), { recursive: true })
+    const done = geminiCopy(gem, 'parallax-gemini-ab12cd', join(tmp, 'parallax-gemini-ab12cd'))
+    geminiCopy(gem, 'parallax-gemini-noproof', null)
+    geminiCopy(gem, 'lmpra', 'c:\\users\\lmpra')
+    geminiCopy(gem, 'parallax-gemini-run111', join(tmp, 'parallax-gemini-run111'))
     mkdirSync(join(tmp, 'parallax-gemini-run111'))
-    const later = Date.now() + 60 * 60_000
-    expect(findLeftovers([gem], tmp, 10 * 60_000, later).sort()).toEqual(
-      [join(gem, 'parallax-gemini-ab12cd'), join(tmp, 'parallax-gemini-ctl-x9y8z7'), join(tmp, 'parallax-gemini-run111'), join(tmp, 'parallax-qwen-Q1w2E3')].sort(),
+    mkdirSync(join(qwen, flat(join(tmp, 'parallax-qwen-old222'))))
+    mkdirSync(join(qwen, 'projeto-parallax-qwen-old222'))
+    mkdirSync(join(tmp, 'outro-app-123456'))
+    const later = Date.now() + 2 * 60 * 60_000
+    expect(findLeftovers([gem, qwen], tmp, 60 * 60_000, later).sort()).toEqual(
+      [done, join(tmp, 'parallax-gemini-run111'), join(qwen, flat(join(tmp, 'parallax-qwen-old222')))].sort(),
     )
-    // Recent copies (a turn of another window may be writing) are left alone too.
-    expect(findLeftovers([gem], temp(), 10 * 60_000)).toEqual([])
-    // Recent temp folders (a turn may be using them) are left alone.
-    expect(findLeftovers([], tmp, 10 * 60_000)).toEqual([])
+    // Nothing recent is touched.
+    expect(findLeftovers([gem, qwen], tmp, 60 * 60_000)).toEqual([])
   })
 })
 
