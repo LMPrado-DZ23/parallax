@@ -740,6 +740,8 @@ export function isCopyOf(entry: string, name: string, folder: string): boolean {
  * proof no longer holds. Nothing else can address it under that name.
  */
 export async function removeProvenCopy(entry: string, folder: string): Promise<void> {
+  // Only ever for one of Parallax's own temporary folders.
+  if (!OWN_FOLDER.test(basename(folder))) return
   const holding = join(dirname(entry), `.parallax-removing-${randomUUID()}`)
   try {
     await rename(entry, holding)

@@ -370,7 +370,7 @@ describe('cópias da conversa no perfil do usuário', () => {
   function geminiCopy(root: string, name: string, project: string | null): string {
     const entry = join(root, name)
     mkdirSync(entry, { recursive: true })
-    if (project) writeFileSync(join(entry, '.project_root'), project.toLowerCase())
+    if (project) writeFileSync(join(entry, '.project_root'), project)
     return entry
   }
 
@@ -409,7 +409,10 @@ describe('cópias da conversa no perfil do usuário', () => {
     writeFileSync(join(entry, 'dados.txt'), 'do usuário')
     await removeProvenCopy(entry, folder)
     expect(readdirSync(gem)).toEqual(['parallax-gemini-rm1234'])
-    writeFileSync(join(entry, '.project_root'), folder.toLowerCase())
+    writeFileSync(join(entry, '.project_root'), folder)
+    // A folder that is not one of Parallax's is refused outright.
+    await removeProvenCopy(entry, join(temp(), 'meu-projeto'))
+    expect(readdirSync(gem)).toEqual(['parallax-gemini-rm1234'])
     await removeProvenCopy(entry, folder)
     expect(readdirSync(gem)).toEqual([])
   })
