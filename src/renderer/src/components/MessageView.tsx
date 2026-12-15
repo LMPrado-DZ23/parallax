@@ -1,3 +1,4 @@
+import { authorName } from '../lib/prompt'
 import { memo, useState } from 'react'
 import { Brain, ChevronRight, GitCompareArrows, Paperclip, Pencil, RotateCcw, Sparkles, Star, TriangleAlert, Info } from 'lucide-react'
 import { editAndResend, refineSynthesis, regenerate } from '../lib/engine'
@@ -143,7 +144,7 @@ function AssistantMessage({
   const showMetrics = useStore((s) => s.settings.showMetrics)
   const patchMessage = useStore((s) => s.patchMessage)
   const openSettings = useStore((s) => s.openSettings)
-  const name = participant?.name ?? message.model?.label ?? 'Assistant'
+  const name = authorName(message, participant)
   const color = participant?.color ?? '#8f8f8f'
   const streaming = message.status === 'streaming'
   const metrics = showMetrics && !streaming ? metricParts(message.metrics) : []

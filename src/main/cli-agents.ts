@@ -939,6 +939,8 @@ export class CliAgents {
   private readonly cancelled = new Set<string>()
   /** Ends a running turn's wait at once, without waiting for the process to close. */
   private readonly stops = new Map<string, () => void>()
+  /** Cleanups still running after a stopped turn returned. */
+  private readonly cleaning = new Set<Promise<unknown>>()
   /** Identity (paths, sizes, times) of the executable whose read-only flags were checked, per CLI. */
   private readonly verified = new Map<string, string>()
   private cache: { at: number; list: CliAgentInfo[] } | null = null
@@ -1133,6 +1135,8 @@ export class CliAgents {
       }
       // A stopped turn does not make the user wait for the cleanup.
       const cleaning = cleanup().catch(() => undefined)
+      this.cleaning.add(cleaning)
+      void cleaning.finally(() => this.cleaning.delete(cleaning))
       if (!stopped) await cleaning
     }
   }
@@ -1350,6 +1354,11 @@ export class CliAgents {
       if (child.exitCode === null && child.signalCode === null) signal('SIGKILL')
     }, 3000)
     force.unref()
+  }
+
+  /** Resolves when no cleanup is left running. */
+  async whenClean(): Promise<void> {
+    await Promise.all(this.cleaning)
   }
 
   cancel(id: string): void {

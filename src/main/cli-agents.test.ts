@@ -561,10 +561,18 @@ describe('execução de um turno', () => {
       .join(' '),
   )}); process.exit(0) }\n`
 
+  const made: CliAgents[] = []
+  // Stopped turns clean up in the background: wait, so no temporary folder is left behind.
+  afterEach(async () => {
+    await Promise.all(made.splice(0).map((agents) => agents.whenClean()))
+  }, 20_000)
+
   function fakeCli(body: string): CliAgents {
     const script = join(temp(), 'fake-cli.js')
     writeFileSync(script, PROBE + body)
-    return new CliAgents(CLI_DEFINITIONS, () => ({ command: process.execPath, prefix: [script] }))
+    const agents = new CliAgents(CLI_DEFINITIONS, () => ({ command: process.execPath, prefix: [script] }))
+    made.push(agents)
+    return agents
   }
 
   async function collect(agents: CliAgents, cliId: string, t: CliAgentTurn = turn): Promise<CliAgentEvent[]> {

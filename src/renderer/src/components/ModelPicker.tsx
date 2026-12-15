@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, KeyRound, Search, Settings2 } from 'lucide-react'
 import { providerReady, useStore } from '../store'
 import type { ModelInfo, ModelRef, ProviderConfig } from '../lib/types'
@@ -58,6 +58,15 @@ export function ModelPicker({
   const { ready, unavailable } = useModelGroups()
   const openSettings = useStore((s) => s.openSettings)
   const [query, setQuery] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+
+  // The popover is measured while hidden, and a hidden field cannot take focus:
+  // focus the search once it is on screen.
+  useEffect(() => {
+    if (!open) return
+    const frame = requestAnimationFrame(() => search.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [open, anchor])
 
   const filtered = ready
     .map((group) => ({ ...group, models: group.models.filter((m) => matches(query, group.provider, m)) }))
@@ -73,7 +82,7 @@ export function ModelPicker({
       <div className="flex items-center gap-2 border-b border-line px-2.5 pb-1.5 pt-1">
         <Search className="size-4 text-subtle" />
         <input
-          autoFocus
+          ref={search}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Buscar modelos"
