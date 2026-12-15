@@ -781,13 +781,13 @@ export function findLeftovers(roots: string[], temp: string, minAgeMs: number, n
   }
   const entries = readdirSafe(temp)
   const found = entries.filter((name) => OWN_FOLDER.test(name)).map((name) => join(temp, name)).filter((path) => isPlainDir(path) && isOld(path))
-  const existing = new Set(entries.map(foldCase))
+  // Deliberately case-blind whatever the OS: a match means "keep", so it errs on keeping.
+  const existing = new Set(entries.map((name) => name.toLowerCase()))
   for (const root of roots.filter(isPlainDir)) {
     for (const name of readdirSafe(root)) {
       const folderName = OWN_COPY.exec(name)?.[1]
       // Only a copy whose turn is over: its temporary folder is gone.
-      // Windows lower-cases names, so compare both ways the same.
-      if (!folderName || existing.has(foldCase(folderName))) continue
+      if (!folderName || existing.has(folderName.toLowerCase())) continue
       const path = join(root, name)
       // The random suffix keeps its own case in the folder name; read it from the proof file or the name.
       const folder = join(temp, projectRootName(path) ?? folderName)
