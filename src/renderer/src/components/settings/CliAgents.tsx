@@ -54,9 +54,9 @@ function SelfCheck({ info }: { info: CliAgentInfo }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
       {info.check?.status === 'ok' ? (
-        <span className="text-ok">Segurança desta versão verificada</span>
+        <span className="text-ok">Segurança desta versão verificada em {new Date(info.check.at).toLocaleDateString('pt-BR')}</span>
       ) : info.check?.status === 'leak' ? (
-        <span className="text-danger">Esta versão falhou na verificação de segurança</span>
+        <span className="text-danger">Esta versão falhou na verificação de segurança ({new Date(info.check.at).toLocaleDateString('pt-BR')}); uma nova versão da CLI será verificada de novo</span>
       ) : (
         <>
           <span className="text-subtle">Versão ainda não verificada.</span>

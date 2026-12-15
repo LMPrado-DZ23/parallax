@@ -125,6 +125,8 @@ export interface CliSelfCheck {
   /** ok: the file's content did not appear; leak: it did (the version is then not used). */
   status: 'ok' | 'leak'
   version?: string
+  /** Hash of the executable that was checked; a replaced binary needs a new check. */
+  identity?: string
   at: number
 }
 

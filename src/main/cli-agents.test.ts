@@ -876,6 +876,26 @@ let input = ""; process.stdin.on("data", (d) => (input += d)); process.stdin.on(
     await expect(agents.selfCheck('gemini')).rejects.toThrow(/leu um arquivo/)
   })
 
+  it('mesma versão com executável trocado perde o resultado; arquivo sem identidade é ignorado', async () => {
+    const { dir, script } = fake(false)
+    const file = join(dir, 'checks.json')
+    const make = () => new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }), { checksFile: file })
+    expect((await make().selfCheck('gemini')).status).toBe('ok')
+    expect((await make().scan())[0].check?.status).toBe('ok')
+    // Same reported version, different bytes.
+    writeFileSync(script, `${readFileSync(script, 'utf8')}\n// outro binário`)
+    expect((await make().scan())[0].check).toBeUndefined()
+    writeFileSync(file, JSON.stringify({ gemini: { status: 'ok', version: '1.0.0', at: 1 }, ollama: { status: 'ok', version: '1', identity: 'x', at: 1 } }))
+    expect((await make().scan())[0].check).toBeUndefined()
+  })
+
+  it('duas verificações ao mesmo tempo gastam um turno só', async () => {
+    const { script } = fake(false)
+    const agents = new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }))
+    const [a, b] = await Promise.all([agents.selfCheck('gemini'), agents.selfCheck('gemini')])
+    expect(a).toBe(b)
+  })
+
   it('CLI desconhecida ou não liberada não gasta turno', async () => {
     const agents = new CliAgents(CLI_DEFINITIONS, () => null)
     await expect(agents.selfCheck('nao-existe')).rejects.toThrow()
