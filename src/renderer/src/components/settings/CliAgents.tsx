@@ -163,7 +163,7 @@ export function CliAgentsPanel({ onSelect }: { onSelect: (providerId: string) =>
             busca roda ao abrir o app e quando a janela volta ao foco; só lê a versão e a ajuda de cada uma, sem gastar cota.
           </p>
         </div>
-        <Button size="sm" onClick={() => void rescan()} disabled={scanning}>
+        <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={() => void rescan()} disabled={scanning}>
           <RefreshCw className={cn('size-4', scanning && 'animate-spin')} /> Procurar de novo
         </Button>
       </div>
