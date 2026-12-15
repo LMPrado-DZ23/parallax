@@ -69,7 +69,7 @@ function unseal(stored: Sealed): string {
 let chatgpt: ChatGPTAuth
 let oauth: OAuthConnections
 const claudeCode = new ClaudeCode()
-const cliAgents = new CliAgents(undefined, undefined, { sweepLeftovers: true })
+const cliAgents = new CliAgents(undefined, undefined, { sweepLeftovers: true, checksFile: join(app.getPath('userData'), 'cli-checks.json') })
 
 function createChatGPTAuth(): ChatGPTAuth {
   const fetchViaElectron = ((input: string | URL | Request, init?: RequestInit) =>
@@ -215,6 +215,7 @@ function registerIpc() {
     })
   })
   handle('cli:cancel', (_event, id: string) => cliAgents.cancel(id))
+  handle('cli:selfcheck', (_event, cliId: string) => cliAgents.selfCheck(cliId))
   handle('cli:login', async (_event, cliId: string) => {
     // Only a CLI whose installed version passed the read-only check opens a login.
     const info = (await cliAgents.scan()).find((c) => c.id === cliId)
