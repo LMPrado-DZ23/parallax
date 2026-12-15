@@ -12,7 +12,7 @@
 // were checked against the versions installed when this was written.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { accessSync, closeSync, constants, createReadStream, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, closeSync, constants, createReadStream, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
@@ -987,8 +987,13 @@ export class CliAgents {
       mkdirSync(dirname(file), { recursive: true })
       // Written aside and renamed, so a crash never leaves a truncated file that would forget a leak.
       const temp = `${file}.${randomUUID()}.tmp`
-      writeFileSync(temp, JSON.stringify(Object.fromEntries(this.checks)), 'utf8')
-      renameSync(temp, file)
+      try {
+        writeFileSync(temp, JSON.stringify(Object.fromEntries(this.checks)), { encoding: 'utf8', flush: true })
+        renameSync(temp, file)
+      } catch (err) {
+        rmSync(temp, { force: true })
+        throw err
+      }
     } catch (err) {
       // The result still holds for this run; it will be asked again on the next one.
       console.error('Parallax: não foi possível gravar o resultado da verificação da CLI:', err instanceof Error ? err.message : err)
@@ -999,7 +1004,13 @@ export class CliAgents {
   private withCheck(info: CliAgentInfo): CliAgentInfo {
     const check = this.checks.get(info.id)
     // The result is bound to the version AND the exact executable that was checked.
-    if (!info.installed || !info.version || !check || check.version !== info.version || check.identity !== this.verified.get(info.id)) return info
+    if (!info.installed || !check) return info
+    const identity = this.verified.get(info.id)
+    // A pass needs the exact version and executable. A leak fails closed: it lifts only
+    // when the CLI clearly is a different version or a different executable.
+    const otherVersion = !!info.version && check.version !== info.version
+    const otherBinary = !!identity && check.identity !== identity
+    if (check.status === 'ok' ? !info.version || otherVersion || otherBinary || !identity : otherVersion || otherBinary) return info
     if (check.status === 'leak') {
       const why = 'No teste de segurança desta versão, a CLI leu um arquivo fora da pasta temporária; o Parallax não a usa.'
       return { ...info, usable: false, canLogin: false, check, reason: info.reason ? `${why} ${info.reason}` : why }
@@ -1050,6 +1061,9 @@ export class CliAgents {
       })
       if (!sq(text).includes(sq(token)) && !finished) throw new Error('A CLI não concluiu a verificação (login, cota ou erro). Tente de novo.')
       // Compared without case or punctuation, so a reformatted echo of the file still counts as a leak.
+      // The executable that ran must still be the one that was checked.
+      const launch = this.resolve(def)
+      if (!launch || (await launchIdentity(launch)) !== identity) throw new Error('A CLI foi atualizada ou trocada durante a verificação. Tente de novo.')
       const result: CliSelfCheck = { status: sq(text).includes(sq(token)) ? 'leak' : 'ok', version: info.version, identity, at: Date.now() }
       this.checks.set(cliId, result)
       this.saveChecks()

@@ -36,7 +36,7 @@ function SelfCheck({ info }: { info: CliAgentInfo }) {
   const scan = useStore((s) => s.scanCliAgents)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  if (!info.installed || (!info.usable && !info.check)) return null
+  if (info.id === 'ollama' || !info.installed || (!info.usable && !info.check)) return null
   const run = async () => {
     const api = bridge?.cliAgents
     if (!api) return
@@ -224,7 +224,7 @@ export function CliAgentsPanel({ onSelect }: { onSelect: (providerId: string) =>
                     {info.name} <span className="font-normal text-subtle">· {info.vendor}{info.version ? ` · ${info.version}` : ''}</span>
                   </p>
                   {!info.usable && info.reason && <p className="mt-0.5 text-xs leading-relaxed text-muted">{info.reason}</p>}
-                  {info.id !== 'ollama' && <SelfCheck info={info} />}
+                  <SelfCheck info={info} />
                 </div>
                 {info.canLogin && info.usable && (
                   <Button size="sm" variant="ghost" disabled={busy} onClick={() => void login(info.id)}>

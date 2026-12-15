@@ -119,17 +119,17 @@ export type ClaudeCodeEvent =
   | { type: 'done'; stopReason?: string }
   | { type: 'error'; message: string }
 
-/** An AI CLI found (or looked for) on this machine. Never carries a credential. */
 /** Result of the opt-in safety check of one CLI version: a real turn asked to read a file outside its folder. */
 export interface CliSelfCheck {
   /** ok: the file's content did not appear; leak: it did (the version is then not used). */
   status: 'ok' | 'leak'
-  version?: string
+  version: string
   /** Hash of the executable that was checked; a replaced binary needs a new check. */
-  identity?: string
+  identity: string
   at: number
 }
 
+/** An AI CLI found (or looked for) on this machine. Never carries a credential. */
 export interface CliAgentInfo {
   id: string
   name: string

@@ -889,6 +889,20 @@ let input = ""; process.stdin.on("data", (d) => (input += d)); process.stdin.on(
     expect((await make().scan())[0].check).toBeUndefined()
   })
 
+  it('grava de novo por cima do arquivo existente e um vazamento persiste entre execuções', async () => {
+    const { dir, script } = fake(false)
+    const file = join(dir, 'checks.json')
+    const make = () => new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }), { checksFile: file })
+    await make().selfCheck('gemini')
+    // Second write over the same file (a new version, now leaking).
+    writeFileSync(script, readFileSync(script, 'utf8').replace('"1.0.0"', '"2.0.0"').replace('${false}', '${true}').replace('false && m', 'true && m'))
+    expect((await make().selfCheck('gemini')).status).toBe('leak')
+    expect(readdirSync(dir).filter((n) => n.endsWith('.tmp'))).toEqual([])
+    const [info] = await make().scan()
+    expect(info.usable).toBe(false)
+    expect(info.check?.status).toBe('leak')
+  })
+
   it('duas verificações ao mesmo tempo gastam um turno só', async () => {
     const { script } = fake(false)
     const agents = new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [script] }))
