@@ -73,5 +73,7 @@ describe('nome do participante ao trocar de modelo', () => {
     expect(nameAfterModelChange('GPT-6.3-Astra', 'GPT-6.3-Astra', 'Qwen Code · modelo padrão da CLI')).toBe('Qwen Code · modelo padrão da CLI')
     expect(nameAfterModelChange('Revisor', 'GPT-6.3-Astra', 'Qwen Code')).toBe('Revisor')
     expect(nameAfterModelChange('  ', 'X', 'Y')).toBe('Y')
+    // Never two seats with the same name (and @handle).
+    expect(nameAfterModelChange('GPT', 'GPT', 'Qwen Code', ['Qwen Code'])).toBe('Qwen Code 2')
   })
 })

@@ -99,7 +99,8 @@ function ParticipantEditor({
         selected={{ providerId: participant.providerId, modelId: participant.modelId }}
         onSelect={(ref) => {
           const next = providers.find((p) => p.id === ref.providerId)
-          const name = nameAfterModelChange(participant.name, modelLabel(provider, participant.modelId), modelLabel(next, ref.modelId))
+          const others = session.participants.filter((p) => p.id !== participant.id).map((p) => p.name)
+          const name = nameAfterModelChange(participant.name, modelLabel(provider, participant.modelId), modelLabel(next, ref.modelId), others)
           update(session.id, participant.id, { ...ref, name })
           setPicker(null)
         }}

@@ -387,10 +387,15 @@ describe('cópias da conversa no perfil do usuário', () => {
     mkdirSync(join(tmp, 'parallax-qwen-Q1w2E3'))
     mkdirSync(join(tmp, 'parallax-gemini-ctl-x9y8z7'))
     mkdirSync(join(tmp, 'outro-app-123456'))
+    // A copy whose turn folder still exists (a turn in progress) is never taken.
+    mkdirSync(join(gem, 'parallax-gemini-run111'), { recursive: true })
+    mkdirSync(join(tmp, 'parallax-gemini-run111'))
     const later = Date.now() + 60 * 60_000
     expect(findLeftovers([gem], tmp, 10 * 60_000, later).sort()).toEqual(
-      [join(gem, 'parallax-gemini-ab12cd'), join(tmp, 'parallax-gemini-ctl-x9y8z7'), join(tmp, 'parallax-qwen-Q1w2E3')].sort(),
+      [join(gem, 'parallax-gemini-ab12cd'), join(tmp, 'parallax-gemini-ctl-x9y8z7'), join(tmp, 'parallax-gemini-run111'), join(tmp, 'parallax-qwen-Q1w2E3')].sort(),
     )
+    // Recent copies (a turn of another window may be writing) are left alone too.
+    expect(findLeftovers([gem], temp(), 10 * 60_000)).toEqual([])
     // Recent temp folders (a turn may be using them) are left alone.
     expect(findLeftovers([], tmp, 10 * 60_000)).toEqual([])
   })

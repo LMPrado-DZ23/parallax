@@ -184,9 +184,10 @@ export function modelLabel(provider: ProviderConfig | undefined, modelId: string
  * A seat's name after its model changes: a name that was still the old model's
  * label follows the new model; a name the user typed is kept.
  */
-export function nameAfterModelChange(currentName: string, oldLabel: string, newLabel: string): string {
+export function nameAfterModelChange(currentName: string, oldLabel: string, newLabel: string, otherNames: string[] = []): string {
   const name = currentName.trim()
-  return !name || name === oldLabel.trim() ? newLabel : currentName
+  // A followed name stays unique in the group, so @mentions keep one target.
+  return !name || name === oldLabel.trim() ? uniqueName(newLabel, otherNames) : currentName
 }
 
 export function effectiveFeatures(settings: Settings): FeatureFlags {

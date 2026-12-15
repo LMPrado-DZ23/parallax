@@ -638,7 +638,7 @@ const BASE_ENV =
 
 /** Our temporary folders: "parallax-<cli>-" (or "-ctl-") plus mkdtemp's 6 random characters. */
 const OWN_FOLDER = /^parallax-(?:gemini|qwen|codex)(?:-ctl)?-[A-Za-z0-9]{6}$/
-const OWN_COPY = /(?:^|-)parallax-(?:gemini|qwen|codex)-[a-z0-9]{6}$/i
+const OWN_COPY = /(?:^|-)(parallax-(?:gemini|qwen|codex)-[a-z0-9]{6})$/i
 
 /**
  * Entries a CLI wrote in the user's profile for one of Parallax's temporary
@@ -684,14 +684,31 @@ export function findLeftovers(roots: string[], temp: string, minAgeMs: number, n
   } catch {
     // No temp folder listing: nothing to sweep there.
   }
+  const turnFolders = new Set(readdirSafe(temp).map((entry) => entry.toLowerCase()))
   for (const root of roots) {
-    try {
-      for (const name of readdirSync(root)) if (OWN_COPY.test(name)) found.push(join(root, name))
-    } catch {
-      // The CLI never wrote here.
+    for (const name of readdirSafe(root)) {
+      const match = OWN_COPY.exec(name)
+      if (!match) continue
+      // Only a copy whose turn is over: its temporary folder is gone and the copy
+      // itself is old enough that no turn (of this or another window) still writes to it.
+      if (turnFolders.has(match[1].toLowerCase())) continue
+      const path = join(root, name)
+      try {
+        if (now - statSync(path).mtimeMs >= minAgeMs) found.push(path)
+      } catch {
+        // Gone already.
+      }
     }
   }
   return found
+}
+
+function readdirSafe(dir: string): string[] {
+  try {
+    return readdirSync(dir)
+  } catch {
+    return []
+  }
 }
 
 /** Last hash per file path, with the file signature it was computed for (one entry per path: bounded). */
@@ -836,8 +853,8 @@ export class CliAgents {
     if (this.swept || !this.options.sweepLeftovers) return
     this.swept = true
     const roots = this.definitions.flatMap((def) => def.historyRoots?.(homedir()) ?? [])
-    // Ten minutes: older than any folder a turn of this run could still be using.
-    for (const path of findLeftovers(roots, tmpdir(), 10 * 60_000)) {
+    // An hour: far older than any folder a turn could still be using.
+    for (const path of findLeftovers(roots, tmpdir(), 60 * 60_000)) {
       void rm(path, { recursive: true, force: true }).catch(() => undefined)
     }
   }
@@ -863,6 +880,17 @@ export class CliAgents {
         this.scanning = null
       })
     return this.scanning
+  }
+
+  /** Concurrent turns of the same CLI share one check instead of each running --version/--help. */
+  private readonly inspecting = new Map<string, Promise<CliAgentInfo>>()
+
+  private inspectOnce(def: CliDefinition): Promise<CliAgentInfo> {
+    const running = this.inspecting.get(def.id)
+    if (running) return running
+    const check = this.inspect(def).finally(() => this.inspecting.delete(def.id))
+    this.inspecting.set(def.id, check)
+    return check
   }
 
   private async inspect(def: CliDefinition): Promise<CliAgentInfo> {
@@ -1016,7 +1044,7 @@ export class CliAgents {
     // on record; a recorded pass is re-bound to the executable's hash below.
     let known = (this.scanning ? await this.scanning : this.cache?.list)?.find((info) => info.id === def.id)
     if (!known?.usable) {
-      known = await this.inspect(def)
+      known = await this.inspectOnce(def)
       const fresh = known
       if (this.cache) this.cache.list = this.cache.list.map((info) => (info.id === def.id ? fresh : info))
     }
