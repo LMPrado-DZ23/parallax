@@ -1358,7 +1358,7 @@ export class CliAgents {
 
   /** Resolves when no cleanup is left running. */
   async whenClean(): Promise<void> {
-    await Promise.all(this.cleaning)
+    while (this.cleaning.size) await Promise.all(this.cleaning)
   }
 
   cancel(id: string): void {
