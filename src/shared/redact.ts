@@ -19,6 +19,13 @@ const PATTERNS: RegExp[] = [
   /(?<![A-Za-z0-9_-])ya29\.[A-Za-z0-9._-]{10,}/g,
   /(?<![A-Za-z0-9_-])1\/\/[A-Za-z0-9_-]{16,}/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  // A key cut off by a truncated stream, or split between two channels: its open
+  // start runs to the end of the text, and base64 lines before a lone END go too.
+  // Only when key material follows (a base64 line after the header lines), so a
+  // sentence that merely names the header keeps the rest of the answer.
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[ \t]*\r?\n(?:[A-Za-z-]+:[^\n]*\r?\n|\r?\n)*[A-Za-z0-9+/=]{16,}[\s\S]*$/g,
+  // A lone END takes its whole paragraph with it, however short the key lines are.
+  /(?:^|(?<=\n\n))(?:(?!\n\n)[\s\S])*?-----END [A-Z ]*PRIVATE KEY-----/g,
   // A bearer token is long and opaque; "Bearer authentication" is prose, not a secret.
   /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
@@ -28,7 +35,8 @@ const PATTERNS: RegExp[] = [
   // quoted or bare value. A bare value needs 12+ chars with a digit and cannot
   // contain '.', '(' or ')' so `apiKey = process.env.X` and `getKey()` are safe.
   // Credentials inside a URL: postgres://user:pass@host → postgres://[redacted]@host
-  /([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi,
+  // Anchored on "://" (any scheme, any length), which also keeps it linear on long text.
+  /(:\/\/)[^\s/:@]+:[^\s/@]+@/g,
   // Bare SECRET=value lines (env files, tfvars): only for credential-ish names.
   /^([ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]*[ \t]*=[ \t]*)([A-Za-z0-9+/=_.-]{16,})[ \t]*$/gm,
 ]
@@ -77,6 +85,65 @@ export function createRedactingEmitter(emit: (text: string) => void): { push(tex
       const out = redactSecrets(held)
       held = ''
       if (out) emit(out)
+    },
+  }
+}
+
+const CREDENTIAL_LEAD = /(?:\bBearer|[:=]["']?)$/i
+const KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g
+const KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/g
+
+/**
+ * Streams text one paragraph at a time, each redacted whole. A cut only happens
+ * at a blank line ("\n\n"): single-line credentials (a bearer token, a URL, a
+ * `KEY=value` line) never cross one. A private key block may contain blank
+ * lines, so while one is open nothing is released, and a cut never lands before
+ * the end of the last closed block. Memory is bounded by the caller's limit on
+ * the answer size; redactSecrets is linear, so a long unbroken text is fine.
+ */
+export function createParagraphRedactor(emit: (text: string) => void): { push(text: string): void; flush(): void } {
+  // Text is kept as a list of pieces and joined only when a paragraph is
+  // released; positions are tracked from the newly added text alone, so a long
+  // answer streamed in many small pieces costs linear time, not quadratic.
+  let parts: string[] = []
+  let length = 0
+  let tail = ''
+  let lastBegin = -1
+  let lastEnd = -1
+  let lastBreak = -1
+  const OVERLAP = 64
+  const release = (upTo: number) => {
+    const held = parts.join('')
+    const out = redactSecrets(held.slice(0, upTo))
+    const rest = held.slice(upTo)
+    parts = rest ? [rest] : []
+    length = rest.length
+    tail = rest.slice(-OVERLAP)
+    lastBegin = lastBegin >= upTo ? lastBegin - upTo : -1
+    lastEnd = lastEnd >= upTo ? lastEnd - upTo : -1
+    lastBreak = -1
+    if (out) emit(out)
+  }
+  return {
+    push(text: string) {
+      if (!text) return
+      const region = tail + text
+      const start = length - tail.length
+      for (const m of region.matchAll(KEY_BEGIN)) lastBegin = Math.max(lastBegin, start + m.index)
+      for (const m of region.matchAll(KEY_END)) lastEnd = Math.max(lastEnd, start + m.index + m[0].length)
+      const brk = region.lastIndexOf('\n\n')
+      // Never cut right after what announces a credential: its value may come after the blank line.
+      if (brk >= 0 && !CREDENTIAL_LEAD.test(region.slice(0, brk).trimEnd())) lastBreak = Math.max(lastBreak, start + brk)
+      parts.push(text)
+      length += text.length
+      tail = region.slice(-OVERLAP)
+      // While a key block is open nothing is released; a cut never lands before
+      // the end of the last closed block.
+      const from = lastBegin < 0 ? 0 : lastEnd > lastBegin ? lastEnd : -1
+      if (from >= 0 && lastBreak >= from) release(lastBreak + 2)
+    },
+    flush() {
+      if (length) release(length)
     },
   }
 }

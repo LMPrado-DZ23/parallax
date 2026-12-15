@@ -1,3 +1,4 @@
+import type { CliAgentInfo } from '../../../../shared/bridge'
 import type { ModelInfo, ProviderConfig, ProviderKind } from '../types'
 
 export interface ProviderPreset {
@@ -278,4 +279,18 @@ export function colorFor(provider: ProviderConfig | undefined, modelId: string, 
   const preferred = DEMO_COLORS[modelId] ?? (provider?.presetId ? PROVIDER_COLORS[provider.presetId] : undefined)
   if (preferred && !taken.includes(preferred)) return preferred
   return PALETTE.find((c) => !taken.includes(c)) ?? preferred ?? PALETTE[taken.length % PALETTE.length]
+}
+
+/** The provider an installed AI CLI becomes. Its model "default" lets the CLI pick its own. */
+export function cliProvider(info: Pick<CliAgentInfo, 'id' | 'name'>): ProviderConfig {
+  return {
+    id: `cli-${info.id}`,
+    name: `${info.name} (CLI)`,
+    kind: 'cli-agent',
+    baseUrl: '',
+    enabled: true,
+    requiresKey: false,
+    models: [{ id: 'default', label: `${info.name} · modelo padrão da CLI` }],
+    cliId: info.id,
+  }
 }

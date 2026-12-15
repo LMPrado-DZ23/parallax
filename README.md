@@ -143,6 +143,19 @@ Keyboard shortcuts:
   the CLI reports (`Assinatura Claude` or an `ANTHROPIC_API_KEY`). It never reads `~/.claude/.credentials.json`
   and never intermediates a token. Outside the desktop app, use an API key from the
   [Claude Console](https://console.anthropic.com/settings/keys).
+- **Other AI CLIs you already use: found automatically, in the desktop app.**
+  Parallax looks for the AI command-line tools installed on your computer when it starts and whenever its
+  window gets focus (it only runs `--version` and `--help`). A CLI becomes an AI you can pick, with no key, only when it
+  was proven — with a canary file outside the working folder — that a headless turn can neither run tools
+  nor read your files: today **Gemini CLI**, **Qwen Code** and **Codex CLI**. Every turn runs your own
+  unmodified CLI, logged in through its own flow, in an empty temporary folder, with MCP servers off and
+  without other providers' keys in its environment; Parallax never reads its credentials. Every other CLI
+  it finds (Cursor, OpenCode, Copilot, Grok, Kimi, Mistral Vibe, Cline, Aider…) is listed under
+  **Settings → Providers → IAs pelo terminal (CLI)** with the reason it is not used. Ollama is added
+  through its local API. Turns count toward each CLI's own plan or quota.
+  Some CLIs (Gemini CLI, Qwen Code) keep a copy of every session in your profile folder; Parallax deletes
+  the copies of its own turns when each turn ends and sweeps old leftovers when it starts. A CLI answer
+  appears one paragraph at a time, because each paragraph is checked for credentials before it is shown.
 
 ## Use Parallax in Claude and Codex
 

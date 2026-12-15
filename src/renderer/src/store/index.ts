@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { del as idbDel, get as idbGet, set as idbSet } from 'idb-keyval'
 import { create } from 'zustand'
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
-import type { ChatGPTAccount } from '../../../shared/bridge'
+import type { ChatGPTAccount, CliAgentInfo } from '../../../shared/bridge'
 import { listSavedKeys, removeKey } from '../lib/keys'
 import { bridge, hasBackend, newId } from '../lib/platform'
 import { autoTitle } from '../lib/prompt'
@@ -10,6 +10,7 @@ import { groupTemplatePatch, templateFor } from '../lib/groupTemplates'
 import {
   DEMO_PROVIDER_ID,
   PRESETS,
+  cliProvider,
   colorFor,
   defaultProviders,
   demoProvider,
@@ -70,8 +71,12 @@ export interface AppState extends PersistedState {
   /** Sign in with ChatGPT accounts by provider id (desktop only). Not persisted. */
   chatgptAccounts: Record<string, ChatGPTAccount>
   chatgptWelcomeOpen: boolean
+  /** AI CLIs found on this machine (desktop only). Not persisted. */
+  cliAgents: CliAgentInfo[]
 
   finishHydration(): Promise<void>
+  /** Detects installed AI CLIs and adds a provider for each usable one the user did not remove. */
+  scanCliAgents(force?: boolean): Promise<void>
   refreshKeys(): Promise<void>
   refreshChatGPT(): Promise<void>
   setChatGPTWelcomeOpen(open: boolean): void
@@ -125,7 +130,7 @@ export interface AppState extends PersistedState {
 // Selectors and helpers (usable outside React)
 // ---------------------------------------------------------------------------
 
-export type ReadinessState = Pick<AppState, 'savedKeys' | 'settings' | 'chatgptAccounts'>
+export type ReadinessState = Pick<AppState, 'savedKeys' | 'settings' | 'chatgptAccounts'> & { cliAgents?: CliAgentInfo[] }
 
 export function providerReady(state: ReadinessState, provider: ProviderConfig | undefined): boolean {
   return providerProblem(state, provider) === null
@@ -138,6 +143,14 @@ export function providerProblem(state: ReadinessState, provider: ProviderConfig 
   if (provider.kind === 'demo') return state.settings.features.demoProvider ? null : 'O provedor de demonstração está desligado em Configurações → Recursos.'
   if (provider.kind === 'claude-code') {
     if (!hasBackend) return 'O Claude Code só funciona no aplicativo desktop.'
+    return null
+  }
+  if (provider.kind === 'cli-agent') {
+    if (!hasBackend) return 'As IAs por linha de comando só funcionam no aplicativo desktop.'
+    const info = state.cliAgents?.find((c) => c.id === provider.cliId)
+    // Before the first scan finishes the turn itself reports a missing CLI.
+    if (info && !info.installed) return `${info.name} não foi encontrada nesta máquina. Instale a CLI ou remova este provedor.`
+    if (info && !info.usable) return info.reason ?? `${info.name} não pode ser usada como IA no Parallax.`
     return null
   }
   if (provider.kind === 'chatgpt') {
@@ -165,6 +178,16 @@ export function findModel(provider: ProviderConfig | undefined, modelId: string)
 
 export function modelLabel(provider: ProviderConfig | undefined, modelId: string): string {
   return provider?.models.find((m) => m.id === modelId)?.label ?? modelId
+}
+
+/**
+ * A seat's name after its model changes: a name that was still the old model's
+ * label follows the new model; a name the user typed is kept.
+ */
+export function nameAfterModelChange(currentName: string, oldLabel: string, newLabel: string, otherNames: string[] = []): string {
+  const name = currentName.trim()
+  // A followed name stays unique in the group, so @mentions keep one target.
+  return !name || name === oldLabel.trim() ? uniqueName(newLabel, otherNames) : currentName
 }
 
 export function effectiveFeatures(settings: Settings): FeatureFlags {
@@ -308,6 +331,39 @@ export const useStore = create<AppState>()(
       newCompareOpen: false,
       chatgptAccounts: {},
       chatgptWelcomeOpen: false,
+      cliAgents: [],
+
+      async scanCliAgents(force = false) {
+        const api = bridge?.cliAgents
+        if (!api) return
+        let list: CliAgentInfo[]
+        try {
+          list = await api.scan(force)
+        } catch (err) {
+          console.error('Não foi possível procurar as CLIs instaladas', err)
+          return
+        }
+        const { providers, settings } = get()
+        const dismissed = new Set(settings.cliDismissed ?? [])
+        const added: ProviderConfig[] = []
+        for (const info of list) {
+          if (!info.installed || dismissed.has(info.id)) continue
+          if (info.usable && !providers.some((p) => p.kind === 'cli-agent' && p.cliId === info.id)) {
+            added.push(cliProvider(info))
+          }
+          // Ollama is reached through its local API, with the existing preset.
+          if (info.id === 'ollama' && !providers.some((p) => p.presetId === 'ollama')) {
+            const preset = PRESETS.find((p) => p.id === 'ollama')
+            if (preset) added.push(providerFromPreset(preset, providers.some((p) => p.id === 'ollama') ? `ollama-${newId().slice(0, 8)}` : 'ollama'))
+          }
+        }
+        set((s) => ({
+          cliAgents: list,
+          providers: added.length
+            ? [...s.providers.filter((p) => p.id !== DEMO_PROVIDER_ID), ...added.filter((a) => !s.providers.some((p) => p.id === a.id)), ...s.providers.filter((p) => p.id === DEMO_PROVIDER_ID)]
+            : s.providers,
+        }))
+      },
 
       async finishHydration() {
         const state = get()
@@ -598,10 +654,15 @@ export const useStore = create<AppState>()(
       removeProvider(id) {
         if (id === DEMO_PROVIDER_ID) return
         const provider = get().providers.find((p) => p.id === id)
+        // Automatic detection must not bring back a CLI the user removed.
+        const dismissedId = provider?.kind === 'cli-agent' ? provider.cliId : provider?.presetId === 'ollama' ? 'ollama' : undefined
         set((s) => {
           const savedKeys = { ...s.savedKeys }
           delete savedKeys[id]
-          return { providers: s.providers.filter((p) => p.id !== id), savedKeys }
+          const settings = dismissedId
+            ? { ...s.settings, cliDismissed: Array.from(new Set([...(s.settings.cliDismissed ?? []), dismissedId])) }
+            : s.settings
+          return { providers: s.providers.filter((p) => p.id !== id), savedKeys, settings }
         })
         if (provider?.kind === 'chatgpt') {
           // Revokes the session with OpenAI and drops the registration.
@@ -700,7 +761,9 @@ export const useStore = create<AppState>()(
       }),
       onRehydrateStorage: () => (state, error) => {
         if (error) console.error('Não foi possível carregar os dados salvos', error)
-        void (state ?? useStore.getState()).finishHydration()
+        void (state ?? useStore.getState())
+          .finishHydration()
+          .then(() => useStore.getState().scanCliAgents())
       },
     },
   ),

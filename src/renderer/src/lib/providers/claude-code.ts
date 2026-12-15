@@ -75,12 +75,20 @@ export const claudeCodeAdapter: ProviderAdapter = {
     const result: ChatResult = {}
 
     return new Promise<ChatResult>((resolve, reject) => {
+      // The IPC call returns as soon as the turn starts; the abort listener has
+      // to stay until the turn itself finishes, or "Parar" would not reach the CLI.
+      const settle = <T,>(fn: (value: T) => void) => (value: T) => {
+        request.signal.removeEventListener('abort', onAbort)
+        fn(value)
+      }
+      const finish = settle(resolve)
+      const fail = settle(reject)
       const entry: Pending = {
         id,
         onText: handlers.onText,
         onReasoning: handlers.onReasoning,
-        finish: resolve,
-        fail: reject,
+        finish,
+        fail,
         result
       }
       pending.set(id, entry)
@@ -88,7 +96,7 @@ export const claudeCodeAdapter: ProviderAdapter = {
       const onAbort = () => {
         pending.delete(id)
         void api.cancel(id)
-        reject(abortError())
+        fail(abortError())
       }
       request.signal.addEventListener('abort', onAbort, { once: true })
 
@@ -101,10 +109,7 @@ export const claudeCodeAdapter: ProviderAdapter = {
         })
         .catch((err: unknown) => {
           pending.delete(id)
-          reject(err instanceof Error ? err : new ProviderError(String(err)))
-        })
-        .finally(() => {
-          request.signal.removeEventListener('abort', onAbort)
+          fail(err instanceof Error ? err : new ProviderError(String(err)))
         })
     })
   },

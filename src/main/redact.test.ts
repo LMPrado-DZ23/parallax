@@ -147,3 +147,127 @@ describe('redactSecrets', () => {
     for (const line of lines) expect(redactSecrets(line)).toBe(line)
   })
 })
+
+describe('createParagraphRedactor', () => {
+  it('libera cada parágrafo assim que ele fecha, já redigido', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    stream.push('Primeiro parágrafo com Bearer abcdefghijklmnop')
+    expect(out).toEqual([])
+    stream.push('qrstuvwxyz0123\n\nSegundo')
+    expect(out).toHaveLength(1)
+    expect(out[0]).toContain('Primeiro parágrafo')
+    expect(out[0]).not.toContain('abcdefghijklmnopqrstuvwxyz0123')
+    stream.flush()
+    expect(out[1]).toBe('Segundo')
+  })
+
+  it('linha longa nunca é cortada no meio, então um token não se parte', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    stream.push(`${'x '.repeat(5_000)}Bearer abcdefghij`)
+    stream.push('klmnopqrstuvwxyz0123 fim')
+    expect(out).toEqual([])
+    stream.flush()
+    expect(out.join('')).not.toContain('abcdefghijklmnopqrstuvwxyz0123')
+  })
+
+  it('bloco de chave com linha em branco e sem quebra depois do END é redigido inteiro', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    stream.push('-----BEGIN PRIVATE KEY-----\nAAAsegredo\n\nBBBsegredo\n-----END PRIVATE KEY-----')
+    stream.push('\nsegue')
+    stream.flush()
+    const all = out.join('')
+    expect(all).not.toMatch(/AAAsegredo|BBBsegredo/)
+    expect(all).toContain('segue')
+  })
+
+  it('redactSecrets é linear em texto longo sem espaços', async () => {
+    const t0 = Date.now()
+    redactSecrets('x'.repeat(400_000))
+    expect(Date.now() - t0).toBeLessThan(2_000)
+  })
+
+  it('chave privada com linha em branco não é cortada no meio', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    stream.push('Antes.\n\n-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\n')
+    stream.push('MIIEsegredoBASE64\n\nmaisSegredo\n')
+    stream.push('-----END RSA PRIVATE KEY-----\n\nDepois.')
+    stream.flush()
+    const all = out.join('')
+    expect(all).toContain('Antes.')
+    expect(all).toContain('Depois.')
+    expect(all).not.toContain('MIIEsegredoBASE64')
+    expect(all).not.toContain('maisSegredo')
+  })
+
+  it('chave truncada (sem END) no fim do turno não aparece', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    stream.push('Texto.\n\n-----BEGIN PRIVATE KEY-----\nMIIEsegredoTRUNCADO0123456789\n')
+    stream.flush()
+    expect(out.join('')).toContain('Texto.')
+    expect(out.join('')).not.toContain('MIIEsegredoTRUNCADO')
+  })
+
+  it('metade final de uma chave (END sem BEGIN) também é redigida', () => {
+    const out = redactSecrets('ok\n\nQUJDREVGR0hJSktMTU5PUFFSU1RVVldY\nWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2\n-----END PRIVATE KEY-----\nfim')
+    expect(out).not.toMatch(/QUJDREVGR0hJSktM|WVphYmNkZWZnaGlq/)
+    expect(out).toContain('ok')
+    expect(out).toContain('fim')
+  })
+
+  it('credencial em URL colada a dígito ou ponto continua redigida', () => {
+    for (const text of ['1.https://user:senha123@host', 'v2.postgres://u:senhaXYZ@h/db', '-ftp://a:segredo99@b']) {
+      expect(redactSecrets(text)).not.toMatch(/senha123|senhaXYZ|segredo99/)
+    }
+  })
+
+  it('cauda curta de chave antes de um END sem BEGIN some com o parágrafo', () => {
+    const out = redactSecrets('Antes.\n\nAAAA\n-----END PRIVATE KEY-----\n\nDepois.')
+    expect(out).not.toContain('AAAA')
+    expect(out).toContain('Antes.')
+    expect(out).toContain('Depois.')
+  })
+
+  it('muitos pedaços pequenos sem linha em branco não ficam quadráticos', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    const out: string[] = []
+    const stream = createParagraphRedactor((text) => out.push(text))
+    const t0 = Date.now()
+    for (let i = 0; i < 20_000; i++) stream.push('palavra ')
+    stream.flush()
+    expect(Date.now() - t0).toBeLessThan(2_000)
+    expect(out.join('').length).toBe(160_000)
+  })
+
+  it('credencial em URL de esquema longo também é redigida', () => {
+    const out = redactSecrets(`${'a'.repeat(60)}+custom://usuario:senhaLonga42@host/x`)
+    expect(out).not.toContain('senhaLonga42')
+    expect(out).toContain('://[redacted]host/x')
+  })
+
+  it('frase que só menciona o cabeçalho de chave não apaga o resto da resposta', () => {
+    const text = 'Um arquivo PEM começa com -----BEGIN PRIVATE KEY----- e termina com o rodapé.\n\nO resto continua aqui.'
+    expect(redactSecrets(text)).toContain('O resto continua aqui.')
+  })
+
+  it('não corta entre o que anuncia uma credencial e o valor dela', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    for (const lead of ['Bearer', 'api_key:', 'token =']) {
+      const out: string[] = []
+      const stream = createParagraphRedactor((text) => out.push(text))
+      stream.push(`Exemplo.\n\n${lead}\n\n`)
+      stream.push('abcdefghijklmnopqrst1234\n\nfim')
+      stream.flush()
+      expect(out.join('')).not.toContain('abcdefghijklmnopqrst1234')
+    }
+  })
+})

@@ -55,3 +55,25 @@ describe('prontidão do provedor com conta OAuth', () => {
     expect(providerProblem(state(), claude)).not.toMatch(/chave de API/)
   })
 })
+
+describe('prontidão de IA por CLI', () => {
+  it('provedor de CLI nunca pede chave e, sem o app desktop, explica o motivo', async () => {
+    const { cliProvider } = await import('../lib/providers/presets')
+    const gemini = cliProvider({ id: 'gemini', name: 'Gemini CLI' })
+    expect(gemini).toMatchObject({ id: 'cli-gemini', kind: 'cli-agent', cliId: 'gemini', requiresKey: false, enabled: true })
+    expect(gemini.models).toEqual([{ id: 'default', label: 'Gemini CLI · modelo padrão da CLI' }])
+    expect(providerProblem(state(), gemini)).toMatch(/aplicativo desktop/)
+    expect(providerProblem(state(), gemini)).not.toMatch(/chave de API/)
+  })
+})
+
+describe('nome do participante ao trocar de modelo', () => {
+  it('nome automático acompanha o modelo novo; nome digitado fica', async () => {
+    const { nameAfterModelChange } = await import('../store')
+    expect(nameAfterModelChange('GPT-6.3-Astra', 'GPT-6.3-Astra', 'Qwen Code · modelo padrão da CLI')).toBe('Qwen Code · modelo padrão da CLI')
+    expect(nameAfterModelChange('Revisor', 'GPT-6.3-Astra', 'Qwen Code')).toBe('Revisor')
+    expect(nameAfterModelChange('  ', 'X', 'Y')).toBe('Y')
+    // Never two seats with the same name (and @handle).
+    expect(nameAfterModelChange('GPT', 'GPT', 'Qwen Code', ['Qwen Code'])).toBe('Qwen Code 2')
+  })
+})

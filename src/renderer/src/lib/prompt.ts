@@ -91,16 +91,31 @@ export function chatTurns(messages: Message[]): ChatTurn[] {
   )
 }
 
+/** Written by another model than the one now in this seat (the user swapped it). */
+function fromEarlierModel(message: Message, participant: Participant): boolean {
+  return !!message.model && (message.model.providerId !== participant.providerId || message.model.modelId !== participant.modelId)
+}
+
+/**
+ * Who wrote an assistant message: the seat's current name, unless the seat has
+ * since changed model, in which case the name the message was written under.
+ */
+export function authorName(message: Message, participant: Participant | undefined): string {
+  if (participant && !fromEarlierModel(message, participant)) return participant.name
+  return message.model?.label ?? participant?.name ?? 'Assistant'
+}
+
 /**
  * A group chat from one participant's point of view: its own replies are
  * assistant turns, and everything said by the user or other models becomes
  * user turns labelled with the speaker's name.
  */
 export function groupTurns(session: Session, me: Participant, messages: Message[]): ChatTurn[] {
-  const names = new Map(session.participants.map((p) => [p.id, p.name]))
+  const seats = new Map(session.participants.map((p) => [p.id, p]))
   const turns = messages.filter(usable).map((m): ChatTurn => {
-    if (m.role === 'assistant' && m.participantId === me.id) return { role: 'assistant', content: withContext(m) }
-    const speaker = m.role === 'user' ? 'User' : (names.get(m.participantId ?? '') ?? m.model?.label ?? 'Assistant')
+    // Replies an earlier model gave in this seat are someone else's to the new one.
+    if (m.role === 'assistant' && m.participantId === me.id && !fromEarlierModel(m, me)) return { role: 'assistant', content: withContext(m) }
+    const speaker = m.role === 'user' ? 'User' : authorName(m, seats.get(m.participantId ?? ''))
     return { role: 'user', content: `[${speaker}]: ${withContext(m)}` }
   })
   return normalize(turns, { opening: '[System]: The conversation starts here.', nudge: '[System]: It is your turn again.' })

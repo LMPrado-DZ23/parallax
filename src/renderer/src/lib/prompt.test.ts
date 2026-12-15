@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatTurns, groupTurns, parseMentions, stripSpeakerPrefix, synthesisSystemPrompt, systemPromptFor } from './prompt'
+import { authorName, chatTurns, groupTurns, parseMentions, stripSpeakerPrefix, synthesisSystemPrompt, systemPromptFor } from './prompt'
 import type { Message, Participant, Session, Settings } from './types'
 
 const alice: Participant = { id: 'a', providerId: 'p', modelId: 'm1', name: 'Claude Opus 5.5', color: '#000' }
@@ -146,5 +146,25 @@ describe('parseMentions', () => {
     expect(parseMentions('@claude-opus-5-5 what do you think?', [alice, bob])).toEqual(['a'])
     expect(parseMentions('@cla and @gpt', [alice, bob]).sort()).toEqual(['a', 'b'])
     expect(parseMentions('@cl hello', [alice, bob])).toEqual([])
+  })
+})
+
+describe('nome depois de trocar o modelo de um participante', () => {
+  const seat: Participant = { id: 'p1', providerId: 'gemini', modelId: 'default', name: 'Gemini CLI', color: '#000' }
+  const old: Message = {
+    id: 'm1', role: 'assistant', content: '56', createdAt: 1, participantId: 'p1', status: 'done',
+    model: { providerId: 'codex', modelId: 'default', label: 'Codex CLI' },
+  }
+
+  it('a resposta antiga mantém o nome de quem escreveu; renomear sem trocar vale para tudo', () => {
+    expect(authorName(old, seat)).toBe('Codex CLI')
+    expect(authorName({ ...old, model: { providerId: 'gemini', modelId: 'default', label: 'Antigo' } }, seat)).toBe('Gemini CLI')
+  })
+
+  it('a IA nova recebe a resposta antiga como fala de outra', () => {
+    const session = { participants: [seat] } as unknown as Session
+    const turns = groupTurns(session, seat, [old])
+    expect(turns.map((t) => t.role)).not.toContain('assistant')
+    expect(turns.map((t) => t.content).join(' ')).toContain('[Codex CLI]: 56')
   })
 })

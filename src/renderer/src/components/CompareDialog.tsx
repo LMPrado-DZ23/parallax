@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { diffWords } from 'diff'
 import { ExternalLink, Star } from 'lucide-react'
 import { metricParts } from '../lib/format'
+import { authorName } from '../lib/prompt'
 import type { Message, Participant, Session } from '../lib/types'
 import { useStore } from '../store'
 import { CopyButton, Markdown } from './Markdown'
@@ -123,7 +124,7 @@ export function CompareDialog() {
             >
               {entries.map((entry, i) => (
                 <option key={entry.message.id} value={i}>
-                  {entry.participant?.name ?? entry.message.model?.label ?? `Resposta ${i + 1}`}
+                  {entry.participant || entry.message.model ? authorName(entry.message, entry.participant) : `Resposta ${i + 1}`}
                 </option>
               ))}
             </select>
@@ -137,7 +138,7 @@ export function CompareDialog() {
         <div className="grid min-h-0 flex-1 auto-cols-[minmax(320px,1fr)] grid-flow-col overflow-x-auto">
           {entries.map((entry, index) => {
             const { message, session, participant } = entry
-  const name = participant?.name ?? message.model?.label ?? 'Assistente'
+  const name = participant || message.model ? authorName(message, participant) : 'Assistente'
             const isBase = view === 'diff' && base?.message.id === message.id
             const overlap =
               view === 'diff' && !isBase && base && message.content && base.message.content

@@ -23,6 +23,7 @@ import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed 
 import { ingestFile } from './attachments'
 import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
+import { CliAgents, childEnv, definitionFor, systemTool } from './cli-agents'
 import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
@@ -68,6 +69,7 @@ function unseal(stored: Sealed): string {
 let chatgpt: ChatGPTAuth
 let oauth: OAuthConnections
 const claudeCode = new ClaudeCode()
+const cliAgents = new CliAgents(undefined, undefined, { sweepLeftovers: true })
 
 function createChatGPTAuth(): ChatGPTAuth {
   const fetchViaElectron = ((input: string | URL | Request, init?: RequestInit) =>
@@ -204,6 +206,22 @@ function registerIpc() {
   handle('claude:login', () => openClaudeTerminal('auth login'))
   handle('claude:logout', () => openClaudeTerminal('auth logout'))
 
+  // Other AI CLIs: same model as Claude Code. Detection only runs `--version`;
+  // a turn runs the CLI read-only in an empty temporary folder.
+  handle('cli:scan', (_event, force?: boolean) => cliAgents.scan(force === true))
+  handle('cli:stream', (event, id: string, cliId: string, turn: Parameters<typeof cliAgents.stream>[2]) => {
+    void cliAgents.stream(id, cliId, turn, (payload) => {
+      if (!event.sender.isDestroyed()) event.sender.send('cli:event', { id, ...payload })
+    })
+  })
+  handle('cli:cancel', (_event, id: string) => cliAgents.cancel(id))
+  handle('cli:login', async (_event, cliId: string) => {
+    // Only a CLI whose installed version passed the read-only check opens a login.
+    const info = (await cliAgents.scan()).find((c) => c.id === cliId)
+    if (!info?.usable || !info.canLogin) throw new Error('Esta CLI não está liberada para uso no Parallax.')
+    await openCliLogin(cliId)
+  })
+
   // Attachments: the file is chosen by the user in the system dialog, so the
   // renderer never names a path. The result is text, never the raw archive.
   handle('attachments:pick', async (event) => {
@@ -317,30 +335,96 @@ async function openExternalSafe(url: string) {
   }
 }
 
+/** Opens a terminal on another CLI's own login (or its interactive start, where it logs in). */
+function openCliLogin(cliId: string): Promise<void> {
+  const def = typeof cliId === 'string' ? definitionFor(cliId) : undefined
+  if (!def || def.unusableReason || !Array.isArray(def.loginArgs)) throw new Error('Esta CLI não tem login pelo Parallax.')
+  const launch = cliAgents.launchFor(def.id)
+  if (!launch) throw new Error(`A ${def.name} não foi encontrada nesta máquina.`)
+  const parts = [launch.command, ...launch.prefix, ...def.loginArgs]
+  // Paths come from PATH and shims: refuse anything that could break out of the
+  // command line handed to the terminal.
+  if (!isAbsolute(launch.command) || !existsSync(launch.command) || parts.some((part) => /["'`$;&|<>^%\n\r]/.test(part) || (process.platform !== 'win32' && part.includes('\\')))) {
+    throw new Error(`O caminho da ${def.name} não é seguro para abrir um terminal. Faça o login dela manualmente.`)
+  }
+  // The login terminal gets the same filtered environment as the CLI's turns:
+  // no other providers' keys, tokens or agent sockets.
+  return openTerminal(`Parallax — ${def.name}`, parts.map((part) => `"${part}"`).join(' '), childEnv(def, process.env, { terminal: true }))
+}
+
+/**
+ * Opens a terminal running `line` (already quoted and validated by the caller).
+ * On Windows the command line goes to cmd.exe verbatim: Node's default escaping
+ * (\") is not understood by cmd, and `/k ""a" "b""` keeps the inner quotes.
+ */
+/** Quotes one value for a POSIX shell command line. */
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`
+}
+
+/**
+ * Opens a terminal running `line` and resolves once it started, or rejects if
+ * the terminal program could not be run (so the card can say so).
+ */
+function openTerminal(title: string, line: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  let child: ReturnType<typeof spawn>
+  if (process.platform === 'win32') {
+    const cmd = systemTool('cmd.exe')
+    child = spawn(cmd, ['/d', '/c', `start "${title}" "${cmd}" /k "${line}"`], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false,
+      windowsVerbatimArguments: true,
+      env,
+    })
+  } else if (process.platform === 'darwin') {
+    // Terminal.app runs the script with its own environment, not osascript's:
+    // `env -i` rebuilds exactly the filtered one inside the new window.
+    const filtered = env === process.env ? line : `/usr/bin/env -i -- ${Object.entries(env)
+      .filter(([, value]) => value !== undefined)
+      .map(([name, value]) => shellQuote(`${name}=${value}`))
+      .join(' ')} ${line}`
+    const script = filtered.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    child = spawn('osascript', ['-e', `tell application "Terminal" to do script "${script}"`], { detached: true, stdio: 'ignore', env })
+  } else {
+    child = spawn('x-terminal-emulator', ['-e', 'sh', '-c', line], { detached: true, stdio: 'ignore', env })
+  }
+  return new Promise((resolve, reject) => {
+    child.once('error', (err) => reject(new Error(`Não foi possível abrir o terminal: ${err.message}`)))
+    if (process.platform === 'darwin') {
+      // osascript fails with a non-zero code when Terminal refuses (e.g. Automation permission denied).
+      // A permission prompt left unanswered must not hold the call forever.
+      const timer = setTimeout(() => {
+        child.unref()
+        reject(new Error('O Terminal não respondeu. Confira se o macOS está pedindo permissão de Automação para o Parallax.'))
+      }, 60_000)
+      child.once('exit', (code) => {
+        clearTimeout(timer)
+        if (code === 0) resolve()
+        else reject(new Error('O macOS não deixou abrir o Terminal. Permita o Parallax em Ajustes → Privacidade → Automação.'))
+      })
+      return
+    }
+    child.once('spawn', () => {
+      child.unref()
+      resolve()
+    })
+  })
+}
+
 /**
  * Opens a real terminal on the CLI's own auth command so the user finishes the
  * official flow there. Parallax never sees the credentials.
  */
-function openClaudeTerminal(command: string): void {
+function openClaudeTerminal(command: string): Promise<void> {
   const found = claudeCode.detect()
   if (!found) throw new Error('Claude Code não encontrado nesta máquina.')
   // The path came from PATH/env: never let a crafted name break out of the
   // terminal command we hand to the shell.
-  if (!isAbsolute(found.path) || !existsSync(found.path) || /["'`$;&|<>^\n\r]/.test(found.path)) {
+  if (!isAbsolute(found.path) || !existsSync(found.path) || /["'`$;&|<>^%\n\r]/.test(found.path)) {
     throw new Error('O caminho do Claude Code não é seguro para abrir um terminal. Rode `claude auth login` manualmente.')
   }
-  const line = `"${found.path}" ${command}`
-  if (process.platform === 'win32') {
-    spawn('cmd.exe', ['/c', 'start', 'Parallax — Claude Code', 'cmd.exe', '/k', line], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: false,
-    })
-  } else if (process.platform === 'darwin') {
-    spawn('osascript', ['-e', `tell application "Terminal" to do script "${line}"`], { detached: true, stdio: 'ignore' })
-  } else {
-    spawn('x-terminal-emulator', ['-e', line], { detached: true, stdio: 'ignore' })
-  }
+  return openTerminal('Parallax — Claude Code', `"${found.path}" ${command}`)
 }
 
 // ---------------------------------------------------------------------------
@@ -468,6 +552,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => {
     claudeCode.cancelAll()
+    cliAgents.cancelAll()
     if (process.platform !== 'darwin') app.quit()
   })
 }

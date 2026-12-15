@@ -119,6 +119,27 @@ export type ClaudeCodeEvent =
   | { type: 'done'; stopReason?: string }
   | { type: 'error'; message: string }
 
+/** An AI CLI found (or looked for) on this machine. Never carries a credential. */
+export interface CliAgentInfo {
+  id: string
+  name: string
+  vendor: string
+  /** Who pays for the turns, in words for the card. */
+  billing: string
+  installed: boolean
+  /** Installed and runnable as a read-only seat. */
+  usable: boolean
+  /** Why an installed CLI is not used as a seat. */
+  reason?: string
+  path?: string
+  version?: string
+  /** The card can open the CLI's own login in a terminal. */
+  canLogin: boolean
+}
+
+export type CliAgentTurn = ClaudeCodeTurn
+export type CliAgentEvent = ClaudeCodeEvent
+
 /** A file — usually a whole project ZIP — turned into bounded text context. */
 export interface AttachmentInfo {
   name: string
@@ -186,6 +207,15 @@ export interface ParallaxBridge {
     /** Opens a terminal on `claude auth logout` (logs out the CLI itself). */
     logout(): Promise<void>
     onEvent(listener: (event: ClaudeCodeEvent & { id: string }) => void): () => void
+  }
+  cliAgents?: {
+    /** Detects the installed AI CLIs (only runs `--version`). */
+    scan(force?: boolean): Promise<CliAgentInfo[]>
+    stream(id: string, cliId: string, turn: CliAgentTurn): Promise<void>
+    cancel(id: string): Promise<void>
+    /** Opens a terminal on the CLI's own login flow. */
+    login(cliId: string): Promise<void>
+    onEvent(listener: (event: CliAgentEvent & { id: string }) => void): () => void
   }
   file?: {
     saveMarkdown(name: string, content: string): Promise<{ status: 'saved'; path: string } | { status: 'canceled' }>
