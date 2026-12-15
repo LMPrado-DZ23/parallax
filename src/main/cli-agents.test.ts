@@ -410,11 +410,17 @@ describe('cópias da conversa no perfil do usuário', () => {
     await removeProvenCopy(entry, folder)
     expect(readdirSync(gem)).toEqual(['parallax-gemini-rm1234'])
     writeFileSync(join(entry, '.project_root'), folder)
-    // A folder that is not one of Parallax's is refused outright.
-    await removeProvenCopy(entry, join(temp(), 'meu-projeto'))
-    expect(readdirSync(gem)).toEqual(['parallax-gemini-rm1234'])
     await removeProvenCopy(entry, folder)
     expect(readdirSync(gem)).toEqual([])
+  })
+
+  it('pasta que não é do Parallax nunca é removida, mesmo com a prova batendo', async () => {
+    const gem = temp()
+    const other = join(temp(), 'meu-projeto')
+    const entry = geminiCopy(gem, 'meu-projeto', other)
+    // Only the own-folder guard can refuse here: name and proof both match.
+    await removeProvenCopy(entry, other)
+    expect(readdirSync(gem)).toEqual(['meu-projeto'])
   })
 
   it('o que não dá para ler não conta como vazio e fica', () => {
