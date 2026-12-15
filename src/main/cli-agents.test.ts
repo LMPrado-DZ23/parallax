@@ -387,9 +387,14 @@ describe('cópias da conversa no perfil do usuário', () => {
     writeFileSync(join(mine, '.project_root'), 'c:\\outro\\parallax-gemini-ab12cd')
     expect(profileCopies([gem], folder)).toEqual([])
 
-    mkdirSync(join(qwen, flat(qwenFolder)))
+    const chats = join(qwen, flat(qwenFolder), 'chats')
+    mkdirSync(chats, { recursive: true })
     mkdirSync(join(qwen, 'projeto-parallax-qwen-zz99yy'))
+    writeFileSync(join(chats, 's.jsonl'), `${JSON.stringify({ type: 'user', cwd: qwenFolder })}\n`)
     expect(profileCopies([qwen], qwenFolder)).toEqual([join(qwen, flat(qwenFolder))])
+    // The same flattened name, but the session inside says another folder: kept.
+    writeFileSync(join(chats, 's.jsonl'), `${JSON.stringify({ type: 'user', cwd: `${qwenFolder.replace(/-zz99yy$/, '')}\\zz99yy` })}\n`)
+    expect(profileCopies([qwen], qwenFolder)).toEqual([])
     // A folder that is not one of Parallax's temporary ones matches nothing.
     expect(profileCopies([gem], join(tmp, 'meu-projeto'))).toEqual([])
   })

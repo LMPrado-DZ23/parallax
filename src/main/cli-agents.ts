@@ -12,7 +12,7 @@
 // were checked against the versions installed when this was written.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { accessSync, constants, createReadStream, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { accessSync, closeSync, constants, createReadStream, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
@@ -26,6 +26,7 @@ const SCAN_TTL_MS = 60_000
 const MIN_FORCED_SCAN_MS = 15_000
 /** Turns running at once, across all CLIs. */
 const MAX_ACTIVE_TURNS = 8
+const STOPPED_CLEANUP_DELAY_MS = 3_000
 /** A single stdout line or a whole answer beyond this ends the turn. */
 const MAX_LINE_CHARS = 2_000_000
 const MAX_ANSWER_CHARS = 2_000_000
@@ -649,7 +650,45 @@ function isPlainDir(path: string): boolean {
   }
 }
 
-const normalPath = (path: string): string => path.trim().replace(/[\\/]+$/, '').toLowerCase()
+// Paths only compare without case where the file system ignores it.
+const normalPath = (path: string): string => {
+  const trimmed = path.trim().replace(/[\\/]+$/, '')
+  return process.platform === 'linux' ? trimmed : trimmed.toLowerCase()
+}
+
+/** The first `bytes` of a text file, enough to read the header of a session log. */
+function readStart(path: string, bytes = 8192): string {
+  const buffer = Buffer.alloc(bytes)
+  const handle = openSync(path, 'r')
+  try {
+    return buffer.toString('utf8', 0, readSync(handle, buffer, 0, bytes, 0))
+  } finally {
+    closeSync(handle)
+  }
+}
+
+/**
+ * Qwen Code names a copy after the flattened path, which two different paths can
+ * share; the `cwd` recorded inside each session log is the real proof. A copy
+ * with no file at all holds nothing to lose.
+ */
+function qwenCopyProof(entry: string, forms: string[]): boolean {
+  const wanted = forms.map(normalPath)
+  const logs = readdirSafe(join(entry, 'chats')).filter((name) => name.endsWith('.jsonl'))
+  if (!logs.length) return isEmptyTree(entry)
+  return logs.every((name) => {
+    try {
+      const match = /"cwd":("(?:[^"\\]|\\.)*")/.exec(readStart(join(entry, 'chats', name)))
+      return !!match && wanted.includes(normalPath(JSON.parse(match[1]) as string))
+    } catch {
+      return false
+    }
+  })
+}
+
+function isEmptyTree(path: string): boolean {
+  return readdirSafe(path).every((name) => isPlainDir(join(path, name)) && isEmptyTree(join(path, name)))
+}
 
 /**
  * The path as a child process sees its working folder: links in the parent are
@@ -674,7 +713,7 @@ export function isCopyOf(entry: string, name: string, folder: string): boolean {
   if (!isPlainDir(entry)) return false
   const lower = name.toLowerCase()
   const forms = [folder, canonical(folder)]
-  if (forms.some((path) => lower === path.toLowerCase().replace(/[^a-z0-9]/g, '-'))) return true
+  if (forms.some((path) => lower === path.toLowerCase().replace(/[^a-z0-9]/g, '-'))) return qwenCopyProof(entry, forms)
   if (lower !== basename(folder).toLowerCase()) return false
   try {
     const proof = normalPath(readFileSync(join(entry, '.project_root'), 'utf8'))
@@ -1043,11 +1082,17 @@ export class CliAgents {
       // and do not make a stopped turn wait for that.
       // The CLI's own copy of this session in the user's profile goes too.
       const roots = definitionFor(cliId)?.historyRoots?.(homedir()) ?? []
-      const copies = folders.flatMap((dir) => profileCopies(roots, dir))
-      const cleanup = Promise.all(
-        [...folders, ...copies].map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined)),
-      )
-      if (!stopped) await cleanup
+      const cleanup = async () => {
+        // A killed CLI may still be writing its copy: give it a moment before looking.
+        if (stopped) await new Promise((resolve) => setTimeout(resolve, STOPPED_CLEANUP_DELAY_MS))
+        const copies = folders.flatMap((dir) => profileCopies(roots, dir))
+        await Promise.all(
+          [...folders, ...copies].map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined)),
+        )
+      }
+      // A stopped turn does not make the user wait for the cleanup.
+      const cleaning = cleanup()
+      if (!stopped) await cleaning
     }
   }
 
