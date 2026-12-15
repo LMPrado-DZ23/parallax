@@ -1091,7 +1091,7 @@ export class CliAgents {
         )
       }
       // A stopped turn does not make the user wait for the cleanup.
-      const cleaning = cleanup()
+      const cleaning = cleanup().catch(() => undefined)
       if (!stopped) await cleaning
     }
   }
