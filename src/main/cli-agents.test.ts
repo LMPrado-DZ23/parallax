@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -392,6 +392,16 @@ describe('cópias da conversa no perfil do usuário', () => {
     expect(profileCopies([qwen], qwenFolder)).toEqual([join(qwen, flat(qwenFolder))])
     // A folder that is not one of Parallax's temporary ones matches nothing.
     expect(profileCopies([gem], join(tmp, 'meu-projeto'))).toEqual([])
+  })
+
+  it('a prova vale quando a pasta temporária passa por um atalho (como /var no macOS)', () => {
+    const real = temp()
+    const link = join(temp(), 'atalho')
+    symlinkSync(real, link, 'junction')
+    const root = temp()
+    // The CLI records the resolved path; Parallax asks with the linked one.
+    const entry = geminiCopy(root, 'parallax-gemini-lnk123', join(realpathSync.native(real), 'parallax-gemini-lnk123'))
+    expect(profileCopies([root], join(link, 'parallax-gemini-lnk123'))).toEqual([entry])
   })
 
   it('a varredura de sobras pega só cópia comprovada, antiga e de fala encerrada', () => {

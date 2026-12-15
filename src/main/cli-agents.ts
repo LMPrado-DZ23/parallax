@@ -12,7 +12,7 @@
 // were checked against the versions installed when this was written.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { accessSync, constants, createReadStream, lstatSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { accessSync, constants, createReadStream, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
@@ -638,7 +638,7 @@ const BASE_ENV =
 
 /** Our temporary folders: "parallax-<cli>-" (or "-ctl-") plus mkdtemp's 6 random characters. */
 const OWN_FOLDER = /^parallax-(?:gemini|qwen|codex)(?:-ctl)?-[A-Za-z0-9]{6}$/
-const OWN_COPY = /(?:^|-)(parallax-(?:gemini|qwen|codex)-[a-z0-9]{6})$/i
+const OWN_COPY = /(?:^|-)(parallax-(?:gemini|qwen|codex)(?:-ctl)?-[a-z0-9]{6})$/i
 
 /** A real folder, not a symlink or junction that could point somewhere else. */
 function isPlainDir(path: string): boolean {
@@ -652,6 +652,19 @@ function isPlainDir(path: string): boolean {
 const normalPath = (path: string): string => path.trim().replace(/[\\/]+$/, '').toLowerCase()
 
 /**
+ * The path as a child process sees its working folder: links in the parent are
+ * resolved (on macOS the temp folder is behind /var -> /private/var). The last
+ * part may no longer exist.
+ */
+function canonical(folder: string): string {
+  try {
+    return join(realpathSync.native(dirname(folder)), basename(folder))
+  } catch {
+    return folder
+  }
+}
+
+/**
  * True only when `entry` provably belongs to the turn that ran in `folder`: its
  * name is the whole temporary path flattened (Qwen Code), or it is named like
  * the folder and its .project_root file says that exact path (Gemini CLI). A
@@ -660,10 +673,12 @@ const normalPath = (path: string): string => path.trim().replace(/[\\/]+$/, '').
 export function isCopyOf(entry: string, name: string, folder: string): boolean {
   if (!isPlainDir(entry)) return false
   const lower = name.toLowerCase()
-  if (lower === folder.toLowerCase().replace(/[^a-z0-9]/g, '-')) return true
+  const forms = [folder, canonical(folder)]
+  if (forms.some((path) => lower === path.toLowerCase().replace(/[^a-z0-9]/g, '-'))) return true
   if (lower !== basename(folder).toLowerCase()) return false
   try {
-    return normalPath(readFileSync(join(entry, '.project_root'), 'utf8')) === normalPath(folder)
+    const proof = normalPath(readFileSync(join(entry, '.project_root'), 'utf8'))
+    return forms.some((path) => normalPath(path) === proof)
   } catch {
     return false
   }
