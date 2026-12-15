@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -13,6 +13,7 @@ import {
   describeCliFailure,
   findLeftovers,
   profileCopies,
+  removeProvenCopy,
   followNpmShim,
   isValidTurn,
   isValidTurnId,
@@ -397,6 +398,20 @@ describe('cópias da conversa no perfil do usuário', () => {
     expect(profileCopies([qwen], qwenFolder)).toEqual([])
     // A folder that is not one of Parallax's temporary ones matches nothing.
     expect(profileCopies([gem], join(tmp, 'meu-projeto'))).toEqual([])
+  })
+
+  it('a remoção confere de novo e devolve o que deixou de ser da fala', async () => {
+    const gem = temp()
+    const folder = join(temp(), 'parallax-gemini-rm1234')
+    const entry = geminiCopy(gem, 'parallax-gemini-rm1234', folder)
+    // Replaced between the listing and the deletion: now it is someone else's.
+    writeFileSync(join(entry, '.project_root'), 'c:\\outro')
+    writeFileSync(join(entry, 'dados.txt'), 'do usuário')
+    await removeProvenCopy(entry, folder)
+    expect(readdirSync(gem)).toEqual(['parallax-gemini-rm1234'])
+    writeFileSync(join(entry, '.project_root'), folder.toLowerCase())
+    await removeProvenCopy(entry, folder)
+    expect(readdirSync(gem)).toEqual([])
   })
 
   it('o que não dá para ler não conta como vazio e fica', () => {

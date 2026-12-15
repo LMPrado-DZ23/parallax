@@ -11,9 +11,9 @@
 // The argument builders and stream parsers are pure and unit-tested; the flags
 // were checked against the versions installed when this was written.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { accessSync, closeSync, constants, createReadStream, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { CliAgentEvent, CliAgentInfo, CliAgentTurn } from '../shared/bridge'
@@ -650,8 +650,8 @@ function isPlainDir(path: string): boolean {
   }
 }
 
-// Names and paths only compare without case where the file system ignores it.
-const foldCase = (text: string): string => (process.platform === 'linux' ? text : text.toLowerCase())
+// Only Windows ignores case here (Gemini CLI writes its proof lower-cased there); elsewhere compare exactly.
+const foldCase = (text: string): string => (isWindows ? text.toLowerCase() : text)
 const normalPath = (path: string): string => foldCase(path.trim().replace(/[\\/]+$/, ''))
 
 /** The first `bytes` of a text file, enough to read the header of a session log. */
@@ -732,6 +732,30 @@ export function isCopyOf(entry: string, name: string, folder: string): boolean {
   } catch {
     return false
   }
+}
+
+/**
+ * Deletes a proven copy without a gap between proof and deletion: the entry is
+ * first moved to a private random name, proven again there, and put back if the
+ * proof no longer holds. Nothing else can address it under that name.
+ */
+export async function removeProvenCopy(entry: string, folder: string): Promise<void> {
+  const holding = join(dirname(entry), `.parallax-removing-${randomUUID()}`)
+  try {
+    await rename(entry, holding)
+  } catch {
+    return // Gone or still open: a later sweep takes it.
+  }
+  if (isCopyOf(holding, basename(entry), folder)) {
+    await rm(holding, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined)
+  } else {
+    await rename(holding, entry).catch(() => undefined)
+  }
+}
+
+/** The temporary folder a profile copy claims to come from. */
+export function folderOfCopy(entry: string, temp: string): string {
+  return join(temp, projectRootName(entry) ?? OWN_COPY.exec(basename(entry))?.[1] ?? '')
 }
 
 /** Entries a CLI wrote in the user's profile for one of Parallax's temporary folders. */
@@ -932,8 +956,11 @@ export class CliAgents {
     this.swept = true
     const roots = this.definitions.flatMap((def) => def.historyRoots?.(homedir()) ?? [])
     // An hour: far older than any folder a turn could still be using.
-    for (const path of findLeftovers(roots, tmpdir(), 60 * 60_000)) {
-      void rm(path, { recursive: true, force: true }).catch(() => undefined)
+    const temp = tmpdir()
+    for (const path of findLeftovers(roots, temp, 60 * 60_000)) {
+      // Our own temporary folders are removed directly; profile copies are proven again first.
+      if (dirname(path) === temp) void rm(path, { recursive: true, force: true }).catch(() => undefined)
+      else void removeProvenCopy(path, folderOfCopy(path, temp))
     }
   }
 
@@ -1096,10 +1123,10 @@ export class CliAgents {
       const cleanup = async () => {
         // A killed CLI may still be writing its copy: give it a moment before looking.
         if (stopped) await new Promise((resolve) => setTimeout(resolve, STOPPED_CLEANUP_DELAY_MS))
-        const copies = folders.flatMap((dir) => profileCopies(roots, dir))
-        await Promise.all(
-          [...folders, ...copies].map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined)),
-        )
+        await Promise.all([
+          ...folders.map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined)),
+          ...folders.flatMap((dir) => profileCopies(roots, dir).map((copy) => removeProvenCopy(copy, dir))),
+        ])
       }
       // A stopped turn does not make the user wait for the cleanup.
       const cleaning = cleanup().catch(() => undefined)
