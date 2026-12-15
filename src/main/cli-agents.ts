@@ -564,7 +564,8 @@ export function followNpmShim(shimPath: string, shimText: string, env: NodeJS.Pr
   const dir = dirname(shimPath)
   const match = /"%dp0%\\([^"]+)"\s+%\*/i.exec(shimText) ?? /"%~dp0\\?([^"]+)"\s+%\*/i.exec(shimText)
   if (!match) return null
-  const target = join(dir, match[1])
+  // The shim always writes Windows separators.
+  const target = join(dir, ...match[1].split('\\'))
   if (!isFile(target)) return null
   if (/\.exe$/i.test(target)) return { command: target, prefix: [] }
   const localNode = join(dir, 'node.exe')
@@ -721,11 +722,11 @@ function canonical(folder: string): string {
  */
 export function isCopyOf(entry: string, name: string, folder: string): boolean {
   if (!isPlainDir(entry)) return false
-  const lower = foldCase(name)
   const forms = [folder, canonical(folder)]
   // Qwen Code lower-cases the flattened name itself, whatever the file system.
   if (forms.some((path) => name.toLowerCase() === path.toLowerCase().replace(/[^a-z0-9]/g, '-'))) return qwenCopyProof(entry, forms)
-  if (lower !== foldCase(basename(folder))) return false
+  // Gemini CLI lower-cases the folder's name on every system; the path inside is the proof.
+  if (name.toLowerCase() !== basename(folder).toLowerCase()) return false
   try {
     const proof = normalPath(readFileSync(join(entry, '.project_root'), 'utf8'))
     return forms.some((path) => normalPath(path) === proof)
@@ -1351,7 +1352,8 @@ export class CliAgents {
     }
     signal('SIGTERM')
     const force = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) signal('SIGKILL')
+      // A helper in the group may ignore SIGTERM after the CLI itself has exited.
+      if (group || (child.exitCode === null && child.signalCode === null)) signal('SIGKILL')
     }, 3000)
     force.unref()
   }

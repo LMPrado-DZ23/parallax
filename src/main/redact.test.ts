@@ -258,4 +258,16 @@ describe('createParagraphRedactor', () => {
     const text = 'Um arquivo PEM começa com -----BEGIN PRIVATE KEY----- e termina com o rodapé.\n\nO resto continua aqui.'
     expect(redactSecrets(text)).toContain('O resto continua aqui.')
   })
+
+  it('não corta entre o que anuncia uma credencial e o valor dela', async () => {
+    const { createParagraphRedactor } = await import('../shared/redact')
+    for (const lead of ['Bearer', 'api_key:', 'token =']) {
+      const out: string[] = []
+      const stream = createParagraphRedactor((text) => out.push(text))
+      stream.push(`Exemplo.\n\n${lead}\n\n`)
+      stream.push('abcdefghijklmnopqrst1234\n\nfim')
+      stream.flush()
+      expect(out.join('')).not.toContain('abcdefghijklmnopqrst1234')
+    }
+  })
 })

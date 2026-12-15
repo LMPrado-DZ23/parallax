@@ -89,6 +89,7 @@ export function createRedactingEmitter(emit: (text: string) => void): { push(tex
   }
 }
 
+const CREDENTIAL_LEAD = /(?:\bBearer|[:=]["']?)$/i
 const KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g
 const KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/g
 
@@ -131,7 +132,8 @@ export function createParagraphRedactor(emit: (text: string) => void): { push(te
       for (const m of region.matchAll(KEY_BEGIN)) lastBegin = Math.max(lastBegin, start + m.index)
       for (const m of region.matchAll(KEY_END)) lastEnd = Math.max(lastEnd, start + m.index + m[0].length)
       const brk = region.lastIndexOf('\n\n')
-      if (brk >= 0) lastBreak = Math.max(lastBreak, start + brk)
+      // Never cut right after what announces a credential: its value may come after the blank line.
+      if (brk >= 0 && !CREDENTIAL_LEAD.test(region.slice(0, brk).trimEnd())) lastBreak = Math.max(lastBreak, start + brk)
       parts.push(text)
       length += text.length
       tail = region.slice(-OVERLAP)
