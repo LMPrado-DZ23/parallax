@@ -415,7 +415,7 @@ describe('cópias da conversa no perfil do usuário', () => {
     const tmp = temp()
     const done = geminiCopy(gem, 'parallax-gemini-ab12cd', join(tmp, 'parallax-gemini-ab12cd'))
     geminiCopy(gem, 'parallax-gemini-noproof', null)
-    geminiCopy(gem, 'lmpra', 'c:\\users\\lmpra')
+    geminiCopy(gem, 'usuario', 'c:\\users\\usuario')
     geminiCopy(gem, 'parallax-gemini-run111', join(tmp, 'parallax-gemini-run111'))
     mkdirSync(join(tmp, 'parallax-gemini-run111'))
     mkdirSync(join(qwen, flat(join(tmp, 'parallax-qwen-old222'))))
