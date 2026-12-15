@@ -1,9 +1,18 @@
-# Parallax 0.4.4 — Windows x64
+# Parallax 0.4.6 — Windows x64
 
-Instalador: `Parallax-Setup-0.4.4.exe` (não assinado; o Windows SmartScreen pode avisar —
+Instalador: `Parallax-Setup-0.4.6.exe` (não assinado; o Windows SmartScreen pode avisar —
 "Mais informações → Executar assim mesmo"). Checksum: `SHA256SUMS.txt` (SHA-256 do `.exe`).
+Rode o instalador a partir da pasta Downloads ou de outra pasta comum do seu usuário.
 
 ## Novidades
+
+- **IAs pelo terminal (CLI)** — o Parallax reconhece sozinho as CLIs instaladas (Gemini CLI, Qwen Code, Codex CLI;
+  Ollama pela API local) e as usa como participantes do debate, em modo só leitura, sem chave no Parallax.
+- **Verificação de segurança opt-in** — botão "Verificar segurança" em cada CLI: uma pergunta curta pede que a CLI leia
+  um arquivo fora da pasta dela. O resultado vale só para aquela versão e aquele executável; se vazar, a versão é bloqueada.
+- **Grupo** — trocar a IA ou o modelo de um participante e remover participante pelo chip; respostas antigas mantêm o nome de quem as escreveu.
+- Cursor, Grok, Aider e Vibe continuam bloqueados: no teste, Cursor e Grok leram arquivos fora da pasta e Aider/Vibe não puderam ser comprovados.
+
 
 - **Plano Claude (sua assinatura)** — provedor que chama o binário do Claude Code já instalado na máquina
   (`claude`) com o login oficial da Anthropic. Sem colar chave, sem ler `~/.claude/.credentials.json`, sem
