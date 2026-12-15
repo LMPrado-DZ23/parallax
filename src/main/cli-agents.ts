@@ -1351,11 +1351,16 @@ export class CliAgents {
       }
     }
     signal('SIGTERM')
-    const force = setTimeout(() => {
-      // A helper in the group may ignore SIGTERM after the CLI itself has exited.
-      if (group || (child.exitCode === null && child.signalCode === null)) signal('SIGKILL')
-    }, 3000)
+    const force = setTimeout(() => signal('SIGKILL'), 3000)
     force.unref()
+    // Once the CLI exits, end what is left of its group right away (a helper may
+    // ignore SIGTERM). Never later: an emptied group's number can be reused.
+    const exited = () => {
+      clearTimeout(force)
+      if (group) signal('SIGKILL')
+    }
+    if (child.exitCode !== null || child.signalCode !== null) exited()
+    else child.once('exit', exited)
   }
 
   /** Resolves when no cleanup is left running. */

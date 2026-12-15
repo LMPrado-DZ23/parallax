@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -738,6 +738,26 @@ describe('execução de um turno', () => {
     agents.cancel('run-1')
     expect(await done).toEqual([])
   })
+
+  it.skipIf(process.platform === 'win32')('Parar encerra também um auxiliar que ignora o SIGTERM', async () => {
+    const beat = join(temp(), 'batida.txt')
+    const agents = fakeCli(`
+      const { spawn } = require('node:child_process')
+      const helper = "process.on('SIGTERM', () => {}); setInterval(() => require('node:fs').appendFileSync(" + ${JSON.stringify(JSON.stringify('BEAT'))} + ", 'x'), 50)"
+      spawn(process.execPath, ['-e', helper.replace('BEAT', ${JSON.stringify(beat)})], { stdio: 'ignore' })
+      setTimeout(() => {}, 60000)
+    `)
+    await agents.scan()
+    const done = collect(agents, 'gemini')
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    agents.cancel('run-1')
+    await done
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const after = readFileSync(beat, 'utf8').length
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(readFileSync(beat, 'utf8').length).toBe(after)
+    expect(after).toBeGreaterThan(0)
+  }, 30_000)
 
   it('cancelar antes de a CLI subir impede a execução', async () => {
     const marker = join(temp(), 'rodou.txt')
