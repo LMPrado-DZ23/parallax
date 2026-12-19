@@ -197,6 +197,14 @@ Esta leitura reforça as lacunas para priorização; não substitui execução d
 - Decisão de integração: o CLIProxyAPI continua sem ser dependência. A avaliação disponível descreve OAuth/API de inferência por gateway; não demonstra equivalência para execução ACP/CLI, login real no Parallax, nem que substituiria o AI Bridge local.
 - Progresso funcional canônico: 0/131 (0%). Estes retestes verificam componentes, não promovem IDs da matriz.
 
+## Auditoria da sessão candidata de missões ACP (2026-12-19)
+
+- Checkout paralelo preservado: `C:\Users\lmpra\.codex\worktrees\goal-dz23\parallax-v41`, branch `codex/v41-dz23-runtime`, SHA `eb622dcc85c9bd55774e792303e289ffbd6cc0bd`, com alterações locais preexistentes. `node_modules/.bin/vitest.cmd run src/main/dz23-mission-runtime-session.test.ts --reporter=dot` → 27 passed, 1 arquivo, exit 0. O teste foi executado na própria árvore sem alterar seus arquivos rastreados ou refs; o status local permaneceu inalterado.
+- A cobertura demonstra contratos de sessão/recibos e fixtures MCP nesta branch, não execução de CLI ACP real por Parallax nem prova de sandbox Docker/Windows. A implementação de `Dz23MissionRuntimeSession` inicia `runtimeRoot/src/index.js --stdio`, valida a resposta de `mission_start`, mantém recibos idempotentes e trata resultado incerto; estes comportamentos ainda dependem do runtime certo e de composição ACP confiável.
+- Diferença de integração bloqueante: a sessão candidata aponta por padrão para `packages/dz23-runtime`, pacote ausente no checkout principal. O runtime principal vive em `integrations/agents-runtime`; seu `src/server.js` aceita injeção confiável de `acpExecutor`, mas `src/index.js` inicia `serve(argv)` sem executor. O runtime principal contém executor ACP read-only com launcher Windows separado, enquanto a composição Docker, catálogo de perfil e filesystem de proposta da branch paralela são módulos adicionais. Copiar apenas a sessão não habilitaria execução e não deve expor `mission_start`.
+- Próximo gate técnico: comparar linha a linha a composição do pacote `packages/dz23-runtime` com `integrations/agents-runtime`, mapear cada módulo/configuração necessária e seus testes; então integrar como uma única implementação runtime, fechar o adaptador e isolamento por SO, e somente depois ligar IPC/UI e executar uma missão descartável com autorização/custo permitido. Nenhum arquivo do checkout paralelo foi incorporado neste bloco.
+- Progresso funcional canônico permanece 0/131; os testes desta sessão não promovem IDs V4.1.
+
 ## Reteste ACP em sandbox Docker local (2026-12-19)
 
 - Capacidade de ambiente revalidada: Docker Desktop client/server 29.10.2 disponível; imagem local `dz23/sandbox-node22:local` presente; addon `.node` do runtime e toolchain Microsoft `cl.exe`/`link.exe` ausentes. `vswhere.exe` não encontrado no caminho padrão consultado. `cargo`/`rustc` e target `x86_64-pc-windows-msvc` estão instalados, mas isso não substitui o linker MSVC.
