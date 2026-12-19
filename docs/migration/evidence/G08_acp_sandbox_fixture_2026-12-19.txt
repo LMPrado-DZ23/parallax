@@ -1,0 +1,17 @@
+Command: node --test --test-name-pattern="patch_validate runs an ACP fixture inside Docker" test/dashboard-sandbox-420.test.js
+Working directory: integrations/agents-runtime
+Revision: 89d47e21ec6473dadc94f0086f7bbdfe123e5449
+Docker Desktop: client/server 29.10.2
+Image: dz23/sandbox-node22:local
+
+✔ patch_validate runs an ACP fixture inside Docker with isolated workspace and confirmed cleanup (9358.3906ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12174.606
+
+EXIT_CODE=0
