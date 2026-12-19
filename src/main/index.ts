@@ -280,9 +280,12 @@ function registerIpc() {
     getMissionReadiness: () => {
       const toolNames = new Set(agentRuntimeHost?.listTools().map((tool: { name: string }) => tool.name) ?? [])
       const hasMissionDispatch = toolNames.has('mission_start') && toolNames.has('mission_resume')
+      const hasAcpExecutorInjection = agentRuntimeHost?.hasAcpExecutorInjection() === true
       const checks = [
           {id: 'workspace', status: 'pass' as const, detail: 'Workspace selecionado e autorizado pelo processo principal.'},
-          {id: 'acp_executor', status: 'blocked' as const, detail: 'O Electron ainda não injeta um executor ACP confiável na composição do runtime.'},
+          {id: 'acp_executor_injection', status: hasAcpExecutorInjection ? 'pass' as const : 'blocked' as const,
+            detail: hasAcpExecutorInjection ? 'Callback ACP fornecido pela composição principal; isto não comprova que exista perfil de runtime operacional.' : 'O Electron ainda não injeta um callback ACP confiável na composição do runtime.'},
+          {id: 'acp_executor', status: 'blocked' as const, detail: 'Nenhum perfil ACP real foi verificado e associado ao executor do Electron.'},
           {id: 'process_isolation', status: 'blocked' as const, detail: 'A integração Electron não comprovou isolamento de filesystem e rede para um processo ACP real.'},
           {id: 'cost_bound', status: 'blocked' as const, detail: 'Não há limite finito de custo vinculado à execução; provedores OAuth/API podem gerar cobrança ou consumo de cota.'},
           {id: 'dispatch_permission', status: hasMissionDispatch ? 'pass' as const : 'blocked' as const,

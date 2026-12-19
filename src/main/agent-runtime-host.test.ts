@@ -125,6 +125,29 @@ describe('Agent runtime host', () => {
     await expect(host.init()).rejects.toThrow('shut down')
   })
 
+  it('accepts only trusted ACP executor composition without opening billable mission dispatch', async () => {
+    let executorCalls = 0
+    const host = createAgentRuntimeHost({
+      userData: await tempRoot(),
+      acpExecutor: async () => { executorCalls++; return {status: 'completed', content: 'fixture'} },
+      grants: { review: {
+        scopes: ['mission:control', 'memory:write', 'delegate:execute'],
+        projectIds: ['project-a'],
+        tools: ['mission_start', 'mission_resume'],
+      } },
+    })
+    try {
+      await host.init()
+      expect(host.hasAcpExecutorInjection()).toBe(true)
+      expect(host.listTools().map((tool: { name: string }) => tool.name)).not.toContain('mission_start')
+      await expect(host.executeTool('mission_start', {project_id: 'project-a', goal: 'test'}, 'review')).rejects.toThrow('not authorized')
+      expect(executorCalls).toBe(0)
+    } finally {
+      await host.shutdown()
+      expect(host.hasAcpExecutorInjection()).toBe(false)
+    }
+  })
+
   it('uses bridge profiles for local model discovery while keeping billable execution disabled', async () => {
     let completionCalls = 0
     const complete = async () => { completionCalls++; throw new Error('completion must remain unavailable in this read-only test') }

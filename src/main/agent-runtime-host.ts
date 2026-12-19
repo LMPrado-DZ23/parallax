@@ -1,8 +1,9 @@
 import path from 'node:path'
 import { config, createMemoryStore, Router, createMcpHandler, createDefaultProviderAdapter, TOOL_POLICIES, toolEnabled } from './agent-runtime-entry.js'
+import type { AcpDagExecutor } from './agent-runtime-entry.js'
 
 type Grant = { scopes: string[]; projectIds?: string[]; workspaceRoots?: string[]; tools?: string[] }
-type Options = { userData: string; grants?: Record<string, Grant>; providerAdapter?: any }
+type Options = { userData: string; grants?: Record<string, Grant>; providerAdapter?: any; acpExecutor?: AcpDagExecutor }
 
 /** Main-process only. Grants are supplied by trusted composition, never by renderer/callers. */
 export function createAgentRuntimeHost(options: Options) {
@@ -31,7 +32,7 @@ export function createAgentRuntimeHost(options: Options) {
       runtimeConfig = cfg
       memory = await createMemoryStore(cfg)
       runtimeRouter = new Router(cfg, memory, { providerAdapter })
-      handler = createMcpHandler(runtimeRouter, memory)
+      handler = createMcpHandler(runtimeRouter, memory, options.acpExecutor ? {acpExecutor: options.acpExecutor} : {})
     },
     listTools() {
       if (!handler || closed) return []
@@ -49,6 +50,7 @@ export function createAgentRuntimeHost(options: Options) {
       return handler.listTools({ scopes: new Set(Object.values(grants).flatMap(g => g.scopes)), projectIds: new Set(allowedProjects), workspaceRoots: allowedRoots })
         .filter((tool: { name: string }) => permitted.has(tool.name))
     },
+    hasAcpExecutorInjection() { return !closed && typeof options.acpExecutor === 'function' },
     async executeTool(name: string, args: unknown, grantId: string) {
       if (!handler || closed) throw new Error('Host unavailable')
       const grant = grants[grantId]

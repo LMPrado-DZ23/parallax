@@ -14,7 +14,12 @@ export function createMemoryStore(cfg: RuntimeConfig, options?: Record<string, u
 export class Router {
   constructor(cfg: RuntimeConfig, memory: any, options?: Record<string, unknown>)
 }
-export function createMcpHandler(router: Router, memory: any): any
+export type AcpDagExecutor = (input: {
+  task: { id: string; title?: string; role?: string; task_type?: string; prompt: string; attempt_id: string; generation: number; plan_hash: string }
+  job: { id: string; project_id: string; mission_id: string }
+  signal: AbortSignal
+}) => Promise<{ status: 'completed'; content: string; provider?: string; model?: string }>
+export function createMcpHandler(router: Router, memory: any, options?: { acpExecutor?: AcpDagExecutor }): any
 export function createDefaultProviderAdapter(env?: Record<string, string>): any
 export const TOOL_POLICIES: Record<string, RuntimeToolPolicy>
 export function toolEnabled(name: string, cfg?: RuntimeConfig): boolean
