@@ -189,6 +189,14 @@ Esta leitura reforça as lacunas para priorização; não substitui execução d
 - Não inferir desta avaliação que CLIProxyAPI executa missões ou revisão ACP: OAuth para inferência via proxy não equivale a CLI como executor/revisor. Essa capacidade permanece submetida aos gates de runtime, permissão e isolamento da matriz.
 - Estado: avaliação documental pontual; nenhum software externo foi clonado/executado, nenhuma credencial foi lida, nenhum provedor foi chamado e nenhum ID da matriz foi promovido. A compatibilidade comparativa em runtime fica `NOT_VERIFIED`.
 
+## Reteste OAuth local e proveniência da matriz (2026-12-19)
+
+- No checkout `codex/v41-parallax-integration`, SHA `c240289966594ec250b267db820db04637835782`, `npm test -- --run src/main/provider-bridge-host.test.ts src/main/provider-bridge-host.integration.test.ts src/main/provider-oauth-url.test.ts --reporter=dot` → 18 passed, 3 arquivos, exit 0; `npm run typecheck` → exit 0; `git diff --check` → exit 0.
+- Na mesma árvore, `python -m pytest -q -p no:cacheprovider --basetemp artifacts/pytest-oauth-current integrations/provider-bridge/tests/test_oauth.py integrations/provider-bridge/tests/test_bridge_oauth.py integrations/provider-bridge/tests/test_parallax_service.py` → 67 passed, exit 0. O pytest reportou somente o aviso de configuração não definida `asyncio_default_fixture_loop_scope`. Testes offline com serviço/provedores substitutos; sem login, credencial ou chamada externa.
+- Divergência de proveniência confirmada: `outputs/baseline_manifest.json` SHA-256 `3f901901965fcacf9a561c33b11c46ea69a3e22eda2a095d29ce50ac6d131d0c` registra para a matriz o SHA-256 `65eba042165b83273c61ef5103a7156eadf140aca2a3108136bb367ecda40a25`; o arquivo canônico atual `outputs/PARALLAX_DZ23_MATRIZ_V4.1.csv` tem SHA-256 `0f93dc27e22ac1d323a7ef7d7809bc556ace2895eb5414f20c0e0c3f136b9b0a`. CSV atual contém 131 IDs únicos, todos `NOT_VERIFIED`. O manifesto segue `IN_PROGRESS_NOT_FROZEN`; não atualizar hashes silenciosamente nem considerar G00 fechado até explicar/reconciliar essa diferença e completar o vínculo requisito-fonte→implementação→teste.
+- Decisão de integração: o CLIProxyAPI continua sem ser dependência. A avaliação disponível descreve OAuth/API de inferência por gateway; não demonstra equivalência para execução ACP/CLI, login real no Parallax, nem que substituiria o AI Bridge local.
+- Progresso funcional canônico: 0/131 (0%). Estes retestes verificam componentes, não promovem IDs da matriz.
+
 ## Reteste ACP em sandbox Docker local (2026-12-19)
 
 - Capacidade de ambiente revalidada: Docker Desktop client/server 29.10.2 disponível; imagem local `dz23/sandbox-node22:local` presente; addon `.node` do runtime e toolchain Microsoft `cl.exe`/`link.exe` ausentes. `vswhere.exe` não encontrado no caminho padrão consultado. `cargo`/`rustc` e target `x86_64-pc-windows-msvc` estão instalados, mas isso não substitui o linker MSVC.
