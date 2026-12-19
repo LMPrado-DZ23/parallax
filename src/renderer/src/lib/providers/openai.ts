@@ -1,27 +1,16 @@
 // Chat Completions over raw HTTP. One adapter covers OpenAI and every server
 // that implements the same API (Gemini's compatibility endpoint, OpenRouter,
 // Groq, DeepSeek, Mistral, Ollama, LM Studio, vLLM, ...).
-import type { AuthSpec } from '../../../../shared/bridge'
 import { abortError, describeHttpError, describeProviderError, httpFetch, isAbortError } from '../http'
 import { runtime } from '../platform'
 import { parseSSE, textChunks } from '../sse'
 import type { ModelInfo, ProviderConfig } from '../types'
+import { authForProvider } from './auth'
 import { ProviderError, type ChatRequest, type ChatResult, type ProviderAdapter, type StreamHandlers } from './types'
 
 function endpoint(provider: ProviderConfig, path: string): string {
   if (!provider.baseUrl) throw new ProviderError(`Set a base URL for ${provider.name} in Settings → Providers.`)
   return provider.baseUrl.replace(/\/+$/, '') + path
-}
-
-function auth(provider: ProviderConfig): AuthSpec | undefined {
-  if (provider.presetId === 'ai-bridge-gateway') {
-    return { providerId: provider.id, header: 'authorization', prefix: 'Bearer ', source: 'providerBridge' }
-  }
-  if (provider.oauth) {
-    // Official account connection: the main process attaches its own credential.
-    return { providerId: provider.id, header: 'authorization', prefix: 'Bearer ', source: 'oauth' }
-  }
-  return provider.requiresKey ? { providerId: provider.id, header: 'authorization', prefix: 'Bearer ' } : undefined
 }
 
 interface StreamChunk {
@@ -61,7 +50,7 @@ export const openaiAdapter: ProviderAdapter = {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
         body: JSON.stringify(body),
-        auth: auth(provider),
+        auth: authForProvider(provider),
         signal: request.signal,
       })
     } catch (err) {
@@ -112,7 +101,7 @@ export const openaiAdapter: ProviderAdapter = {
     try {
       response = await httpFetch(endpoint(provider, '/models'), {
         headers: { accept: 'application/json' },
-        auth: auth(provider),
+        auth: authForProvider(provider),
         signal,
       })
     } catch (err) {
