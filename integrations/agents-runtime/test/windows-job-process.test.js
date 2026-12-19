@@ -50,9 +50,9 @@ test('validates command, cwd, args, env and byte limits before invoking native c
 
 test('normalizes identical Windows environment aliases before creating the process', async () => {
   const fixture = addonFixture();
-  const child = await startWindowsJobProcess(options({env: {PATH: 'C:\\bin', Path: 'C:\\bin', SYSTEMROOT: 'C:\\Windows', SystemRoot: 'C:\\Windows'}}),
+  const child = await startWindowsJobProcess(options({env: {PATH: 'C:\\bin', Path: 'C:\\bin', SYSTEMROOT: 'C:\\Windows', SystemRoot: 'C:\\Windows', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', 'CommonProgramFiles(x86)': 'C:\\Program Files (x86)\\Common Files'}}),
     {addon: fixture.addon});
-  assert.deepEqual(fixture.state.options.env, {PATH: 'C:\\bin', SYSTEMROOT: 'C:\\Windows'});
+  assert.deepEqual(fixture.state.options.env, {PATH: 'C:\\bin', SYSTEMROOT: 'C:\\Windows', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', 'CommonProgramFiles(x86)': 'C:\\Program Files (x86)\\Common Files'});
   const closed = once(child, 'close');
   fixture.emit({type: 'exit', code: 0, signal: null});
   await closed;

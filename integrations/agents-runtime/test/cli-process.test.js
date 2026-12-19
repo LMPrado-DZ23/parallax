@@ -54,7 +54,7 @@ test('account CLI reports when process-tree cleanup cannot be confirmed', async 
   setTimeout(() => controller.abort(), 50);
   const out = await outPromise;
   assert.equal(out.cleanupConfirmed, false);
-  assert.equal(out.cleanupUnconfirmed, undefined);
+  assert.equal(out.cleanupUnconfirmed, true);
 });
 
 test('Windows CLI launch fails closed when the native Job Object addon cannot load', async t => {

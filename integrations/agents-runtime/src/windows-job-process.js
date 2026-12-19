@@ -30,7 +30,7 @@ function validateOptions(options) {
   if (typeof command !== 'string' || !pathIsAbsolute(command) || command.includes('\0')) throw new TypeError('command must be an absolute executable path');
   if (!Array.isArray(args) || args.some(value => typeof value !== 'string' || value.includes('\0'))) throw new TypeError('args must be strings without NUL bytes');
   if (typeof cwd !== 'string' || !pathIsAbsolute(cwd) || cwd.includes('\0')) throw new TypeError('cwd must be an absolute path');
-  if (!env || typeof env !== 'object' || Array.isArray(env) || Object.entries(env).some(([key, value]) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== 'string' || value.includes('\0'))) {
+  if (!env || typeof env !== 'object' || Array.isArray(env) || Object.entries(env).some(([key, value]) => !/^[A-Za-z_][A-Za-z0-9_]*(?:\([A-Za-z0-9_]+\))?$/.test(key) || typeof value !== 'string' || value.includes('\0'))) {
     throw new TypeError('env must be an explicit environment object with string values');
   }
   for (const [name, value] of [['maxStdoutBytes', maxStdoutBytes], ['maxStderrBytes', maxStderrBytes]]) {

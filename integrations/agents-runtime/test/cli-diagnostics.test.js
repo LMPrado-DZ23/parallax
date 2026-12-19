@@ -43,6 +43,9 @@ async function fixture(t) {
   fs.copyFileSync(path.join(source, 'package.json'), path.join(root, 'package.json'));
   const env = {DZ23_STATE_DIR: path.join(dir, 'state'), DZ23_ROTATION: 'custom:test-model', CUSTOM_BASE_URL: 'http://127.0.0.1:9/v1'};
   for (const key of ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'HOME', 'USERPROFILE']) if (process.env[key] !== undefined) env[key] = process.env[key];
+  for (const key of ['DZ23_WORKSPACE_NATIVE_ADDON', 'DZ23_WINDOWS_JOB_ADDON_PATH']) {
+    if (process.env[key] !== undefined) env[key] = process.env[key];
+  }
   return {dir, root, env};
 }
 
