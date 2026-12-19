@@ -4,6 +4,10 @@ import {spawnCli} from '../src/cli-providers.js';
 
 function closeAfterKill(child) {
   return new Promise(resolve => {
+    if (typeof child.terminateJobAndWait === 'function') {
+      void child.terminateJobAndWait(5000).then(result => resolve(result?.confirmed === true && result.activeProcesses === 0), () => resolve(false));
+      return;
+    }
     if (child.exitCode !== null || child.signalCode !== null) return resolve();
     child.once('close', resolve);
     child.kill('SIGKILL');
@@ -51,4 +55,18 @@ test('account CLI reports when process-tree cleanup cannot be confirmed', async 
   const out = await outPromise;
   assert.equal(out.cleanupConfirmed, false);
   assert.equal(out.cleanupUnconfirmed, undefined);
+});
+
+test('Windows CLI launch fails closed when the native Job Object addon cannot load', async t => {
+  if (process.platform !== 'win32') return t.skip('Windows process containment is platform-specific');
+  const previous = process.env.DZ23_WORKSPACE_NATIVE_ADDON;
+  process.env.DZ23_WORKSPACE_NATIVE_ADDON = `${process.env.TEMP || process.env.TMP || 'C:\\Windows\\Temp'}\\missing-dz23-addon-${process.pid}.node`;
+  try {
+    const out = await spawnCli(process.execPath, ['-e', 'process.exit(0)'], {timeoutMs: 1000});
+    assert.equal(out.spawnError, 'process_containment_unavailable');
+    assert.equal(out.code, null);
+  } finally {
+    if (previous === undefined) delete process.env.DZ23_WORKSPACE_NATIVE_ADDON;
+    else process.env.DZ23_WORKSPACE_NATIVE_ADDON = previous;
+  }
 });

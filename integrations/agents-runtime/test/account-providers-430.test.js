@@ -8,6 +8,7 @@ import {ProjectMemory} from '../src/memory.js';
 import {providerRegistry, parseTarget} from '../src/providers.js';
 import {eligibleTargets} from '../src/targets.js';
 import {accountCliToolPolicy, CLI_SPECS, callCli, clearCliStatusCache, cliAccountStatus, retryAfterFromText, selectedAccountProviders} from '../src/cli-providers.js';
+import {resolveNativeWorkspaceAddonPath} from '../src/native-workspace.js';
 import {ConfigError} from '../src/errors.js';
 
 // Fake CLIs are small node scripts selected through DZ23_CLI_<NAME>_PATH. They record what the server gave them
@@ -329,7 +330,35 @@ fs.writeFileSync(args[args.indexOf('-o') + 1], 'ran anyway');`);
   await fs.rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
 });
 
-test('a hung approved CLI is killed at DZ23_CLI_TIMEOUT_MS and reported as a timeout', async () => {
+test('Windows CLI status blocks authentication and execution when process containment cannot load', async t => {
+  if (process.platform !== 'win32') return t.skip('Windows process containment is platform-specific');
+  const dir = await tmp();
+  const agent = await fakeCli(dir, 'claude-code', `process.exit(0);`);
+  const previous = process.env.DZ23_WORKSPACE_NATIVE_ADDON;
+  try {
+    process.env.DZ23_WORKSPACE_NATIVE_ADDON = `${process.env.TEMP || process.env.TMP || 'C:\\Windows\\Temp'}\\missing-status-addon-${process.pid}.node`;
+    const status = await withEnv({DZ23_CLI_CLAUDE_CODE_PATH: agent.file}, () => cliAccountStatus('claude-code', process.env, {refresh: true}));
+    assert.equal(status.policy_blocked, true);
+    assert.equal(status.method, 'windows_process_containment_unavailable');
+    assert.equal((await agent.calls()).length, 0, 'authentication CLI was not started');
+  } finally {
+    if (previous === undefined) delete process.env.DZ23_WORKSPACE_NATIVE_ADDON;
+    else process.env.DZ23_WORKSPACE_NATIVE_ADDON = previous;
+    await fs.rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
+  }
+});
+
+test('a hung approved CLI is killed at DZ23_CLI_TIMEOUT_MS and reported as a timeout', async t => {
+  if (process.platform === 'win32') {
+    const addonPath = resolveNativeWorkspaceAddonPath();
+    if (!addonPath) return t.skip('Windows CLI timeout requires the native Job Object addon');
+    try {
+      const {createWindowsJobProcessSpawnerFromAddonPath} = await import('../src/windows-job-process.js');
+      await createWindowsJobProcessSpawnerFromAddonPath({maxStdoutBytes: 8 * 1024 * 1024, maxStderrBytes: 4 * 1024 * 1024, startTimeoutMs: 5000}, addonPath);
+    } catch {
+      return t.skip('Windows CLI timeout requires a loadable native Job Object addon');
+    }
+  }
   const dir = await tmp();
   const agent = await fakeCli(dir, 'claude-code', `
 if (args[0] === 'auth' && args[1] === 'status') { console.log(JSON.stringify({loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'pro'})); process.exit(0); }

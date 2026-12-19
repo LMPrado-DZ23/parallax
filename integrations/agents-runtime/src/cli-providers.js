@@ -2,11 +2,13 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
 import {ConfigError} from './errors.js';
 import {ProviderError} from './provider-errors.js';
 import {killProcessTree} from './process-tree.js';
+import {cliProcessContainmentAvailable, spawnCliProcess} from './cli-process.js';
+import {retryAfterFromText} from './cli-utils.js';
 
+export {retryAfterFromText} from './cli-utils.js';
 // Account providers: official AI CLIs the user logged into with an account or subscription. The server runs them
 // headless in an empty temporary folder and removes API-key variables to avoid accidental per-token billing.
 // Tool/MCP isolation is provider-specific; this temporary folder is not an OS security sandbox. A CLI is used only
@@ -272,13 +274,18 @@ export function resolveCliLaunch(bin, args, {platform = process.platform, nodeEx
   return {error: 'unsupported_cli_shim'};
 }
 
-export function spawnCli(bin, args, {cwd = os.tmpdir(), stdin = null, timeoutMs = 60_000, signal, envOverrides,
+export async function spawnCli(bin, args, {cwd = os.tmpdir(), stdin = null, timeoutMs = 60_000, signal, envOverrides,
   maxStdoutBytes = 4 * 1024 * 1024, terminateTree = killProcessTree} = {}) {
   if (signal?.aborted) return Promise.resolve({code: null, stdout: '', stderr: '', timedOut: false, cancelled: true, cleanupConfirmed: true});
   const node = /\.(?:m?js|cjs)$/i.test(bin);
   const launch = resolveCliLaunch(bin, args);
   if (launch.error) return Promise.resolve({code: null, stdout: '', stderr: '', spawnError: launch.error, timedOut: false});
-  const child = spawn(node ? process.execPath : launch.command, node ? [bin, ...args] : launch.args, {cwd, env: childEnv(cwd, envOverrides), shell: false, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32'});
+  const selectedCommand = node ? process.execPath : launch.command;
+  const selectedArgs = node ? [bin, ...args] : launch.args;
+  const started = await spawnCliProcess(selectedCommand, selectedArgs,
+    {cwd, env: childEnv(cwd, envOverrides), shell: false, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32'}, maxStdoutBytes);
+  if (started.error) return {code: null, stdout: '', stderr: '', spawnError: started.error, timedOut: false};
+  const child = started.child;
   let stdout = '';
   let stderr = '';
   let stdoutBytes = 0;
@@ -334,7 +341,7 @@ export function spawnCli(bin, args, {cwd = os.tmpdir(), stdin = null, timeoutMs 
     child.on('error', error => { void finish({code: null, spawnError: error.code || 'spawn_failed'}); });
     child.on('close', code => { void finish({code}); });
     child.stdin.on('error', () => undefined);
-    if (stdin !== null) child.stdin.end(stdin); else child.stdin.end();
+    if (stdin !== null) child.stdin.end(process.platform === 'win32' ? Buffer.from(stdin) : stdin); else child.stdin.end();
   });
 }
 
@@ -353,6 +360,12 @@ export async function cliAccountStatus(name, env = process.env, {refresh = false
   const policyBlockReason = geminiApiKeyMode ? null : spec.policyBlockReason;
   if (!bin) return {provider: name, label: spec.label, installed: false, logged_in: false, method: policyBlocked ? policyBlockReason : 'none',
     policy_blocked: policyBlocked, login: spec.login, verified_text_response_adapter: spec.verified};
+  if (process.platform === 'win32') {
+    if (!await cliProcessContainmentAvailable()) {
+      return {provider: name, label: spec.label, installed: true, logged_in: false, method: 'windows_process_containment_unavailable',
+        policy_blocked: true, login: spec.login, verified_text_response_adapter: spec.verified, tier: spec.tier};
+    }
+  }
   // Do not reuse cached auth state across API-key and Google-account modes.
   if (geminiApiKeyMode) return {provider: name, label: spec.label, installed: true, logged_in: false, credential_configured: true,
     credential_verified: false, method: 'gemini_api_key_configured_unverified', policy_blocked: false,
@@ -402,18 +415,6 @@ function classify(text) {
   return 'provider_unavailable';
 }
 
-/** "try again at Sep 19th, 2026 11:02 AM" / "try again in 5 minutes" → ms from now (0 when absent; the router caps it). */
-export function retryAfterFromText(text, now = Date.now()) {
-  const at = /try again (?:at|after) ([^.\n]+?\d{1,2}:\d{2}(?:\s*[AP]M)?)/i.exec(text);
-  if (at) {
-    const when = Date.parse(at[1].replace(/(\d)(?:st|nd|rd|th)\b/g, '$1'));
-    if (Number.isFinite(when) && when > now) return when - now;
-  }
-  const inMatch = /try again in (\d+)\s*(second|minute|hour)/i.exec(text);
-  if (inMatch) return Number(inMatch[1]) * {second: 1000, minute: 60_000, hour: 3_600_000}[inMatch[2].toLowerCase()];
-  return 0;
-}
-
 /** Runs one completion through an account CLI. Throws ProviderError with a classified kind. */
 export async function callCli(target, messages, {timeoutMs = 90_000, signal} = {}) {
   const name = target.name;
@@ -453,7 +454,9 @@ export async function callCli(target, messages, {timeoutMs = 90_000, signal} = {
       if (out.outputLimitExceeded) throw new ProviderError({...meta, kind: 'response_invalid', detail: 'CLI output exceeded the configured limit'});
       if (signal?.aborted) throw new ProviderError({...meta, kind: 'provider_error', detail: 'request cancelled'});
       if (out.timedOut) throw new ProviderError({...meta, kind: 'provider_timeout'});
-      if (out.spawnError) throw new ProviderError({...meta, kind: 'configuration_error', detail: `cannot start ${spec.label}`});
+      if (out.spawnError) throw new ProviderError({...meta, kind: 'configuration_error', detail: out.spawnError === 'process_containment_unavailable'
+        ? 'Windows CLI execution requires a loadable native Job Object addon; no process was started'
+        : `cannot start ${spec.label}`});
       const parsed = await spec.parse(out.stdout, ctx);
       const failure = (text, detail) => new ProviderError({...meta, kind: classify(text), retryAfterMs: retryAfterFromText(text), detail});
       if (parsed.error) throw failure(parsed.error, 'CLI reported an error');
