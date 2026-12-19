@@ -360,24 +360,23 @@ export async function cliAccountStatus(name, env = process.env, {refresh = false
   const policyBlockReason = geminiApiKeyMode ? null : spec.policyBlockReason;
   if (!bin) return {provider: name, label: spec.label, installed: false, logged_in: false, method: policyBlocked ? policyBlockReason : 'none',
     policy_blocked: policyBlocked, login: spec.login, verified_text_response_adapter: spec.verified};
+  // Report stable refusals before requiring the addon needed for executable routes.
+  if (policyBlocked) return {provider: name, label: spec.label, installed: true, logged_in: false, method: policyBlockReason,
+    policy_blocked: true, login: spec.login, verified_text_response_adapter: spec.verified, tier: spec.tier};
+  // This is a configuration diagnostic only; do not require process
+  // containment until a CLI is actually eligible to execute.
+  if (geminiApiKeyMode) return {provider: name, label: spec.label, installed: true, logged_in: false, credential_configured: true,
+    credential_verified: false, method: 'gemini_api_key_configured_unverified', policy_blocked: false,
+    login: spec.login, verified_text_response_adapter: spec.verified, tier: 'mixed'};
   if (process.platform === 'win32') {
     if (!await cliProcessContainmentAvailable()) {
       return {provider: name, label: spec.label, installed: true, logged_in: false, method: 'windows_process_containment_unavailable',
         policy_blocked: true, login: spec.login, verified_text_response_adapter: spec.verified, tier: spec.tier};
     }
   }
-  // Do not reuse cached auth state across API-key and Google-account modes.
-  if (geminiApiKeyMode) return {provider: name, label: spec.label, installed: true, logged_in: false, credential_configured: true,
-    credential_verified: false, method: 'gemini_api_key_configured_unverified', policy_blocked: false,
-    login: spec.login, verified_text_response_adapter: spec.verified, tier: 'mixed'};
+  // Cache only executable account status, keyed by the resolved CLI path.
   const cached = statusCache.get(bin);
   if (!refresh && cached && Date.now() - cached.at < STATUS_TTL_MS) return cached.value;
-  if (policyBlocked) {
-    const value = {provider: name, label: spec.label, installed: true, logged_in: false, method: policyBlockReason,
-      policy_blocked: true, login: spec.login, verified_text_response_adapter: spec.verified, tier: spec.tier};
-    statusCache.set(bin, {at: Date.now(), value});
-    return value;
-  }
   const run = (b, args) => spawnCli(b, args, {timeoutMs: 20_000});
   const state = await spec.status(bin, run).catch(() => ({logged_in: false, method: 'status_check_failed'}));
   const value = {provider: name, label: spec.label, installed: true, ...state, policy_blocked: Boolean(spec.policyBlocked || state.policy_blocked), login: spec.login, verified_text_response_adapter: spec.verified, tier: spec.tier};

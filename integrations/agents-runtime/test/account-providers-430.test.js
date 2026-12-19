@@ -158,6 +158,28 @@ test('Gemini CLI OAuth is blocked while the API-key route is explicitly eligible
   assert.equal(qwenArgs[qwenArgs.indexOf('--max-tool-calls') + 1], '0');
 });
 
+test('Gemini account diagnostics report policy and API-key configuration without launching a CLI', async () => {
+  const dir = await tmp();
+  const gemini = await fakeCli(dir, 'gemini', `console.log('must not run during status discovery');`);
+  try {
+    await withEnv({DZ23_CLI_GEMINI_PATH: gemini.file, GEMINI_API_KEY: ''}, async () => {
+      const status = await cliAccountStatus('gemini-cli', process.env, {refresh: true});
+      assert.equal(status.policy_blocked, true);
+      assert.equal(status.method, 'third_party_oauth_policy_unresolved');
+    });
+    await withEnv({DZ23_CLI_GEMINI_PATH: gemini.file, GEMINI_API_KEY: 'fixture-gemini-api-key'}, async () => {
+      const status = await cliAccountStatus('gemini-cli', process.env, {refresh: true});
+      assert.equal(status.credential_configured, true);
+      assert.equal(status.credential_verified, false);
+      assert.equal(status.method, 'gemini_api_key_configured_unverified');
+      assert.equal(status.policy_blocked, false);
+    });
+    assert.deepEqual(await gemini.calls(), [], 'status diagnostics must not start the CLI');
+  } finally {
+    await fs.rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
+  }
+});
+
 test('Gemini CLI is blocked for account OAuth and uses only an isolated API-key environment', async () => {
   const dir = await tmp();
   const gemini = await fakeCli(dir, 'gemini', `console.log(JSON.stringify({response: 'gemini response'}));`);
