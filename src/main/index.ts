@@ -78,7 +78,7 @@ let agentRuntimeHost: AgentRuntimeHost | null = null
 let agentRuntimeWorkspace: AgentRuntimeWorkspace | null = null
 let agentRuntimeBusy = false
 const AGENT_RUNTIME_GRANT = 'workspace-review'
-const AGENT_RUNTIME_TOOLS = ['workspace_read', 'workspace_search', 'git_readonly', 'mission_list', 'mission_status']
+const AGENT_RUNTIME_TOOLS = ['workspace_read', 'workspace_search', 'git_readonly', 'mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel']
 let providerBridgeHost: ReturnType<typeof createProviderBridgeHost> | null = null
 const PROVIDER_BRIDGE_METHODS = new Set<ProviderBridgeMethod>([
   'state', 'catalog', 'presets', 'provider_detail', 'add_provider', 'add_oauth_provider', 'remove_provider', 'set_active_model', 'oauth_status',
@@ -302,6 +302,42 @@ function registerIpc() {
       agentRuntimeBusy = false
     }
   })
+  handle('agent-runtime:mission-job-status', async (_event, missionId: string, jobId: string) => {
+    if (!agentRuntimeHost || !agentRuntimeWorkspace) throw new Error('Selecione um workspace antes de consultar uma execução.')
+    if (typeof missionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(missionId)
+      || typeof jobId !== 'string' || !/^job-[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId)) throw new Error('ID de missão ou execução inválido.')
+    if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
+    agentRuntimeBusy = true
+    try {
+      const result = await agentRuntimeHost.executeTool('mission_status_job', {
+        project_id: agentRuntimeWorkspace.projectId, mission_id: missionId, job_id: jobId,
+      }, AGENT_RUNTIME_GRANT)
+      if (result?.ok === false) {
+        const error = result.error as { code?: unknown; message?: unknown }
+        return { ok: false, error: { ...(typeof error?.code === 'string' ? { code: error.code } : {}), message: typeof error?.message === 'string' ? error.message.slice(0, 1000) : 'Não foi possível consultar a execução.' } }
+      }
+      return { ok: true, value: result?.value }
+    } finally {
+      agentRuntimeBusy = false
+    }
+  })
+  handle('agent-runtime:mission-control', async (_event, action: 'pause' | 'cancel', jobId: string) => {
+    if (!agentRuntimeHost || !agentRuntimeWorkspace) throw new Error('Selecione um workspace antes de controlar uma execução.')
+    if (action !== 'pause' && action !== 'cancel') throw new Error('Ação de missão não autorizada.')
+    if (typeof jobId !== 'string' || !/^job-[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId)) throw new Error('ID de execução inválido.')
+    if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
+    agentRuntimeBusy = true
+    try {
+      const result = await agentRuntimeHost.executeTool(action === 'pause' ? 'mission_pause' : 'mission_cancel', { job_id: jobId }, AGENT_RUNTIME_GRANT)
+      if (result?.ok === false) {
+        const error = result.error as { code?: unknown; message?: unknown }
+        return { ok: false, error: { ...(typeof error?.code === 'string' ? { code: error.code } : {}), message: typeof error?.message === 'string' ? error.message.slice(0, 1000) : 'Não foi possível controlar a execução.' } }
+      }
+      return { ok: true, value: result?.value }
+    } finally {
+      agentRuntimeBusy = false
+    }
+  })
   handle('agent-runtime:select-workspace', async (event) => {
     if (agentRuntimeBusy) throw new Error('Aguarde a operação atual terminar antes de trocar o workspace.')
     const parent = BrowserWindow.fromWebContents(event.sender)
@@ -323,7 +359,7 @@ function registerIpc() {
       providerAdapter: runtimeProvider,
       grants: {
         [AGENT_RUNTIME_GRANT]: {
-          scopes: ['workspace:read', 'git:read', 'memory:read', 'memory:write'],
+          scopes: ['workspace:read', 'git:read', 'memory:read', 'memory:write', 'mission:control'],
           projectIds: [projectId],
           workspaceRoots: [workspacePath],
           tools: AGENT_RUNTIME_TOOLS,

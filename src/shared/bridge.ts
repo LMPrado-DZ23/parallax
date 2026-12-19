@@ -257,6 +257,8 @@ export interface ParallaxBridge {
     callTool(name: string, args: Record<string, unknown>): Promise<AgentRuntimeCallResult>
     missions(): Promise<AgentRuntimeCallResult>
     missionStatus(missionId: string): Promise<AgentRuntimeCallResult>
+    missionJobStatus(missionId: string, jobId: string): Promise<AgentRuntimeCallResult>
+    controlMission(action: 'pause' | 'cancel', jobId: string): Promise<AgentRuntimeCallResult>
   }
   providerBridge?: {
     call(method: ProviderBridgeMethod, ...args: unknown[]): Promise<unknown>

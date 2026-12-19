@@ -75,10 +75,16 @@ describe('Agent runtime host', () => {
       userData: await tempRoot(),
       grants: {
         review: {
-          scopes: ['workspace:read', 'memory:read', 'memory:write'],
+          scopes: ['workspace:read', 'memory:read', 'memory:write', 'mission:control'],
           projectIds: ['project-workspace-a'],
           workspaceRoots: [workspace],
-          tools: ['mission_list', 'mission_status', 'workspace_read'],
+          tools: ['mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel', 'workspace_read'],
+        },
+        workspaceOnly: {
+          scopes: ['workspace:read'],
+          projectIds: [],
+          workspaceRoots: [workspace],
+          tools: ['workspace_read'],
         },
       },
     })
@@ -87,9 +93,12 @@ describe('Agent runtime host', () => {
       const names = host.listTools().map((tool: { name: string }) => tool.name)
       expect(names).toContain('mission_list')
       expect(names).toContain('mission_status')
+      expect(names).toContain('mission_status_job')
+      expect(names).toContain('mission_pause')
+      expect(names).toContain('mission_cancel')
       expect(names).not.toContain('project_init')
       expect(names).not.toContain('mission_start')
-      expect(names).not.toContain('mission_cancel')
+      expect(names).not.toContain('mission_resume')
       await host.initializeProject('review', {
         project_id: 'project-workspace-a', workspace, repository: workspace,
       })
@@ -98,7 +107,8 @@ describe('Agent runtime host', () => {
       expect(listed.value).toMatchObject({ missions: [], total: 0 })
       const otherProject = await host.executeTool('mission_list', { project_id: 'project-workspace-b' }, 'review')
       expect(otherProject).toMatchObject({ ok: true, value: { missions: [] } })
-      await expect(host.executeTool('mission_cancel', { job_id: 'job-1' }, 'review')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('mission_cancel', { job_id: 'job-1' }, 'review')).resolves.toMatchObject({ ok: false, error: { code: 'job_not_found' } })
+      await expect(host.executeTool('mission_cancel', { job_id: 'job-1' }, 'workspaceOnly')).rejects.toThrow('not authorized')
       await expect(host.executeTool('project_init', { project_id: 'project-workspace-a' }, 'review')).rejects.toThrow('not authorized')
       await expect(host.initializeProject('review', { project_id: 'project-workspace-b', workspace, repository: workspace })).rejects.toThrow('not authorized')
     } finally {

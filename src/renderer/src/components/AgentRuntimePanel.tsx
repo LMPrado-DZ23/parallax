@@ -20,6 +20,8 @@ export type AgentRuntimePanelProps = {
   onCallTool?: (name: string, args: Record<string, unknown>) => void
   onRefreshMissions?: () => void
   onSelectMission?: (missionId: string) => void
+  onPauseMission?: (jobId: string) => void
+  onCancelMission?: (jobId: string) => void
   onCancel?: (id: string) => void
 }
 
@@ -34,11 +36,15 @@ export function submitRuntimeTool(name: string, text: string, callback?: AgentRu
 
 export function AgentRuntimePanel({
   connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, error,
-  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onCancel,
+  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCancel,
 }: AgentRuntimePanelProps) {
   const [argumentsText, setArgumentsText] = useState<Record<string, string>>({})
   const [argumentErrors, setArgumentErrors] = useState<Record<string, string>>({})
   const available = connected && Boolean(workspace?.path) && Boolean(onCallTool)
+  const missionDetails = missionStatus as { job?: { job_id?: string; status?: string; persisted?: boolean } } | undefined
+  const activeJobId = missionDetails?.job?.job_id
+  const jobStatus = missionDetails?.job?.status
+  const jobControlAvailable = Boolean(activeJobId && !missionDetails?.job?.persisted && ['queued', 'running', 'paused'].includes(jobStatus || ''))
   const submitTool = (name: string) => {
     const validationError = submitRuntimeTool(name, argumentsText[name] ?? '{}', onCallTool)
     setArgumentErrors((current) => ({ ...current, [name]: validationError ?? '' }))
@@ -77,6 +83,14 @@ export function AgentRuntimePanel({
             </button>
           </li>)}</ul>}
         {selectedMissionId && <div className="runtime-mission-detail"><div className="runtime-section-heading"><h3>Detalhes da missão</h3><span>{selectedMissionId}</span></div>
+          {activeJobId && <div className="runtime-job-controls" aria-label="Controles da execução">
+            <span>Execução {jobStatus || 'sem estado'}</span>
+            {missionDetails?.job?.persisted && <span>Execução persistida após reinício: controles indisponíveis até reconciliação.</span>}
+            {jobControlAvailable && ['queued', 'running'].includes(jobStatus || '') && onPauseMission &&
+              <button type="button" className="runtime-button" disabled={Boolean(operation)} onClick={() => onPauseMission(activeJobId)}>Pausar após esta etapa</button>}
+            {jobControlAvailable && onCancelMission &&
+              <button type="button" className="runtime-button runtime-cancel" disabled={Boolean(operation)} onClick={() => onCancelMission(activeJobId)}>Cancelar missão</button>}
+          </div>}
           <pre>{missionStatus === undefined || missionStatus === null ? 'Selecione uma missão para carregar os detalhes.' : typeof missionStatus === 'string' ? missionStatus : JSON.stringify(missionStatus, null, 2)}</pre></div>}
       </section>
 

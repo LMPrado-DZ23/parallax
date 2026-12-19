@@ -99,6 +99,16 @@ export default function App() {
       if (selectedMissionId && !nextMissions.some(mission => mission.mission_id === selectedMissionId)) {
         setSelectedMissionId(null)
         setMissionStatus(undefined)
+      } else if (selectedMissionId) {
+        const detail = await api.missionStatus(selectedMissionId)
+        if (!detail.ok) throw new Error(detail.error.message)
+        const detailValue = detail.value as { state?: { loop_state?: { job_id?: unknown }; job_state?: { job_id?: unknown } } }
+        const jobId = detailValue?.state?.loop_state?.job_id ?? detailValue?.state?.job_state?.job_id
+        if (typeof jobId === 'string') {
+          const job = await api.missionJobStatus(selectedMissionId, jobId)
+          if (!job.ok) throw new Error(job.error.message)
+          setMissionStatus({ mission: detail.value, job: job.value })
+        } else setMissionStatus({ mission: detail.value })
       }
     } catch (error) {
       setRuntimeError(error instanceof Error ? error.message : 'Não foi possível atualizar as missões.')
@@ -117,9 +127,46 @@ export default function App() {
     try {
       const result = await api.missionStatus(missionId)
       if (!result.ok) throw new Error(result.error.message)
-      setMissionStatus(result.value)
+      const value = result.value as { state?: { loop_state?: { job_id?: unknown }; job_state?: { job_id?: unknown } } }
+      const jobId = value?.state?.loop_state?.job_id ?? value?.state?.job_state?.job_id
+      if (typeof jobId === 'string') {
+        const job = await api.missionJobStatus(missionId, jobId)
+        if (!job.ok) throw new Error(job.error.message)
+        setMissionStatus({ mission: result.value, job: job.value })
+      } else {
+        setMissionStatus({ mission: result.value })
+      }
     } catch (error) {
       setRuntimeError(error instanceof Error ? error.message : 'Não foi possível carregar a missão.')
+    } finally {
+      setRuntimeOperation(null)
+    }
+  }
+
+  const controlMission = async (action: 'pause' | 'cancel', jobId: string) => {
+    const api = window.parallax?.agentRuntime
+    if (!api || !selectedMissionId || runtimeOperation) return
+    if (action === 'cancel' && !window.confirm('Cancelar esta missão? A execução atual será interrompida e não poderá ser retomada.')) return
+    setRuntimeOperation({ id: `mission-${action}-${jobId}`, label: action === 'pause' ? 'Pausando missão' : 'Cancelando missão' })
+    setRuntimeError(null)
+    try {
+      const result = await api.controlMission(action, jobId)
+      if (!result.ok) throw new Error(result.error.message)
+      const mission = await api.missionStatus(selectedMissionId)
+      if (!mission.ok) throw new Error(mission.error.message)
+      const value = mission.value as { state?: { loop_state?: { job_id?: unknown }; job_state?: { job_id?: unknown } } }
+      const nextJobId = value?.state?.loop_state?.job_id ?? value?.state?.job_state?.job_id
+      if (typeof nextJobId === 'string') {
+        const job = await api.missionJobStatus(selectedMissionId, nextJobId)
+        if (!job.ok) throw new Error(job.error.message)
+        setMissionStatus({ mission: mission.value, job: job.value })
+      } else setMissionStatus({ mission: mission.value })
+      const refreshed = await api.missions()
+      if (!refreshed.ok) throw new Error(refreshed.error.message)
+      const refreshedValue = refreshed.value as { missions?: unknown }
+      setRuntimeMissions(Array.isArray(refreshedValue?.missions) ? refreshedValue.missions as RuntimeMission[] : [])
+    } catch (error) {
+      setRuntimeError(error instanceof Error ? error.message : 'Não foi possível controlar a missão.')
     } finally {
       setRuntimeOperation(null)
     }
@@ -240,6 +287,8 @@ export default function App() {
             onCallTool={(name, args) => void callRuntimeTool(name, args)}
             onRefreshMissions={() => void refreshMissions()}
             onSelectMission={(missionId) => void openMission(missionId)}
+            onPauseMission={(jobId) => void controlMission('pause', jobId)}
+            onCancelMission={(jobId) => void controlMission('cancel', jobId)}
           />
         </main>
       ) : <Workspace />}
