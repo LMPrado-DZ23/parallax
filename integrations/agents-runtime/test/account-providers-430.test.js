@@ -24,6 +24,7 @@ const calls = fs.existsSync(record) ? JSON.parse(fs.readFileSync(record, 'utf8')
 calls.push({args, stdin, cwd: process.cwd(), pid: process.pid, geminiSettings: process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH ? fs.readFileSync(process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH, 'utf8') : null,
   geminiApiKeyPresent: Boolean(process.env.GEMINI_API_KEY), googleGenaiUseGca: process.env.GOOGLE_GENAI_USE_GCA, googleGenaiUseVertex: process.env.GOOGLE_GENAI_USE_VERTEXAI,
   home: process.env.HOME, userProfile: process.env.USERPROFILE, geminiHome: process.env.GEMINI_CLI_HOME,
+  runtimeMetadata: Object.keys(process.env).filter(k => /^npm_/i.test(k) || !/^[A-Za-z_][A-Za-z0-9_]*(?:\\([A-Za-z0-9_]+\\))?$/.test(k)),
   leaked: Object.keys(process.env).filter(k => /API_KEY|^DZ23_|^CLAUDE_CODE_|^ANTHROPIC_/.test(k))});
 fs.writeFileSync(record, JSON.stringify(calls));
 ${body}
@@ -256,7 +257,8 @@ test('a subscription CLI answers through the router at zero cost, without tools,
   const claude = await fakeCli(dir, 'claude', `
 if (args[0] === 'auth') { console.log(JSON.stringify({loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max'})); process.exit(0); }
 console.log(JSON.stringify({type: 'result', is_error: false, result: 'pong from ' + stdin.trim().split(' ').at(-1), usage: {input_tokens: 12, output_tokens: 3}}));`);
-  await withEnv({DZ23_ACCOUNT_PROVIDERS: 'claude-code', DZ23_CLI_CLAUDE_CODE_PATH: claude.file, ANTHROPIC_API_KEY: leakyKey, CLAUDE_CODE_USE_BEDROCK: '1'}, async () => {
+  await withEnv({DZ23_ACCOUNT_PROVIDERS: 'claude-code', DZ23_CLI_CLAUDE_CODE_PATH: claude.file, ANTHROPIC_API_KEY: leakyKey,
+    CLAUDE_CODE_USE_BEDROCK: '1', 'npm_package_bin_dz23-subagents': 'fixture-only'}, async () => {
     const memory = new ProjectMemory(dir, {durableWrites: false});
     const registry = providerRegistry(process.env);
     const router = new Router({rotation: ['claude-code:sonnet'], allowPaid: false, policy: 'free-first', maxConcurrency: 1, maxWorkersPerTarget: 1, timeoutMs: 30_000, maxContextChars: 20_000, maxRetries: 0, stateDir: dir}, memory, {registry});
@@ -268,6 +270,7 @@ console.log(JSON.stringify({type: 'result', is_error: false, result: 'pong from 
     assert.equal(calls.length, 1);
     const [call] = calls;
     assert.deepEqual(call.leaked, []);
+    assert.deepEqual(call.runtimeMetadata, [], 'npm metadata and malformed environment names must not reach the CLI');
     assert.equal(call.args[call.args.indexOf('--tools') + 1], '');
     assert.ok(call.args.includes('--strict-mcp-config'));
     assert.equal(call.args[call.args.indexOf('--mcp-config') + 1], '{"mcpServers":{}}');

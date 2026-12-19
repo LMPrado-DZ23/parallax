@@ -239,8 +239,8 @@ export const CLI_SPECS = Object.freeze({
 });
 
 function childEnv(cwd, overrides = {}) {
-  const env = {};
-  for (const [name, value] of Object.entries(process.env)) if (!API_KEY_ENV.test(name)) env[name] = value;
+  const env = {}, portableName = /^[A-Za-z_][A-Za-z0-9_]*(?:\([A-Za-z0-9_]+\))?$/;
+  for (const [name, value] of Object.entries(process.env)) if (!API_KEY_ENV.test(name) && !/^npm_/i.test(name) && (process.platform !== 'win32' || portableName.test(name))) env[name] = value; // npm's generated names can violate the Windows launcher contract.
   env.TMP = cwd; env.TEMP = cwd; env.NO_COLOR = '1'; env.CI = '1';
   Object.assign(env, overrides);
   return env;
