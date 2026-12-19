@@ -29,8 +29,20 @@ def test_detects_msix_install_without_legacy_appdata_config(tmp_path, monkeypatc
     monkeypatch.setenv("LOCALAPPDATA", str(local))
     monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
     monkeypatch.setattr(claude_desktop, "_CFG_DIR", tmp_path / "Roaming" / "Claude")
+    from ai_bridge import launchers
+    monkeypatch.setattr(launchers, "is_desktop_app_installed", lambda target: target == "claude_desktop")
 
     assert claude_desktop._is_installed() is True
+
+
+def test_config_directory_is_not_installation_proof(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_desktop, "_CFG_DIR", tmp_path / "stale-profile")
+    claude_desktop._CFG_DIR.mkdir()
+    from ai_bridge import launchers
+    monkeypatch.setattr(launchers, "is_desktop_app_installed", lambda _target: False)
+
+    assert claude_desktop._is_installed() is False
+    assert claude_desktop._CFG_DIR.exists()
 
 
 def _prepare_gateway_test(tmp_path, monkeypatch, meta=None):

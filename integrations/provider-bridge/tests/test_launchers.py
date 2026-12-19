@@ -4,6 +4,37 @@ from unittest.mock import Mock
 from ai_bridge import launchers
 
 
+def test_desktop_installation_detection_uses_fixed_package_identity(monkeypatch):
+    result = Mock(returncode=0, stdout='{"claude_desktop":true,"codex":true}\n')
+    run = Mock(return_value=result)
+    monkeypatch.setattr(launchers.sys, "platform", "win32")
+    monkeypatch.setattr(launchers, "_run_hidden", run)
+
+    assert launchers.is_desktop_app_installed("codex") is True
+    args = run.call_args.args[0]
+    assert args[:3] == ["powershell.exe", "-NoProfile", "-NonInteractive"]
+    assert "OpenAI.Codex_2p2nqsd0c76g0!App" in args[-1]
+    assert "OpenAI.Codex_2p2nqsd0c76g0" in args[-1]
+    assert launchers.is_desktop_app_installed("toString") is False
+    assert run.call_count == 1
+
+
+def test_desktop_installation_detection_fails_closed_on_query_error(monkeypatch):
+    monkeypatch.setattr(launchers.sys, "platform", "win32")
+    monkeypatch.setattr(launchers, "_run_hidden", Mock(side_effect=OSError("powershell unavailable")))
+
+    assert launchers.is_desktop_app_installed("claude_desktop") is None
+
+
+def test_desktop_installation_detection_is_explicitly_unsupported_off_windows(monkeypatch):
+    run = Mock()
+    monkeypatch.setattr(launchers.sys, "platform", "linux")
+    monkeypatch.setattr(launchers, "_run_hidden", run)
+
+    assert launchers.is_desktop_app_installed("claude_desktop") is None
+    run.assert_not_called()
+
+
 def test_run_hidden_suppresses_windows_console(monkeypatch):
     class StartupInfo:
         def __init__(self):

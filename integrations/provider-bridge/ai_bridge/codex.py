@@ -4,10 +4,12 @@ import os
 import re
 import shutil
 import sys
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+from .operation_lock import BRIDGE_OPERATION_LOCK
 
 CODEX_DIR = Path.home() / ".codex"
 CODEX_CONFIG = CODEX_DIR / "config.toml"
@@ -15,17 +17,20 @@ CODEX_CATALOG_FILE = CODEX_DIR / "ai-bridge-models.json"
 _BRIDGE_TAG = "# ai-bridge-managed"
 _BRIDGE_PROVIDER = "ai_bridge"
 _STATE_FILE = CODEX_DIR / ".ai-bridge-state.json"
+_AUTO_INSTALL_CHECK = object()
 
 
 @dataclass
 class CodexState:
-    installed: bool
+    installed: Optional[bool]
+    profile_found: bool
     connected: bool
     port: Optional[int]
 
 
 def _is_installed() -> bool:
-    return shutil.which("codex") is not None or CODEX_DIR.exists()
+    from .launchers import is_desktop_app_installed
+    return is_desktop_app_installed("codex")
 
 
 def _read_port() -> Optional[int]:
@@ -116,7 +121,7 @@ def _write_catalog_file():
     temp.replace(CODEX_CATALOG_FILE)
 
 
-def _write_config(port: Optional[int]):
+def _write_config_unchecked(port: Optional[int], transaction_id: str):
     from . import config as cfg
 
     CODEX_DIR.mkdir(parents=True, exist_ok=True)
@@ -178,7 +183,7 @@ def _write_config(port: Optional[int]):
 
     if not _STATE_FILE.exists():
         CODEX_DIR.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        stamp = transaction_id
         backup = CODEX_DIR / f"config.toml.ai-bridge-backup-{stamp}.bak"
         if CODEX_CONFIG.exists():
             shutil.copy2(CODEX_CONFIG, backup)
@@ -240,6 +245,55 @@ def _write_config(port: Optional[int]):
     tmp.replace(CODEX_CONFIG)
 
 
+def _transaction_paths():
+    paths = {CODEX_CONFIG, CODEX_CATALOG_FILE, _STATE_FILE}
+    if CODEX_DIR.is_dir():
+        paths.update(CODEX_DIR.glob("config.toml.ai-bridge-backup-*.bak"))
+        paths.update(CODEX_DIR.glob("ai-bridge-models.json.ai-bridge-backup-*.bak"))
+    return paths
+
+
+def _restore_transaction_file(path: Path, content):
+    if content is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".rollback-{os.getpid()}.tmp")
+    try:
+        tmp.write_bytes(content)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _write_config(port: Optional[int]):
+    with BRIDGE_OPERATION_LOCK:
+        _write_config_transaction(port)
+
+
+def _write_config_transaction(port: Optional[int]):
+    transaction_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex
+    paths_before = _transaction_paths()
+    snapshot = {path: path.read_bytes() if path.is_file() else None for path in paths_before}
+    owned_backups = {
+        CODEX_DIR / f"config.toml.ai-bridge-backup-{transaction_id}.bak",
+        CODEX_DIR / f"ai-bridge-models.json.ai-bridge-backup-{transaction_id}.bak",
+    }
+    try:
+        _write_config_unchecked(port, transaction_id)
+    except Exception as cause:
+        try:
+            for path in owned_backups:
+                path.unlink(missing_ok=True)
+            for path, content in snapshot.items():
+                _restore_transaction_file(path, content)
+        except Exception as rollback_error:
+            raise RuntimeError(
+                "A atualização do perfil Codex falhou e a restauração automática não foi confirmada; revise os arquivos do Codex antes de tentar novamente."
+            ) from rollback_error
+        raise cause
+
+
 def connect(port: int):
     # Keep global environment variables and Codex authentication untouched.
     _write_config(port)
@@ -284,11 +338,11 @@ def _del_win_env(key: str):
         pass
 
 
-def state() -> CodexState:
-    if not _is_installed():
-        return CodexState(installed=False, connected=False, port=None)
+def state(installed=_AUTO_INSTALL_CHECK) -> CodexState:
     port = _read_port()
-    return CodexState(installed=True, connected=port is not None, port=port)
+    if installed is _AUTO_INSTALL_CHECK:
+        installed = _is_installed()
+    return CodexState(installed=installed, profile_found=CODEX_DIR.exists(), connected=port is not None, port=port)
 
 
 def is_connected() -> bool:

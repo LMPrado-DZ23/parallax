@@ -41,15 +41,19 @@ def test_desktop_target_status_is_read_only_and_whitelisted(monkeypatch):
         calls.append(target_id)
         return {
             'id': target_id, 'name': 'Local target', 'desc': 'Desktop', 'installed': True,
-            'connected': False, 'port': None, 'private_path': 'must-not-escape',
+            'profile_found': True, 'connected': False, 'port': None, 'private_path': 'must-not-escape',
         }
 
-    monkeypatch.setattr(bridge_mod, '_target_state', state)
+    monkeypatch.setattr(bridge_mod, '_target_state', lambda target_id, _installations=None: state(target_id))
+    monkeypatch.setattr(bridge_mod.launchers, 'desktop_app_installation_states', lambda: {'claude_desktop': True, 'codex': True})
+    monkeypatch.setattr(bridge_mod.proxy, 'is_running', lambda: False)
     result = service.dispatch('desktop_targets', [])
     assert result['ok'] is True
     assert calls == ['claude_code', 'claude_desktop', 'codex']
     assert all('private_path' not in target for target in result['targets'])
     assert all(target['connected'] is False for target in result['targets'])
+    assert all(target['gateway_running'] is False for target in result['targets'])
+    assert all(target['profile_found'] is True for target in result['targets'])
     assert not cfg.CONFIG_FILE.exists()
 
 

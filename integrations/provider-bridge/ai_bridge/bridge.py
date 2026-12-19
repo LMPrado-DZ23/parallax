@@ -1,7 +1,6 @@
 """
 pywebview JS bridge — all public methods are callable from the frontend.
 """
-import threading
 import shutil
 from pathlib import Path
 import webbrowser
@@ -21,6 +20,7 @@ from . import eventlog
 
 AUTOSTART_NAME = 'AI Bridge'
 AUTOSTART_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
+from .operation_lock import BRIDGE_OPERATION_LOCK
 
 
 def _autostart_command() -> str:
@@ -314,20 +314,22 @@ _TARGETS_META = [
 ]
 
 
-def _target_state(target_id: str) -> dict:
+def _target_state(target_id: str, installation_states=None) -> dict:
     if target_id == 'claude_code':
         s = claude_code.state()
         meta = _TARGETS_META[0]
         return {**meta, 'installed': shutil.which('claude') is not None, 'connected': s.connected, 'port': s.port}
     if target_id == 'claude_desktop':
-        s = claude_desktop.state()
+        s = claude_desktop.state((installation_states or {}).get(target_id)) if installation_states is not None else claude_desktop.state()
         meta = _TARGETS_META[1]
-        return {**meta, 'installed': s.installed, 'connected': s.connected, 'port': s.port,
+        installed = (installation_states or {}).get(target_id, s.installed)
+        return {**meta, 'installed': installed, 'profile_found': s.profile_found, 'connected': s.connected, 'port': s.port,
                 'mode': s.mode, 'restart_required': s.connected}
     if target_id == 'codex':
-        s = codex_mod.state()
+        s = codex_mod.state((installation_states or {}).get(target_id)) if installation_states is not None else codex_mod.state()
         meta = _TARGETS_META[2]
-        return {**meta, 'installed': s.installed, 'connected': s.connected, 'port': s.port}
+        installed = (installation_states or {}).get(target_id, s.installed)
+        return {**meta, 'installed': installed, 'profile_found': s.profile_found, 'connected': s.connected, 'port': s.port}
     return {}
 
 
@@ -341,7 +343,7 @@ def _is_valid_url(url: str) -> bool:
 
 class Bridge:
     def __init__(self):
-        self._lock = threading.Lock()
+        self._lock = BRIDGE_OPERATION_LOCK
         self._window = None
         self._tray = None
 
@@ -863,13 +865,17 @@ class Bridge:
     # ── Multi-target connect ─────────────────────────────────────────────────
 
     def connect_target(self, target_id: str) -> dict:
+        if target_id not in {'claude_code', 'claude_desktop', 'codex'}:
+            return {'ok': False, 'error': f'Target desconhecido: {target_id}'}
         with self._lock:
             proxy_was_running = proxy.is_running()
+            proxy_started_here = False
             try:
                 if not cfg.get_providers():
                     return {'ok': False, 'error': 'Adicione pelo menos um provedor antes de conectar'}
 
                 port = proxy.start()
+                proxy_started_here = not proxy_was_running
 
                 if target_id == 'claude_code':
                     claude_code.connect(port, cfg.claude_code_models())
@@ -882,7 +888,7 @@ class Bridge:
 
                 return {'ok': True, 'port': port}
             except Exception as e:
-                if not proxy_was_running:
+                if proxy_started_here:
                     proxy.stop()
                 return {'ok': False, 'error': str(e)}
 

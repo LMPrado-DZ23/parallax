@@ -15,7 +15,7 @@ type BridgeProvider = {
 }
 type BridgeState = { providers: BridgeProvider[]; active_model: string; models: Array<{ value: string; label: string }> }
 type BridgeCatalogEntry = { id: string; label: string; kind: string; source?: string; description?: string; base_url?: string; protocol?: string; models?: string }
-type DesktopTarget = { id: 'claude_code' | 'claude_desktop' | 'codex'; name: string; desc: string; protocol: string; installed: boolean; connected: boolean; restart_required?: boolean }
+type DesktopTarget = { id: 'claude_code' | 'claude_desktop' | 'codex'; name: string; desc: string; protocol: string; installed: boolean | null; profile_found?: boolean; connected: boolean; gateway_running: boolean }
 
 function useBridgeCall() {
   return async <T,>(method: ProviderBridgeMethod, ...args: unknown[]): Promise<T> => {
@@ -250,8 +250,8 @@ export function ProviderBridgePanel() {
               <article key={target.id} className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
                 <div className="min-w-0 flex-1">
                   <h4 className="text-sm font-medium">{target.name}</h4>
-                  <p className="mt-1 text-xs text-muted">{target.desc} · {target.installed ? (target.connected ? 'Conectado' : 'Instalado') : 'Não detectado'}</p>
-                  {target.restart_required && <p className="mt-1 text-xs text-muted">Reinicie o aplicativo para aplicar a configuração.</p>}
+                  <p className="mt-1 text-xs text-muted">{target.desc} · {target.connected ? `Perfil configurado · gateway ${target.gateway_running ? 'ativo' : 'parado'}` : target.installed === true ? 'Aplicativo instalado' : target.installed === false ? (target.id === 'claude_code' ? 'CLI não encontrada no PATH' : target.profile_found ? 'Perfil local encontrado; aplicativo não instalado' : 'Aplicativo não instalado') : 'Instalação não detectada neste sistema'}</p>
+                  {target.id === 'claude_desktop' && target.connected && <p className="mt-1 text-xs text-muted">Feche e reabra o Claude Desktop para carregar a configuração.</p>}
                 </div>
                 {target.connected
                   ? <Button variant="secondary" disabled={busy || runtime !== 'desktop'} onClick={() => void setDesktopTargetConnection(target, false)}>Desconectar e restaurar</Button>

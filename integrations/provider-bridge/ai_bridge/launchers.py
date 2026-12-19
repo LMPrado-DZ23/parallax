@@ -5,6 +5,11 @@ import shutil
 import subprocess
 import sys
 
+_DESKTOP_APP_IDENTITIES = {
+    "claude_desktop": ("Claude_pzs8sxrjxfjjc!Claude", "Claude_pzs8sxrjxfjjc"),
+    "codex": ("OpenAI.Codex_2p2nqsd0c76g0!App", "OpenAI.Codex_2p2nqsd0c76g0"),
+}
+
 
 def _run_hidden(command, **kwargs):
     """Run helper commands without spawning a visible console on Windows."""
@@ -19,6 +24,44 @@ def _run_hidden(command, **kwargs):
             startupinfo.wShowWindow = 0
             kwargs["startupinfo"] = startupinfo
     return subprocess.run(command, **kwargs)
+
+
+def desktop_app_installation_states() -> dict[str, bool | None]:
+    """Check known Windows package identities once; None means detection unavailable."""
+    if sys.platform != "win32":
+        return {target: None for target in _DESKTOP_APP_IDENTITIES}
+    script = rf"""
+$apps = @(Get-StartApps -ErrorAction Stop)
+$packages = @(Get-AppxPackage -ErrorAction Stop)
+$result = @{{}}
+"""
+    for target, (app_id, family) in _DESKTOP_APP_IDENTITIES.items():
+        script += rf"""
+$registered = @($apps | Where-Object {{ $_.AppID -eq '{app_id}' }}).Count -gt 0
+$package = @($packages | Where-Object {{ $_.PackageFamilyName -eq '{family}' }}).Count -gt 0
+$result['{target}'] = ($registered -or $package)
+"""
+    script += "ConvertTo-Json -InputObject $result -Compress\n"
+    try:
+        result = _run_hidden(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, text=True, timeout=7, check=False,
+        )
+        if result.returncode != 0:
+            raise RuntimeError("Windows app discovery failed")
+        parsed = json.loads(result.stdout)
+        if not isinstance(parsed, dict):
+            raise ValueError("Windows app discovery returned an invalid shape")
+        return {target: parsed.get(target) if isinstance(parsed.get(target), bool) else None for target in _DESKTOP_APP_IDENTITIES}
+    except Exception:
+        return {target: None for target in _DESKTOP_APP_IDENTITIES}
+
+
+def is_desktop_app_installed(target_id: str) -> bool | None:
+    """Return None when this platform or query cannot determine installation."""
+    if target_id not in _DESKTOP_APP_IDENTITIES:
+        return False
+    return desktop_app_installation_states().get(target_id)
 
 
 def _claude_desktop_processes():

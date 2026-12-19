@@ -49,42 +49,21 @@ def _resolve_cfg_dir() -> Path:
 
 
 _CFG_DIR = _resolve_cfg_dir()
+_AUTO_INSTALL_CHECK = object()
 
 
 @dataclass
 class ClaudeDesktopState:
-    installed: bool
+    installed: Optional[bool]
+    profile_found: bool
     connected: bool
     port: Optional[int]
     mode: str = 'original'
 
 
 def _is_installed() -> bool:
-    if _CFG_DIR.exists():
-        return True
-    if sys.platform == 'win32':
-        local = Path(os.environ.get('LOCALAPPDATA', Path.home() / 'AppData' / 'Local'))
-        # MSIX installs create a package data folder even when the old
-        # %APPDATA%\\Claude directory is absent.
-        if any((local / 'Packages').glob('Claude_*')):
-            return True
-        if any((local / 'Claude-Data').glob('claude_*')):
-            return True
-        for executable in (
-            local / 'Programs' / 'Claude' / 'Claude.exe',
-            local / 'Claude' / 'Claude.exe',
-            Path(os.environ.get('ProgramFiles', 'C:\\\\Program Files')) / 'Claude' / 'Claude.exe',
-        ):
-            if executable.is_file():
-                return True
-        windows_apps = Path(os.environ.get('ProgramFiles', 'C:\\\\Program Files')) / 'WindowsApps'
-        if windows_apps.exists():
-            try:
-                if any(windows_apps.glob('Claude_*/app/Claude.exe')):
-                    return True
-            except (OSError, PermissionError):
-                pass
-    return False
+    from .launchers import is_desktop_app_installed
+    return is_desktop_app_installed('claude_desktop')
 
 
 def connect(port: int):
@@ -100,17 +79,18 @@ def disconnect():
     return gateway.disconnect()
 
 
-def state() -> ClaudeDesktopState:
-    if not _is_installed():
-        return ClaudeDesktopState(installed=False, connected=False, port=None, mode='unavailable')
+def state(installed=_AUTO_INSTALL_CHECK) -> ClaudeDesktopState:
+    if installed is _AUTO_INSTALL_CHECK:
+        installed = _is_installed()
+    profile_found = _CFG_DIR.exists()
     from . import claude_desktop_gateway as gateway
     if gateway.is_configured():
         from . import config as cfg
-        return ClaudeDesktopState(installed=True, connected=True, port=cfg.get_port(), mode='bridge')
+        return ClaudeDesktopState(installed=installed, profile_found=profile_found, connected=True, port=cfg.get_port(), mode='bridge')
     mode = gateway.deployment_mode()
     if mode == '3p':
-        return ClaudeDesktopState(installed=True, connected=False, port=None, mode='external')
-    return ClaudeDesktopState(installed=True, connected=False, port=None, mode='original')
+        return ClaudeDesktopState(installed=installed, profile_found=profile_found, connected=False, port=None, mode='external')
+    return ClaudeDesktopState(installed=installed, profile_found=profile_found, connected=False, port=None, mode='original')
 
 
 def is_connected() -> bool:

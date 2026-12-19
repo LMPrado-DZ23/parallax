@@ -7,6 +7,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
+from .operation_lock import BRIDGE_OPERATION_LOCK
 
 CLAUDE_DIR = Path.home() / ".claude"
 SETTINGS_FILE = CLAUDE_DIR / "settings.json"
@@ -66,8 +67,41 @@ def _write_state(state: dict):
     tmp.replace(STATE_FILE)
 
 
+def _snapshot_file(path: Path):
+    return path.read_bytes() if path.is_file() else None
+
+
+def _restore_file(path: Path, content):
+    if content is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".rollback-{os.getpid()}.tmp")
+    try:
+        tmp.write_bytes(content)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _rollback_settings_and_state(settings_before, state_before, cause):
+    try:
+        _restore_file(SETTINGS_FILE, settings_before)
+        _restore_file(STATE_FILE, state_before)
+    except Exception as rollback_error:
+        raise RuntimeError(
+            "A atualização da configuração falhou e a restauração automática não foi confirmada; revise os arquivos do Claude Code antes de tentar novamente."
+        ) from rollback_error
+    raise cause
+
+
 def connect(port: int, models: list):
     """Route Claude Code to AI Bridge while preserving Invision's model picker."""
+    with BRIDGE_OPERATION_LOCK:
+        _connect_transaction(port, models)
+
+
+def _connect_transaction(port: int, models: list):
     if not models:
         raise RuntimeError("Adicione e salve ao menos um provedor/modelo antes de conectar o Claude Code.")
 
@@ -105,13 +139,22 @@ def connect(port: int, models: list):
     state["port"] = port
     state["model_count"] = len(models)
 
-    # Write the settings first; if the write fails, the old state file remains valid.
-    _write_settings(data)
-    _write_state(state)
+    settings_before = _snapshot_file(SETTINGS_FILE)
+    state_before = _snapshot_file(STATE_FILE)
+    try:
+        _write_settings(data)
+        _write_state(state)
+    except Exception as exc:
+        _rollback_settings_and_state(settings_before, state_before, exc)
 
 
 def disconnect():
     """Restore the original Claude Code environment and model picker exactly."""
+    with BRIDGE_OPERATION_LOCK:
+        _disconnect_transaction()
+
+
+def _disconnect_transaction():
     state = _load_state()
     if not state:
         return
@@ -138,8 +181,13 @@ def disconnect():
     else:
         data.pop("modelPicker", None)
 
-    _write_settings(data)
-    STATE_FILE.unlink(missing_ok=True)
+    settings_before = _snapshot_file(SETTINGS_FILE)
+    state_before = _snapshot_file(STATE_FILE)
+    try:
+        _write_settings(data)
+        STATE_FILE.unlink(missing_ok=True)
+    except Exception as exc:
+        _rollback_settings_and_state(settings_before, state_before, exc)
 
 
 def state() -> ClaudeState:

@@ -116,6 +116,19 @@ def test_invalid_settings_json_is_preserved(tmp_path, monkeypatch):
     assert settings.read_text(encoding="utf-8") == "{not valid json"
 
 
+def test_connect_restores_exact_settings_when_backup_write_fails(tmp_path, monkeypatch):
+    settings, state = _setup(tmp_path, monkeypatch, {"env": {"KEEP": "exact"}, "other": [1, 2]})
+    original_settings = settings.read_bytes()
+    monkeypatch.setattr(claude_code, "_write_state", lambda _state: (_ for _ in ()).throw(OSError("synthetic backup failure")))
+
+    with pytest.raises(OSError, match="synthetic backup failure"):
+        claude_code.connect(38771, [{"model": "local/model"}])
+
+    assert settings.read_bytes() == original_settings
+    assert not state.exists()
+    assert not list(settings.parent.glob("*.rollback-*.tmp"))
+
+
 def test_claude_code_models_use_documented_picker_fields(monkeypatch):
     monkeypatch.setattr(config, "all_picker_models", lambda: [
         {"value": "DeepSeek/deepseek-flash", "label": "DeepSeek Flash · DeepSeek"},

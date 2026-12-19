@@ -1,5 +1,6 @@
 """Regression tests for provider validation in the desktop bridge."""
 from unittest.mock import Mock
+from threading import Event, Thread
 
 import httpx
 
@@ -118,6 +119,83 @@ def test_test_provider_reports_timeout(monkeypatch):
     result = Bridge().test_provider("https://example.com/v1", "test-key")
 
     assert result == {"ok": False, "error": "Timeout ao conectar."}
+
+
+def test_connect_target_stops_only_a_proxy_started_by_the_failed_attempt(monkeypatch):
+    from ai_bridge import bridge as bridge_module
+
+    monkeypatch.setattr(bridge_module.cfg, "get_providers", lambda: [{"name": "local"}])
+    monkeypatch.setattr(bridge_module.cfg, "claude_code_models", lambda: [{"model": "local/model"}])
+    monkeypatch.setattr(bridge_module.proxy, "start", lambda: 38771)
+    monkeypatch.setattr(bridge_module.claude_code, "connect", lambda *_args: (_ for _ in ()).throw(OSError("synthetic config write failure")))
+    stopped = []
+    monkeypatch.setattr(bridge_module.proxy, "stop", lambda: stopped.append(True))
+
+    monkeypatch.setattr(bridge_module.proxy, "is_running", lambda: False)
+    result = Bridge().connect_target("claude_code")
+    assert result["ok"] is False
+    assert stopped == [True]
+
+    monkeypatch.setattr(bridge_module.proxy, "is_running", lambda: True)
+    result = Bridge().connect_target("claude_code")
+    assert result["ok"] is False
+    assert stopped == [True], "a failed additional target must not stop a proxy already used elsewhere"
+
+
+def test_connect_target_rejects_unknown_destination_before_starting_proxy(monkeypatch):
+    from ai_bridge import bridge as bridge_module
+
+    monkeypatch.setattr(bridge_module.proxy, "start", lambda: (_ for _ in ()).throw(AssertionError("proxy must not start")))
+    result = Bridge().connect_target("unknown")
+    assert result["ok"] is False
+    assert "Target desconhecido" in result["error"]
+
+
+def test_failed_target_setup_cannot_stop_proxy_claimed_by_concurrent_target(monkeypatch):
+    from ai_bridge import bridge as bridge_module
+
+    monkeypatch.setattr(bridge_module.cfg, "get_providers", lambda: [{"name": "local"}])
+    monkeypatch.setattr(bridge_module.cfg, "claude_code_models", lambda: [{"model": "local/model"}])
+    first_started = Event()
+    let_first_fail = Event()
+    second_configured = Event()
+    running = {"value": False}
+    port_count = {"value": 0}
+
+    def start_proxy():
+        port_count["value"] += 1
+        running["value"] = True
+        if port_count["value"] == 1:
+            first_started.set()
+            return 38771
+        return 38772
+
+    def fail_first_connect(*_args):
+        assert let_first_fail.wait(2)
+        raise OSError("synthetic first-target failure")
+
+    monkeypatch.setattr(bridge_module.proxy, "is_running", lambda: running["value"])
+    monkeypatch.setattr(bridge_module.proxy, "start", start_proxy)
+    monkeypatch.setattr(bridge_module.proxy, "stop", lambda: running.update(value=False))
+    monkeypatch.setattr(bridge_module.claude_code, "connect", fail_first_connect)
+    monkeypatch.setattr(bridge_module.codex_mod, "connect", lambda _port: second_configured.set())
+
+    results = {}
+    first = Thread(target=lambda: results.setdefault("first", Bridge().connect_target("claude_code")))
+    second = Thread(target=lambda: results.setdefault("second", Bridge().connect_target("codex")))
+    first.start()
+    assert first_started.wait(2)
+    second.start()
+    assert not second_configured.wait(0.05), "the shared lifecycle lock must serialize all Bridge instances"
+    let_first_fail.set()
+    first.join(2)
+    second.join(2)
+
+    assert not first.is_alive() and not second.is_alive()
+    assert results["first"]["ok"] is False
+    assert results["second"]["ok"] is True
+    assert port_count["value"] == 2
+    assert running["value"] is True
 
 
 def test_activate_target_switches_in_one_action_and_restarts_running_client(monkeypatch):

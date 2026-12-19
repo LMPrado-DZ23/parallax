@@ -21,11 +21,14 @@ DESKTOP_TARGET_IDS = frozenset({'claude_code', 'claude_desktop', 'codex'})
 def _desktop_targets() -> list[dict[str, Any]]:
     from . import bridge
 
-    visible = ('id', 'name', 'desc', 'icon', 'protocol', 'installed', 'connected', 'port', 'mode', 'restart_required')
+    visible = ('id', 'name', 'desc', 'icon', 'protocol', 'installed', 'profile_found', 'connected', 'port', 'mode')
     result = []
+    installation_states = bridge.launchers.desktop_app_installation_states()
     for meta in bridge._TARGETS_META:
-        state = bridge._target_state(meta['id'])
-        result.append({key: state[key] for key in visible if key in state})
+        state = bridge._target_state(meta['id'], installation_states)
+        target = {key: state[key] for key in visible if key in state}
+        target['gateway_running'] = bool(state.get('connected') and bridge.proxy.is_running())
+        result.append(target)
     return result
 
 

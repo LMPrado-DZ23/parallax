@@ -1,8 +1,78 @@
 """Regression tests for Codex config safety and Responses API translation."""
 import json
+import pytest
 import tomllib
 
 from ai_bridge import codex, config, responses_api
+
+
+def test_codex_connect_rolls_back_config_catalog_state_and_new_backups_on_write_failure(tmp_path, monkeypatch):
+    codex_dir = tmp_path / ".codex"
+    codex_dir.mkdir()
+    config_file = codex_dir / "config.toml"
+    catalog_file = codex_dir / "ai-bridge-models.json"
+    state_file = codex_dir / ".ai-bridge-state.json"
+    original_config = b'model = "original-model"\n\n[model_providers.other]\nbase_url = "http://127.0.0.1:4000/v1"\n'
+    original_catalog = b'{"models":[{"slug":"original"}]}\n'
+    config_file.write_bytes(original_config)
+    catalog_file.write_bytes(original_catalog)
+    monkeypatch.setattr(codex, "CODEX_DIR", codex_dir)
+    monkeypatch.setattr(codex, "CODEX_CONFIG", config_file)
+    monkeypatch.setattr(codex, "CODEX_CATALOG_FILE", catalog_file)
+    monkeypatch.setattr(codex, "_STATE_FILE", state_file)
+    monkeypatch.setattr(config, "all_picker_models", lambda: [{"value": "local/model", "label": "Local model"}])
+    monkeypatch.setattr(codex, "_write_catalog_file", lambda: (_ for _ in ()).throw(OSError("synthetic catalog failure")))
+
+    with pytest.raises(OSError, match="synthetic catalog failure"):
+        codex.connect(38771)
+
+    assert config_file.read_bytes() == original_config
+    assert catalog_file.read_bytes() == original_catalog
+    assert not state_file.exists()
+    assert not list(codex_dir.glob("*ai-bridge-backup-*.bak"))
+    assert not list(codex_dir.glob("*.rollback-*.tmp"))
+
+
+def test_codex_config_transactions_are_serialized(tmp_path, monkeypatch):
+    from threading import Event, Thread
+
+    codex_dir = tmp_path / ".codex"
+    codex_dir.mkdir()
+    monkeypatch.setattr(codex, "CODEX_DIR", codex_dir)
+    monkeypatch.setattr(codex, "CODEX_CONFIG", codex_dir / "config.toml")
+    monkeypatch.setattr(codex, "CODEX_CATALOG_FILE", codex_dir / "ai-bridge-models.json")
+    monkeypatch.setattr(codex, "_STATE_FILE", codex_dir / ".ai-bridge-state.json")
+
+    entered = Event()
+    release = Event()
+    second_entered = Event()
+    active = 0
+    maximum_active = 0
+
+    def transaction(port, transaction_id):
+        nonlocal active, maximum_active
+        active += 1
+        maximum_active = max(maximum_active, active)
+        if port == 1:
+            entered.set()
+            assert release.wait(2)
+        else:
+            second_entered.set()
+        active -= 1
+
+    monkeypatch.setattr(codex, "_write_config_unchecked", transaction)
+    first = Thread(target=codex._write_config, args=(1,))
+    second = Thread(target=codex._write_config, args=(2,))
+    first.start()
+    assert entered.wait(2)
+    second.start()
+    assert not second_entered.wait(0.05)
+    release.set()
+    first.join(2)
+    second.join(2)
+
+    assert not first.is_alive() and not second.is_alive()
+    assert maximum_active == 1
 
 
 def test_codex_connect_and_disconnect_preserve_existing_provider(tmp_path, monkeypatch):
