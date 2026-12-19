@@ -18,7 +18,7 @@
     "build": "npm run typecheck && vite build && node scripts/build-electron.mjs",
     "build:provider-bridge": "python integrations/provider-bridge/build_parallax_service.py",
     "build:agents-runtime-native": "cargo build --locked --manifest-path integrations/agents-runtime/native/workspace-napi/Cargo.toml --target x86_64-pc-windows-msvc && node integrations/agents-runtime/scripts/package-native-addon.mjs --target win32-x64",
-    "check:agents-runtime-native": "node integrations/agents-runtime/native/workspace-napi/runtime-smoke.mjs integrations/agents-runtime/native/prebuilds/win32-x64/dz23_workspace_napi.node",
+    "check:agents-runtime-native": "node scripts/check-agents-runtime-native.mjs",
     "build:web": "vite build --mode web",
     "serve": "vite build --mode web && node scripts/build-electron.mjs && node dist/server/cli.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.mcp.json --noEmit",

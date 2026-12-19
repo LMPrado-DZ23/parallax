@@ -294,6 +294,30 @@ test('enforces output limits even when the addon emits before start resolves', a
   assert.equal(fixture.state.terminations, 1);
 });
 
+test('buffers stdin payload and EOF until delayed Windows native startup attaches', async () => {
+  let releaseStart;
+  const startGate = new Promise(resolve => { releaseStart = resolve; });
+  const fixture = addonFixture({onStart: async () => startGate});
+  const spawnProcess = createWindowsJobProcessSpawner({addon: fixture.addon, maxStdoutBytes: 32, maxStderrBytes: 16});
+  const child = spawnProcess(options().command, options().args, {
+    cwd: options().cwd, env: options().env, shell: false, stdio: ['pipe', 'pipe', 'pipe']
+  });
+  const spawned = once(child, 'spawn');
+  const stdinFinished = once(child.stdin, 'finish');
+  child.stdin.end(Buffer.from('prompt from stdin'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(fixture.state.writes, [], 'payload waits for the native handle');
+  assert.equal(fixture.state.closes, 0, 'EOF waits for the native handle');
+  releaseStart();
+  await spawned;
+  await stdinFinished;
+  assert.deepEqual(fixture.state.writes, [Buffer.from('prompt from stdin')]);
+  assert.equal(fixture.state.closes, 1, 'EOF is delivered exactly once after the payload');
+  const closed = once(child, 'close');
+  assert.deepEqual(await child.terminateJobAndWait(1000), {confirmed: true, activeProcesses: 0});
+  await closed;
+});
+
 test('serializes asynchronous stdin writes and supports closeStdin', async () => {
   const order = [];
   const fixture = addonFixture({onWrite: async chunk => {
