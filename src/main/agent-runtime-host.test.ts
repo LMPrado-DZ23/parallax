@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createAgentRuntimeHost } from './agent-runtime-host'
+import { createAgentRuntimeProvider } from './agent-runtime-provider'
 
 const roots: string[] = []
 async function tempRoot() {
@@ -71,5 +72,29 @@ describe('Agent runtime host', () => {
     expect(host.listTools()).toEqual([])
     await expect(host.executeTool('provider_inventory', {}, 'missing')).rejects.toThrow(/unavailable/i)
     await expect(host.init()).rejects.toThrow('shut down')
+  })
+
+  it('uses bridge profiles for local model discovery while keeping billable execution disabled', async () => {
+    const complete = async () => { throw new Error('completion must remain unavailable in this read-only test') }
+    const adapter = createAgentRuntimeProvider([
+      { name: 'Codex Account', auth_type: 'oauth', auth: { connected: true }, models: [{ id: 'codex-main' }] },
+    ], complete)
+    const host = createAgentRuntimeHost({
+      userData: await tempRoot(),
+      providerAdapter: adapter,
+      grants: { discovery: { scopes: ['provider:discover'] } },
+    })
+    try {
+      await host.init()
+      const names = host.listTools().map((tool: { name: string }) => tool.name)
+      expect(names).toContain('discover_models')
+      expect(names).not.toContain('delegate')
+      expect(names).not.toContain('verify_model')
+      const result = await host.executeTool('discover_models', { provider: adapter.rotation[0].split(':')[0] }, 'discovery')
+      expect(result.ok).toBe(true)
+      expect(result.value).toEqual(expect.arrayContaining([expect.objectContaining({ models: expect.arrayContaining([expect.objectContaining({ id: 'codex-main' })]) })]))
+    } finally {
+      await host.shutdown()
+    }
   })
 })

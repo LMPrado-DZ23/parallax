@@ -28,6 +28,7 @@ import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
 import { createAgentRuntimeHost } from './agent-runtime-host'
+import { createAgentRuntimeProvider, type AgentRuntimeBridgeProfile } from './agent-runtime-provider'
 import { createProviderBridgeHost, type ProviderBridgeMethod } from './provider-bridge-host'
 import { validateProviderAuthorizeUrl } from './provider-oauth-url'
 
@@ -270,8 +271,12 @@ function registerIpc() {
     if (choice.canceled || !choice.filePaths[0]) return null
     const workspacePath = await realpath(choice.filePaths[0])
     if (!(await stat(workspacePath)).isDirectory()) throw new Error('O caminho selecionado não é uma pasta.')
+    const bridgeState = await ensureProviderBridgeHost().call('state') as { providers?: AgentRuntimeBridgeProfile[] }
+    const profiles = Array.isArray(bridgeState?.providers) ? bridgeState.providers : []
+    const runtimeProvider = createAgentRuntimeProvider(profiles, request => ensureProviderBridgeHost().completeChat(request))
     const next = createAgentRuntimeHost({
       userData: app.getPath('userData'),
+      providerAdapter: runtimeProvider,
       grants: {
         [AGENT_RUNTIME_GRANT]: {
           scopes: ['workspace:read', 'git:read'],
@@ -338,7 +343,11 @@ function registerIpc() {
         await ensureProviderBridgeHost().cancelOAuth(state)
       }
     }
-    return ensureProviderBridgeHost().call(method, ...args)
+    const result = await ensureProviderBridgeHost().call(method, ...args)
+    if (method === 'state' && result && typeof result === 'object' && Array.isArray((result as { providers?: unknown }).providers)) {
+      agentRuntimeHost?.refreshProviderProfiles((result as { providers: AgentRuntimeBridgeProfile[] }).providers)
+    }
+    return result
   })
   handle('provider-bridge:begin-oauth', async (_event, providerName: unknown) => {
     if (typeof providerName !== 'string' || providerName.length < 1 || providerName.length > 100) throw new Error('Nome do provedor OAuth inválido.')

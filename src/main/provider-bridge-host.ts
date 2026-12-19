@@ -26,6 +26,7 @@ export type ProviderBridgeMethod =
 type Response = { id: number; ok: true; result: unknown } | { id: number; ok: false; error?: { message?: string } }
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
 type Child = ChildProcessWithoutNullStreams
+type ChatRequest = { providerName: string; modelId: string; protocol: string; messages: unknown[]; options: Record<string, unknown> }
 type Options = {
   userData: string
   integrationDir: string
@@ -178,6 +179,80 @@ export function createProviderBridgeHost(options: Options) {
     await call('stop_proxy')
   }
 
+  async function completeChat(request: ChatRequest): Promise<{ content: string; usage?: unknown }> {
+    if (!request || typeof request.providerName !== 'string' || request.providerName.length > 100 ||
+        typeof request.modelId !== 'string' || request.modelId.length > 300 ||
+        !['chat', 'openai', 'responses', 'anthropic'].includes(request.protocol) ||
+        !Array.isArray(request.messages) || request.messages.length < 1 || request.messages.length > 256 ||
+        !request.options || typeof request.options !== 'object') {
+      throw new Error('Invalid provider completion request.')
+    }
+    const messages = request.messages.map((message: any) => {
+      if (!message || typeof message !== 'object' || Array.isArray(message) ||
+          !['system', 'developer', 'user', 'assistant'].includes(message.role) || typeof message.content !== 'string') {
+        throw new Error('Provider messages must contain plain text roles and content.')
+      }
+      return { role: message.role === 'developer' ? 'system' : message.role, content: message.content }
+    })
+    const maxTokens = Number.isInteger(request.options.maxTokens) ? Math.min(8192, Math.max(1, Number(request.options.maxTokens))) : 4096
+    const protocol = request.protocol
+    const isResponses = protocol === 'responses'
+    const isAnthropic = protocol === 'anthropic'
+    const system = messages.filter(message => message.role === 'system').map(message => message.content).join('\n')
+    const conversation = messages.filter(message => message.role !== 'system')
+    const body = JSON.stringify(isResponses
+      ? { model: request.modelId, input: conversation.map(message => ({ role: message.role, content: [{ type: 'input_text', text: message.content }] })), max_output_tokens: maxTokens, store: false }
+      : isAnthropic
+        ? { model: request.modelId, messages: conversation, max_tokens: maxTokens, ...(system ? { system } : {}) }
+        : { model: request.modelId, messages, max_tokens: maxTokens })
+    if (Buffer.byteLength(body, 'utf8') > 1_048_576) throw new Error('Provider completion request exceeded the size limit.')
+    const endpoint = await startProxy()
+    const controller = new AbortController()
+    const parent = request.options.signal as AbortSignal | undefined
+    if (parent?.aborted) throw new Error('Provider completion cancelled.')
+    const onAbort = () => controller.abort()
+    parent?.addEventListener('abort', onAbort, { once: true })
+    const timeoutMs = Number.isInteger(request.options.timeoutMs) ? Math.min(300_000, Math.max(1_000, Number(request.options.timeoutMs))) : 120_000
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      const path = isResponses ? '/responses' : isAnthropic ? '/messages' : '/chat/completions'
+      const response = await fetch(`${endpoint.baseUrl}${path}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${localToken}`, 'content-type': 'application/json', 'x-ai-bridge-provider': request.providerName,
+          ...(isAnthropic ? { 'anthropic-version': '2023-06-01' } : {}) },
+        body,
+        signal: controller.signal,
+        redirect: 'error',
+      })
+      const reader = response.body?.getReader()
+      if (!reader) throw Object.assign(new Error('Provider returned no response body.'), { status: response.status })
+      const chunks: Buffer[] = []
+      let size = 0
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          size += value.byteLength
+          if (size > 2 * 1024 * 1024) throw new Error('Provider response exceeded the size limit.')
+          chunks.push(Buffer.from(value))
+        }
+      } finally { reader.releaseLock() }
+      const text = Buffer.concat(chunks).toString('utf8')
+      if (!response.ok) throw Object.assign(new Error(text.slice(0, 8192)), { status: response.status })
+      let result: Record<string, any>
+      try { result = JSON.parse(text) } catch { throw new Error('Provider returned invalid completion JSON.') }
+      const content = isResponses
+        ? (typeof result.output_text === 'string' ? result.output_text : result.output?.flatMap((item: any) => item.content || []).filter((part: any) => part.type === 'output_text').map((part: any) => part.text).join(''))
+        : isAnthropic ? result.content?.filter((part: any) => part.type === 'text').map((part: any) => part.text).join('')
+          : result?.choices?.[0]?.message?.content
+      if (typeof content !== 'string' || content.length > 1_048_576) throw new Error('Provider returned an invalid completion.')
+      return { content, ...(result.usage && typeof result.usage === 'object' ? { usage: result.usage } : {}) }
+    } finally {
+      clearTimeout(timer)
+      parent?.removeEventListener('abort', onAbort)
+    }
+  }
+
   function beginOAuth(provider: string): Promise<unknown> {
     return call('oauth_begin', provider)
   }
@@ -188,6 +263,7 @@ export function createProviderBridgeHost(options: Options) {
 
   return {
     call,
+    completeChat,
     startProxy,
     stopProxy,
     beginOAuth,

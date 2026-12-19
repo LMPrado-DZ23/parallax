@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { createServer } from 'node:http'
 import { PassThrough } from 'node:stream'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -13,14 +14,17 @@ class FakePythonChild extends EventEmitter {
     return true
   })
 
-  constructor() {
+  constructor(private readonly proxyPort = 1) {
     super()
     this.stdin.on('data', (chunk: Buffer) => {
       const request = JSON.parse(chunk.toString('utf8'))
+      const result = request.method === 'start_proxy'
+        ? { ok: true, port: this.proxyPort, base_url: `http://127.0.0.1:${this.proxyPort}` }
+        : { ok: true, service: 'parallax-provider-bridge' }
       this.stdout.write(JSON.stringify({
         id: request.id,
         ok: true,
-        result: { ok: true, service: 'parallax-provider-bridge' },
+        result,
       }) + '\n')
     })
     this.stdin.on('end', () => queueMicrotask(() => this.emit('exit', 0, null)))
@@ -76,5 +80,67 @@ describe('Provider bridge host', () => {
     await host.shutdown()
     await expect(host.call('ping')).rejects.toThrow('shut down')
     expect(spawnProcess).not.toHaveBeenCalled()
+  })
+
+  it('sends agent completions only to the authenticated loopback bridge', async () => {
+    let observed: { url?: string; authorization?: string; provider?: string; model?: string } = {}
+    const server = createServer(async (request, response) => {
+      observed = { url: request.url, authorization: request.headers.authorization, provider: String(request.headers['x-ai-bridge-provider'] ?? '') }
+      const chunks: Buffer[] = []
+      for await (const chunk of request) chunks.push(Buffer.from(chunk))
+      observed.model = JSON.parse(Buffer.concat(chunks).toString('utf8')).model
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ choices: [{ message: { content: 'review result' } }], usage: { total_tokens: 4 } }))
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as { port: number }).port
+    const child = new FakePythonChild(port)
+    const spawnProcess = vi.fn(() => child)
+    const host = createProviderBridgeHost({
+      userData: path.resolve('test-user-data'),
+      integrationDir: path.resolve('integrations/provider-bridge'),
+      pythonExecutable: path.resolve('python.exe'),
+      spawnProcess: spawnProcess as never,
+    })
+    hosts.push(host)
+    try {
+      const result = await host.completeChat({ providerName: 'Codex Account', modelId: 'codex-main', protocol: 'chat', messages: [{ role: 'user', content: 'review' }], options: {} })
+      expect(result).toMatchObject({ content: 'review result', usage: { total_tokens: 4 } })
+      expect(observed).toMatchObject({ url: '/chat/completions', provider: 'Codex Account', model: 'codex-main' })
+      expect(observed.authorization).toMatch(/^Bearer [A-Za-z0-9_-]{43}$/)
+    } finally {
+      await host.shutdown()
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    }
+  })
+
+  it('translates plain text to the Responses protocol for OAuth-backed models', async () => {
+    let observed: { url?: string; model?: string; store?: boolean; input?: unknown } = {}
+    const server = createServer(async (request, response) => {
+      observed.url = request.url
+      const chunks: Buffer[] = []
+      for await (const chunk of request) chunks.push(Buffer.from(chunk))
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      observed = { ...observed, model: body.model, store: body.store, input: body.input }
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ output_text: 'responses result', usage: { total_tokens: 5 } }))
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as { port: number }).port
+    const host = createProviderBridgeHost({
+      userData: path.resolve('test-user-data'), integrationDir: path.resolve('integrations/provider-bridge'),
+      pythonExecutable: path.resolve('python.exe'), spawnProcess: vi.fn(() => new FakePythonChild(port)) as never,
+    })
+    hosts.push(host)
+    try {
+      const result = await host.completeChat({ providerName: 'Codex Account', modelId: 'codex-main', protocol: 'responses',
+        messages: [{ role: 'system', content: 'Be precise' }, { role: 'user', content: 'review' }], options: { maxTokens: 100 } })
+      expect(result.content).toBe('responses result')
+      expect(observed).toMatchObject({ url: '/responses', model: 'codex-main', store: false,
+        input: [{ role: 'user', content: [{ type: 'input_text', text: 'review' }] }] })
+    } finally {
+      await host.shutdown()
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    }
   })
 })

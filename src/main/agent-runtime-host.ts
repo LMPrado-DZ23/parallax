@@ -2,14 +2,17 @@ import path from 'node:path'
 import { config, createMemoryStore, Router, createMcpHandler, createDefaultProviderAdapter, TOOL_POLICIES, toolEnabled } from './agent-runtime-entry.js'
 
 type Grant = { scopes: string[]; projectIds?: string[]; workspaceRoots?: string[] }
-type Options = { userData: string; grants?: Record<string, Grant> }
+type Options = { userData: string; grants?: Record<string, Grant>; providerAdapter?: any }
 
 /** Main-process only. Grants are supplied by trusted composition, never by renderer/callers. */
 export function createAgentRuntimeHost(options: Options) {
   let handler: any
+  let runtimeRouter: any
   let memory: any
+  let runtimeConfig: any
   let closed = false
   const grants = options.grants ?? {}
+  const providerAdapter = options.providerAdapter ?? createDefaultProviderAdapter({})
   const allowedRoots = [...new Set(Object.values(grants).flatMap(g => g.workspaceRoots ?? []).map(root => path.resolve(root)))]
   const allowedProjects = [...new Set(Object.values(grants).flatMap(g => g.projectIds ?? []))]
   const callable = (name: string) => {
@@ -22,11 +25,12 @@ export function createAgentRuntimeHost(options: Options) {
       if (handler) return
       if (!options.userData) throw new Error('userData is required')
       // Empty provider configuration and explicit empty roots: no inherited secrets or implicit capabilities.
-      const env = { DZ23_STATE_DIR: path.join(options.userData, 'parallax-agent-runtime'), DZ23_MEMORY_STORE: 'filesystem', DZ23_WORKSPACE_ROOTS: allowedRoots.join(','), DZ23_ALLOW_PAID: 'false' }
+      const env = { DZ23_STATE_DIR: path.join(options.userData, 'parallax-agent-runtime'), DZ23_MEMORY_STORE: 'filesystem', DZ23_WORKSPACE_ROOTS: allowedRoots.join(','), DZ23_ALLOW_PAID: 'false', DZ23_ROTATION: (providerAdapter.rotation ?? []).join(',') }
       const cfg = config(env)
+      runtimeConfig = cfg
       memory = await createMemoryStore(cfg)
-      const router = new Router(cfg, memory, { providerAdapter: createDefaultProviderAdapter({}) })
-      handler = createMcpHandler(router, memory)
+      runtimeRouter = new Router(cfg, memory, { providerAdapter })
+      handler = createMcpHandler(runtimeRouter, memory)
     },
     listTools() {
       if (!handler || closed) return []
@@ -41,6 +45,14 @@ export function createAgentRuntimeHost(options: Options) {
       const projects = grant.projectIds ?? []
       return handler.executeTool(name, args, { scopes: new Set(grant.scopes), projectIds: new Set(projects), workspaceRoots: roots })
     },
-    async shutdown() { closed = true; handler = undefined; if (memory?.close) await memory.close(); memory = undefined }
+    refreshProviderProfiles(profiles: unknown[]) {
+      if (closed || !handler || typeof providerAdapter.replaceProfiles !== 'function') return false
+      providerAdapter.replaceProfiles(profiles)
+      const rotation = providerAdapter.rotation ?? []
+      if (Array.isArray(runtimeConfig?.rotation)) runtimeConfig.rotation.splice(0, runtimeConfig.rotation.length, ...rotation)
+      runtimeRouter?.discoveryCache?.clear()
+      return true
+    },
+    async shutdown() { closed = true; handler = undefined; runtimeConfig = undefined; runtimeRouter = undefined; if (memory?.close) await memory.close(); memory = undefined }
   }
 }

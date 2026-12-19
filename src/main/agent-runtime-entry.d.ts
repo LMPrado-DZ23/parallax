@@ -18,3 +18,7 @@ export function createMcpHandler(router: Router, memory: any): any
 export function createDefaultProviderAdapter(env?: Record<string, string>): any
 export const TOOL_POLICIES: Record<string, RuntimeToolPolicy>
 export function toolEnabled(name: string, cfg?: RuntimeConfig): boolean
+export function parseProviderTarget(target: string, registry: Record<string, any>): any
+export class ProviderError extends Error { constructor(options: { kind: string; provider?: string; model?: string; status?: number; detail?: string }); kind: string; retryable: boolean; provider: string; model: string }
+export function toProviderError(error: unknown, target?: { name?: string; model?: string }): ProviderError
+export function assertProviderAdapter(adapter: any): any
