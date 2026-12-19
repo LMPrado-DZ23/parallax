@@ -278,10 +278,10 @@ def _oauth_page(message: str, ok: bool) -> str:
     color = '#16a34a' if ok else '#dc2626'
     return (
         '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">'
-        '<title>AI Bridge — login</title></head>'
+        '<title>Parallax — login OAuth</title></head>'
         '<body style="font-family:system-ui;background:#0b0f19;color:#e5e7eb;'
         'display:flex;align-items:center;justify-content:center;height:100vh;margin:0">'
-        f'<div style="text-align:center;max-width:32rem"><h2 style="color:{color}">AI Bridge</h2>'
+        f'<div style="text-align:center;max-width:32rem"><h2 style="color:{color}">Parallax</h2>'
         f'<p>{safe}</p></div></body></html>'
     )
 
@@ -293,12 +293,15 @@ def oauth_callback():
 
     error = request.args.get('error', '')
     if error:
-        return _oauth_page(f'Login cancelado: {error}', ok=False), 400
+        # Providers may include internal details in the OAuth error description.
+        # Never reflect callback parameters into the browser page or application logs.
+        oauth_login.cancel_from_callback(request.args.get('state', ''))
+        return _oauth_page('Login OAuth não concluído. Volte ao Parallax e tente novamente.', ok=False), 400
     try:
         oauth_login.complete(request.args.get('state', ''), request.args.get('code', ''))
-    except Exception as exc:  # noqa: BLE001 - shown to the user in the browser
-        log.warning('oauth callback failed: %s', exc)
-        return _oauth_page(f'Falha no login: {exc}', ok=False), 400
+    except Exception:  # noqa: BLE001 - OAuth/provider errors can contain secrets
+        log.warning('oauth callback failed')
+        return _oauth_page('Falha no login OAuth. Volte ao Parallax e tente novamente.', ok=False), 400
     return _oauth_page('Login concluído. Pode fechar esta aba e voltar ao AI Bridge.', ok=True)
 
 

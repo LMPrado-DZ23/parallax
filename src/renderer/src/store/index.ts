@@ -165,7 +165,7 @@ export function providerProblem(state: ReadinessState, provider: ProviderConfig 
     return null
   }
   if (provider.presetId === 'ai-bridge-gateway') {
-    return bridge?.providerBridge ? null : 'O gateway local AI Bridge requer o aplicativo desktop Parallax.'
+    return bridge?.providerBridge ? null : 'O gateway local requer o aplicativo desktop Parallax.'
   }
     if (!provider.baseUrl) return `Defina uma URL base para ${provider.name} em Configurações → Provedores.`
     // An official account connection replaces the manual key; a saved key is optional then.

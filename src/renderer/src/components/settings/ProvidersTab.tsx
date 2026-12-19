@@ -52,7 +52,7 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
     if (provider.presetId === 'ai-bridge-gateway') {
       return (
         <div className="mx-auto max-w-2xl space-y-2 rounded-xl border border-line p-5">
-          <h3 className="text-lg font-semibold">AI Bridge local</h3>
+          <h3 className="text-lg font-semibold">Gateway local Parallax</h3>
           <p className="text-sm leading-relaxed text-muted">A chave temporária e o endpoint deste provedor são geridos pelo serviço local. Edite os perfis e conecte modelos em Configurações → Provedores → Gateway integrado.</p>
         </div>
       )

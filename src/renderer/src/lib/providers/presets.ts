@@ -29,11 +29,11 @@ const CLAUDE_MODELS: ModelInfo[] = [
 export const PRESETS: ProviderPreset[] = [
   {
     id: 'ai-bridge-gateway',
-    name: 'AI Bridge local',
+    name: 'Gateway local Parallax',
     kind: 'openai',
     baseUrl: '',
     requiresKey: true,
-    description: 'Roteia os modelos configurados no gateway local AI Bridge.',
+    description: 'Roteia os modelos configurados no gateway local do Parallax.',
     browserSupport: 'no',
     defaults: { includeUsage: true, maxTokensParam: 'none' },
     models: [],

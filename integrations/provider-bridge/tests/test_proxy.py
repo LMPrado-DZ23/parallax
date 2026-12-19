@@ -72,6 +72,45 @@ def client():
         yield c
 
 
+def test_oauth_callback_does_not_reflect_provider_error(client):
+    with patch('ai_bridge.oauth_login.cancel_from_callback', return_value=True) as cancel:
+        response = client.get('/oauth/callback?error=access_denied&error_description=secret-provider-detail&state=private-state')
+
+    assert response.status_code == 400
+    page = response.get_data(as_text=True)
+    assert 'Login OAuth não concluído' in page
+    assert 'secret-provider-detail' not in page
+    assert 'access_denied' not in page
+    assert 'private-state' not in page
+    cancel.assert_called_once_with('private-state')
+
+
+def test_oauth_callback_error_with_unknown_state_does_not_complete_login(client):
+    with patch('ai_bridge.oauth_login.cancel_from_callback', return_value=False) as cancel, \
+         patch('ai_bridge.oauth_login.complete') as complete:
+        response = client.get('/oauth/callback?error=access_denied&state=attacker-state')
+
+    assert response.status_code == 400
+    assert 'attacker-state' not in response.get_data(as_text=True)
+    cancel.assert_called_once_with('attacker-state')
+    complete.assert_not_called()
+
+
+def test_oauth_callback_does_not_reflect_or_log_internal_exception(client, caplog):
+    with patch('ai_bridge.oauth_login.complete', side_effect=RuntimeError('secret-token-and-stack-path')):
+        response = client.get('/oauth/callback?state=private-state&code=private-code')
+
+    assert response.status_code == 400
+    page = response.get_data(as_text=True)
+    assert 'Falha no login OAuth' in page
+    assert 'secret-token-and-stack-path' not in page
+    assert 'private-state' not in page
+    assert 'private-code' not in page
+    assert 'secret-token-and-stack-path' not in caplog.text
+    assert 'private-state' not in caplog.text
+    assert 'private-code' not in caplog.text
+
+
 def test_codex_model_catalog_uses_provider_model_ids(client, monkeypatch):
     monkeypatch.setattr('ai_bridge.proxy.cfg.get_providers', lambda: [{
         'name': 'DeepSeek',

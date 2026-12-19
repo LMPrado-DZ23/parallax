@@ -134,10 +134,10 @@ export function ProviderBridgePanel() {
       const endpoint = await bridge?.providerBridge?.startProxy()
       if (!endpoint) throw new Error('O serviço do gateway não está disponível.')
       const current = await call<BridgeState>('state')
-      if (!current.models.length) throw new Error('Configure primeiro um endpoint API e pelo menos um modelo no AI Bridge.')
+      if (!current.models.length) throw new Error('Configure primeiro um endpoint API e pelo menos um modelo no gateway local.')
       const id = parallaxProvider?.id ?? addParallaxProvider('ai-bridge-gateway')
       updateProvider(id, {
-        name: 'AI Bridge local',
+        name: 'Gateway local Parallax',
         baseUrl: endpoint.baseUrl,
         enabled: true,
         models: current.models.map((model) => ({ id: model.value, label: model.label, custom: true })),
@@ -153,7 +153,7 @@ export function ProviderBridgePanel() {
 
   const disconnectFromChat = async () => {
     if (!parallaxProvider) return
-    if (!window.confirm('Desconectar os modelos AI Bridge das conversas Parallax? Os perfis e chaves do gateway serão mantidos.')) return
+    if (!window.confirm('Desconectar os modelos do gateway das conversas Parallax? Os perfis e chaves serão mantidos.')) return
     setBusy(true)
     try {
       removeParallaxProvider(parallaxProvider.id)
@@ -171,7 +171,7 @@ export function ProviderBridgePanel() {
       <header className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold">Gateway de compatibilidade</h2>
-          <p className="mt-1 text-sm leading-relaxed text-muted">Perfis do AI Bridge incorporados às configurações de provedores do Parallax.</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">Conecte provedores por API ou OAuth e use seus modelos nas conversas do Parallax.</p>
         </div>
         <Button variant="secondary" disabled={busy} onClick={() => void refresh()}><RefreshCw className="size-4" /> Atualizar</Button>
       </header>
@@ -219,7 +219,7 @@ export function ProviderBridgePanel() {
         </>
       )}
 
-      {catalog.length > 0 && <p className="text-xs text-subtle">Catálogo carregado do AI Bridge: {catalog.length} perfis. A tela só habilita os modos já implementados neste painel.</p>}
+      {catalog.length > 0 && <p className="text-xs text-subtle">Catálogo de provedores disponível: {catalog.length} perfis. Os modos são habilitados conforme o suporte verificado.</p>}
 
       {!showForm ? (
         <div className="flex flex-wrap gap-2">
