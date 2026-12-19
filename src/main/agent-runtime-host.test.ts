@@ -69,6 +69,43 @@ describe('Agent runtime host', () => {
     }
   })
 
+  it('lists missions only for the selected project and keeps execution controls outside the workspace grant', async () => {
+    const workspace = await tempRoot()
+    const host = createAgentRuntimeHost({
+      userData: await tempRoot(),
+      grants: {
+        review: {
+          scopes: ['workspace:read', 'memory:read', 'memory:write'],
+          projectIds: ['project-workspace-a'],
+          workspaceRoots: [workspace],
+          tools: ['mission_list', 'mission_status', 'workspace_read'],
+        },
+      },
+    })
+    try {
+      await host.init()
+      const names = host.listTools().map((tool: { name: string }) => tool.name)
+      expect(names).toContain('mission_list')
+      expect(names).toContain('mission_status')
+      expect(names).not.toContain('project_init')
+      expect(names).not.toContain('mission_start')
+      expect(names).not.toContain('mission_cancel')
+      await host.initializeProject('review', {
+        project_id: 'project-workspace-a', workspace, repository: workspace,
+      })
+      const listed = await host.executeTool('mission_list', { project_id: 'project-workspace-a' }, 'review')
+      expect(listed.ok).toBe(true)
+      expect(listed.value).toMatchObject({ missions: [], total: 0 })
+      const otherProject = await host.executeTool('mission_list', { project_id: 'project-workspace-b' }, 'review')
+      expect(otherProject).toMatchObject({ ok: true, value: { missions: [] } })
+      await expect(host.executeTool('mission_cancel', { job_id: 'job-1' }, 'review')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('project_init', { project_id: 'project-workspace-a' }, 'review')).rejects.toThrow('not authorized')
+      await expect(host.initializeProject('review', { project_id: 'project-workspace-b', workspace, repository: workspace })).rejects.toThrow('not authorized')
+    } finally {
+      await host.shutdown()
+    }
+  })
+
   it('makes shutdown terminal for tool discovery and calls', async () => {
     const host = createAgentRuntimeHost({ userData: await tempRoot() })
     await host.init()

@@ -95,6 +95,8 @@ const bridge: ParallaxBridge = {
     tools: () => ipcRenderer.invoke('agent-runtime:tools') as Promise<AgentRuntimeTool[]>,
     selectWorkspace: () => ipcRenderer.invoke('agent-runtime:select-workspace') as Promise<AgentRuntimeWorkspace | null>,
     callTool: (name, args) => ipcRenderer.invoke('agent-runtime:call-tool', name, args) as Promise<AgentRuntimeCallResult>,
+    missions: () => ipcRenderer.invoke('agent-runtime:missions') as Promise<AgentRuntimeCallResult>,
+    missionStatus: (missionId) => ipcRenderer.invoke('agent-runtime:mission-status', missionId) as Promise<AgentRuntimeCallResult>,
   },
   providerBridge: {
     call: (method: ProviderBridgeMethod, ...args: unknown[]) => ipcRenderer.invoke('provider-bridge:call', method, args),

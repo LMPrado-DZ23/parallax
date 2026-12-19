@@ -152,7 +152,17 @@ export interface CliAgentInfo {
 export type CliAgentTurn = ClaudeCodeTurn
 export type CliAgentEvent = ClaudeCodeEvent
 
-export type AgentRuntimeWorkspace = { path: string; displayName: string }
+export type AgentRuntimeWorkspace = { path: string; displayName: string; projectId: string }
+export type AgentRuntimeMission = {
+  project_id: string
+  mission_id: string
+  status?: string
+  loop_status?: string
+  goal?: string
+  next_action?: string
+  updated_at?: string
+  dag?: { nodes: number; done: number; failed: number }
+}
 export type AgentRuntimeTool = { name: string; description?: string; inputSchema?: unknown }
 export type AgentRuntimeCallResult =
   | { ok: true; value: unknown }
@@ -245,6 +255,8 @@ export interface ParallaxBridge {
     tools(): Promise<AgentRuntimeTool[]>
     selectWorkspace(): Promise<AgentRuntimeWorkspace | null>
     callTool(name: string, args: Record<string, unknown>): Promise<AgentRuntimeCallResult>
+    missions(): Promise<AgentRuntimeCallResult>
+    missionStatus(missionId: string): Promise<AgentRuntimeCallResult>
   }
   providerBridge?: {
     call(method: ProviderBridgeMethod, ...args: unknown[]): Promise<unknown>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AgentRuntimePanel, type RuntimeOperation, type RuntimeTool, type RuntimeWorkspace } from './components/AgentRuntimePanel'
+import { AgentRuntimePanel, type RuntimeMission, type RuntimeOperation, type RuntimeTool, type RuntimeWorkspace } from './components/AgentRuntimePanel'
 import { ChatGPTWelcome } from './components/ChatGPTWelcome'
 import { CompareDialog } from './components/CompareDialog'
 import { NewCompareDialog } from './components/NewCompareDialog'
@@ -75,12 +75,55 @@ export default function App() {
   const [runtimeConnected, setRuntimeConnected] = useState(false)
   const [runtimeWorkspace, setRuntimeWorkspace] = useState<RuntimeWorkspace | null>(null)
   const [runtimeTools, setRuntimeTools] = useState<RuntimeTool[]>([])
+  const [runtimeMissions, setRuntimeMissions] = useState<RuntimeMission[]>([])
+  const [selectedMissionId, setSelectedMissionId] = useState<string | null>(null)
+  const [missionStatus, setMissionStatus] = useState<unknown>()
   const [runtimeOperation, setRuntimeOperation] = useState<RuntimeOperation | null>(null)
   const [runtimeResult, setRuntimeResult] = useState<unknown>()
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
   useTheme()
   useShortcuts()
   useCliRescan(hydrated)
+
+  const refreshMissions = async () => {
+    const api = window.parallax?.agentRuntime
+    if (!api || !runtimeWorkspace || runtimeOperation) return
+    setRuntimeOperation({ id: 'mission-list', label: 'Atualizando missões' })
+    setRuntimeError(null)
+    try {
+      const result = await api.missions()
+      if (!result.ok) throw new Error(result.error.message)
+      const value = result.value as { missions?: unknown }
+      const nextMissions = Array.isArray(value?.missions) ? value.missions as RuntimeMission[] : []
+      setRuntimeMissions(nextMissions)
+      if (selectedMissionId && !nextMissions.some(mission => mission.mission_id === selectedMissionId)) {
+        setSelectedMissionId(null)
+        setMissionStatus(undefined)
+      }
+    } catch (error) {
+      setRuntimeError(error instanceof Error ? error.message : 'Não foi possível atualizar as missões.')
+    } finally {
+      setRuntimeOperation(null)
+    }
+  }
+
+  const openMission = async (missionId: string) => {
+    const api = window.parallax?.agentRuntime
+    if (!api || runtimeOperation) return
+    setSelectedMissionId(missionId)
+    setMissionStatus(undefined)
+    setRuntimeOperation({ id: `mission-${missionId}`, label: 'Carregando missão' })
+    setRuntimeError(null)
+    try {
+      const result = await api.missionStatus(missionId)
+      if (!result.ok) throw new Error(result.error.message)
+      setMissionStatus(result.value)
+    } catch (error) {
+      setRuntimeError(error instanceof Error ? error.message : 'Não foi possível carregar a missão.')
+    } finally {
+      setRuntimeOperation(null)
+    }
+  }
 
   useEffect(() => {
     if (!hydrated) return
@@ -98,6 +141,17 @@ export default function App() {
         setRuntimeConnected(status.connected)
         setRuntimeWorkspace(status.workspace)
         setRuntimeTools(tools)
+        if (status.workspace) {
+          const missions = await api.missions()
+          if (active && missions.ok) {
+            const value = missions.value as { missions?: unknown }
+            setRuntimeMissions(Array.isArray(value?.missions) ? value.missions as RuntimeMission[] : [])
+          }
+        } else {
+          setRuntimeMissions([])
+          setSelectedMissionId(null)
+          setMissionStatus(undefined)
+        }
       } catch (error) {
         if (!active) return
         setRuntimeConnected(false)
@@ -117,7 +171,14 @@ export default function App() {
       if (!workspace) return
       setRuntimeWorkspace(workspace)
       setRuntimeTools(await api.tools())
+      setRuntimeMissions([])
+      setSelectedMissionId(null)
+      setMissionStatus(undefined)
       setRuntimeResult(undefined)
+      const missions = await api.missions()
+      if (!missions.ok) throw new Error(missions.error.message)
+      const value = missions.value as { missions?: unknown }
+      setRuntimeMissions(Array.isArray(value?.missions) ? value.missions as RuntimeMission[] : [])
     } catch (error) {
       setRuntimeError(error instanceof Error ? error.message : 'Não foi possível autorizar esse workspace.')
     }
@@ -169,11 +230,16 @@ export default function App() {
             connected={runtimeConnected}
             workspace={runtimeWorkspace}
             tools={runtimeTools}
+            missions={runtimeMissions}
+            selectedMissionId={selectedMissionId}
+            missionStatus={missionStatus}
             operation={runtimeOperation}
             result={runtimeResult}
             error={runtimeError}
             onSelectWorkspace={() => void selectRuntimeWorkspace()}
             onCallTool={(name, args) => void callRuntimeTool(name, args)}
+            onRefreshMissions={() => void refreshMissions()}
+            onSelectMission={(missionId) => void openMission(missionId)}
           />
         </main>
       ) : <Workspace />}

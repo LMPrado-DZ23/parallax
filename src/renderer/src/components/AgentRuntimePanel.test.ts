@@ -14,10 +14,12 @@ describe('AgentRuntimePanel', () => {
 
   it('renders only passed workspace, schema, operation, result and error', () => {
     const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {
-      connected: true, workspace: { path: 'C:\\work\\demo', displayName: 'Demo' },
+      connected: true, workspace: { path: 'C:\\work\\demo', displayName: 'Demo', projectId: 'parallax_demo' },
       tools: [{ name: 'review', description: 'Revisar arquivos', inputSchema: { type: 'object', properties: { scope: { type: 'string' } } } }],
+      missions: [{ project_id: 'parallax_demo', mission_id: 'mission-1', goal: 'Revisar o projeto', loop_status: 'awaiting_acceptance', updated_at: '2026-12-19' }],
+      selectedMissionId: 'mission-1', missionStatus: { state: { status: 'awaiting_acceptance' } },
       operation: { id: 'op-1', label: 'Revisão' }, result: { ok: true }, error: 'Falha parcial',
-      onSelectWorkspace: () => {}, onCallTool: () => {}, onCancel: () => {},
+      onSelectWorkspace: () => {}, onCallTool: () => {}, onRefreshMissions: () => {}, onSelectMission: () => {}, onCancel: () => {},
     }))
     expect(html).toContain('Demo')
     expect(html).toContain('C:\\work\\demo')
@@ -26,6 +28,10 @@ describe('AgentRuntimePanel', () => {
     expect(html).toContain('&quot;ok&quot;: true')
     expect(html).toContain('Falha parcial')
     expect(html).toContain('scope')
+    expect(html).toContain('Missões deste projeto')
+    expect(html).toContain('Revisar o projeto')
+    expect(html).toContain('awaiting_acceptance')
+    expect(html).toContain('Detalhes da missão')
     expect(html).not.toContain('invented-tool')
     expect(html).toContain('aria-describedby="runtime-schema-review runtime-error-review"')
   })

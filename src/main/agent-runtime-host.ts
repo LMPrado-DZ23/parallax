@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { config, createMemoryStore, Router, createMcpHandler, createDefaultProviderAdapter, TOOL_POLICIES, toolEnabled } from './agent-runtime-entry.js'
 
-type Grant = { scopes: string[]; projectIds?: string[]; workspaceRoots?: string[] }
+type Grant = { scopes: string[]; projectIds?: string[]; workspaceRoots?: string[]; tools?: string[] }
 type Options = { userData: string; grants?: Record<string, Grant>; providerAdapter?: any }
 
 /** Main-process only. Grants are supplied by trusted composition, never by renderer/callers. */
@@ -15,9 +15,10 @@ export function createAgentRuntimeHost(options: Options) {
   const providerAdapter = options.providerAdapter ?? createDefaultProviderAdapter({})
   const allowedRoots = [...new Set(Object.values(grants).flatMap(g => g.workspaceRoots ?? []).map(root => path.resolve(root)))]
   const allowedProjects = [...new Set(Object.values(grants).flatMap(g => g.projectIds ?? []))]
-  const callable = (name: string) => {
+  const callable = (name: string, workspaceRoots = allowedRoots) => {
     const policy = TOOL_POLICIES[name]
-    return Boolean(policy && !policy.billable && policy.enabled_by !== 'DZ23_SANDBOX_ENABLED' && toolEnabled(name, { workspaceRoots: allowedRoots }))
+    return Boolean(policy && !policy.billable && policy.enabled_by !== 'DZ23_SANDBOX_ENABLED'
+      && toolEnabled(name, { workspaceRoots }))
   }
   return {
     async init() {
@@ -34,16 +35,40 @@ export function createAgentRuntimeHost(options: Options) {
     },
     listTools() {
       if (!handler || closed) return []
-      const context = { scopes: new Set(Object.values(grants).flatMap(g => g.scopes)), projectIds: new Set(allowedProjects), workspaceRoots: allowedRoots }
-      return handler.listTools(context).filter((tool: { name: string }) => callable(tool.name))
+      const permitted = new Set<string>()
+      for (const grant of Object.values(grants)) {
+        const context = {
+          scopes: new Set(grant.scopes),
+          projectIds: new Set(grant.projectIds ?? []),
+          workspaceRoots: (grant.workspaceRoots ?? []).map(root => path.resolve(root)),
+        }
+        for (const tool of handler.listTools(context)) {
+          if (callable(tool.name, context.workspaceRoots) && (!grant.tools || grant.tools.includes(tool.name))) permitted.add(tool.name)
+        }
+      }
+      return handler.listTools({ scopes: new Set(Object.values(grants).flatMap(g => g.scopes)), projectIds: new Set(allowedProjects), workspaceRoots: allowedRoots })
+        .filter((tool: { name: string }) => permitted.has(tool.name))
     },
     async executeTool(name: string, args: unknown, grantId: string) {
       if (!handler || closed) throw new Error('Host unavailable')
       const grant = grants[grantId]
-      if (!grant || !callable(name)) throw new Error('Tool is not authorized')
+      if (!grant) throw new Error('Tool is not authorized')
       const roots = (grant.workspaceRoots ?? []).map(root => path.resolve(root))
+      if (!callable(name, roots) || (grant.tools && !grant.tools.includes(name))) throw new Error('Tool is not authorized')
       const projects = grant.projectIds ?? []
       return handler.executeTool(name, args, { scopes: new Set(grant.scopes), projectIds: new Set(projects), workspaceRoots: roots })
+    },
+    async initializeProject(grantId: string, fields: { project_id: string; workspace: string; repository: string }) {
+      if (!handler || closed) throw new Error('Host unavailable')
+      const grant = grants[grantId]
+      if (!grant || !grant.scopes.includes('memory:write') || !grant.projectIds?.includes(fields.project_id)) {
+        throw new Error('Project initialization is not authorized')
+      }
+      return handler.executeTool('project_init', fields, {
+        scopes: new Set(grant.scopes),
+        projectIds: new Set(grant.projectIds),
+        workspaceRoots: (grant.workspaceRoots ?? []).map(root => path.resolve(root)),
+      })
     },
     refreshProviderProfiles(profiles: unknown[]) {
       if (closed || !handler || typeof providerAdapter.replaceProfiles !== 'function') return false

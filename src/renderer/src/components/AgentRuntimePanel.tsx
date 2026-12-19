@@ -2,7 +2,8 @@ import { useState } from 'react'
 import './AgentRuntimePanel.css'
 
 export type RuntimeTool = { name: string; description?: string; inputSchema?: unknown }
-export type RuntimeWorkspace = { path: string; displayName: string }
+export type RuntimeWorkspace = { path: string; displayName: string; projectId: string }
+export type RuntimeMission = { project_id: string; mission_id: string; status?: string; loop_status?: string; goal?: string; next_action?: string; updated_at?: string; dag?: { nodes: number; done: number; failed: number } }
 export type RuntimeOperation = { id: string; label: string }
 
 export type AgentRuntimePanelProps = {
@@ -11,9 +12,14 @@ export type AgentRuntimePanelProps = {
   tools?: RuntimeTool[] | null
   operation?: RuntimeOperation | null
   result?: unknown
+  missions?: RuntimeMission[]
+  selectedMissionId?: string | null
+  missionStatus?: unknown
   error?: string | null
   onSelectWorkspace?: () => void
   onCallTool?: (name: string, args: Record<string, unknown>) => void
+  onRefreshMissions?: () => void
+  onSelectMission?: (missionId: string) => void
   onCancel?: (id: string) => void
 }
 
@@ -27,8 +33,8 @@ export function submitRuntimeTool(name: string, text: string, callback?: AgentRu
 }
 
 export function AgentRuntimePanel({
-  connected, workspace, tools, operation, result, error,
-  onSelectWorkspace, onCallTool, onCancel,
+  connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, error,
+  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onCancel,
 }: AgentRuntimePanelProps) {
   const [argumentsText, setArgumentsText] = useState<Record<string, string>>({})
   const [argumentErrors, setArgumentErrors] = useState<Record<string, string>>({})
@@ -40,7 +46,7 @@ export function AgentRuntimePanel({
   return (
     <section className="runtime-panel" aria-labelledby="runtime-title">
       <header className="runtime-header">
-        <div><p className="runtime-eyebrow">PARALLAX · AGENTES</p><h1 id="runtime-title">Inspeção do workspace</h1><p className="runtime-empty">Ferramentas limitadas à leitura do workspace autorizado.</p></div>
+        <div><p className="runtime-eyebrow">PARALLAX · AGENTES</p><h1 id="runtime-title">Projeto e missões</h1><p className="runtime-empty">Estado de missão do workspace autorizado. Execução ACP indisponível até conectar um executor isolado.</p></div>
         <span className={`runtime-status ${connected ? 'is-connected' : ''}`} role="status">
           <i aria-hidden="true" />{connected ? 'Conectado' : 'Desconectado'}
         </span>
@@ -56,6 +62,23 @@ export function AgentRuntimePanel({
       {error && <div className="runtime-error" role="alert">{error}</div>}
       {operation && <div className="runtime-operation" role="status"><span><b>{operation.label}</b><small>Operação em andamento</small></span>
         {onCancel && <button type="button" className="runtime-button runtime-cancel" onClick={() => onCancel(operation.id)}>Cancelar</button>}</div>}
+
+      <section className="runtime-missions" aria-labelledby="runtime-missions-title">
+        <div className="runtime-section-heading"><div><h2 id="runtime-missions-title">Missões deste projeto</h2><p className="runtime-empty">Estado persistido no runtime selecionado.</p></div>
+          <button type="button" className="runtime-button" disabled={!available || Boolean(operation) || !onRefreshMissions} onClick={onRefreshMissions}>Atualizar</button></div>
+        {!workspace ? <p className="runtime-empty">Selecione um workspace para carregar as missões do projeto.</p> : !missions?.length ?
+          <p className="runtime-empty">Nenhuma missão registrada neste runtime para este workspace.</p> :
+          <ul className="runtime-mission-list">{missions.map((mission) => <li key={mission.mission_id}>
+            <button type="button" className={`runtime-mission-card ${selectedMissionId === mission.mission_id ? 'is-selected' : ''}`} onClick={() => onSelectMission?.(mission.mission_id)} disabled={!onSelectMission}>
+              <span className="runtime-mission-heading"><strong>{mission.goal || mission.mission_id}</strong><span className="runtime-mission-status">{mission.loop_status || mission.status || 'Sem estado'}</span></span>
+              <span className="runtime-mission-meta">ID {mission.mission_id}{mission.updated_at ? ` · Atualizada ${mission.updated_at}` : ''}</span>
+              {mission.next_action && <span className="runtime-mission-next">Próxima ação: {mission.next_action}</span>}
+              {mission.dag && <span className="runtime-mission-meta">Tarefas: {mission.dag.done}/{mission.dag.nodes} concluídas · {mission.dag.failed} falhas</span>}
+            </button>
+          </li>)}</ul>}
+        {selectedMissionId && <div className="runtime-mission-detail"><div className="runtime-section-heading"><h3>Detalhes da missão</h3><span>{selectedMissionId}</span></div>
+          <pre>{missionStatus === undefined || missionStatus === null ? 'Selecione uma missão para carregar os detalhes.' : typeof missionStatus === 'string' ? missionStatus : JSON.stringify(missionStatus, null, 2)}</pre></div>}
+      </section>
 
       <div className="runtime-tools"><div className="runtime-section-heading"><h2>Ferramentas disponíveis</h2><span>{tools?.length ?? '—'}</span></div>
         {!tools?.length ? <p className="runtime-empty">{connected ? 'Nenhuma ferramenta disponível.' : 'Conecte um runtime para carregar ferramentas.'}</p> :
