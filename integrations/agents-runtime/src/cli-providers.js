@@ -310,7 +310,8 @@ export async function spawnCli(bin, args, {cwd = os.tmpdir(), stdin = null, time
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
       if (terminationPromise) await terminationPromise;
-      resolve({...result, stdout, stderr, timedOut, outputLimitExceeded, terminationReason, cleanupConfirmed});
+      resolve({...result, stdout, stderr, timedOut, outputLimitExceeded, terminationReason, cleanupConfirmed,
+        ...(result.cleanupUnconfirmed === true || (terminationReason !== null && cleanupConfirmed !== true) ? {cleanupUnconfirmed: true} : {})});
     };
     const onAbort = () => {
       void terminate('cancelled').then(confirmed => { if (!confirmed) void finish({code: child.exitCode, cleanupUnconfirmed: true}); });
