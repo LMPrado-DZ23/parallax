@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
+import path from 'node:path';
 import {createAcpDagExecutor, executeAcpMissionTask} from '../src/acp-mission-executor.js';
 
 function task(overrides = {}) {
@@ -13,14 +14,22 @@ function task(overrides = {}) {
   };
 }
 
+function depsProfile() {
+  return {id: 'fixture-acp', version: '1.0.0', executableSha256: 'a'.repeat(64),
+    command: process.execPath, args: ['fixture'], env: {NODE_ENV: 'test'},
+    isolation: {filesystem: 'read_only', network: 'restricted'}};
+}
+
+function pathJoin(...parts) { return path.join(...parts); }
+
 function fixtureAgent({stopReason = 'end_turn', text = 'fixture review', capabilities = {}, failPrompt, cleanup = {sessionCancellationConfirmed: null, processTreeTerminationConfirmed: true}} = {}) {
   const session = new EventEmitter();
   session.agentCapabilities = capabilities;
-  const calls = {initialize: 0, newSession: 0, prompt: 0, close: 0};
+  const calls = {initialize: 0, newSession: 0, newSessionOptions: null, prompt: 0, close: 0};
   return {
     session, calls,
     async initialize() { calls.initialize++; },
-    async newSession() { calls.newSession++; },
+    async newSession(options) { calls.newSession++; calls.newSessionOptions = options; },
     async prompt(_prompt, {signal} = {}) {
       calls.prompt++;
       if (failPrompt) throw failPrompt;
@@ -33,9 +42,7 @@ function fixtureAgent({stopReason = 'end_turn', text = 'fixture review', capabil
 }
 
 function dependencies(agent, calls = {}) {
-  const runtime = {id: 'fixture-acp', version: '1.0.0', executableSha256: 'a'.repeat(64),
-    command: process.execPath, args: ['fixture'], env: {NODE_ENV: 'test'},
-    isolation: {filesystem: 'read_only', network: 'restricted'}};
+  const runtime = depsProfile();
   return {
     cfg: {},
     createReader: async options => { calls.reader = options; return async () => 'read-only'; },
@@ -60,6 +67,74 @@ test('runs one read-only task, returns correlated bounded text and confirmed cle
   assert.equal(calls.launch.cwd, task().workspace);
   assert.equal(agent.calls.prompt, 1);
   assert.equal(agent.calls.close, 1);
+});
+
+test('maps container ACP workspace paths through the host read-only broker', async () => {
+  const agent = fixtureAgent();
+  const calls = {};
+  const deps = dependencies(agent, calls);
+  deps.resolveRuntime = async () => ({...depsProfile(), agentWorkspace: '/workspace'});
+  let brokerRequest;
+  deps.createReader = async () => async request => { brokerRequest = request; return 'masked file'; };
+  const result = await executeAcpMissionTask(task(), deps);
+  assert.equal(result.status, 'completed');
+  assert.equal(agent.calls.newSessionOptions.cwd, '/workspace');
+  assert.equal(await calls.launch.readTextFile({path: '/workspace/src/index.js', line: 2}), 'masked file');
+  assert.equal(brokerRequest.path, pathJoin(task().workspace, 'src', 'index.js'));
+  assert.equal(brokerRequest.line, 2);
+});
+
+test('staged ACP execution exposes only the in-memory broker and returns proposals before discarding it', async () => {
+  const agent = fixtureAgent();
+  const calls = {};
+  let discarded = false;
+  const proposal = {path: path.join('src', 'index.js'), baseSha256: 'a'.repeat(64), stagedSha256: 'b'.repeat(64), content: 'updated'};
+  const deps = dependencies(agent, calls);
+  deps.createStagedFilesystem = async () => ({
+    readTextFile: async () => 'original',
+    writeTextFile: async request => { calls.writeRequest = request; return true; },
+    listChanges: () => [proposal],
+    discard: () => { discarded = true; }
+  });
+  agent.prompt = async (_prompt, {signal} = {}) => {
+    await calls.launch.writeTextFile({path: path.join(process.cwd(), 'src', 'index.js'), content: 'updated'});
+    agent.session.emit('update', {sessionUpdate: 'agent_message_chunk', content: {type: 'text', text: 'implementation prepared'}});
+    return {stopReason: 'end_turn'};
+  };
+  const result = await executeAcpMissionTask(task({policy: 'STAGED_EXECUTION', capabilities: [
+    {name: 'fs.readTextFile', mode: 'read'}, {name: 'fs.writeTextFile', mode: 'write'}
+  ]}), deps);
+  assert.equal(result.policy, 'STAGED_EXECUTION');
+  assert.deepEqual(result.staged_changes, [proposal]);
+  assert.equal(calls.writeRequest.path, path.join(process.cwd(), 'src', 'index.js'));
+  assert.equal(discarded, true);
+  assert.equal(agent.calls.close, 1);
+});
+
+test('container ACP broker mapping rejects paths outside the guest workspace', async () => {
+  const agent = fixtureAgent();
+  const calls = {};
+  const deps = dependencies(agent, calls);
+  deps.resolveRuntime = async () => ({...depsProfile(), agentWorkspace: '/workspace'});
+  let brokerCalls = 0;
+  deps.createReader = async () => async () => { brokerCalls++; return ''; };
+  await executeAcpMissionTask(task(), deps);
+  for (const requestedPath of ['/etc/passwd', '/workspace/../secret', '/workspace//secret', '/Workspace/secret', 'relative/file', '/workspace\\secret']) {
+    await assert.rejects(calls.launch.readTextFile({path: requestedPath}), error => error.code === 'acp_workspace_denied');
+  }
+  assert.equal(brokerCalls, 0);
+});
+
+test('container ACP runtime accepts only the fixed guest workspace root', async () => {
+  for (const agentWorkspace of ['/workspace/', '/workspace/subdir', '/work/../space', '\\\\server\\share']) {
+    const agent = fixtureAgent();
+    const deps = dependencies(agent);
+    deps.resolveRuntime = async () => ({...depsProfile(), agentWorkspace});
+    let launches = 0;
+    deps.startIsolatedProcess = async () => { launches++; return agent; };
+    await assert.rejects(executeAcpMissionTask(task(), deps), error => error.code === 'acp_runtime_unverified');
+    assert.equal(launches, 0);
+  }
 });
 
 test('rejects missing/unsupported policy and writable or terminal capability before launch', async t => {
@@ -189,10 +264,10 @@ test('rejects expired deadline and budget beyond remaining deadline before reade
   assert.equal(readerCalls, 0);
 });
 
-test('deadline bounds async preflight and prevents launch after a stuck reader', async () => {
+test('task budget bounds async preflight and prevents launch after a stuck reader', async () => {
   const agent = fixtureAgent();
   let launches = 0;
-  await assert.rejects(executeAcpMissionTask(task({deadline: Date.now() + 30, budgetMs: 30}), {
+  await assert.rejects(executeAcpMissionTask(task({deadline: Date.now() + 1000, budgetMs: 30}), {
     ...dependencies(agent), createReader: async () => new Promise(() => {}),
     startIsolatedProcess: async () => { launches++; return agent; }
   }), error => error.retryAllowed === false && error.effects === 'none');
@@ -213,9 +288,9 @@ test('caller cancellation aborts async runtime resolution before process launch'
   assert.equal(launches, 0);
 });
 
-test('deadline during launcher startup awaits confirmed cleanup of a late process handle', async () => {
+test('task budget during launcher startup awaits confirmed cleanup of a late process handle', async () => {
   const agent = fixtureAgent();
-  await assert.rejects(executeAcpMissionTask(task({deadline: Date.now() + 300, budgetMs: 300}), {
+  await assert.rejects(executeAcpMissionTask(task({deadline: Date.now() + 5000, budgetMs: 300}), {
     ...dependencies(agent), startIsolatedProcess: async () => new Promise(resolve => setTimeout(() => resolve(agent), 500))
   }), error => error.code === 'acp_task_cancelled_or_uncertain'
     && error.effects === 'unknown' && error.cleanup.confirmed === true);
@@ -248,7 +323,7 @@ test('DAG executor adapter maps completed output and uncertain ACP errors to the
   const completedAgent = fixtureAgent();
   const makeExecutor = agent => createAcpDagExecutor({...dependencies(agent), runtimeId: 'fixture-acp',
     resolveWorkspace: () => process.cwd()});
-  const context = {task: {id: 'task-1', attempt_id: 'attempt-1', prompt: 'Review.'},
+  const context = {task: {id: 'task-1', attempt_id: 'attempt-1', role: 'reviewer', prompt: 'Review.'},
     job: {id: 'job-1', project_id: 'project-1', mission_id: 'mission-1'}, signal: new AbortController().signal};
   const result = await makeExecutor(completedAgent)(context);
   assert.equal(result.status, 'completed');
@@ -258,4 +333,3 @@ test('DAG executor adapter maps completed output and uncertain ACP errors to the
   const uncertainAgent = fixtureAgent({failPrompt: Object.assign(new Error('timed out'), {code: 'ETIMEDOUT'})});
   await assert.rejects(makeExecutor(uncertainAgent)(context), error => error.code === 'provider_effect_unknown');
 });
-
