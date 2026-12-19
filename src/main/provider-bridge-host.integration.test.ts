@@ -21,7 +21,9 @@ function pythonWithBridgeDeps(): string | null {
 
 describe('Provider Bridge sidecar integration', () => {
   const python = pythonWithBridgeDeps()
-  const packagedExe = path.resolve('integrations/provider-bridge/dist/ParallaxProviderBridge.exe')
+  const packagedExe = process.env.PARALLAX_PROVIDER_BRIDGE_TEST_EXE
+    ? path.resolve(process.env.PARALLAX_PROVIDER_BRIDGE_TEST_EXE)
+    : path.resolve('integrations/provider-bridge/dist/ParallaxProviderBridge.exe')
   it.skipIf(!python)('starts the actual local Python service with isolated storage and returns catalog/state', async () => {
     const userData = await mkdtemp(path.join(os.tmpdir(), 'parallax-provider-bridge-'))
     const host = createProviderBridgeHost({
