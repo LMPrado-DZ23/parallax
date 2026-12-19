@@ -331,6 +331,7 @@ test('serializes asynchronous stdin writes and supports closeStdin', async () =>
   await once(child.stdin, 'finish');
   assert.deepEqual(order, ['start:one', 'end:one', 'start:two', 'end:two']);
   assert.equal(fixture.state.closes, 1);
+  await assert.rejects(child.writeStdin(Buffer.from('after eof')), error => error.code === 'windows_job_process_closed');
   await assert.rejects(child.writeStdin('not a buffer'), /Buffer/);
 });
 

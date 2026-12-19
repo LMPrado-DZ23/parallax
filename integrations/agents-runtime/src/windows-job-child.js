@@ -51,6 +51,7 @@ export class WindowsJobChild extends EventEmitter {
   #activeStdinWrite;
   #stdinFinalCallback;
   #stdinCloseStarted = false;
+  #stdinEndRequested = false;
   #maxStdoutBytes;
   #maxStderrBytes;
 
@@ -77,6 +78,7 @@ export class WindowsJobChild extends EventEmitter {
         this.#flushStdin();
       },
       final: callback => {
+        this.#stdinEndRequested = true;
         this.#stdinFinalCallback = callback;
         this.#flushStdin();
       }
@@ -251,9 +253,16 @@ export class WindowsJobChild extends EventEmitter {
   destroyStreams() { this.stdout.destroy(); this.stderr.destroy(); }
   writeStdin(buffer) {
     if (!Buffer.isBuffer(buffer)) return Promise.reject(new TypeError('buffer must be a Buffer'));
+    if (this.#stdinEndRequested || this.stdin.writableEnded) {
+      return Promise.reject(safeError('windows_job_process_closed', 'stdin is closed'));
+    }
     return new Promise((resolve, reject) => this.stdin.write(buffer, error => error ? reject(error) : resolve()));
   }
-  closeStdin() { this.stdin.end(); }
+  closeStdin() {
+    if (this.#stdinEndRequested || this.stdin.writableEnded) return;
+    this.#stdinEndRequested = true;
+    this.stdin.end();
+  }
 
   /**
    * Request cancellation and wait at most timeoutMs for startup reconciliation. A late
