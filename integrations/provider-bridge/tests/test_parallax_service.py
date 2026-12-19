@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from ai_bridge import config as cfg
+from ai_bridge import bridge as bridge_mod
 from ai_bridge import oauth
 from ai_bridge import parallax_service as service
 from ai_bridge import eventlog, oauth_login, proxy
@@ -31,6 +32,59 @@ def test_state_and_catalog_use_local_config_without_returning_credentials():
     }
     assert service.dispatch('catalog', [])['ok'] is True
     assert not cfg.CONFIG_FILE.exists()
+
+
+def test_desktop_target_status_is_read_only_and_whitelisted(monkeypatch):
+    calls = []
+
+    def state(target_id):
+        calls.append(target_id)
+        return {
+            'id': target_id, 'name': 'Local target', 'desc': 'Desktop', 'installed': True,
+            'connected': False, 'port': None, 'private_path': 'must-not-escape',
+        }
+
+    monkeypatch.setattr(bridge_mod, '_target_state', state)
+    result = service.dispatch('desktop_targets', [])
+    assert result['ok'] is True
+    assert calls == ['claude_code', 'claude_desktop', 'codex']
+    assert all('private_path' not in target for target in result['targets'])
+    assert all(target['connected'] is False for target in result['targets'])
+    assert not cfg.CONFIG_FILE.exists()
+
+
+def test_desktop_target_connect_requires_saved_provider_and_model(monkeypatch):
+    called = []
+    monkeypatch.setattr(cfg, 'get_providers', lambda: [{'name': 'local'}])
+    monkeypatch.setattr(cfg, 'all_picker_models', lambda: [{'value': 'local/model'}])
+    monkeypatch.setattr(bridge_mod, '_target_state', lambda _target: {'installed': True})
+    monkeypatch.setattr(bridge_mod.Bridge, 'connect_target', lambda _self, target: called.append(target) or {'ok': True, 'port': 23456})
+    assert service.dispatch('desktop_target_connect', ['codex']) == {'ok': True, 'port': 23456}
+    assert called == ['codex']
+
+    monkeypatch.setattr(cfg, 'all_picker_models', lambda: [])
+    assert service.dispatch('desktop_target_connect', ['claude_code'])['ok'] is False
+    assert called == ['codex']
+    with pytest.raises(ValueError, match='not allowed'):
+        service.dispatch('desktop_target_connect', ['arbitrary'])
+
+    monkeypatch.setattr(bridge_mod, '_target_state', lambda _target: {'installed': False})
+    assert service.dispatch('desktop_target_connect', ['codex'])['ok'] is False
+    assert called == ['codex']
+
+
+def test_desktop_target_disconnect_is_allowlisted(monkeypatch):
+    called = []
+    monkeypatch.setattr(bridge_mod, '_target_state', lambda _target: {'connected': True})
+    monkeypatch.setattr(bridge_mod.Bridge, 'disconnect_target', lambda _self, target: called.append(target) or {'ok': True})
+    assert service.dispatch('desktop_target_disconnect', ['claude_desktop']) == {'ok': True}
+    assert called == ['claude_desktop']
+    with pytest.raises(ValueError, match='not allowed'):
+        service.dispatch('desktop_target_disconnect', ['arbitrary'])
+
+    monkeypatch.setattr(bridge_mod, '_target_state', lambda _target: {'connected': False})
+    assert service.dispatch('desktop_target_disconnect', ['claude_desktop'])['ok'] is False
+    assert called == ['claude_desktop']
 
 
 def test_add_provider_saves_api_key_only_to_isolated_keyring(monkeypatch):

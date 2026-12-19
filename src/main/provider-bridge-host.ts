@@ -22,6 +22,11 @@ export type ProviderBridgeMethod =
   | 'oauth_cancel'
   | 'start_proxy'
   | 'stop_proxy'
+  | 'desktop_targets'
+  | 'desktop_target_connect'
+  | 'desktop_target_disconnect'
+
+export type DesktopTargetId = 'claude_code' | 'claude_desktop' | 'codex'
 
 type Response = { id: number; ok: true; result: unknown } | { id: number; ok: false; error?: { message?: string } }
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
@@ -179,6 +184,18 @@ export function createProviderBridgeHost(options: Options) {
     await call('stop_proxy')
   }
 
+  async function desktopTargets(): Promise<unknown> {
+    return call('desktop_targets')
+  }
+
+  async function connectDesktopTarget(target: DesktopTargetId): Promise<unknown> {
+    return call('desktop_target_connect', target)
+  }
+
+  async function disconnectDesktopTarget(target: DesktopTargetId): Promise<unknown> {
+    return call('desktop_target_disconnect', target)
+  }
+
   async function completeChat(request: ChatRequest): Promise<{ content: string; usage?: unknown }> {
     if (!request || typeof request.providerName !== 'string' || request.providerName.length > 100 ||
         typeof request.modelId !== 'string' || request.modelId.length > 300 ||
@@ -277,6 +294,9 @@ export function createProviderBridgeHost(options: Options) {
     completeChat,
     startProxy,
     stopProxy,
+    desktopTargets,
+    connectDesktopTarget,
+    disconnectDesktopTarget,
     beginOAuth,
     cancelOAuth,
     proxyCredential: () => `Bearer ${localToken}`,

@@ -2,6 +2,7 @@
 pywebview JS bridge — all public methods are callable from the frontend.
 """
 import threading
+import shutil
 from pathlib import Path
 import webbrowser
 from urllib.parse import urlparse
@@ -317,7 +318,7 @@ def _target_state(target_id: str) -> dict:
     if target_id == 'claude_code':
         s = claude_code.state()
         meta = _TARGETS_META[0]
-        return {**meta, 'installed': True, 'connected': s.connected, 'port': s.port}
+        return {**meta, 'installed': shutil.which('claude') is not None, 'connected': s.connected, 'port': s.port}
     if target_id == 'claude_desktop':
         s = claude_desktop.state()
         meta = _TARGETS_META[1]
@@ -863,6 +864,7 @@ class Bridge:
 
     def connect_target(self, target_id: str) -> dict:
         with self._lock:
+            proxy_was_running = proxy.is_running()
             try:
                 if not cfg.get_providers():
                     return {'ok': False, 'error': 'Adicione pelo menos um provedor antes de conectar'}
@@ -880,6 +882,8 @@ class Bridge:
 
                 return {'ok': True, 'port': port}
             except Exception as e:
+                if not proxy_was_running:
+                    proxy.stop()
                 return {'ok': False, 'error': str(e)}
 
     def disconnect_target(self, target_id: str) -> dict:

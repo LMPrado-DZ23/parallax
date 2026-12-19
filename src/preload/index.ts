@@ -106,6 +106,9 @@ const bridge: ParallaxBridge = {
     stopProxy: () => ipcRenderer.invoke('provider-bridge:stop-proxy') as Promise<void>,
     beginOAuth: (providerName: string) => ipcRenderer.invoke('provider-bridge:begin-oauth', providerName) as Promise<{ ok: boolean; source: string }>,
     cancelOAuth: (providerName: string) => ipcRenderer.invoke('provider-bridge:cancel-oauth', providerName) as Promise<{ ok: boolean; canceled?: boolean }>,
+    desktopTargets: () => ipcRenderer.invoke('provider-bridge:desktop-targets') as Promise<unknown[]>,
+    connectDesktopTarget: (target: 'claude_code' | 'claude_desktop' | 'codex') => ipcRenderer.invoke('provider-bridge:desktop-target-connect', target) as Promise<{ ok: boolean; canceled?: boolean }>,
+    disconnectDesktopTarget: (target: 'claude_code' | 'claude_desktop' | 'codex') => ipcRenderer.invoke('provider-bridge:desktop-target-disconnect', target) as Promise<{ ok: boolean; canceled?: boolean }>,
   },
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   file: {

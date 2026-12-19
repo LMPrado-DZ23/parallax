@@ -15,6 +15,18 @@ from . import config as cfg
 from . import oauth
 
 MAX_REQUEST_BYTES = 1_048_576
+DESKTOP_TARGET_IDS = frozenset({'claude_code', 'claude_desktop', 'codex'})
+
+
+def _desktop_targets() -> list[dict[str, Any]]:
+    from . import bridge
+
+    visible = ('id', 'name', 'desc', 'icon', 'protocol', 'installed', 'connected', 'port', 'mode', 'restart_required')
+    result = []
+    for meta in bridge._TARGETS_META:
+        state = bridge._target_state(meta['id'])
+        result.append({key: state[key] for key in visible if key in state})
+    return result
 
 
 def _state() -> dict[str, Any]:
@@ -62,6 +74,35 @@ def dispatch(method: str, args: list[Any]) -> Any:
         if args:
             raise ValueError('state accepts no arguments')
         return _state()
+    if method == 'desktop_targets':
+        if args:
+            raise ValueError('desktop_targets accepts no arguments')
+        return {'ok': True, 'targets': _desktop_targets()}
+    if method == 'desktop_target_connect':
+        if len(args) != 1 or not isinstance(args[0], str) or args[0] not in DESKTOP_TARGET_IDS:
+            raise ValueError('desktop target is not allowed')
+        if not cfg.get_providers() or not cfg.all_picker_models():
+            return {'ok': False, 'error': 'Adicione ao menos um provedor e um modelo antes de conectar um aplicativo.'}
+        from . import bridge
+        target_state = bridge._target_state(args[0])
+        if target_state.get('installed') is not True:
+            return {'ok': False, 'error': 'O aplicativo de destino não foi detectado como instalado.'}
+        from .bridge import Bridge
+        result = Bridge().connect_target(args[0])
+        if result.get('ok') is not True:
+            return {'ok': False, 'error': 'Não foi possível configurar o aplicativo de destino. Verifique a configuração e tente novamente.'}
+        return {'ok': True, 'port': result.get('port')}
+    if method == 'desktop_target_disconnect':
+        if len(args) != 1 or not isinstance(args[0], str) or args[0] not in DESKTOP_TARGET_IDS:
+            raise ValueError('desktop target is not allowed')
+        from . import bridge
+        if bridge._target_state(args[0]).get('connected') is not True:
+            return {'ok': False, 'error': 'O aplicativo não está conectado ao gateway local.'}
+        from .bridge import Bridge
+        result = Bridge().disconnect_target(args[0])
+        if result.get('ok') is not True:
+            return {'ok': False, 'error': 'Não foi possível restaurar a configuração original do aplicativo.'}
+        return {'ok': True}
     if method == 'catalog':
         if args:
             raise ValueError('catalog accepts no arguments')

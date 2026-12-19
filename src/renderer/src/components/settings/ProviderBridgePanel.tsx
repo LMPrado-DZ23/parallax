@@ -15,6 +15,7 @@ type BridgeProvider = {
 }
 type BridgeState = { providers: BridgeProvider[]; active_model: string; models: Array<{ value: string; label: string }> }
 type BridgeCatalogEntry = { id: string; label: string; kind: string; source?: string; description?: string; base_url?: string; protocol?: string; models?: string }
+type DesktopTarget = { id: 'claude_code' | 'claude_desktop' | 'codex'; name: string; desc: string; protocol: string; installed: boolean; connected: boolean; restart_required?: boolean }
 
 function useBridgeCall() {
   return async <T,>(method: ProviderBridgeMethod, ...args: unknown[]): Promise<T> => {
@@ -41,17 +42,20 @@ export function ProviderBridgePanel() {
   const [models, setModels] = useState('')
   const [gatewayUrl, setGatewayUrl] = useState('')
   const [oauthPending, setOauthPending] = useState<string[]>([])
+  const [desktopTargets, setDesktopTargets] = useState<DesktopTarget[]>([])
 
   const refresh = async () => {
     setBusy(true)
     setError('')
     try {
-      const [nextState, nextCatalog] = await Promise.all([
+      const [nextState, nextCatalog, nextTargets] = await Promise.all([
         call<{ ok: boolean } & BridgeState>('state'),
         call<{ catalog: BridgeCatalogEntry[] }>('catalog'),
+        runtime === 'desktop' ? bridge?.providerBridge?.desktopTargets() : Promise.resolve([]),
       ])
       setState(nextState)
       setCatalog(nextCatalog.catalog)
+      setDesktopTargets((nextTargets ?? []) as DesktopTarget[])
       setOauthPending((current) => current.filter((name) => !nextState.providers.some((provider) => provider.name === name && provider.auth?.connected)))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível iniciar o gateway local.')
@@ -157,13 +161,34 @@ export function ProviderBridgePanel() {
     setBusy(true)
     try {
       removeParallaxProvider(parallaxProvider.id)
-      await bridge?.providerBridge?.stopProxy()
+      const targets = await bridge?.providerBridge?.desktopTargets() ?? []
+      if (!(targets as DesktopTarget[]).some((target) => target.connected)) await bridge?.providerBridge?.stopProxy()
       setGatewayUrl('')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível desconectar o gateway local.')
     } finally {
       setBusy(false)
     }
+  }
+
+  const setDesktopTargetConnection = async (target: DesktopTarget, connect: boolean) => {
+    setBusy(true)
+    setError('')
+    try {
+      const result = connect
+        ? await bridge?.providerBridge?.connectDesktopTarget(target.id)
+        : await bridge?.providerBridge?.disconnectDesktopTarget(target.id)
+      if (!result?.ok && !result?.canceled) throw new Error('A operação do aplicativo de destino falhou.')
+      if (result?.ok) {
+        if (!connect && !parallaxProvider) {
+          const remaining = await bridge?.providerBridge?.desktopTargets() ?? []
+          if (!(remaining as DesktopTarget[]).some((item) => item.connected)) await bridge?.providerBridge?.stopProxy()
+        }
+        await refresh()
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível atualizar a conexão do aplicativo.')
+    } finally { setBusy(false) }
   }
 
   return (
@@ -215,6 +240,25 @@ export function ProviderBridgePanel() {
               </Button>
               {parallaxProvider && <Button variant="secondary" disabled={busy} onClick={() => void disconnectFromChat()}>Desconectar</Button>}
             </div>
+          </div>
+          <div className="space-y-3 rounded-xl border border-line p-4">
+            <div>
+              <h3 className="text-sm font-medium">Conectar aplicativos de IA instalados</h3>
+              <p className="mt-1 text-xs text-muted">Configura o aplicativo para usar os perfis do gateway local. A confirmação do sistema é exibida antes de qualquer alteração.</p>
+            </div>
+            {desktopTargets.map((target) => (
+              <article key={target.id} className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-sm font-medium">{target.name}</h4>
+                  <p className="mt-1 text-xs text-muted">{target.desc} · {target.installed ? (target.connected ? 'Conectado' : 'Instalado') : 'Não detectado'}</p>
+                  {target.restart_required && <p className="mt-1 text-xs text-muted">Reinicie o aplicativo para aplicar a configuração.</p>}
+                </div>
+                {target.connected
+                  ? <Button variant="secondary" disabled={busy || runtime !== 'desktop'} onClick={() => void setDesktopTargetConnection(target, false)}>Desconectar e restaurar</Button>
+                  : <Button variant="secondary" disabled={busy || runtime !== 'desktop' || !target.installed || !state.models.length} onClick={() => void setDesktopTargetConnection(target, true)}>Conectar</Button>}
+              </article>
+            ))}
+            {!desktopTargets.length && <p className="text-xs text-muted">Nenhum destino disponível para consulta.</p>}
           </div>
         </>
       )}

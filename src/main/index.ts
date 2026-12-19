@@ -31,7 +31,7 @@ import { sealWith, unsealWith } from './seal'
 import { createAgentRuntimeHost } from './agent-runtime-host'
 import { registerAgentRuntimeMissionIpc } from './agent-runtime-ipc'
 import { createAgentRuntimeProvider, type AgentRuntimeBridgeProfile } from './agent-runtime-provider'
-import { createProviderBridgeHost, type ProviderBridgeMethod } from './provider-bridge-host'
+import { createProviderBridgeHost, type DesktopTargetId, type ProviderBridgeMethod } from './provider-bridge-host'
 import { validateProviderAuthorizeUrl } from './provider-oauth-url'
 
 // Test seams are development-only. In a packaged build an inherited
@@ -84,6 +84,7 @@ let providerBridgeHost: ReturnType<typeof createProviderBridgeHost> | null = nul
 const PROVIDER_BRIDGE_METHODS = new Set<ProviderBridgeMethod>([
   'state', 'catalog', 'presets', 'provider_detail', 'add_provider', 'add_oauth_provider', 'remove_provider', 'set_active_model', 'oauth_status',
 ])
+const PROVIDER_BRIDGE_DESKTOP_TARGETS = new Set<DesktopTargetId>(['claude_code', 'claude_desktop', 'codex'])
 const AI_BRIDGE_PROVIDER_ID = 'ai-bridge-gateway'
 const pendingProviderOAuth = new Map<string, string>()
 
@@ -412,6 +413,45 @@ function registerIpc() {
     return ensureProviderBridgeHost().startProxy()
   })
   handle('provider-bridge:stop-proxy', () => providerBridgeHost?.stopProxy())
+  handle('provider-bridge:desktop-targets', async () => {
+    const result = await ensureProviderBridgeHost().desktopTargets() as { ok?: unknown; targets?: unknown }
+    if (result?.ok !== true || !Array.isArray(result.targets)) throw new Error('Não foi possível consultar os destinos de desktop.')
+    return result.targets
+  })
+  handle('provider-bridge:desktop-target-connect', async (event, target: unknown) => {
+    if (typeof target !== 'string' || !PROVIDER_BRIDGE_DESKTOP_TARGETS.has(target as DesktopTargetId)) throw new Error('Destino de desktop não autorizado.')
+    const targetName = target === 'claude_code' ? 'Claude Code' : target === 'claude_desktop' ? 'Claude Desktop' : 'Codex Desktop'
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const response = window
+      ? await dialog.showMessageBox(window, {
+        type: 'warning', buttons: ['Cancelar', 'Conectar'], defaultId: 0, cancelId: 0,
+        title: `Conectar ${targetName} ao gateway local`,
+        message: `O Parallax vai alterar a configuração do ${targetName} para usar o gateway local.`,
+        detail: 'A alteração é feita no perfil local do aplicativo. O serviço cria uma cópia de segurança e oferece restauração ao desconectar. Prossiga apenas se reconhecer o aplicativo e quiser compartilhar com ele os provedores configurados no gateway.',
+      })
+      : { response: 0 }
+    if (response.response !== 1) return { ok: false, canceled: true }
+    const result = await ensureProviderBridgeHost().connectDesktopTarget(target as DesktopTargetId) as { ok?: unknown; error?: unknown }
+    if (result?.ok !== true) throw new Error(typeof result?.error === 'string' ? result.error : 'Não foi possível conectar o aplicativo.')
+    return { ok: true }
+  })
+  handle('provider-bridge:desktop-target-disconnect', async (event, target: unknown) => {
+    if (typeof target !== 'string' || !PROVIDER_BRIDGE_DESKTOP_TARGETS.has(target as DesktopTargetId)) throw new Error('Destino de desktop não autorizado.')
+    const targetName = target === 'claude_code' ? 'Claude Code' : target === 'claude_desktop' ? 'Claude Desktop' : 'Codex Desktop'
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const response = window
+      ? await dialog.showMessageBox(window, {
+        type: 'warning', buttons: ['Cancelar', 'Restaurar'], defaultId: 0, cancelId: 0,
+        title: `Restaurar configuração do ${targetName}`,
+        message: `O Parallax vai restaurar a cópia de segurança da configuração do ${targetName}.`,
+        detail: 'As alterações feitas nessa configuração depois da conexão podem ser substituídas pela cópia de segurança.',
+      })
+      : { response: 0 }
+    if (response.response !== 1) return { ok: false, canceled: true }
+    const result = await ensureProviderBridgeHost().disconnectDesktopTarget(target as DesktopTargetId) as { ok?: unknown; error?: unknown }
+    if (result?.ok !== true) throw new Error(typeof result?.error === 'string' ? result.error : 'Não foi possível restaurar a configuração original.')
+    return { ok: true }
+  })
 
   // Attachments: the file is chosen by the user in the system dialog, so the
   // renderer never names a path. The result is text, never the raw archive.

@@ -266,6 +266,9 @@ export interface ParallaxBridge {
     stopProxy(): Promise<void>
     beginOAuth(providerName: string): Promise<{ ok: boolean; source: string }>
     cancelOAuth(providerName: string): Promise<{ ok: boolean; canceled?: boolean }>
+    desktopTargets(): Promise<unknown[]>
+    connectDesktopTarget(target: 'claude_code' | 'claude_desktop' | 'codex'): Promise<{ ok: boolean; canceled?: boolean }>
+    disconnectDesktopTarget(target: 'claude_code' | 'claude_desktop' | 'codex'): Promise<{ ok: boolean; canceled?: boolean }>
   }
   file?: {
     saveMarkdown(name: string, content: string): Promise<{ status: 'saved'; path: string } | { status: 'canceled' }>
