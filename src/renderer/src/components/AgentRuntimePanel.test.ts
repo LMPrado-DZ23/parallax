@@ -56,4 +56,20 @@ describe('AgentRuntimePanel', () => {
     expect(html).not.toContain('Pausar após esta etapa')
     expect(html).not.toContain('Cancelar missão')
   })
+
+  it('shows local mission readiness checks and makes blocked prerequisites explicit', () => {
+    const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {
+      connected: true, workspace: {path: 'C:\\work\\demo', displayName: 'Demo', projectId: 'parallax_demo'},
+      missionReadiness: {ready: false, checks: [
+        {id: 'acp_executor', status: 'blocked', detail: 'ACP executor is not configured.'},
+        {id: 'cost_bound', status: 'blocked', detail: 'No finite cost bound is configured.'},
+      ]},
+      onCheckMissionReadiness: () => {},
+    }))
+    expect(html).toContain('Prontidão para executar missões')
+    expect(html).toContain('A verificação é local e não inicia CLIs nem chama provedores.')
+    expect(html).toContain('Execução bloqueada até resolver os pré-requisitos')
+    expect(html).toContain('ACP executor is not configured.')
+    expect(html).toContain('No finite cost bound is configured.')
+  })
 })

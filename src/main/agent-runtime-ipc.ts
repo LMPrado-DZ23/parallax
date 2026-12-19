@@ -2,6 +2,13 @@ import type { AgentRuntimeCallResult, AgentRuntimeWorkspace } from '../shared/br
 
 type RuntimeHost = {
   executeTool(name: string, args: unknown, grantId: string): Promise<any>
+  listTools(): Array<{ name: string }>
+}
+
+export type AgentRuntimeMissionReadiness = {
+  ready: boolean
+  projectId?: string
+  checks: Array<{ id: string; status: 'pass' | 'blocked'; detail: string }>
 }
 
 type Dependencies = {
@@ -10,6 +17,7 @@ type Dependencies = {
   grantId: string
   acquire(): void
   release(): void
+  getMissionReadiness(): AgentRuntimeMissionReadiness
 }
 
 type Register = (channel: string, handler: (...args: any[]) => unknown) => void
@@ -43,6 +51,18 @@ function withRuntime<T>(deps: Dependencies, emptyMessage: string, run: (host: Ru
 
 /** Mission IPC operations. The caller must register handlers through the trusted Electron IPC wrapper. */
 export function registerAgentRuntimeMissionIpc(register: Register, deps: Dependencies) {
+  register('agent-runtime:mission-readiness', () => {
+    const workspace = deps.getWorkspace()
+    const host = deps.getHost()
+    if (!host || !workspace) {
+      return {
+        ready: false,
+        checks: [{id: 'workspace', status: 'blocked', detail: 'Selecione um workspace autorizado antes de preparar uma missão.'}],
+      } satisfies AgentRuntimeMissionReadiness
+    }
+    return {...deps.getMissionReadiness(), projectId: workspace.projectId}
+  })
+
   register('agent-runtime:missions', () => withRuntime(deps,
     'Selecione um workspace antes de consultar missões.', async (host, workspace) => {
       const result = await host.executeTool('mission_list', { project_id: workspace.projectId, limit: 100 }, deps.grantId)

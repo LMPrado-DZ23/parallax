@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
   AttachmentInfo,
   AgentRuntimeCallResult,
+  AgentRuntimeMissionReadiness,
   AgentRuntimeTool,
   AgentRuntimeWorkspace,
   ChatGPTAccount,
@@ -99,6 +100,7 @@ const bridge: ParallaxBridge = {
     missionStatus: (missionId) => ipcRenderer.invoke('agent-runtime:mission-status', missionId) as Promise<AgentRuntimeCallResult>,
     missionJobStatus: (missionId, jobId) => ipcRenderer.invoke('agent-runtime:mission-job-status', missionId, jobId) as Promise<AgentRuntimeCallResult>,
     controlMission: (action, jobId) => ipcRenderer.invoke('agent-runtime:mission-control', action, jobId) as Promise<AgentRuntimeCallResult>,
+    missionReadiness: () => ipcRenderer.invoke('agent-runtime:mission-readiness') as Promise<AgentRuntimeMissionReadiness>,
   },
   providerBridge: {
     call: (method: ProviderBridgeMethod, ...args: unknown[]) => ipcRenderer.invoke('provider-bridge:call', method, args),

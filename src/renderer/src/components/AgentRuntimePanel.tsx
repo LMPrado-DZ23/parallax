@@ -4,6 +4,7 @@ import './AgentRuntimePanel.css'
 export type RuntimeTool = { name: string; description?: string; inputSchema?: unknown }
 export type RuntimeWorkspace = { path: string; displayName: string; projectId: string }
 export type RuntimeMission = { project_id: string; mission_id: string; status?: string; loop_status?: string; goal?: string; next_action?: string; updated_at?: string; dag?: { nodes: number; done: number; failed: number } }
+export type RuntimeMissionReadiness = { ready: boolean; projectId?: string; checks: Array<{ id: string; status: 'pass' | 'blocked'; detail: string }> }
 export type RuntimeOperation = { id: string; label: string }
 
 export type AgentRuntimePanelProps = {
@@ -15,6 +16,7 @@ export type AgentRuntimePanelProps = {
   missions?: RuntimeMission[]
   selectedMissionId?: string | null
   missionStatus?: unknown
+  missionReadiness?: RuntimeMissionReadiness | null
   error?: string | null
   onSelectWorkspace?: () => void
   onCallTool?: (name: string, args: Record<string, unknown>) => void
@@ -22,6 +24,7 @@ export type AgentRuntimePanelProps = {
   onSelectMission?: (missionId: string) => void
   onPauseMission?: (jobId: string) => void
   onCancelMission?: (jobId: string) => void
+  onCheckMissionReadiness?: () => void
   onCancel?: (id: string) => void
 }
 
@@ -35,8 +38,8 @@ export function submitRuntimeTool(name: string, text: string, callback?: AgentRu
 }
 
 export function AgentRuntimePanel({
-  connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, error,
-  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCancel,
+  connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, missionReadiness, error,
+  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onCancel,
 }: AgentRuntimePanelProps) {
   const [argumentsText, setArgumentsText] = useState<Record<string, string>>({})
   const [argumentErrors, setArgumentErrors] = useState<Record<string, string>>({})
@@ -92,6 +95,19 @@ export function AgentRuntimePanel({
               <button type="button" className="runtime-button runtime-cancel" disabled={Boolean(operation)} onClick={() => onCancelMission(activeJobId)}>Cancelar missão</button>}
           </div>}
           <pre>{missionStatus === undefined || missionStatus === null ? 'Selecione uma missão para carregar os detalhes.' : typeof missionStatus === 'string' ? missionStatus : JSON.stringify(missionStatus, null, 2)}</pre></div>}
+      </section>
+
+      <section className="runtime-missions" aria-labelledby="runtime-readiness-title">
+        <div className="runtime-section-heading"><div><h2 id="runtime-readiness-title">Prontidão para executar missões</h2>
+          <p className="runtime-empty">A verificação é local e não inicia CLIs nem chama provedores.</p></div>
+          <button type="button" className="runtime-button" disabled={!workspace || Boolean(operation) || !onCheckMissionReadiness} onClick={onCheckMissionReadiness}>Verificar prontidão</button></div>
+        {!missionReadiness ? <p className="runtime-empty">Verifique os pré-requisitos do executor e do orçamento.</p> : <>
+          <p className="runtime-mission-status" role="status">{missionReadiness.ready ? 'Pronto para executar' : 'Execução bloqueada até resolver os pré-requisitos'}</p>
+          <ul className="runtime-mission-list">{missionReadiness.checks.map((check) => <li key={check.id}>
+            <span className="runtime-mission-heading"><strong>{check.id}</strong><span className="runtime-mission-status">{check.status === 'pass' ? 'Verificado' : 'Pendente'}</span></span>
+            <span className="runtime-mission-meta">{check.detail}</span>
+          </li>)}</ul>
+        </>}
       </section>
 
       <div className="runtime-tools"><div className="runtime-section-heading"><h2>Ferramentas disponíveis</h2><span>{tools?.length ?? '—'}</span></div>

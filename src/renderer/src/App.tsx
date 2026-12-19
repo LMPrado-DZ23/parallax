@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { AgentRuntimePanel, type RuntimeMission, type RuntimeOperation, type RuntimeTool, type RuntimeWorkspace } from './components/AgentRuntimePanel'
+import { useEffect, useRef, useState } from 'react'
+import { AgentRuntimePanel, type RuntimeMission, type RuntimeMissionReadiness, type RuntimeOperation, type RuntimeTool, type RuntimeWorkspace } from './components/AgentRuntimePanel'
 import { ChatGPTWelcome } from './components/ChatGPTWelcome'
 import { CompareDialog } from './components/CompareDialog'
 import { NewCompareDialog } from './components/NewCompareDialog'
@@ -78,9 +78,11 @@ export default function App() {
   const [runtimeMissions, setRuntimeMissions] = useState<RuntimeMission[]>([])
   const [selectedMissionId, setSelectedMissionId] = useState<string | null>(null)
   const [missionStatus, setMissionStatus] = useState<unknown>()
+  const [missionReadiness, setMissionReadiness] = useState<RuntimeMissionReadiness | null>(null)
   const [runtimeOperation, setRuntimeOperation] = useState<RuntimeOperation | null>(null)
   const [runtimeResult, setRuntimeResult] = useState<unknown>()
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
+  const runtimeGeneration = useRef(0)
   useTheme()
   useShortcuts()
   useCliRescan(hydrated)
@@ -176,9 +178,14 @@ export default function App() {
     if (!hydrated) return
     let active = true
     const refreshRuntime = async () => {
+      const generation = ++runtimeGeneration.current
       const api = window.parallax?.agentRuntime
       if (!api) {
-        if (active) setRuntimeConnected(false)
+        if (active) {
+          setRuntimeConnected(false)
+          setRuntimeWorkspace(null)
+          setMissionReadiness(null)
+        }
         return
       }
       try {
@@ -189,6 +196,9 @@ export default function App() {
         setRuntimeWorkspace(status.workspace)
         setRuntimeTools(tools)
         if (status.workspace) {
+          const readiness = await api.missionReadiness()
+          if (!active || generation !== runtimeGeneration.current) return
+          setMissionReadiness(readiness.projectId === status.workspace.projectId ? readiness : null)
           const missions = await api.missions()
           if (active && missions.ok) {
             const value = missions.value as { missions?: unknown }
@@ -198,10 +208,12 @@ export default function App() {
           setRuntimeMissions([])
           setSelectedMissionId(null)
           setMissionStatus(undefined)
+          setMissionReadiness(null)
         }
       } catch (error) {
         if (!active) return
         setRuntimeConnected(false)
+        setMissionReadiness(null)
         setRuntimeError(error instanceof Error ? error.message : 'O runtime de agentes não respondeu.')
       }
     }
@@ -212,12 +224,17 @@ export default function App() {
   const selectRuntimeWorkspace = async () => {
     const api = window.parallax?.agentRuntime
     if (!api || runtimeOperation) return
+    const generation = ++runtimeGeneration.current
     setRuntimeError(null)
     try {
       const workspace = await api.selectWorkspace()
       if (!workspace) return
+      if (generation !== runtimeGeneration.current) return
       setRuntimeWorkspace(workspace)
+      setMissionReadiness(null)
       setRuntimeTools(await api.tools())
+      const readiness = await api.missionReadiness()
+      if (generation === runtimeGeneration.current && readiness.projectId === workspace.projectId) setMissionReadiness(readiness)
       setRuntimeMissions([])
       setSelectedMissionId(null)
       setMissionStatus(undefined)
@@ -244,6 +261,23 @@ export default function App() {
       else setRuntimeError(result.error.message)
     } catch (error) {
       setRuntimeError(error instanceof Error ? error.message : 'A ferramenta não concluiu a operação.')
+    } finally {
+      setRuntimeOperation(null)
+    }
+  }
+
+  const checkMissionReadiness = async () => {
+    const api = window.parallax?.agentRuntime
+    if (!api || !runtimeWorkspace || runtimeOperation) return
+    const generation = runtimeGeneration.current
+    const projectId = runtimeWorkspace.projectId
+    setRuntimeOperation({id: 'mission-readiness', label: 'Verificando prontidão'})
+    setRuntimeError(null)
+    try {
+      const readiness = await api.missionReadiness()
+      if (generation === runtimeGeneration.current && readiness.projectId === projectId) setMissionReadiness(readiness)
+    } catch (error) {
+      setRuntimeError(error instanceof Error ? error.message : 'Não foi possível verificar a prontidão para missões.')
     } finally {
       setRuntimeOperation(null)
     }
@@ -280,6 +314,7 @@ export default function App() {
             missions={runtimeMissions}
             selectedMissionId={selectedMissionId}
             missionStatus={missionStatus}
+            missionReadiness={missionReadiness}
             operation={runtimeOperation}
             result={runtimeResult}
             error={runtimeError}
@@ -289,6 +324,7 @@ export default function App() {
             onSelectMission={(missionId) => void openMission(missionId)}
             onPauseMission={(jobId) => void controlMission('pause', jobId)}
             onCancelMission={(jobId) => void controlMission('cancel', jobId)}
+            onCheckMissionReadiness={() => void checkMissionReadiness()}
           />
         </main>
       ) : <Workspace />}

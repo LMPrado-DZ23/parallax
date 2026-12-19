@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { registerAgentRuntimeMissionIpc } from './agent-runtime-ipc'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { registerAgentRuntimeMissionIpc, type AgentRuntimeMissionReadiness } from './agent-runtime-ipc'
 import { createAgentRuntimeHost } from './agent-runtime-host'
 
 const roots: string[] = []
@@ -17,6 +17,24 @@ afterEach(async () => {
 })
 
 describe('agent runtime mission IPC handlers', () => {
+  it('blocks readiness before workspace authorization without consulting execution dependencies', async () => {
+    const handlers = new Map<string, (...args: any[]) => unknown>()
+    const getMissionReadiness = vi.fn(() => { throw new Error('readiness must not run without a workspace') })
+    registerAgentRuntimeMissionIpc((channel, handler) => handlers.set(channel, handler), {
+      getHost: () => null,
+      getWorkspace: () => null,
+      grantId: 'missing',
+      acquire: () => { throw new Error('readiness must not acquire the execution lock') },
+      release: () => {},
+      getMissionReadiness,
+    })
+    expect(handlers.get('agent-runtime:mission-readiness')!()).toMatchObject({
+      ready: false,
+      checks: [expect.objectContaining({id: 'workspace', status: 'blocked'})],
+    })
+    expect(getMissionReadiness).not.toHaveBeenCalled()
+  })
+
   it('binds calls to the selected project, validates identifiers, and keeps billable controls unavailable', async () => {
     const workspacePath = await tempRoot()
     const host = createAgentRuntimeHost({
@@ -38,8 +56,23 @@ describe('agent runtime mission IPC handlers', () => {
       grantId: 'selected',
       acquire: () => { if (busy) throw new Error('busy'); busy = true },
       release: () => { busy = false },
+      getMissionReadiness: () => ({ready: false, checks: [
+        {id: 'acp_executor', status: 'blocked', detail: 'ACP executor is not configured.'},
+        {id: 'process_isolation', status: 'blocked', detail: 'Process isolation is not verified.'},
+        {id: 'cost_bound', status: 'blocked', detail: 'No finite cost bound is configured.'},
+        {id: 'dispatch_permission', status: 'blocked', detail: 'Mission dispatch is not authorized.'},
+      ]}),
     })
     try {
+      const readiness = await handlers.get('agent-runtime:mission-readiness')!() as AgentRuntimeMissionReadiness
+      expect(readiness.ready).toBe(false)
+      expect(readiness.projectId).toBe('parallax_selected')
+      expect(readiness.checks).toEqual(expect.arrayContaining([
+        expect.objectContaining({id: 'acp_executor', status: 'blocked'}),
+        expect.objectContaining({id: 'process_isolation', status: 'blocked'}),
+        expect.objectContaining({id: 'cost_bound', status: 'blocked'}),
+        expect.objectContaining({id: 'dispatch_permission', status: 'blocked'}),
+      ]))
       const missions = await handlers.get('agent-runtime:missions')!()
       expect(missions).toMatchObject({ ok: true, value: { missions: [], total: 0 } })
       await expect(handlers.get('agent-runtime:mission-status')!(null, '../outside')).rejects.toThrow('ID de missão inválido')

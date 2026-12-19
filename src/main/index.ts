@@ -277,6 +277,22 @@ function registerIpc() {
       agentRuntimeBusy = true
     },
     release: () => { agentRuntimeBusy = false },
+    getMissionReadiness: () => {
+      const toolNames = new Set(agentRuntimeHost?.listTools().map((tool: { name: string }) => tool.name) ?? [])
+      const hasMissionDispatch = toolNames.has('mission_start') && toolNames.has('mission_resume')
+      const checks = [
+          {id: 'workspace', status: 'pass' as const, detail: 'Workspace selecionado e autorizado pelo processo principal.'},
+          {id: 'acp_executor', status: 'blocked' as const, detail: 'O Electron ainda não injeta um executor ACP confiável na composição do runtime.'},
+          {id: 'process_isolation', status: 'blocked' as const, detail: 'A integração Electron não comprovou isolamento de filesystem e rede para um processo ACP real.'},
+          {id: 'cost_bound', status: 'blocked' as const, detail: 'Não há limite finito de custo vinculado à execução; provedores OAuth/API podem gerar cobrança ou consumo de cota.'},
+          {id: 'dispatch_permission', status: hasMissionDispatch ? 'pass' as const : 'blocked' as const,
+            detail: hasMissionDispatch ? 'As ferramentas de despacho estão autorizadas.' : 'mission_start e mission_resume permanecem bloqueadas pela política do runtime.'},
+      ]
+      return {
+        ready: checks.every(check => check.status === 'pass'),
+        checks,
+      }
+    },
   })
   handle('agent-runtime:select-workspace', async (event) => {
     if (agentRuntimeBusy) throw new Error('Aguarde a operação atual terminar antes de trocar o workspace.')

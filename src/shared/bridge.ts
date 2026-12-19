@@ -164,6 +164,11 @@ export type AgentRuntimeMission = {
   dag?: { nodes: number; done: number; failed: number }
 }
 export type AgentRuntimeTool = { name: string; description?: string; inputSchema?: unknown }
+export type AgentRuntimeMissionReadiness = {
+  ready: boolean
+  projectId?: string
+  checks: Array<{ id: string; status: 'pass' | 'blocked'; detail: string }>
+}
 export type AgentRuntimeCallResult =
   | { ok: true; value: unknown }
   | { ok: false; error: { code?: string; message: string } }
@@ -259,6 +264,7 @@ export interface ParallaxBridge {
     missionStatus(missionId: string): Promise<AgentRuntimeCallResult>
     missionJobStatus(missionId: string, jobId: string): Promise<AgentRuntimeCallResult>
     controlMission(action: 'pause' | 'cancel', jobId: string): Promise<AgentRuntimeCallResult>
+    missionReadiness(): Promise<AgentRuntimeMissionReadiness>
   }
   providerBridge?: {
     call(method: ProviderBridgeMethod, ...args: unknown[]): Promise<unknown>
