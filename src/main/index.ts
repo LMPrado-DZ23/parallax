@@ -29,6 +29,7 @@ import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
 import { createAgentRuntimeHost } from './agent-runtime-host'
+import { registerAgentRuntimeMissionIpc } from './agent-runtime-ipc'
 import { createAgentRuntimeProvider, type AgentRuntimeBridgeProfile } from './agent-runtime-provider'
 import { createProviderBridgeHost, type ProviderBridgeMethod } from './provider-bridge-host'
 import { validateProviderAuthorizeUrl } from './provider-oauth-url'
@@ -266,77 +267,15 @@ function registerIpc() {
     workspace: agentRuntimeWorkspace,
   }))
   handle('agent-runtime:tools', () => agentRuntimeHost?.listTools() ?? [])
-  handle('agent-runtime:missions', async () => {
-    if (!agentRuntimeHost || !agentRuntimeWorkspace) throw new Error('Selecione um workspace antes de consultar missões.')
-    if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
-    agentRuntimeBusy = true
-    try {
-      const result = await agentRuntimeHost.executeTool('mission_list', { project_id: agentRuntimeWorkspace.projectId, limit: 100 }, AGENT_RUNTIME_GRANT)
-      if (result?.ok === false) {
-        const error = result.error as { code?: unknown; message?: unknown }
-        return { ok: false, error: { ...(typeof error?.code === 'string' ? { code: error.code } : {}), message: typeof error?.message === 'string' ? error.message.slice(0, 1000) : 'Não foi possível listar as missões.' } }
-      }
-      return { ok: true, value: result?.value }
-    } finally {
-      agentRuntimeBusy = false
-    }
-  })
-  handle('agent-runtime:mission-status', async (_event, missionId: string) => {
-    if (!agentRuntimeHost || !agentRuntimeWorkspace) throw new Error('Selecione um workspace antes de consultar uma missão.')
-    if (typeof missionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(missionId)) throw new Error('ID de missão inválido.')
-    if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
-    agentRuntimeBusy = true
-    try {
-      const result = await agentRuntimeHost.executeTool('mission_status', {
-        project_id: agentRuntimeWorkspace.projectId,
-        mission_id: missionId,
-        events_limit: 40,
-        include_outputs: false,
-      }, AGENT_RUNTIME_GRANT)
-      if (result?.ok === false) {
-        const error = result.error as { code?: unknown; message?: unknown }
-        return { ok: false, error: { ...(typeof error?.code === 'string' ? { code: error.code } : {}), message: typeof error?.message === 'string' ? error.message.slice(0, 1000) : 'Não foi possível abrir a missão.' } }
-      }
-      return { ok: true, value: result?.value }
-    } finally {
-      agentRuntimeBusy = false
-    }
-  })
-  handle('agent-runtime:mission-job-status', async (_event, missionId: string, jobId: string) => {
-    if (!agentRuntimeHost || !agentRuntimeWorkspace) throw new Error('Selecione um workspace antes de consultar uma execução.')
-    if (typeof missionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(missionId)
-      || typeof jobId !== 'string' || !/^job-[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId)) throw new Error('ID de missão ou execução inválido.')
-    if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
-    agentRuntimeBusy = true
-    try {
-      const result = await agentRuntimeHost.executeTool('mission_status_job', {
-        project_id: agentRuntimeWorkspace.projectId, mission_id: missionId, job_id: jobId,
-      }, AGENT_RUNTIME_GRANT)
-      if (result?.ok === false) {
-        const error = result.error as { code?: unknown; message?: unknown }
-        return { ok: false, error: { ...(typeof error?.code === 'string' ? { code: error.code } : {}), message: typeof error?.message === 'string' ? error.message.slice(0, 1000) : 'Não foi possível consultar a execução.' } }
-      }
-      return { ok: true, value: result?.value }
-    } finally {
-      agentRuntimeBusy = false
-    }
-  })
-  handle('agent-runtime:mission-control', async (_event, action: 'pause' | 'cancel', jobId: string) => {
-    if (!agentRuntimeHost || !agentRuntimeWorkspace) throw new Error('Selecione um workspace antes de controlar uma execução.')
-    if (action !== 'pause' && action !== 'cancel') throw new Error('Ação de missão não autorizada.')
-    if (typeof jobId !== 'string' || !/^job-[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId)) throw new Error('ID de execução inválido.')
-    if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
-    agentRuntimeBusy = true
-    try {
-      const result = await agentRuntimeHost.executeTool(action === 'pause' ? 'mission_pause' : 'mission_cancel', { job_id: jobId }, AGENT_RUNTIME_GRANT)
-      if (result?.ok === false) {
-        const error = result.error as { code?: unknown; message?: unknown }
-        return { ok: false, error: { ...(typeof error?.code === 'string' ? { code: error.code } : {}), message: typeof error?.message === 'string' ? error.message.slice(0, 1000) : 'Não foi possível controlar a execução.' } }
-      }
-      return { ok: true, value: result?.value }
-    } finally {
-      agentRuntimeBusy = false
-    }
+  registerAgentRuntimeMissionIpc(handle, {
+    getHost: () => agentRuntimeHost,
+    getWorkspace: () => agentRuntimeWorkspace,
+    grantId: AGENT_RUNTIME_GRANT,
+    acquire: () => {
+      if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
+      agentRuntimeBusy = true
+    },
+    release: () => { agentRuntimeBusy = false },
   })
   handle('agent-runtime:select-workspace', async (event) => {
     if (agentRuntimeBusy) throw new Error('Aguarde a operação atual terminar antes de trocar o workspace.')

@@ -1,0 +1,78 @@
+import type { AgentRuntimeCallResult, AgentRuntimeWorkspace } from '../shared/bridge'
+
+type RuntimeHost = {
+  executeTool(name: string, args: unknown, grantId: string): Promise<any>
+}
+
+type Dependencies = {
+  getHost(): RuntimeHost | null
+  getWorkspace(): AgentRuntimeWorkspace | null
+  grantId: string
+  acquire(): void
+  release(): void
+}
+
+type Register = (channel: string, handler: (...args: any[]) => unknown) => void
+
+function callResult(result: any, fallback: string): AgentRuntimeCallResult {
+  if (result?.ok === false) {
+    const error = result.error as { code?: unknown; message?: unknown }
+    return { ok: false, error: {
+      ...(typeof error?.code === 'string' ? { code: error.code } : {}),
+      message: typeof error?.message === 'string' ? error.message.slice(0, 1000) : fallback,
+    } }
+  }
+  return { ok: true, value: result?.value }
+}
+
+function withRuntime<T>(deps: Dependencies, emptyMessage: string, run: (host: RuntimeHost, workspace: AgentRuntimeWorkspace) => Promise<T>): Promise<T> {
+  return (async () => {
+    let acquired = false
+    try {
+      deps.acquire()
+      acquired = true
+      const host = deps.getHost()
+      const workspace = deps.getWorkspace()
+      if (!host || !workspace) throw new Error(emptyMessage)
+      return await run(host, workspace)
+    } finally {
+      if (acquired) deps.release()
+    }
+  })()
+}
+
+/** Mission IPC operations. The caller must register handlers through the trusted Electron IPC wrapper. */
+export function registerAgentRuntimeMissionIpc(register: Register, deps: Dependencies) {
+  register('agent-runtime:missions', () => withRuntime(deps,
+    'Selecione um workspace antes de consultar missões.', async (host, workspace) => {
+      const result = await host.executeTool('mission_list', { project_id: workspace.projectId, limit: 100 }, deps.grantId)
+      return callResult(result, 'Não foi possível listar as missões.')
+    }))
+
+  register('agent-runtime:mission-status', (_event, missionId: unknown) => withRuntime(deps,
+    'Selecione um workspace antes de consultar uma missão.', async (host, workspace) => {
+      if (typeof missionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(missionId)) throw new Error('ID de missão inválido.')
+      const result = await host.executeTool('mission_status', {
+        project_id: workspace.projectId, mission_id: missionId, events_limit: 40, include_outputs: false,
+      }, deps.grantId)
+      return callResult(result, 'Não foi possível abrir a missão.')
+    }))
+
+  register('agent-runtime:mission-job-status', (_event, missionId: unknown, jobId: unknown) => withRuntime(deps,
+    'Selecione um workspace antes de consultar uma execução.', async (host, workspace) => {
+      if (typeof missionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(missionId)
+        || typeof jobId !== 'string' || !/^job-[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId)) throw new Error('ID de missão ou execução inválido.')
+      const result = await host.executeTool('mission_status_job', {
+        project_id: workspace.projectId, mission_id: missionId, job_id: jobId,
+      }, deps.grantId)
+      return callResult(result, 'Não foi possível consultar a execução.')
+    }))
+
+  register('agent-runtime:mission-control', (_event, action: unknown, jobId: unknown) => withRuntime(deps,
+    'Selecione um workspace antes de controlar uma execução.', async (host) => {
+      if (action !== 'pause' && action !== 'cancel') throw new Error('Ação de missão não autorizada.')
+      if (typeof jobId !== 'string' || !/^job-[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId)) throw new Error('ID de execução inválido.')
+      const result = await host.executeTool(action === 'pause' ? 'mission_pause' : 'mission_cancel', { job_id: jobId }, deps.grantId)
+      return callResult(result, 'Não foi possível controlar a execução.')
+    }))
+}
