@@ -1,0 +1,171 @@
+{
+  "schema": 1,
+  "recorded_at": "2026-12-10T13:15:50.389Z",
+  "source_sha": "89caa371fd2491bfff1df11268ba45edb93be8dd",
+  "harness_sha256": "81cf9afb2cbb13d50aae3296ce8270ae0bb36711e693858baaae87a8af6acc27",
+  "command": "npm run benchmark:memory-store -- --iterations=100",
+  "package_version": "4.4.1",
+  "environment": {
+    "node": "v26.13.1",
+    "platform": "win32",
+    "arch": "x64",
+    "os_release": "10.0.26300",
+    "cpu_count": 6
+  },
+  "methodology": {
+    "adapters": [
+      "filesystem",
+      "sqlite-wal-prototype"
+    ],
+    "workload": "sequential append_event, recent_events, record_usage, checkpoint, and context_bundle operations; same synthetic inputs and iteration count per adapter",
+    "warmup_operations": 25,
+    "iterations": 100,
+    "restore_runs": 20,
+    "durability": "adapter defaults; filesystem durableWrites default and SQLite WAL synchronous=FULL",
+    "caveat": "single run, filesystem then SQLite, on one host; order can confound host load and cache effects; operation latency has 100 samples per operation and restore latency 20 samples; synthetic snapshot-boundary check does not measure or validate the proposed RPO target or backup cadence; observations are exploratory, environment-specific, not cross-platform claims or release thresholds"
+  },
+  "adapters": {
+    "filesystem": {
+      "workload": {
+        "iterations": 100,
+        "warmup_operations": 25,
+        "measured_operations": 500,
+        "total_workload_ms": 43491.369,
+        "operations_per_second": 11.5,
+        "latency": {
+          "append_event": {
+            "samples": 100,
+            "p50_ms": 16.582,
+            "p95_ms": 90.81,
+            "p99_ms": 173.874,
+            "mean_ms": 30.2
+          },
+          "recent_events": {
+            "samples": 100,
+            "p50_ms": 1.329,
+            "p95_ms": 9.955,
+            "p99_ms": 19.193,
+            "mean_ms": 3.122
+          },
+          "record_usage": {
+            "samples": 100,
+            "p50_ms": 136.489,
+            "p95_ms": 763.786,
+            "p99_ms": 1095.426,
+            "mean_ms": 242.492
+          },
+          "checkpoint": {
+            "samples": 100,
+            "p50_ms": 45.193,
+            "p95_ms": 371.594,
+            "p99_ms": 532.399,
+            "mean_ms": 102.891
+          },
+          "context_bundle": {
+            "samples": 100,
+            "p50_ms": 29.743,
+            "p95_ms": 164.076,
+            "p99_ms": 349.905,
+            "mean_ms": 56.177
+          }
+        }
+      },
+      "snapshot": {
+        "export_ms": 433.655,
+        "bytes": 84451,
+        "entries": 13
+      },
+      "restore": {
+        "runs": 20,
+        "import_and_integrity_ms": {
+          "samples": 20,
+          "p50_ms": 116.785,
+          "p95_ms": 207.62,
+          "p99_ms": 915.866,
+          "mean_ms": 154.237
+        }
+      },
+      "recovery_point": {
+        "anchor_committed_before_snapshot_and_restored": true,
+        "later_committed_marker_excluded_from_snapshot": true,
+        "post_snapshot_committed_events_excluded": 1,
+        "recommended_backup_interval_seconds": 43200,
+        "recommended_rpo_target_seconds": 86400,
+        "recommended_rto_target_seconds": 3600,
+        "objectives_status": "targets selected by Codex under the owner's explicit delegation; proposed for logical corruption/application migration only and not verified: no scheduled backup job, no representative 256 MiB run, and import latency excludes service return-to-ready"
+      },
+      "integrity_inspection_ms": 19.508
+    },
+    "sqlite": {
+      "workload": {
+        "iterations": 100,
+        "warmup_operations": 25,
+        "measured_operations": 500,
+        "total_workload_ms": 862.25,
+        "operations_per_second": 579.88,
+        "latency": {
+          "append_event": {
+            "samples": 100,
+            "p50_ms": 1.895,
+            "p95_ms": 3.178,
+            "p99_ms": 3.739,
+            "mean_ms": 2.065
+          },
+          "recent_events": {
+            "samples": 100,
+            "p50_ms": 0.417,
+            "p95_ms": 0.964,
+            "p99_ms": 3.14,
+            "mean_ms": 0.572
+          },
+          "record_usage": {
+            "samples": 100,
+            "p50_ms": 2.495,
+            "p95_ms": 4.563,
+            "p99_ms": 7.599,
+            "mean_ms": 2.802
+          },
+          "checkpoint": {
+            "samples": 100,
+            "p50_ms": 2.231,
+            "p95_ms": 3.994,
+            "p99_ms": 6.985,
+            "mean_ms": 2.466
+          },
+          "context_bundle": {
+            "samples": 100,
+            "p50_ms": 0.62,
+            "p95_ms": 0.892,
+            "p99_ms": 1.738,
+            "mean_ms": 0.697
+          }
+        }
+      },
+      "snapshot": {
+        "export_ms": 5.174,
+        "bytes": 81108,
+        "entries": 13
+      },
+      "restore": {
+        "runs": 20,
+        "import_and_integrity_ms": {
+          "samples": 20,
+          "p50_ms": 67.426,
+          "p95_ms": 91.797,
+          "p99_ms": 120.552,
+          "mean_ms": 72.044
+        }
+      },
+      "recovery_point": {
+        "anchor_committed_before_snapshot_and_restored": true,
+        "later_committed_marker_excluded_from_snapshot": true,
+        "post_snapshot_committed_events_excluded": 1,
+        "recommended_backup_interval_seconds": 43200,
+        "recommended_rpo_target_seconds": 86400,
+        "recommended_rto_target_seconds": 3600,
+        "objectives_status": "targets selected by Codex under the owner's explicit delegation; proposed for logical corruption/application migration only and not verified: no scheduled backup job, no representative 256 MiB run, and import latency excludes service return-to-ready"
+      },
+      "integrity_inspection_ms": 1.823
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "recorded_at": "2026-12-15T08:53:05.519Z",
+  "source_sha": "11be1ddb74a9a54e5e1170f0270dd0bf8ed039cf",
+  "harness_sha256": "35af240402c60dd499c726e081eed6fd39a4bf632b327d3b3c35464c52a48415",
+  "command": "npm run benchmark:recovery-rto",
+  "package_version": "4.4.1",
+  "environment": {
+    "node": "v26.13.1",
+    "platform": "win32",
+    "arch": "x64",
+    "os_release": "10.0.26300",
+    "cpu_count": 6
+  },
+  "methodology": {
+    "adapter": "sqlite-wal-prototype",
+    "synthetic_profile": "one valid project and mission with schema-valid large event records inserted in one committed transaction",
+    "events": 4050,
+    "payload_bytes_per_event": 65000,
+    "source_size_bytes": 266174464,
+    "target_size_bytes": 268435456,
+    "backup_restore_paths": "SQLite VACUUM INTO backupTo; restoreBackupTo into a distinct file; integrity, foreign-key, and semantic inspection; reopen SQLiteMemory and read project, mission and recovery-point journal markers",
+    "rto_definition": "restoreBackupTo duration including integrity validation, plus reopening SQLiteMemory and a bounded project/mission/journal read probe; excludes MCP server/process startup and HTTP readiness",
+    "limitations": "one local Windows x64 host run on Node 26.13.1; synthetic event-heavy profile; no power-loss or device-loss simulation; no MCP server or HTTP health-check startup; backup cadence and RPO window are not measured; observed duration is not a service guarantee"
+  },
+  "result": {
+    "fixture_build_ms": 6938.262,
+    "source_database_bytes": 266174464,
+    "backup_ms": 6116.676,
+    "backup_bytes": 265973760,
+    "backup_verified": true,
+    "backup_sha256": "a458a94d096f8ab3b09efcb4a48599a8a0ef370ef22d6b7019fa75e43a51d325",
+    "restore_and_integrity_ms": 7869.064,
+    "semantic_inspection_issues": 0,
+    "store_ready_probe_ms": 7.668,
+    "observed_rto_ms": 7876.732,
+    "target_rto_ms": 3600000,
+    "target_met_in_this_run": true,
+    "recovery_point_anchor_restored": true,
+    "post_backup_marker_excluded": true,
+    "proposed_rpo_seconds": 86400,
+    "rpo_status": "NOT_MEASURED: no scheduled verified-backup cadence or fault-injection workload"
+  }
+}

@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Bridge</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+
+  <div class="ab-app">
+
+    <!-- Title bar (drag) -->
+    <header class="ab-titlebar pywebview-drag-region">
+      <div class="ab-titlebar__brand">
+        <img src="assets/icons/bridge-mark.svg" alt="" class="ab-titlebar__mark" />
+        <span>AI Bridge</span>
+        <span class="ab-titlebar__hint">proxy local</span>
+      </div>
+      <div class="ab-titlebar__actions">
+        <button id="btn-smaller" class="ab-winbtn" title="Diminuir tamanho" aria-label="Diminuir tamanho da janela">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M1 4V1h3M8 1h3v3M11 8v3H8M4 11H1V8"/><path d="M4 4 1 1M8 4l3-3M8 8l3 3M4 8l-3 3" opacity=".5"/></svg>
+        </button>
+        <button id="btn-larger" class="ab-winbtn" title="Aumentar tamanho" aria-label="Aumentar tamanho da janela">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M4 1H1v3M8 1h3v3M11 8v3H8M4 11H1V8"/></svg>
+        </button>
+        <button id="btn-minimize" class="ab-winbtn" title="Minimizar" aria-label="Minimizar janela">
+          <svg width="10" height="1" viewBox="0 0 10 1" fill="currentColor"><rect width="10" height="1"/></svg>
+        </button>
+        <button id="btn-tray" class="ab-winbtn" title="Minimizar para a bandeja" aria-label="Minimizar para a bandeja do sistema">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
+            <path d="M1 8.5h3l1 1.5h3l1-1.5h3"/><path d="M1 8.5V3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v5"/>
+          </svg>
+        </button>
+        <button id="btn-close" class="ab-winbtn ab-winbtn--close" title="Fechar" aria-label="Fechar janela">
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <line x1="1" y1="1" x2="9" y2="9"/><line x1="9" y1="1" x2="1" y2="9"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="ab-shell">
+
+      <!-- ── Sidebar (menu persistente, no estilo DSH) ───────────────────── -->
+      <aside class="ab-sidebar">
+        <div class="ab-sidebar__brand">
+          <img src="assets/icons/bridge-mark.svg" alt="" class="ab-sidebar__mark" />
+          <div class="ab-sidebar__brandtext">
+            <strong>AI Bridge</strong>
+            <span>OAuth + API · 127.0.0.1</span>
+          </div>
+        </div>
+
+        <button id="btn-add-sidebar" class="ab-btn ab-btn--primary ab-btn--block" type="button">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="8" y1="2" x2="8" y2="14"/><line x1="2" y1="8" x2="14" y2="8"/>
+          </svg>
+          Adicionar provedor
+        </button>
+
+        <nav class="ab-nav">
+          <div class="ab-nav__group">
+            <p class="ab-nav__title">Destinos</p>
+            <div id="sidebar-targets"></div>
+          </div>
+
+          <div class="ab-nav__group ab-nav__group--grow">
+            <p class="ab-nav__title">
+              Provedores
+              <span id="home-provider-count" class="ab-count">0</span>
+            </p>
+            <div id="sidebar-providers" class="ab-nav__list"></div>
+            <button id="btn-providers" class="ab-nav__link" type="button">Gerenciar provedores →</button>
+          </div>
+
+          <div class="ab-nav__group">
+            <p class="ab-nav__title">Sistema</p>
+            <button id="btn-monitor" class="ab-navitem" type="button">
+              <span class="ab-navdot ab-navdot--idle"></span>
+              <span class="ab-navitem__name">Monitoramento</span>
+            </button>
+            <button id="btn-logs" class="ab-navitem" type="button">
+              <span class="ab-navdot ab-navdot--idle"></span>
+              <span class="ab-navitem__name">Logs</span>
+            </button>
+            <button id="btn-settings" class="ab-navitem" type="button">
+              <span class="ab-navdot ab-navdot--idle"></span>
+              <span class="ab-navitem__name">Configurações</span>
+            </button>
+          </div>
+        </nav>
+
+        <div class="ab-sidebar__footer">
+          <span id="sidebar-status" class="ab-status">Verificando proxy…</span>
+        </div>
+      </aside>
+
+      <!-- ── Main content ────────────────────────────────────────────────── -->
+      <main class="ab-main">
+
+        <!-- Screen: Home -->
+        <section data-screen="home" class="ab-screen">
+          <div class="ab-page-head">
+            <div>
+              <p class="ab-eyebrow">Visão geral</p>
+              <h1 class="ab-page-title">Destinos</h1>
+              <p class="ab-page-sub">Escolha onde usar o AI Bridge</p>
+            </div>
+            <div class="ab-stat-row" id="home-stats"></div>
+          </div>
+          <div id="target-cards" class="ab-target-grid"></div>
+        </section>
+
+        <!-- Screen: Target detail -->
+        <section data-screen="target" class="ab-screen" hidden>
+          <div class="ab-page-head">
+            <div class="ab-page-head__left">
+              <button id="btn-back-target" class="ab-iconbtn" aria-label="Voltar para destinos">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="10,3 5,8 10,13"/></svg>
+              </button>
+              <div>
+                <h1 id="target-title" class="ab-page-title">Destino</h1>
+                <p id="target-desc" class="ab-page-sub"></p>
+              </div>
+            </div>
+          </div>
+
+          <div class="ab-card ab-connect-card">
+            <div class="ab-conn">
+              <div class="ab-conn__node">
+                <div id="target-icon-left" class="ab-conn__icon"></div>
+                <span class="ab-conn__label">Cliente</span>
+              </div>
+              <div id="target-conn-line" class="ab-conn__bridge">
+                <div class="ab-conn__track"><div class="ab-conn__fill"></div></div>
+              </div>
+              <div class="ab-conn__node">
+                <div id="target-icon-right" class="ab-conn__icon ab-conn__icon--bridge"></div>
+                <span class="ab-conn__label">AI Bridge</span>
+              </div>
+            </div>
+            <p id="target-conn-status" class="ab-conn__status"></p>
+          </div>
+
+          <div id="target-model-select-wrap" class="ab-field" hidden>
+            <label for="target-model-select" class="ab-label">Modelo padrão para novas sessões do Codex</label>
+            <select id="target-model-select" class="ab-input">
+              <option value="">Nenhum modelo configurado</option>
+            </select>
+          </div>
+
+          <div class="ab-segmented" role="group" aria-label="Modo de roteamento">
+            <button id="pill-bridge" class="ab-seg" aria-pressed="false">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2"/></svg>
+              AI Bridge
+            </button>
+            <button id="pill-original" class="ab-seg" aria-pressed="false">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 8h10M3 4h10M3 12h7"/></svg>
+              Provedor padrão
+            </button>
+          </div>
+
+          <div id="target-no-provider" class="ab-callout" hidden>
+            <strong>Nenhum provedor configurado</strong>
+            <p>Adicione um provedor para usar o AI Bridge neste destino.</p>
+            <button id="btn-go-providers-from-target" class="ab-btn ab-btn--ghost ab-btn--sm" type="button">Ir para Provedores →</button>
+          </div>
+        </section>
+
+        <!-- Screen: Providers -->
+        <section data-screen="providers" class="ab-screen" hidden>
+          <div class="ab-page-head">
+            <div class="ab-page-head__left">
+              <button id="btn-back-providers" class="ab-iconbtn" aria-label="Voltar">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="10,3 5,8 10,13"/></svg>
+              </button>
+              <div>
+                <h1 class="ab-page-title">Provedores</h1>
+                <p class="ab-page-sub">Assinaturas OAuth, chaves de API e endpoints personalizados</p>
+              </div>
+            </div>
+            <button id="btn-add-from-providers" class="ab-btn ab-btn--primary" type="button">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="2" x2="8" y2="14"/><line x1="2" y1="8" x2="14" y2="8"/></svg>
+              Adicionar
+            </button>
+          </div>
+          <div id="provider-list-screen" class="ab-provider-list"></div>
+        </section>
+
+        <!-- Screen: Monitoring -->
+        <section data-screen="monitor" class="ab-screen" hidden>
+          <div class="ab-page-head">
+            <div>
+              <h1 class="ab-page-title">Monitoramento</h1>
+              <p class="ab-page-sub">Contadores do proxy local — sem prompts, tokens ou credenciais</p>
+            </div>
+            <button id="btn-refresh-monitor" class="ab-btn ab-btn--ghost ab-btn--sm" type="button">Atualizar</button>
+          </div>
+
+          <div class="ab-stat-row" id="monitor-stats"></div>
+
+          <div class="ab-card">
+            <p class="ab-label">Eventos recentes</p>
+            <div id="monitor-events" class="ab-events"></div>
+          </div>
+        </section>
+
+        <!-- Screen: Logs -->
+        <section data-screen="logs" class="ab-screen" hidden>
+          <div class="ab-page-head">
+            <div>
+              <h1 class="ab-page-title">Logs</h1>
+              <p class="ab-page-sub">Metadados de requisição — sem prompts, tokens ou cookies</p>
+            </div>
+            <button id="btn-refresh-logs" class="ab-btn ab-btn--ghost ab-btn--sm" type="button">Atualizar</button>
+          </div>
+          <p id="logs-path" class="ab-hint"></p>
+          <div id="logs-list" class="ab-events"></div>
+        </section>
+
+        <!-- Screen: Settings -->
+        <section data-screen="settings" class="ab-screen" hidden>
+          <div class="ab-page-head">
+            <div>
+              <h1 class="ab-page-title">Configurações</h1>
+              <p class="ab-page-sub">Preferências do aplicativo e estado do proxy</p>
+            </div>
+          </div>
+
+          <div class="ab-card">
+            <div class="ab-field">
+              <label class="ab-check">
+                <input id="set-start-with-windows" type="checkbox" />
+                Iniciar com o Windows (na bandeja)
+              </label>
+              <p class="ab-hint">Cria uma entrada reversível em HKCU\...\Run; desligar remove a entrada.</p>
+            </div>
+            <div class="ab-divider"></div>
+            <div class="ab-field">
+              <label class="ab-check">
+                <input id="set-close-to-tray" type="checkbox" />
+                Fechar (X) para a bandeja em vez de encerrar
+              </label>
+              <p class="ab-hint">Com isso o proxy continua ativo; use “Sair” no menu da bandeja para encerrar.</p>
+            </div>
+            <div class="ab-divider"></div>
+            <div class="ab-inline">
+              <span class="ab-label">Proxy</span>
+              <span id="settings-proxy" class="ab-hint">—</span>
+            </div>
+          </div>
+
+          <p class="ab-hint">Atalho ALT+F4 sempre encerra o aplicativo.</p>
+        </section>
+
+        <!-- Screen: Add / Edit provider -->
+        <section data-screen="add" class="ab-screen" hidden>
+          <div class="ab-page-head">
+            <div class="ab-page-head__left">
+              <button id="btn-back-add" class="ab-iconbtn" aria-label="Cancelar e voltar">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="10,3 5,8 10,13"/></svg>
+              </button>
+              <div>
+                <h1 id="add-screen-title" class="ab-page-title">Adicionar provedor</h1>
+                <p class="ab-page-sub">Escolha o provedor e depois confirme a autenticação</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="ab-steps" id="wizard-steps">
+            <span class="ab-step is-active" data-step="1"><b>1</b> Provedor</span>
+            <span class="ab-step" data-step="2"><b>2</b> Autenticação</span>
+          </div>
+
+          <div class="ab-form-layout is-step1" id="wizard-layout">
+
+            <!-- Catalog pane -->
+            <div class="ab-pane ab-pane--catalog">
+              <div class="ab-pane__head">
+                <label class="ab-label" for="catalog-search">Provedor</label>
+                <button id="btn-import-dsh" type="button" class="ab-btn ab-btn--ghost ab-btn--sm"
+                  title="Importar provedores e modelos do perfil do DeepSeek Harness">
+                  Importar do DeepSeek Harness
+                </button>
+              </div>
+              <input id="catalog-search" class="ab-input" placeholder="Buscar: codex, claude, gemini, deepseek…"
+                autocomplete="off" spellcheck="false" />
+              <div id="provider-catalog" class="ab-catalog"></div>
+            </div>
+
+            <!-- Form pane -->
+            <form id="add-form" class="ab-pane ab-pane--form" novalidate autocomplete="off">
+
+              <div class="ab-selected" id="selected-summary">
+                <div class="ab-selected__icon" id="selected-icon">•</div>
+                <div class="ab-selected__body">
+                  <div class="ab-selected__name" id="selected-name">Nenhum provedor selecionado</div>
+                  <div class="ab-selected__meta" id="selected-meta">Volte ao passo 1 para escolher.</div>
+                </div>
+                <button id="btn-change-provider" type="button" class="ab-btn ab-btn--ghost ab-btn--sm">Trocar</button>
+              </div>
+
+              <div class="ab-grid-2">
+                <div class="ab-field">
+                  <label for="f-name" class="ab-label">Nome</label>
+                  <input id="f-name" name="name" type="text" class="ab-input" placeholder="ex: DeepSeek pessoal"
+                    autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="ab-field">
+                  <label for="f-protocol" class="ab-label">Protocolo</label>
+                  <select id="f-protocol" class="ab-input" name="protocol">
+                    <option value="">Automático (pela fonte)</option>
+                    <option value="chat">OpenAI Chat Completions</option>
+                    <option value="responses">OpenAI Responses</option>
+                    <option value="anthropic">Anthropic Messages</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="ab-field">
+                <label for="f-url" class="ab-label">Endpoint base</label>
+                <input id="f-url" name="url" type="url" class="ab-input" placeholder="https://api.example.com/v1"
+                  autocomplete="off" spellcheck="false" />
+              </div>
+
+              <div class="ab-grid-2">
+                <div class="ab-field">
+                  <label for="f-auth-kind" class="ab-label">Autenticação</label>
+                  <select id="f-auth-kind" class="ab-input" name="auth-kind">
+                    <option value="api_key">API key</option>
+                    <option value="oauth">OAuth (login da CLI)</option>
+                    <option value="cookie">Cookie de sessão (opt-in)</option>
+                  </select>
+                </div>
+                <div class="ab-field" id="f-key-row">
+                  <label for="f-key" class="ab-label">API key
+                    <span id="save-label" class="ab-hint ab-hint--inline hidden">(salva — em branco mantém)</span>
+                  </label>
+                  <div class="ab-input-wrap">
+                    <input id="f-key" name="key" type="password" class="ab-input" placeholder="sk-..."
+                      autocomplete="new-password" spellcheck="false" />
+                    <button id="btn-show-key" type="button" class="ab-input-action" aria-label="Mostrar/ocultar chave">
+                      <svg id="icon-eye" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5z"/><circle cx="8" cy="8" r="2"/></svg>
+                      <svg id="icon-eye-off" width="16" height="16" class="hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 2l12 12M6.5 6.5A2 2 0 0 0 9.5 9.5M3 3.7C1.7 5 1 7 1 8s2.5 5 7 5c1.2 0 2.3-.3 3.3-.7"/><path d="M8 3c4.5 0 7 5 7 5s-.6 1.3-1.7 2.5"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="f-oauth-row" class="hidden">
+                <div class="ab-field">
+                  <label for="f-oauth-source" class="ab-label">Fonte OAuth</label>
+                  <select id="f-oauth-source" class="ab-input" name="oauth-source">
+                    <option value="codex">Codex / ChatGPT — codex login</option>
+                    <option value="claude">Claude Code — claude</option>
+                    <option value="gemini">Gemini CLI</option>
+                    <option value="gcloud">gcloud ADC — Vertex / Gemini API</option>
+                    <option value="huggingface">Hugging Face — hf auth login</option>
+                    <option value="cloudflare">Cloudflare Wrangler — wrangler login</option>
+                    <option value="copilot">GitHub Copilot — gh auth login</option>
+                  </select>
+                </div>
+                <div class="ab-inline">
+                  <button id="btn-oauth-login" type="button" class="ab-btn ab-btn--ghost ab-btn--sm">Entrar com…</button>
+                  <span id="oauth-status" class="ab-hint"></span>
+                </div>
+                <p class="ab-hint">Reutiliza a sessão que a CLI já gravou; se não existir, abre o login no navegador.</p>
+              </div>
+
+              <div id="f-cookie-row" class="hidden">
+                <div class="ab-field">
+                  <label for="f-cookie" class="ab-label">Cookie de sessão</label>
+                  <textarea id="f-cookie" name="cookie" rows="3" class="ab-textarea"
+                    placeholder="cole aqui o cookie exportado" spellcheck="false"></textarea>
+                  <p class="ab-hint">Fica no keyring, nunca no config. Só funciona em endpoints que aceitam cookie;
+                    chatgpt.com e claude.ai não são OpenAI-compatíveis e ficam atrás de Cloudflare.</p>
+                  <div class="ab-inline">
+                    <button id="btn-cookie-editor" type="button" class="ab-btn ab-btn--ghost ab-btn--sm">
+                      Instalar Cookie Editor
+                    </button>
+                    <span class="ab-hint">Exporte os cookies do site e cole no campo acima.</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ab-field">
+                <label for="f-env-key" class="ab-label">Variável de ambiente da chave <span class="ab-hint ab-hint--inline">opcional</span></label>
+                <input id="f-env-key" name="env_key" type="text" class="ab-input"
+                  placeholder="ex: OLLAMA_API_KEY" autocomplete="off" spellcheck="false" />
+                <p class="ab-hint">Com variável de ambiente, a chave nunca é gravada no AI Bridge.</p>
+              </div>
+
+              <div class="ab-divider"></div>
+
+              <div class="ab-field">
+                <div class="ab-field__head">
+                  <label for="f-models" class="ab-label">Modelos</label>
+                  <button id="btn-fetch-models" type="button" class="ab-btn ab-btn--ghost ab-btn--sm">Buscar modelos</button>
+                </div>
+                <textarea id="f-models" name="models" rows="3" class="ab-textarea"
+                  placeholder="um por linha (id ou id|Label)" spellcheck="false"></textarea>
+                <div class="ab-inline">
+                  <label class="ab-check"><input id="only-free" type="checkbox" /> só gratuitos</label>
+                  <span id="models-status" class="ab-hint"></span>
+                </div>
+                <div id="model-picker" class="ab-model-grid hidden"></div>
+                <div class="ab-inline">
+                  <button id="btn-select-all" type="button" class="ab-linkbtn">selecionar todos</button>
+                  <button id="btn-clear-models" type="button" class="ab-linkbtn">limpar seleção</button>
+                </div>
+              </div>
+
+              <div class="ab-inline">
+                <button id="btn-test" type="button" class="ab-btn ab-btn--ghost ab-btn--sm">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><polyline points="1,8 6,3 11,8"/><line x1="6" y1="3" x2="6" y2="13"/><polyline points="9,10 14,10"/><polyline points="11,8 14,10 11,12"/></svg>
+                  Testar conexão
+                </button>
+                <span id="test-result" class="ab-hint"></span>
+                <button id="btn-import-models" type="button" class="ab-btn ab-btn--ghost ab-btn--sm" hidden>Importar modelos encontrados</button>
+              </div>
+
+              <div class="ab-preview" id="model-preview">
+                <span class="ab-preview__label">Prévia dos modelos</span>
+                <div class="ab-preview__chips" id="model-preview-chips"></div>
+              </div>
+
+              <div class="ab-form-actions">
+                <button id="btn-cancel" type="button" class="ab-btn ab-btn--ghost">Cancelar</button>
+                <button id="btn-save" type="submit" class="ab-btn ab-btn--primary">Salvar provedor</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <div id="ab-toasts" class="ab-toasts" aria-live="polite" aria-atomic="true"></div>
+    <div class="ab-edge ab-edge--n" data-resize="n"></div>
+    <div class="ab-edge ab-edge--s" data-resize="s"></div>
+    <div class="ab-edge ab-edge--e" data-resize="e"></div>
+    <div class="ab-edge ab-edge--w" data-resize="w"></div>
+    <div class="ab-edge ab-edge--ne" data-resize="ne"></div>
+    <div class="ab-edge ab-edge--nw" data-resize="nw"></div>
+    <div class="ab-edge ab-edge--se" data-resize="se"></div>
+    <div class="ab-edge ab-edge--sw" data-resize="sw"></div>
+    <div id="ab-resize-grip" role="separator" aria-label="Redimensionar janela" title="Arraste para redimensionar"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

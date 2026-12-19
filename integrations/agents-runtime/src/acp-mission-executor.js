@@ -1,0 +1,275 @@
+import path from 'node:path';
+import {createAcpReadOnlyFileReader} from './acp-readonly-filesystem.js';
+import {ToolError} from './errors.js';
+
+const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const MAX_DURATION_MS = 30 * 60_000;
+const MAX_CLEANUP_MS = 5_000;
+const MAX_RESULT_CHARS = 256_000;
+const FORBIDDEN_CAPABILITIES = /(?:write|edit|patch|terminal|shell|exec|command|apply)/i;
+const TASK_KEYS = new Set(['missionId', 'taskId', 'jobId', 'attemptId', 'runtimeId', 'policy', 'workspace', 'prompt', 'deadline', 'budgetMs', 'capabilities']);
+
+function fail(code, message, details = {}) {
+  return Object.assign(new Error(message), {code, retryAllowed: false, ...details});
+}
+
+function validateInput(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('task input must be an object');
+  if (Object.keys(input).some(key => !TASK_KEYS.has(key))) throw fail('acp_task_input_invalid', 'Task input contains fields outside the authorized task contract');
+  for (const key of ['missionId', 'taskId', 'jobId', 'attemptId']) {
+    if (typeof input[key] !== 'string' || !ID.test(input[key])) throw new TypeError(`${key} must be a valid identifier`);
+  }
+  if (typeof input.runtimeId !== 'string' || !ID.test(input.runtimeId)) throw new TypeError('runtimeId must be a valid configured runtime identifier');
+  if (input.policy !== 'READ_ONLY_REVIEW') throw fail('acp_policy_denied', 'Only READ_ONLY_REVIEW tasks are allowed');
+  if (typeof input.workspace !== 'string' || !path.isAbsolute(input.workspace)) throw new TypeError('workspace must be an absolute authorized workspace path');
+  if (typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.length > 32_000) throw new TypeError('prompt must be non-empty and at most 32000 characters');
+  if (!Number.isSafeInteger(input.deadline) || input.deadline <= Date.now()) throw new TypeError('deadline must be a future Unix timestamp in milliseconds');
+  if (!Number.isSafeInteger(input.budgetMs) || input.budgetMs < 1 || input.budgetMs > MAX_DURATION_MS) throw new RangeError(`budgetMs must be from 1 through ${MAX_DURATION_MS}`);
+  const remaining = input.deadline - Date.now();
+  if (input.budgetMs > remaining) throw new RangeError('budgetMs must not exceed the remaining task deadline');
+  if (!Array.isArray(input.capabilities) || input.capabilities.length !== 1) throw new TypeError('capabilities must contain only fs.readTextFile in read mode');
+  const [capability] = input.capabilities;
+  if (!capability || typeof capability !== 'object' || Array.isArray(capability)
+      || Object.keys(capability).some(key => !['name', 'mode'].includes(key))
+      || capability.name !== 'fs.readTextFile' || capability.mode !== 'read') {
+    throw fail('acp_capability_denied', 'READ_ONLY_REVIEW requires fs.readTextFile in read mode');
+  }
+}
+
+function advertisesForbiddenCapability(value, seen = new Set()) {
+  if (!value || typeof value !== 'object' || seen.has(value)) return false;
+  seen.add(value);
+  return Object.entries(value).some(([key, child]) =>
+    (FORBIDDEN_CAPABILITIES.test(key) && child !== false && child !== null && child !== undefined)
+    || advertisesForbiddenCapability(child, seen));
+}
+
+function resultText(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > MAX_RESULT_CHARS) {
+    throw fail('acp_result_invalid', 'ACP task produced no valid bounded text result', {effects: 'unknown'});
+  }
+  return value;
+}
+
+/**
+ * Executes exactly one explicitly authorized ACP review task. The process launcher
+ * must be supplied by trusted composition and enforce OS-level isolation; this module
+ * intentionally has no host-process fallback. There is deliberately no retry path:
+ * any ambiguous outcome is returned as an error with retryAllowed=false. The verifier's
+ * attestation fields are assertions from trusted composition, not independent proof that
+ * the launcher enforces isolation. This executor grants no terminal/write ACP tool.
+ */
+export async function executeAcpMissionTask(input, {cfg, signal, resolveRuntime, verifyRuntime, startIsolatedProcess,
+  createReader = createAcpReadOnlyFileReader, now = Date.now} = {}) {
+  validateInput(input);
+  if (!cfg) throw new TypeError('cfg is required to authorize the native workspace reader');
+  if (typeof resolveRuntime !== 'function' || typeof verifyRuntime !== 'function') {
+    throw fail('acp_runtime_unavailable', 'A trusted runtime registry and verifier are required; no process was started');
+  }
+  if (typeof startIsolatedProcess !== 'function') throw fail('acp_isolation_unavailable', 'An OS-isolated ACP process launcher is required; no host process was started');
+  if (typeof createReader !== 'function' || typeof now !== 'function') throw new TypeError('executor dependencies are invalid');
+  const startedAt = now();
+  const effectiveDeadline = Math.min(input.deadline, startedAt + input.budgetMs);
+  if (effectiveDeadline <= startedAt) throw fail('acp_task_deadline_expired', 'Task deadline expired before launch');
+  const abortController = new AbortController();
+  const abortFromCaller = () => abortController.abort();
+  if (signal?.aborted) abortController.abort();
+  else signal?.addEventListener('abort', abortFromCaller, {once: true});
+  const timer = setTimeout(() => abortController.abort(), effectiveDeadline - now());
+  let agent;
+  let runtime;
+  let readTextFile;
+  let launchAttempted = false;
+  let lateLaunchCleanupPromise;
+  let updates = '';
+  let taskError;
+  let taskResult;
+  try {
+    if (abortController.signal.aborted) throw fail('acp_task_cancelled', 'Task was cancelled before process launch', {effects: 'none'});
+    readTextFile = await raceAbort(createReader({cfg, workspace: input.workspace, signal: abortController.signal}), abortController.signal);
+    const configuredRuntime = await raceAbort(resolveRuntime(input.runtimeId, {signal: abortController.signal}), abortController.signal);
+    if (!configuredRuntime || configuredRuntime.id !== input.runtimeId) {
+      throw fail('acp_runtime_unavailable', 'Requested ACP runtime is not present in the trusted runtime registry');
+    }
+    runtime = await raceAbort(verifyRuntime(configuredRuntime, {signal: abortController.signal}), abortController.signal);
+    if (!runtime || runtime.id !== input.runtimeId || runtime.verified !== true || runtime.isolation?.filesystem !== 'read_only'
+        || runtime.isolation?.network !== 'restricted' || typeof runtime.version !== 'string' || !runtime.version.trim()
+        || typeof runtime.executableSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(runtime.executableSha256)
+        || typeof runtime.command !== 'string' || !path.isAbsolute(runtime.command)
+        || !Array.isArray(runtime.args) || runtime.args.some(value => typeof value !== 'string' || value.includes('\0'))
+        || !runtime.env || typeof runtime.env !== 'object' || Array.isArray(runtime.env)
+        || Object.getPrototypeOf(runtime.env) !== Object.prototype
+        || Object.entries(runtime.env).some(([key, value]) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== 'string' || value.includes('\0'))) {
+      throw fail('acp_runtime_unverified', 'ACP runtime identity or required OS isolation could not be verified; no process was started');
+    }
+    if (abortController.signal.aborted) throw fail('acp_task_cancelled', 'Task was cancelled before process launch', {effects: 'none'});
+    const launchTimeRemaining = effectiveDeadline - now();
+    if (launchTimeRemaining < 1) throw fail('acp_task_deadline_expired', 'Task deadline expired before process launch');
+    launchAttempted = true;
+    const launchPromise = Promise.resolve().then(() => startIsolatedProcess({runtime, cwd: input.workspace,
+      readTextFile, signal: abortController.signal, startTimeoutMs: Math.min(5000, launchTimeRemaining),
+      closeTimeoutMs: MAX_CLEANUP_MS}));
+    // Keep late startup cleanup observable. The task remains uncertain until a late
+    // process handle confirms that its process tree was terminated.
+    lateLaunchCleanupPromise = launchPromise.then(async lateAgent => {
+      if (abortController.signal.aborted && !agent) return closeAgent(lateAgent);
+      return null;
+    }, () => null);
+    agent = await raceAbort(launchPromise, abortController.signal);
+    agent.session.on('update', update => {
+      if (update?.sessionUpdate !== 'agent_message_chunk') return;
+      const content = update.content;
+      if (content?.type !== 'text' || typeof content.text !== 'string') return;
+      if (updates.length + content.text.length > MAX_RESULT_CHARS) {
+        abortController.abort();
+        return;
+      }
+      updates += content.text;
+    });
+    await raceAbort(agent.initialize({timeoutMs: Math.max(1, effectiveDeadline - now())}), abortController.signal);
+    if (advertisesForbiddenCapability(agent.session.agentCapabilities)) {
+      throw fail('acp_agent_capability_denied', 'ACP agent advertises writable or terminal capability');
+    }
+    await raceAbort(agent.newSession({cwd: input.workspace, timeoutMs: Math.max(1, effectiveDeadline - now())}), abortController.signal);
+    if (abortController.signal.aborted) throw fail('acp_task_cancelled', 'Task cancelled before prompt; no retry is permitted', {effects: 'none'});
+    const prompt = [
+      'Task mode: READ_ONLY_REVIEW. Review only the authorized workspace.',
+      'Do not edit files, execute commands, or request additional capabilities.',
+      `Correlation: mission=${input.missionId}; task=${input.taskId}; job=${input.jobId}; attempt=${input.attemptId}.`,
+      input.prompt
+    ].join('\n');
+    const response = await agent.prompt(prompt, {signal: abortController.signal,
+      timeoutMs: Math.max(1, effectiveDeadline - now())});
+    if (response.stopReason !== 'end_turn') {
+      throw fail('acp_result_incomplete', 'ACP task did not complete with an accepted stop reason', {effects: 'unknown'});
+    }
+    if (abortController.signal.aborted) throw fail('acp_task_deadline_or_cancel', 'Task ended after cancellation/deadline was requested', {effects: 'unknown'});
+    const text = resultText(updates);
+    taskResult = {status: 'completed', policy: 'READ_ONLY_REVIEW', correlation: {
+      missionId: input.missionId, taskId: input.taskId, jobId: input.jobId, attemptId: input.attemptId
+    }, content: text, stopReason: response.stopReason, effect_outcome: 'result_received'};
+  } catch (error) {
+    taskError = error?.retryAllowed === false ? error : fail(
+      error?.code === 'ABORT_ERR' ? 'acp_task_cancelled_or_uncertain' : 'acp_task_failed_or_uncertain',
+      'ACP task did not produce a verified result; do not retry without external reconciliation',
+      {effects: agent || launchAttempted ? 'unknown' : 'none', cancellationConfirmed: error?.cancellationConfirmed === true, cause: error}
+    );
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abortFromCaller);
+  }
+
+  if (agent) {
+    try {
+      const cleanup = await withTimeout(Promise.resolve().then(() => agent.close()), MAX_CLEANUP_MS);
+      const cancellationWasRequested = abortController.signal.aborted || taskError?.code === 'acp_task_cancelled_or_uncertain'
+        || taskError?.code === 'acp_task_deadline_or_cancel';
+      const cancellationConfirmed = cancellationWasRequested
+        ? taskError?.cancellationConfirmed === true || cleanup?.sessionCancellationConfirmed === true
+        : cleanup?.sessionCancellationConfirmed !== false;
+      const confirmed = cancellationConfirmed
+        && cleanup?.processTreeTerminationConfirmed === true;
+      if (!confirmed) throw fail('acp_cleanup_unconfirmed', 'ACP cancellation or process cleanup could not be confirmed', {effects: 'unknown'});
+      if (taskError) {
+        taskError.cleanup = {confirmed: true, sessionCancellationConfirmed: cleanup.sessionCancellationConfirmed,
+          processTreeTerminationConfirmed: cleanup.processTreeTerminationConfirmed};
+      } else {
+        taskResult.cleanup = {confirmed: cleanup.processTreeTerminationConfirmed === true,
+          sessionCancellationConfirmed: cleanup.sessionCancellationConfirmed,
+          processTreeTerminationConfirmed: cleanup.processTreeTerminationConfirmed === true};
+        if (!taskResult.cleanup.confirmed) throw fail('acp_cleanup_unconfirmed', 'ACP process cleanup could not be confirmed', {effects: 'unknown'});
+      }
+    } catch (cleanupError) {
+      throw fail('acp_cleanup_unconfirmed', 'ACP process cleanup could not be confirmed; do not retry', {
+        effects: 'unknown', cleanup: {confirmed: false, code: cleanupError?.code ?? 'unknown'}, cause: taskError ?? cleanupError
+      });
+    }
+  }
+  if (!agent && launchAttempted && abortController.signal.aborted) {
+    try {
+      const cleanup = await withTimeout(lateLaunchCleanupPromise, MAX_CLEANUP_MS);
+      if (!cleanup?.processTreeTerminationConfirmed) {
+        throw fail('acp_cleanup_unconfirmed', 'Late ACP process startup did not confirm process-tree termination', {effects: 'unknown'});
+      }
+      taskError.cleanup = {confirmed: true, processTreeTerminationConfirmed: true};
+    } catch (cleanupError) {
+      throw fail('acp_cleanup_unconfirmed', 'Late ACP process startup cleanup could not be confirmed; do not retry', {
+        effects: 'unknown', cleanup: {confirmed: false, code: cleanupError?.code ?? 'cleanup_timeout'}, cause: taskError ?? cleanupError
+      });
+    }
+  }
+  if (taskError) throw taskError;
+  return taskResult;
+}
+
+/** Bind trusted workspace/runtime policy to the DAG's {task, job, signal} contract. */
+export function createAcpDagExecutor({cfg, runtimeId, resolveWorkspace, budgetMs = 60_000, deadlineMs = budgetMs,
+  resolveRuntime, verifyRuntime, startIsolatedProcess, createReader, now = Date.now} = {}) {
+  if (!cfg || typeof runtimeId !== 'string' || !ID.test(runtimeId) || typeof resolveWorkspace !== 'function'
+      || !Number.isSafeInteger(budgetMs) || budgetMs < 1 || budgetMs > MAX_DURATION_MS
+      || !Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > MAX_DURATION_MS
+      || typeof resolveRuntime !== 'function' || typeof verifyRuntime !== 'function'
+      || typeof startIsolatedProcess !== 'function' || typeof now !== 'function') {
+    throw new TypeError('trusted ACP DAG executor configuration is invalid');
+  }
+  return async ({task, job, signal} = {}) => {
+    if (!task || typeof task !== 'object' || !job || typeof job !== 'object') throw new TypeError('DAG task and job are required');
+    const workspace = resolveWorkspace({job, task, signal});
+    if (workspace && typeof workspace.then === 'function') throw new TypeError('resolveWorkspace must be synchronous and bounded');
+    if (typeof workspace !== 'string' || !path.isAbsolute(workspace)) {
+      throw fail('acp_workspace_unavailable', 'DAG task has no authorized absolute workspace');
+    }
+    const taskBudgetMs = Math.min(budgetMs, deadlineMs);
+    try {
+      const result = await executeAcpMissionTask({
+        missionId: job.mission_id, taskId: task.id, jobId: job.id, attemptId: task.attempt_id,
+        runtimeId, policy: 'READ_ONLY_REVIEW', workspace, prompt: task.prompt,
+        deadline: Date.now() + taskBudgetMs + 1000, budgetMs: taskBudgetMs,
+        capabilities: [{name: 'fs.readTextFile', mode: 'read'}]
+      }, {cfg, signal, resolveRuntime, verifyRuntime, startIsolatedProcess, createReader, now});
+      return {...result, provider: 'acp', model: runtimeId};
+    } catch (error) {
+      if (error?.effects === 'unknown' || error?.code === 'acp_task_cancelled_or_uncertain'
+          || error?.code === 'acp_task_failed_or_uncertain' || error?.code === 'acp_cleanup_unconfirmed') {
+        throw new ToolError('provider_effect_unknown', 'ACP task outcome is uncertain and requires reconciliation');
+      }
+      throw error;
+    }
+  };
+}
+
+function raceAbort(promise, signal) {
+  if (signal.aborted) return Promise.reject(Object.assign(new Error('ACP task cancelled'), {code: 'ABORT_ERR'}));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(Object.assign(new Error('ACP task cancelled'), {code: 'ABORT_ERR'}));
+    signal.addEventListener('abort', onAbort, {once: true});
+    Promise.resolve(promise).then(value => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(value);
+    }, error => {
+      signal.removeEventListener('abort', onAbort);
+      reject(error);
+    });
+  });
+}
+
+async function closeAgent(agent) {
+  if (!agent || typeof agent.close !== 'function') {
+    throw fail('acp_cleanup_unconfirmed', 'Late ACP launcher returned no closable process handle', {effects: 'unknown'});
+  }
+  const cleanup = await withTimeout(Promise.resolve().then(() => agent.close()), MAX_CLEANUP_MS);
+  if (cleanup?.processTreeTerminationConfirmed !== true) {
+    throw fail('acp_cleanup_unconfirmed', 'Late ACP process did not confirm process-tree termination', {effects: 'unknown'});
+  }
+  return cleanup;
+}
+
+function withTimeout(promise, timeoutMs) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(fail('acp_cleanup_timeout', 'ACP process cleanup exceeded its bounded timeout', {effects: 'unknown'})), timeoutMs);
+    })
+  ]).finally(() => clearTimeout(timer));
+}

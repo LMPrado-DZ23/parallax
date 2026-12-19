@@ -1,0 +1,46 @@
+import path from 'node:path'
+import { config, createMemoryStore, Router, createMcpHandler, createDefaultProviderAdapter, TOOL_POLICIES, toolEnabled } from './agent-runtime-entry.js'
+
+type Grant = { scopes: string[]; projectIds?: string[]; workspaceRoots?: string[] }
+type Options = { userData: string; grants?: Record<string, Grant> }
+
+/** Main-process only. Grants are supplied by trusted composition, never by renderer/callers. */
+export function createAgentRuntimeHost(options: Options) {
+  let handler: any
+  let memory: any
+  let closed = false
+  const grants = options.grants ?? {}
+  const allowedRoots = [...new Set(Object.values(grants).flatMap(g => g.workspaceRoots ?? []).map(root => path.resolve(root)))]
+  const allowedProjects = [...new Set(Object.values(grants).flatMap(g => g.projectIds ?? []))]
+  const callable = (name: string) => {
+    const policy = TOOL_POLICIES[name]
+    return Boolean(policy && !policy.billable && policy.enabled_by !== 'DZ23_SANDBOX_ENABLED' && toolEnabled(name, { workspaceRoots: allowedRoots }))
+  }
+  return {
+    async init() {
+      if (closed) throw new Error('Host shut down')
+      if (handler) return
+      if (!options.userData) throw new Error('userData is required')
+      // Empty provider configuration and explicit empty roots: no inherited secrets or implicit capabilities.
+      const env = { DZ23_STATE_DIR: path.join(options.userData, 'parallax-agent-runtime'), DZ23_MEMORY_STORE: 'filesystem', DZ23_WORKSPACE_ROOTS: allowedRoots.join(','), DZ23_ALLOW_PAID: 'false' }
+      const cfg = config(env)
+      memory = await createMemoryStore(cfg)
+      const router = new Router(cfg, memory, { providerAdapter: createDefaultProviderAdapter({}) })
+      handler = createMcpHandler(router, memory)
+    },
+    listTools() {
+      if (!handler || closed) return []
+      const context = { scopes: new Set(Object.values(grants).flatMap(g => g.scopes)), projectIds: new Set(allowedProjects), workspaceRoots: allowedRoots }
+      return handler.listTools(context).filter((tool: { name: string }) => callable(tool.name))
+    },
+    async executeTool(name: string, args: unknown, grantId: string) {
+      if (!handler || closed) throw new Error('Host unavailable')
+      const grant = grants[grantId]
+      if (!grant || !callable(name)) throw new Error('Tool is not authorized')
+      const roots = (grant.workspaceRoots ?? []).map(root => path.resolve(root))
+      const projects = grant.projectIds ?? []
+      return handler.executeTool(name, args, { scopes: new Set(grant.scopes), projectIds: new Set(projects), workspaceRoots: roots })
+    },
+    async shutdown() { closed = true; handler = undefined; if (memory?.close) await memory.close(); memory = undefined }
+  }
+}

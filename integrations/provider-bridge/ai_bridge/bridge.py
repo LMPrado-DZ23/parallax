@@ -1,0 +1,1087 @@
+"""
+pywebview JS bridge — all public methods are callable from the frontend.
+"""
+import threading
+from pathlib import Path
+import webbrowser
+from urllib.parse import urlparse
+
+import httpx
+
+from . import config as cfg
+from . import proxy
+from . import claude_code
+from . import claude_desktop
+from . import codex as codex_mod
+from . import launchers
+from . import oauth
+from . import oauth_login
+from . import eventlog
+
+AUTOSTART_NAME = 'AI Bridge'
+AUTOSTART_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
+
+
+def _autostart_command() -> str:
+    import sys
+    if getattr(sys, 'frozen', False):
+        return f'"{sys.executable}" --tray'
+    entry_py = Path(__file__).resolve().parent.parent / 'entry.py'
+    return f'"{sys.executable}" "{entry_py}" --tray'
+
+
+def _autostart_enabled() -> bool:
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTOSTART_KEY) as key:
+            value, _ = winreg.QueryValueEx(key, AUTOSTART_NAME)
+            return bool(value)
+    except (OSError, ImportError):
+        return False
+
+
+def _set_autostart(enabled: bool) -> dict:
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTOSTART_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            if enabled:
+                winreg.SetValueEx(key, AUTOSTART_NAME, 0, winreg.REG_SZ, _autostart_command())
+            else:
+                try:
+                    winreg.DeleteValue(key, AUTOSTART_NAME)
+                except FileNotFoundError:
+                    pass
+        return {'ok': True}
+    except Exception as exc:
+        return {'ok': False, 'error': str(exc)}
+
+
+_PRESETS = [
+    {
+        'name': 'DeepSeek',
+        'base_url': 'https://api.deepseek.com/v1',
+        'models': 'deepseek-chat|DeepSeek Chat\ndeepseek-reasoner|DeepSeek Reasoner',
+    },
+    {
+        'name': 'OpenAI',
+        'base_url': 'https://api.openai.com/v1',
+        'models': 'gpt-4o|GPT-4o\ngpt-4o-mini|GPT-4o Mini\no1|o1\no3-mini|o3 Mini',
+    },
+    {
+        'name': 'Groq',
+        'base_url': 'https://api.groq.com/openai/v1',
+        'models': 'llama-3.3-70b-versatile|Llama 3.3 70B\nllama-3.1-8b-instant|Llama 3.1 8B\ngemma2-9b-it|Gemma 2 9B',
+    },
+    {
+        'name': 'Gemini',
+        'base_url': 'https://generativelanguage.googleapis.com/v1beta/openai',
+        'models': 'gemini-2.0-flash|Gemini 2.0 Flash\ngemini-2.5-pro|Gemini 2.5 Pro\ngemini-2.5-flash|Gemini 2.5 Flash',
+    },
+    {
+        'name': 'Mistral',
+        'base_url': 'https://api.mistral.ai/v1',
+        'models': 'mistral-large-latest|Mistral Large\nmistral-small-latest|Mistral Small\ncodestral-latest|Codestral',
+    },
+    {
+        'name': 'OpenRouter',
+        'base_url': 'https://openrouter.ai/api/v1',
+        'models': 'openai/gpt-4o|GPT-4o (OpenRouter)\nanthropic/claude-opus-4-5|Claude Opus 4.5 (OpenRouter)',
+    },
+    {
+        'name': 'Together',
+        'base_url': 'https://api.together.xyz/v1',
+        'models': 'meta-llama/Llama-3.3-70B-Instruct-Turbo|Llama 3.3 70B Turbo\nQwen/Qwen2.5-Coder-32B-Instruct|Qwen 2.5 Coder 32B',
+    },
+    {
+        'name': 'Ollama',
+        'base_url': 'http://localhost:11434/v1',
+        'models': 'llama3.2|Llama 3.2\nqwen2.5-coder:7b|Qwen 2.5 Coder 7B\ndeepseek-r1:8b|DeepSeek R1 8B',
+    },
+    {
+        'name': 'Claude Gateway',
+        'base_url': 'https://claude-ss.ia.br/v1',
+        'models': (
+            'claude-sonnet-5|Claude Sonnet 5\n'
+            'claude-opus-5-5|Claude Opus 5.5\n'
+            'claude-fable-5-1|Claude Fable 5.1\n'
+            'claude-haiku-4-5|Claude Haiku 4.5\n'
+            'claude-opus-5|Claude Opus 5\n'
+            'gpt-6-astra|GPT-6 Astra'
+        ),
+    },
+    # ── Presets OAuth (reaproveitam a sessão da CLI) ──────────────────────────
+    {
+        'name': 'Codex (OAuth)',
+        'base_url': '',
+        'auth': {'kind': 'oauth', 'source': 'codex'},
+        'protocol': 'responses',
+        'models': 'gpt-6-luna|GPT-6 Luna\ngpt-5.6-luna|GPT-5.6 Luna\ngpt-reserve|GPT Reserve',
+    },
+    {
+        'name': 'Claude Code (OAuth)',
+        'base_url': '',
+        'auth': {'kind': 'oauth', 'source': 'claude'},
+        'protocol': 'anthropic',
+        'models': 'claude-sonnet-5|Claude Sonnet 5\nclaude-opus-5|Claude Opus 5',
+    },
+    {
+        'name': 'Gemini (OAuth)',
+        'base_url': '',
+        'auth': {'kind': 'oauth', 'source': 'gemini'},
+        'protocol': 'chat',
+        'models': 'gemini-2.5-pro|Gemini 2.5 Pro\ngemini-2.5-flash|Gemini 2.5 Flash',
+    },
+    {
+        'name': 'Hugging Face (OAuth)',
+        'base_url': '',
+        'auth': {'kind': 'oauth', 'source': 'huggingface'},
+        'protocol': 'chat',
+        'models': 'meta-llama/Llama-3.3-70B-Instruct|Llama 3.3 70B',
+    },
+]
+
+# Catálogo mostrado no menu "Adicionar provedor".
+# kind: "oauth" (assinatura reaproveitada de CLI), "api_key" ou "custom".
+# models: strings "id|Label" (mesmo formato do formulário).
+CATALOG = [
+    # ── Assinaturas via OAuth ────────────────────────────────────────────────
+    {
+        'id': 'codex', 'label': 'Codex / ChatGPT', 'kind': 'oauth', 'source': 'codex',
+        'description': 'Reaproveita a sessão do `codex login` (plano ChatGPT). Protocolo Responses.',
+        'base_url': '', 'protocol': 'responses',
+        'models': 'gpt-6-luna|GPT-6 Luna\ngpt-5.6-luna|GPT-5.6 Luna\ngpt-reserve|GPT Reserve',
+    },
+    {
+        'id': 'claude', 'label': 'Claude Code', 'kind': 'oauth', 'source': 'claude',
+        'description': 'Sessão do Claude Code (Pro/Max). Passthrough Anthropic, preserva tools.',
+        'base_url': '', 'protocol': 'anthropic',
+        'models': 'claude-sonnet-5|Claude Sonnet 5\nclaude-opus-5|Claude Opus 5',
+    },
+    {
+        'id': 'gemini', 'label': 'Gemini CLI', 'kind': 'oauth', 'source': 'gemini',
+        'description': 'Sessão do gemini-cli gravada em ~/.gemini/oauth_creds.json.',
+        'base_url': '', 'protocol': 'chat',
+        'models': 'gemini-2.5-pro|Gemini 2.5 Pro\ngemini-2.5-flash|Gemini 2.5 Flash',
+    },
+    {
+        'id': 'huggingface', 'label': 'Hugging Face', 'kind': 'oauth', 'source': 'huggingface',
+        'description': 'Token do `hf auth login` no router OpenAI-compatible do HF.',
+        'base_url': '', 'protocol': 'chat',
+        'models': 'meta-llama/Llama-3.3-70B-Instruct|Llama 3.3 70B',
+    },
+    {
+        'id': 'cloudflare', 'label': 'Cloudflare Workers AI', 'kind': 'oauth', 'source': 'cloudflare',
+        'description': 'Sessão do `wrangler login`. Informe a URL com accounts/<id>/ai/v1.',
+        'base_url': '', 'protocol': 'chat', 'models': '',
+    },
+    {
+        'id': 'copilot', 'label': 'GitHub Copilot', 'kind': 'oauth', 'source': 'copilot',
+        'description': 'Token do `gh auth login`. Uso fora do editor é sensível nos termos do GitHub.',
+        'base_url': '', 'protocol': 'chat', 'models': '',
+    },
+    {
+        'id': 'gcloud', 'label': 'Google gcloud ADC', 'kind': 'oauth', 'source': 'gcloud',
+        'description': '`gcloud auth application-default login`. Informe o endpoint OpenAI-compat do Vertex.',
+        'base_url': '', 'protocol': 'chat', 'models': '',
+    },
+    # ── API key ──────────────────────────────────────────────────────────────
+    {
+        'id': 'chatgpt-web', 'label': 'ChatGPT Web (codex-chatgpt-web)', 'kind': 'api_key',
+        'description': 'Sessão do ChatGPT Web via launcher codex-chatgpt-web em 127.0.0.1:17841 (use a conta logada nele).',
+        'base_url': 'http://127.0.0.1:17841/v1', 'protocol': 'responses', 'models': '',
+    },
+    {
+        'id': 'deepseek', 'label': 'DeepSeek', 'kind': 'api_key',
+        'description': 'API oficial da DeepSeek (chat completions ou responses).',
+        'base_url': 'https://api.deepseek.com/v1', 'protocol': 'chat',
+        'models': 'deepseek-chat|DeepSeek Chat\ndeepseek-reasoner|DeepSeek Reasoner',
+    },
+    {
+        'id': 'openai', 'label': 'OpenAI', 'kind': 'api_key',
+        'description': 'API da OpenAI com chave (não é a assinatura ChatGPT).',
+        'base_url': 'https://api.openai.com/v1', 'protocol': 'chat',
+        'models': 'gpt-4o|GPT-4o\ngpt-4o-mini|GPT-4o Mini\no3-mini|o3 Mini',
+    },
+    {
+        'id': 'anthropic', 'label': 'Anthropic (API key)', 'kind': 'api_key',
+        'description': 'API Anthropic por chave, no protocolo Messages nativo.',
+        'base_url': 'https://api.anthropic.com/v1', 'protocol': 'anthropic',
+        'models': 'claude-sonnet-5|Claude Sonnet 5\nclaude-opus-5|Claude Opus 5',
+    },
+    {
+        'id': 'google', 'label': 'Google Gemini (API key)', 'kind': 'api_key',
+        'description': 'Endpoint OpenAI-compatible do Google AI Studio.',
+        'base_url': 'https://generativelanguage.googleapis.com/v1beta/openai', 'protocol': 'chat',
+        'models': 'gemini-2.5-pro|Gemini 2.5 Pro\ngemini-2.5-flash|Gemini 2.5 Flash',
+    },
+    {
+        'id': 'groq', 'label': 'Groq', 'kind': 'api_key',
+        'description': 'Inferência rápida (Llama, Qwen e afins).',
+        'base_url': 'https://api.groq.com/openai/v1', 'protocol': 'chat',
+        'models': 'llama-3.3-70b-versatile|Llama 3.3 70B\nqwen/qwen3.8-27b|Qwen 3.8 27B',
+    },
+    {
+        'id': 'mistral', 'label': 'Mistral', 'kind': 'api_key',
+        'description': 'Mistral AI (Large, Small, Codestral).',
+        'base_url': 'https://api.mistral.ai/v1', 'protocol': 'chat',
+        'models': 'mistral-large-latest|Mistral Large\ncodestral-latest|Codestral',
+    },
+    {
+        'id': 'openrouter', 'label': 'OpenRouter', 'kind': 'api_key',
+        'description': 'Um endpoint para centenas de modelos de vários provedores.',
+        'base_url': 'https://openrouter.ai/api/v1', 'protocol': 'chat',
+        'models': 'openai/gpt-4o|GPT-4o (OpenRouter)\nanthropic/claude-sonnet|Claude Sonnet (OpenRouter)',
+    },
+    {
+        'id': 'together', 'label': 'Together AI', 'kind': 'api_key',
+        'description': 'Modelos abertos hospedados (Llama, Qwen…).',
+        'base_url': 'https://api.together.xyz/v1', 'protocol': 'chat',
+        'models': 'meta-llama/Llama-3.3-70B-Instruct-Turbo|Llama 3.3 70B Turbo',
+    },
+    {
+        'id': 'ollama', 'label': 'Ollama (local)', 'kind': 'api_key',
+        'description': 'Modelos locais via http://localhost:11434/v1 (chave pode ser vazia).',
+        'base_url': 'http://localhost:11434/v1', 'protocol': 'chat',
+        'models': 'qwen3:8b|Qwen3 8B\nllama3.2|Llama 3.2',
+    },
+    {
+        'id': 'ollama-cloud', 'label': 'Ollama Cloud', 'kind': 'api_key', 'env_key': 'OLLAMA_API_KEY',
+        'description': 'Modelos hospedados em ollama.com (GLM, Kimi, GPT-OSS…).',
+        'base_url': 'https://ollama.com/v1', 'protocol': 'chat',
+        'models': 'glm-5.2|GLM 5.2\ndeepseek-v4.1-flash|DeepSeek V4.1 Flash\nkimi-k2.6|Kimi K2.6\ngpt-oss:120b|GPT-OSS 120B',
+    },
+    {
+        'id': 'mimo', 'label': 'Xiaomi MiMo', 'kind': 'api_key', 'env_key': 'MIMO_API_KEY',
+        'description': 'API regional da Xiaomi (token-plan-sgp). Chave começa com "tp-".',
+        'base_url': 'https://token-plan-sgp.xiaomimimo.com/v1', 'protocol': 'chat',
+        'models': 'mimo-v2.6-pro|MiMo v2.6 Pro\nmimo-v2.6-flash|MiMo v2.6 Flash',
+    },
+    {
+        'id': 'moonshot', 'label': 'Moonshot / Kimi', 'kind': 'api_key',
+        'description': 'Kimi K2/K3 pela API da Moonshot.',
+        'base_url': 'https://api.moonshot.cn/v1', 'protocol': 'chat',
+        'models': 'kimi-k2.6|Kimi K2.6\nkimi-k3|Kimi K3',
+    },
+    {
+        'id': 'zhipu', 'label': 'Zhipu GLM', 'kind': 'api_key',
+        'description': 'Família GLM da Zhipu AI.',
+        'base_url': 'https://open.bigmodel.cn/api/paas/v4', 'protocol': 'chat',
+        'models': 'glm-5.2|GLM 5.2\nglm-5.1|GLM 5.1',
+    },
+    {
+        'id': 'xai', 'label': 'xAI Grok', 'kind': 'api_key',
+        'description': 'Modelos Grok pela API da xAI.',
+        'base_url': 'https://api.x.ai/v1', 'protocol': 'chat',
+        'models': 'grok-4.7|Grok 4.7\ngrok-4.6|Grok 4.6',
+    },
+    {
+        'id': 'litellm', 'label': 'LiteLLM (gateway local)', 'kind': 'api_key', 'env_key': 'LITELLM_MASTER_KEY',
+        'description': 'Seu gateway LiteLLM em 127.0.0.1:4000 — um endpoint para todos os modelos.',
+        'base_url': 'http://127.0.0.1:4000/v1', 'protocol': 'chat',
+        'models': 'deepseek-flash|DeepSeek Flash (LiteLLM)\ngpt-5.5|GPT-5.5 (LiteLLM)\nclaude-sonnet-5-5|Claude Sonnet 5.5 (LiteLLM)',
+    },
+    # ── Qualquer outra IA ────────────────────────────────────────────────────
+    {
+        'id': 'custom', 'label': 'API personalizada', 'kind': 'custom',
+        'description': 'Qualquer endpoint OpenAI/Anthropic-compatible: URL, protocolo, chave e modelos.',
+        'base_url': '', 'protocol': 'chat', 'models': '',
+    },
+]
+
+_TARGETS_META = [
+    {
+        'id': 'claude_code',
+        'name': 'Claude Code',
+        'desc': 'Terminal e IDEs',
+        'icon': '🤖',
+        'protocol': 'anthropic',
+    },
+    {
+        'id': 'claude_desktop',
+        'name': 'Claude Desktop',
+        'desc': 'App para computador',
+        'icon': '🔷',
+        'protocol': 'anthropic',
+    },
+    {
+        'id': 'codex',
+        'name': 'Codex Desktop',
+        'desc': 'App para computador',
+        'icon': '⚡',
+        'protocol': 'openai',
+    },
+]
+
+
+def _target_state(target_id: str) -> dict:
+    if target_id == 'claude_code':
+        s = claude_code.state()
+        meta = _TARGETS_META[0]
+        return {**meta, 'installed': True, 'connected': s.connected, 'port': s.port}
+    if target_id == 'claude_desktop':
+        s = claude_desktop.state()
+        meta = _TARGETS_META[1]
+        return {**meta, 'installed': s.installed, 'connected': s.connected, 'port': s.port,
+                'mode': s.mode, 'restart_required': s.connected}
+    if target_id == 'codex':
+        s = codex_mod.state()
+        meta = _TARGETS_META[2]
+        return {**meta, 'installed': s.installed, 'connected': s.connected, 'port': s.port}
+    return {}
+
+
+def _is_valid_url(url: str) -> bool:
+    try:
+        p = urlparse(url)
+        return p.scheme in ('http', 'https') and bool(p.netloc)
+    except Exception:
+        return False
+
+
+class Bridge:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._window = None
+        self._tray = None
+
+    def set_window(self, window):
+        self._window = window
+
+    def set_tray(self, tray):
+        self._tray = tray
+
+    # ── Window controls ──────────────────────────────────────────────────────
+
+    def get_logs(self, limit=200):
+        """Eventos persistidos (sem prompts/credenciais)."""
+        events = eventlog.read_recent(int(limit or 200))
+        return {'ok': True, 'events': events, 'dir': str(eventlog.LOG_DIR), 'count': len(events)}
+
+    def get_metrics(self):
+        """Contadores do proxy e eventos recentes para a tela de monitoramento."""
+        try:
+            data = proxy.get_metrics()
+        except Exception as exc:
+            return {'ok': False, 'error': str(exc)}
+        data['port'] = proxy.get_port()
+        data['running'] = proxy.is_running()
+        return data
+
+    def get_settings(self):
+        """Preferências de desktop + estado de autostart e porta do proxy."""
+        return {
+            'ok': True,
+            'settings': cfg.get_settings(),
+            'port': proxy.get_port(),
+            'autostart': _autostart_enabled(),
+        }
+
+    def set_setting(self, key, value):
+        """Atualiza uma preferência e aplica efeitos colaterais (autostart)."""
+        if key not in cfg.SETTINGS_DEFAULTS:
+            return {'ok': False, 'error': 'preferência desconhecida'}
+        if key == 'start_with_windows':
+            applied = _set_autostart(bool(value))
+            if not applied.get('ok'):
+                return applied
+        settings = cfg.update_settings(**{key: bool(value)})
+        return {'ok': True, 'settings': settings, 'autostart': _autostart_enabled()}
+
+    def request_close(self):
+        """X da janela: fecha ou esconde conforme a preferência close_to_tray."""
+        if cfg.get_settings().get('close_to_tray'):
+            self.hide_window()
+            return {'ok': True, 'closed': False}
+        self.quit()
+        return {'ok': True, 'closed': True}
+
+    def minimize(self):
+        if self._window:
+            self._window.minimize()
+
+    def maximize_window(self):
+        """Alterna maximizar/restaurar usando a API nativa do pywebview."""
+        if not self._window:
+            return {'ok': False, 'error': 'janela indisponível'}
+        try:
+            if getattr(self, '_maximized', False):
+                self._window.restore()
+                self._maximized = False
+                return {'ok': True, 'state': 'normal'}
+            self._window.maximize()
+            self._maximized = True
+            return {'ok': True, 'state': 'maximized'}
+        except Exception as exc:
+            return {'ok': False, 'error': str(exc)}
+
+    def get_window_geometry(self):
+        """Posição e tamanho atuais da janela (para redimensionar pelas bordas)."""
+        if not self._window:
+            return {'ok': False, 'error': 'janela indisponível'}
+        try:
+            return {'ok': True, 'x': int(self._window.x), 'y': int(self._window.y),
+                    'width': int(self._window.width), 'height': int(self._window.height)}
+        except Exception as exc:
+            return {'ok': False, 'error': str(exc)}
+
+    def set_window_geometry(self, x, y, width, height):
+        """Move e redimensiona respeitando o tamanho mínimo."""
+        if not self._window:
+            return {'ok': False, 'error': 'janela indisponível'}
+        try:
+            w = max(560, int(width))
+            h = max(480, int(height))
+            self._window.move(int(x), int(y))
+            self._window.resize(w, h)
+            return {'ok': True, 'x': int(x), 'y': int(y), 'width': w, 'height': h}
+        except Exception as exc:
+            return {'ok': False, 'error': str(exc)}
+
+    def resize_window(self, width, height):
+        """Resize the frameless desktop window within a usable minimum size."""
+        if not self._window:
+            return {"ok": False, "error": "Janela indisponível."}
+        try:
+            width = max(520, min(1600, int(width)))
+            height = max(500, min(1200, int(height)))
+        except (TypeError, ValueError, OverflowError):
+            return {"ok": False, "error": "Dimensões inválidas."}
+        self._window.resize(width, height)
+        return {"ok": True, "width": width, "height": height}
+
+    def close(self):
+        """Close the window explicitly; the X button must not leave a hidden process."""
+        return self.quit()
+
+    def close_to_tray(self):
+        """Explicitly hide the window while keeping the tray icon available."""
+        if self._window and self._tray:
+            self._window.hide()
+            return {"ok": True, "hidden": True}
+        if self._window:
+            self._window.destroy()
+            return {"ok": True, "hidden": False}
+        return {"ok": False, "error": "Janela indisponível."}
+
+    def hide_window(self):
+        return self.close_to_tray()
+
+    def quit(self):
+        """Stop the tray icon and destroy the window so the process exits."""
+        tray, self._tray = self._tray, None
+        if tray:
+            try:
+                tray.stop()
+            except Exception:
+                pass
+        window, self._window = self._window, None
+        if window:
+            window.destroy()
+        return {"ok": True, "closing": True}
+
+    def open_url(self, url: str):
+        if url and (url.startswith('https://') or url.startswith('http://localhost')):
+            webbrowser.open(url)
+
+    # ── State ────────────────────────────────────────────────────────────────
+
+    def state(self) -> dict:
+        try:
+            providers = cfg.get_providers()
+            summaries = [
+                {
+                    'name': p['name'],
+                    'base_url': p['base_url'],
+                    'models': [
+                        {'id': m['id'], 'label': m.get('label', m['id'])}
+                        for m in p.get('models', [])
+                    ],
+                    'auth': oauth.status(p),
+                    'protocol': p.get('protocol', '') or (
+                        oauth.get_source(str((p.get('auth') or {}).get('source', 'codex'))).default_protocol
+                        if oauth.is_oauth(p) else 'chat'
+                    ),
+                }
+                for p in providers
+            ]
+
+            targets = [_target_state(t['id']) for t in _TARGETS_META]
+            picker_models = cfg.all_picker_models()
+            active_model = cfg.get_active_model()
+            active_model_label = next((m['label'] for m in picker_models if m['value'] == active_model), '')
+            any_connected = any(t['connected'] for t in targets)
+            connected_port = next((t['port'] for t in targets if t['connected']), proxy.get_port())
+
+            return {
+                'ok': True,
+                'providers': summaries,
+                'targets': targets,
+                'models': picker_models,
+                'active_model': active_model,
+                'active_model_label': active_model_label,
+                'model_count': len(picker_models),
+                # legacy fields for any callers that still check them
+                'connected': any_connected,
+                'port': connected_port,
+                'proxy_running': proxy.is_running(),
+            }
+        except Exception as e:
+            return {'ok': False, 'error': str(e)}
+
+    # ── Provider management ──────────────────────────────────────────────────
+
+    def get_provider_detail(self, name: str) -> dict:
+        """Return provider data for editing — API key is never returned."""
+        try:
+            for p in cfg.get_providers():
+                if p['name'] == name:
+                    models_raw = '\n'.join(
+                        f"{m['id']}|{m['label']}" if m.get('label') and m['label'] != m['id'] else m['id']
+                        for m in p.get('models', [])
+                    )
+                    stored_key = cfg.get_api_key(name)
+                    return {
+                        'ok': True,
+                        'name': p['name'],
+                        'base_url': p['base_url'],
+                        'models_raw': models_raw,
+                        'has_key': bool(stored_key),
+                        'has_cookie': bool(cfg.get_cookie(name)),
+                        'env_key': p.get('env_key', ''),
+                        'auth': p.get('auth') or {'kind': 'api_key'},
+                        'auth_status': oauth.status(p),
+                        'protocol': p.get('protocol', ''),
+                        # api_key is intentionally NEVER returned to the frontend
+                    }
+            return {'ok': False, 'error': f'Provedor "{name}" não encontrado'}
+        except Exception as e:
+            return {'ok': False, 'error': str(e)}
+
+    def add_provider(self, name: str, base_url: str, api_key: str, models_raw: str,
+                     auth: dict = None, protocol: str = '', env_key: str = '',
+                     cookie: str = '') -> dict:
+        with self._lock:
+            try:
+                name = name.strip()
+                base_url = (base_url or '').strip().rstrip('/')
+                api_key = (api_key or '').strip()
+                auth_kind = str((auth or {}).get('kind', '')).lower()
+                is_oauth = auth_kind == 'oauth'
+                is_cookie = auth_kind == 'cookie'
+
+                if not name:
+                    return {'ok': False, 'error': 'Nome do provedor é obrigatório'}
+                if is_cookie:
+                    if not base_url:
+                        return {'ok': False, 'error': 'Informe a URL base do endpoint que aceita o cookie.'}
+                    if not _is_valid_url(base_url):
+                        return {'ok': False, 'error': 'URL inválida. Use o formato https://api.example.com/v1'}
+                    cookie = (cookie or '').strip()
+                    existing = next((p for p in cfg.get_providers() if p['name'] == name), None)
+                    if not cookie and not (existing and cfg.get_cookie(name)):
+                        return {'ok': False, 'error': 'Cole o cookie de sessão (ou mantenha o existente).'}
+                elif is_oauth:
+                    # OAuth: a URL é opcional (a fonte define o padrão) e não há chave.
+                    if base_url and not _is_valid_url(base_url):
+                        return {'ok': False, 'error': 'URL inválida. Use o formato https://api.example.com/v1'}
+                    source = str(auth.get('source', '') or '')
+                    try:
+                        source_obj = oauth.get_source(source)
+                    except ValueError as exc:
+                        return {'ok': False, 'error': str(exc)}
+                    if not base_url and not source_obj.default_base_url:
+                        return {'ok': False,
+                                'error': f'{source_obj.label}: informe a base_url do provedor.'}
+                else:
+                    if not base_url:
+                        return {'ok': False, 'error': 'URL base é obrigatória'}
+                    if not _is_valid_url(base_url):
+                        return {'ok': False, 'error': 'URL inválida. Use o formato https://api.example.com/v1'}
+
+                    env_key = (env_key or '').strip()
+
+                    # When editing, a blank key means "keep the existing key"
+                    if not api_key and not env_key:
+                        existing = next((p for p in cfg.get_providers() if p['name'] == name), None)
+                        if existing:
+                            api_key = existing.get('api_key', '')
+                    if not api_key and not env_key:
+                        return {'ok': False, 'error': 'Chave de API é obrigatória (ou informe a variável de ambiente).'}
+
+                models = []
+                for line in models_raw.strip().splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    if '|' in line:
+                        mid, label = line.split('|', 1)
+                        models.append({'id': mid.strip(), 'label': label.strip()})
+                    else:
+                        models.append({'id': line, 'label': line})
+
+                if not models:
+                    return {'ok': False, 'error': 'Adicione pelo menos um modelo'}
+
+                cfg.add_provider(name, base_url, api_key, models,
+                                 auth=auth if (is_oauth or is_cookie) else None,
+                                 protocol=protocol or None,
+                                 env_key=(env_key or '').strip() or None,
+                                 cookie=cookie if is_cookie else None)
+                self._sync_connected_targets()
+                restart_required_targets = []
+                if claude_code.is_connected():
+                    restart_required_targets.append('Claude Code')
+                if claude_desktop.is_connected():
+                    restart_required_targets.append('Claude Desktop')
+                if codex_mod.is_connected():
+                    restart_required_targets.append('Codex Desktop')
+                return {'ok': True, 'restart_required_targets': restart_required_targets}
+            except Exception as e:
+                return {'ok': False, 'error': str(e)}
+
+    def set_active_model(self, value: str) -> dict:
+        try:
+            cfg.set_active_model(value)
+            self._sync_connected_targets()
+            return {'ok': True, 'active_model': cfg.get_active_model()}
+        except Exception as e:
+            return {'ok': False, 'error': str(e)}
+
+    def remove_provider(self, name: str) -> dict:
+        with self._lock:
+            try:
+                cfg.remove_provider(name)
+                models = cfg.all_picker_models()
+                if models:
+                    self._sync_connected_targets()
+                else:
+                    # No providers left — disconnect everything
+                    self._disconnect_all()
+                return {'ok': True}
+            except Exception as e:
+                return {'ok': False, 'error': str(e)}
+
+    def _sync_connected_targets(self):
+        """Push updated model list to all currently-connected targets."""
+        if not proxy.is_running():
+            return
+        port = proxy.get_port()
+        models = cfg.all_picker_models()
+        if claude_code.is_connected():
+            claude_code.connect(port, models)
+        if claude_desktop.is_connected():
+            claude_desktop.connect(port)
+        if codex_mod.is_connected():
+            codex_mod.update_models()
+
+    def _disconnect_all(self):
+        if claude_code.is_connected():
+            claude_code.disconnect()
+        if claude_desktop.is_connected():
+            claude_desktop.disconnect()
+        if codex_mod.is_connected():
+            codex_mod.disconnect()
+
+    def test_provider(self, base_url: str, api_key: str, provider_name: str = None) -> dict:
+        """Test connectivity. If api_key is blank and provider_name is given, uses the stored key.
+
+        OAuth providers are validated by resolving the stored CLI session (and
+        refreshing it when expired) instead of probing ``/models``, which most
+        OAuth-backed endpoints do not expose.
+        """
+        if provider_name:
+            provider = cfg.get_provider(provider_name)
+            if provider and str((provider.get('auth') or {}).get('kind', '')).lower() == 'cookie':
+                if not cfg.get_cookie(provider_name):
+                    return {'ok': False, 'error': 'Cookie de sessão ausente para este provedor.', 'auth_required': True}
+                try:
+                    resolved = oauth.resolve(provider)
+                except Exception as exc:  # noqa: BLE001 - surfaced in the UI
+                    return {'ok': False, 'error': str(exc)}
+                base = resolved.base_url.rstrip('/')
+                try:
+                    probe = httpx.get(f'{base}/models', headers=resolved.headers, timeout=15.0,
+                                      follow_redirects=False)
+                    if probe.status_code < 400:
+                        try:
+                            count = len((probe.json() or {}).get('data') or [])
+                        except ValueError:
+                            count = 0
+                        return {'ok': True, 'cookie': True, 'models': count,
+                                'message': f'Cookie aceito — {count} modelo(s) em /models.'}
+                except Exception as exc:  # noqa: BLE001 - reported to the user
+                    return {'ok': False, 'error': f'Falha ao contatar {base}: {exc}'}
+                model_id = ((provider.get('models') or [{}])[0]).get('id', '')
+                if not model_id:
+                    return {'ok': False, 'error': f'HTTP {probe.status_code} em /models e nenhum modelo configurado para testar inferência.'}
+                try:
+                    reply = httpx.post(f'{base}/chat/completions', headers=resolved.headers,
+                                       json={'model': model_id, 'max_tokens': 1,
+                                             'messages': [{'role': 'user', 'content': 'ping'}]},
+                                       timeout=20.0, follow_redirects=False)
+                except Exception as exc:  # noqa: BLE001
+                    return {'ok': False, 'error': f'Falha na inferência: {exc}'}
+                if reply.status_code < 400:
+                    return {'ok': True, 'cookie': True,
+                            'message': 'Cookie aceito — inferência respondeu.'}
+                return {'ok': False, 'error': f'Cookie recusado pelo endpoint (HTTP {reply.status_code}).'}
+            if provider and oauth.is_oauth(provider):
+                try:
+                    resolved = oauth.resolve(provider, force_refresh=True)
+                except oauth.MissingCredentials as exc:
+                    return {'ok': False, 'error': str(exc), 'auth_required': True}
+                except Exception as exc:  # noqa: BLE001 - surfaced in the UI
+                    return {'ok': False, 'error': str(exc)}
+                return {
+                    'ok': True,
+                    'oauth': True,
+                    'source': resolved.source,
+                    'protocol': resolved.protocol,
+                    'base_url': resolved.base_url,
+                    'account_id': resolved.account_id,
+                    'message': 'Sessão OAuth válida (token renovado se necessário).',
+                }
+
+        if not api_key and provider_name:
+            api_key = cfg.get_api_key(provider_name) or ''
+        if not api_key:
+            return {'ok': False, 'error': 'Chave API não informada.'}
+        try:
+            url = base_url.rstrip('/') + '/models'
+            resp = httpx.get(
+                url,
+                headers={'Authorization': f'Bearer {api_key}', 'User-Agent': 'ai-bridge/1.0.0'},
+                timeout=10.0,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                ids = [m.get('id', '') for m in data.get('data', [])]
+                return {'ok': True, 'models': ids[:30], 'models_count': len(ids)}
+
+            # Surface a useful provider diagnostic without ever echoing the
+            # submitted API key back into the UI.
+            detail = ''
+            try:
+                payload = resp.json()
+                error = payload.get('error', payload) if isinstance(payload, dict) else payload
+                if isinstance(error, dict):
+                    detail = str(error.get('message') or error.get('detail') or error.get('code') or '')
+                elif isinstance(error, str):
+                    detail = error
+            except Exception:
+                detail = (getattr(resp, 'text', '') or '').strip()
+            if api_key:
+                detail = detail.replace(api_key, '[chave ocultada]')
+            detail = detail[:220].strip()
+
+            if resp.status_code == 401:
+                message = 'HTTP 401 — autenticação recusada. Confira a chave API e se ela pertence a este provedor.'
+            elif resp.status_code == 403:
+                message = 'HTTP 403 — acesso negado pelo provedor. Confira permissões, conta e saldo.'
+            elif resp.status_code == 404:
+                message = 'HTTP 404 — endpoint não encontrado. Confira a URL base do provedor.'
+            else:
+                message = f'HTTP {resp.status_code} — o provedor recusou a solicitação.'
+            if detail:
+                message += f' Detalhe: {detail}'
+            return {'ok': False, 'error': message, 'status_code': resp.status_code}
+        except httpx.ConnectError:
+            return {'ok': False, 'error': 'Não foi possível conectar. Verifique a URL.'}
+        except httpx.TimeoutException:
+            return {'ok': False, 'error': 'Timeout ao conectar.'}
+        except Exception as e:
+            return {'ok': False, 'error': str(e)}
+
+    # ── OAuth ────────────────────────────────────────────────────────────────
+
+    def oauth_status(self, name: str) -> dict:
+        """Report whether an OAuth provider has a usable session (never the token)."""
+        provider = cfg.get_provider(name)
+        if not provider:
+            return {'ok': False, 'error': f'Provedor "{name}" não encontrado'}
+        return {'ok': True, 'auth': oauth.status(provider)}
+
+    def reauth_oauth(self, name: str) -> dict:
+        """Renew the session now; if the refresh fails, start a fresh login."""
+        provider = cfg.get_provider(name)
+        if not provider or not oauth.is_oauth(provider):
+            return {'ok': False, 'error': 'Provedor OAuth não encontrado'}
+        try:
+            auth = oauth.resolve(provider, force_refresh=True)
+        except oauth.MissingCredentials:
+            fallback = self.get_oauth_login_url(name)
+            if fallback.get('ok'):
+                fallback['message'] = 'Sessão expirada — login aberto no navegador.'
+            return fallback
+        except Exception as exc:  # noqa: BLE001 - surfaced in the UI
+            return {'ok': False, 'error': str(exc)}
+        return {
+            'ok': True,
+            'renewed': True,
+            'source': auth.source,
+            'protocol': auth.protocol,
+            'account_id': auth.account_id,
+            'message': 'Sessão renovada.',
+        }
+
+    def open_external(self, url: str) -> dict:
+        """Abre no navegador do sistema apenas URLs aprovadas (sem navegar no webview)."""
+        allowed = (
+            'https://chromewebstore.google.com/',
+            'https://github.com/LMPrado-DZ23/ai-bridge',
+        )
+        target = str(url or '').strip()
+        if not target.startswith(allowed):
+            return {'ok': False, 'error': 'URL não permitida'}
+        try:
+            import webbrowser
+            webbrowser.open(target)
+            return {'ok': True}
+        except Exception as exc:
+            return {'ok': False, 'error': str(exc)}
+
+    def get_oauth_login_url(self, name: str) -> dict:
+        """Start the bridge's own PKCE login and open the browser."""
+        provider = cfg.get_provider(name)
+        if not provider or not oauth.is_oauth(provider):
+            return {'ok': False, 'error': 'Provedor OAuth não encontrado'}
+        try:
+            begun = oauth_login.begin(provider)
+        except ValueError as exc:
+            return {'ok': False, 'error': str(exc)}
+        webbrowser.open(begun['url'])
+        return {
+            'ok': True,
+            'url': begun['url'],
+            'state': begun['state'],
+            'source': begun['source'],
+            'redirect_uri': begun.get('redirect_uri', ''),
+            'hint': 'Conclua o login no navegador; o AI Bridge recebe o código no callback local.',
+        }
+
+    # ── Multi-target connect ─────────────────────────────────────────────────
+
+    def connect_target(self, target_id: str) -> dict:
+        with self._lock:
+            try:
+                if not cfg.get_providers():
+                    return {'ok': False, 'error': 'Adicione pelo menos um provedor antes de conectar'}
+
+                port = proxy.start()
+
+                if target_id == 'claude_code':
+                    claude_code.connect(port, cfg.claude_code_models())
+                elif target_id == 'claude_desktop':
+                    claude_desktop.connect(port)
+                elif target_id == 'codex':
+                    codex_mod.connect(port)
+                else:
+                    return {'ok': False, 'error': f'Target desconhecido: {target_id}'}
+
+                return {'ok': True, 'port': port}
+            except Exception as e:
+                return {'ok': False, 'error': str(e)}
+
+    def disconnect_target(self, target_id: str) -> dict:
+        with self._lock:
+            try:
+                if target_id == 'claude_code':
+                    claude_code.disconnect()
+                elif target_id == 'claude_desktop':
+                    claude_desktop.disconnect()
+                elif target_id == 'codex':
+                    codex_mod.disconnect()
+                else:
+                    return {'ok': False, 'error': f'Target desconhecido: {target_id}'}
+                return {'ok': True}
+            except Exception as e:
+                return {'ok': False, 'error': str(e)}
+
+    def _preflight_active_provider(self) -> dict:
+        model = cfg.get_active_model()
+        provider = cfg.get_provider_for_model(model) if model else None
+        if not provider:
+            return {'ok': False, 'error': 'Selecione um modelo de um provedor salvo antes de ativar o AI Bridge.'}
+        if not provider.get('api_key'):
+            return {'ok': False, 'error': f'O provedor {provider.get("name", "selecionado")} não tem uma chave API salva.'}
+        result = self.test_provider(provider['base_url'], provider['api_key'], provider.get('name'))
+        if not result.get('ok'):
+            return {'ok': False, 'error': f"O provedor {provider.get('name', 'selecionado')} não passou no teste: {result.get('error', 'falha de conexão')}"}
+        return {'ok': True}
+
+    def activate_target(self, target_id: str, mode: str) -> dict:
+        """Switch client mode, apply supported configuration, and open the client."""
+        try:
+            if mode not in ('bridge', 'original'):
+                return {'ok': False, 'error': 'Modo desconhecido.'}
+            current = _target_state(target_id)
+            if not current:
+                return {'ok': False, 'error': f'Target desconhecido: {target_id}'}
+            if not current.get('installed'):
+                return {'ok': False, 'error': 'O aplicativo não foi detectado como instalado.'}
+
+            if target_id == 'claude_desktop':
+                already_in_mode = current.get('mode', 'original') == mode
+            else:
+                already_in_mode = bool(current.get('connected')) == (mode == 'bridge')
+
+            # Do not switch a signed-in client into a broken route. Check the
+            # selected provider first; this probe only requests its model list.
+            if mode == 'bridge' and not already_in_mode:
+                preflight = self._preflight_active_provider()
+                if not preflight.get('ok'):
+                    return {'ok': False, 'error': preflight.get('error', 'O provedor ativo não passou no teste de conexão.')}
+
+            running = launchers.is_running(target_id)
+            desktop_targets = ('claude_desktop', 'codex')
+            # Clicking "Provedor padrão" again is also a recovery action for a
+            # client whose process is alive but whose window is blank/stale.
+            needs_restart = target_id in desktop_targets and running and (
+                not already_in_mode or mode == 'original'
+            )
+
+            if not already_in_mode:
+                result = self.connect_target(target_id) if mode == 'bridge' else self.disconnect_target(target_id)
+                if not result.get('ok'):
+                    return result
+
+            # A mode switch is a single action. Restart gracefully when required;
+            # never ask a second confirmation after the user has clicked the mode.
+            try:
+                launch_result = launchers.launch_target(target_id, restart=needs_restart)
+            except Exception as launch_error:
+                if not already_in_mode:
+                    rollback_mode = 'original' if mode == 'bridge' else 'bridge'
+                    rollback = self.disconnect_target(target_id) if rollback_mode == 'original' else self.connect_target(target_id)
+                    if rollback.get('ok'):
+                        return {'ok': False, 'error': f'Não foi possível reiniciar o aplicativo; a configuração anterior foi restaurada. Detalhe: {launch_error}'}
+                    return {'ok': False, 'error': f'Falha ao reiniciar ({launch_error}) e ao restaurar o modo anterior ({rollback.get("error", "erro desconhecido")}). Verifique a configuração antes de continuar.'}
+                return {'ok': False, 'error': f'Não foi possível reiniciar o aplicativo: {launch_error}'}
+            action = 'Modo AI Bridge aplicado.' if mode == 'bridge' else 'Modo original restaurado.'
+            if needs_restart and launch_result.get('restarted'):
+                action += ' Aplicativo reiniciado para aplicar a troca.'
+            elif needs_restart and not launch_result.get('restarted'):
+                action += ' Configuração salva; o aplicativo foi aberto novamente.'
+            return {
+                'ok': True,
+                'mode': mode,
+                'launched': launch_result.get('launched', True),
+                'restarted': launch_result.get('restarted', False),
+                'message': action + ' Confirme a primeira chamada antes de considerar a conexão validada.',
+            }
+        except Exception as e:
+            return {'ok': False, 'error': str(e)}
+
+    # ── Legacy single-target shims (backward compat) ─────────────────────────
+
+    def connect_claude(self) -> dict:
+        return self.connect_target('claude_code')
+
+    def disconnect_claude(self) -> dict:
+        return self.disconnect_target('claude_code')
+
+    # ── Presets ──────────────────────────────────────────────────────────────
+
+    def get_presets(self) -> dict:
+        return {'ok': True, 'presets': _PRESETS}
+
+    def get_catalog(self) -> dict:
+        """Menu de provedores para a UI: assinaturas OAuth, API keys e custom."""
+        return {'ok': True, 'catalog': CATALOG}
+
+    # ── Descoberta automática de modelos ─────────────────────────────────────
+
+    def fetch_models(self, name: str = '', base_url: str = '', api_key: str = '',
+                     env_key: str = '', auth: dict = None) -> dict:
+        """Busca os modelos no endpoint do provedor (salvo ou em rascunho)."""
+        from . import discovery
+
+        provider = cfg.get_provider(name) if name else None
+        if provider is None:
+            provider = {
+                'name': name or 'adhoc',
+                'base_url': (base_url or '').strip(),
+                'api_key': (api_key or '').strip(),
+                'env_key': (env_key or '').strip(),
+                'auth': auth or None,
+                'models': [],
+            }
+        if oauth.is_oauth(provider) and str((provider.get('auth') or {}).get('source')) == 'codex':
+            return {'ok': False, 'error': (
+                'O backend do ChatGPT não expõe /models. Use a lista do preset '
+                'Codex (gpt-6-luna, gpt-5.6-luna, gpt-reserve) ou edite os modelos à mão.'
+            )}
+        try:
+            resolved = oauth.resolve(provider)
+        except oauth.MissingCredentials as exc:
+            return {'ok': False, 'error': str(exc)}
+        except Exception as exc:  # noqa: BLE001 - surfaced in the UI
+            return {'ok': False, 'error': str(exc)}
+
+        headers = dict(resolved.headers)
+        key = (api_key or provider.get('api_key') or '').strip()
+        if not key and provider.get('env_key'):
+            import os
+            key = os.environ.get(str(provider['env_key']), '')
+        # A API Anthropic por chave usa x-api-key, não Authorization.
+        if 'anthropic.com' in resolved.base_url and key:
+            headers.pop('Authorization', None)
+            headers['x-api-key'] = key
+            headers['anthropic-version'] = headers.get('anthropic-version', '2023-06-01')
+
+        result = discovery.fetch_models(resolved.base_url, headers, provider['name'])
+        if result.get('ok'):
+            result['base_url'] = resolved.base_url
+            result['protocol'] = resolved.protocol
+        return result
+
+
+    # ── Importação do DeepSeek Harness ───────────────────────────────────────
+
+    def get_dsh_providers(self) -> dict:
+        """Lista os provedores configurados no perfil do DeepSeek Harness."""
+        try:
+            from . import dsh_import
+            found = dsh_import.read_providers()
+        except Exception as exc:  # noqa: BLE001 - surfaced in the UI
+            return {'ok': False, 'error': str(exc)}
+        existing = {provider['name'] for provider in cfg.get_providers()}
+        for item in found:
+            item['env_available'] = dsh_import.env_available(item['env_key'])
+            item['already'] = item['name'] in existing
+            item['model_count'] = len(item['models'])
+        return {'ok': True, 'providers': found}
+
+    def import_dsh_providers(self, names: list = None) -> dict:
+        """Cria provedores no AI Bridge a partir do perfil do DeepSeek Harness.
+
+        Usa ``apiKeyEnv`` como ``env_key`` (a chave continua só no ambiente).
+        """
+        data = self.get_dsh_providers()
+        if not data.get('ok'):
+            return data
+        wanted = set(names or [])
+        imported, skipped, auto = [], [], {}
+        for item in data['providers']:
+            if wanted and item['name'] not in wanted:
+                continue
+            if item['already']:
+                skipped.append({'name': item['name'], 'reason': 'já existe no AI Bridge'})
+                continue
+            if not item['models']:
+                skipped.append({'name': item['name'], 'reason': 'sem modelos no DSH'})
+                continue
+            cfg.add_provider(item['name'], item['base_url'], '', item['models'],
+                             env_key=item['env_key'] or None)
+            # Depois de criado, tenta buscar a lista real no endpoint do provedor.
+            try:
+                fetched = self.fetch_models(item['name'])
+            except Exception:  # noqa: BLE001 - import não pode falhar por rede
+                fetched = {'ok': False}
+            if fetched.get('ok') and fetched.get('models'):
+                cfg.add_provider(item['name'], item['base_url'], '', fetched['models'],
+                                 env_key=item['env_key'] or None)
+                auto[item['name']] = fetched['total']
+            imported.append(item['name'])
+        self._sync_connected_targets()
+        return {'ok': True, 'imported': imported, 'skipped': skipped, 'auto_models': auto}

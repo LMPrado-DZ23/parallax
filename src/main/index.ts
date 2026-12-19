@@ -1,6 +1,6 @@
-import { writeFile } from 'node:fs/promises'
+import { realpath, stat, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
-import { isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import { existsSync } from 'node:fs'
 import {
   BrowserWindow,
@@ -17,7 +17,7 @@ import {
   type MenuItemConstructorOptions,
   type WebContents,
 } from 'electron'
-import type { HttpEvent, HttpRequest } from '../shared/bridge'
+import type { AgentRuntimeCallResult, AgentRuntimeWorkspace, HttpEvent, HttpRequest } from '../shared/bridge'
 import { KeyStore, prepareUpstream } from './backend'
 import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed } from './chatgpt'
 import { ingestFile } from './attachments'
@@ -27,6 +27,9 @@ import { CliAgents, childEnv, definitionFor, systemTool } from './cli-agents'
 import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
+import { createAgentRuntimeHost } from './agent-runtime-host'
+import { createProviderBridgeHost, type ProviderBridgeMethod } from './provider-bridge-host'
+import { validateProviderAuthorizeUrl } from './provider-oauth-url'
 
 // Test seams are development-only. In a packaged build an inherited
 // VITE_DEV_SERVER_URL would make the app render (and trust) a foreign origin
@@ -68,6 +71,30 @@ function unseal(stored: Sealed): string {
 
 let chatgpt: ChatGPTAuth
 let oauth: OAuthConnections
+type AgentRuntimeHost = ReturnType<typeof createAgentRuntimeHost>
+let agentRuntimeHost: AgentRuntimeHost | null = null
+let agentRuntimeWorkspace: AgentRuntimeWorkspace | null = null
+let agentRuntimeBusy = false
+const AGENT_RUNTIME_GRANT = 'workspace-review'
+let providerBridgeHost: ReturnType<typeof createProviderBridgeHost> | null = null
+const PROVIDER_BRIDGE_METHODS = new Set<ProviderBridgeMethod>([
+  'state', 'catalog', 'presets', 'provider_detail', 'add_provider', 'add_oauth_provider', 'remove_provider', 'set_active_model', 'oauth_status',
+])
+const AI_BRIDGE_PROVIDER_ID = 'ai-bridge-gateway'
+const pendingProviderOAuth = new Map<string, string>()
+
+function ensureProviderBridgeHost() {
+  if (!providerBridgeHost) {
+    const packagedBridge = join(process.resourcesPath, 'ai-bridge', 'ParallaxProviderBridge.exe')
+    providerBridgeHost = createProviderBridgeHost({
+      userData: app.getPath('userData'),
+      integrationDir: app.isPackaged ? join(process.resourcesPath, 'ai-bridge') : join(app.getAppPath(), 'integrations', 'provider-bridge'),
+      pythonExecutable: app.isPackaged ? packagedBridge : (process.platform === 'win32' ? 'python' : 'python3'),
+      pythonArgs: app.isPackaged ? [] : undefined,
+    })
+  }
+  return providerBridgeHost
+}
 const claudeCode = new ClaudeCode()
 const cliAgents = new CliAgents(undefined, undefined, { sweepLeftovers: true, checksFile: join(app.getPath('userData'), 'cli-checks.json') })
 
@@ -223,6 +250,128 @@ function registerIpc() {
     await openCliLogin(cliId)
   })
 
+  // DZ23 runtime: the only initial grant is read-only access to the directory
+  // the user explicitly selected. Provider and CLI credentials are not passed.
+  handle('agent-runtime:status', () => ({
+    connected: Boolean(agentRuntimeHost),
+    busy: agentRuntimeBusy,
+    workspace: agentRuntimeWorkspace,
+  }))
+  handle('agent-runtime:tools', () => agentRuntimeHost?.listTools() ?? [])
+  handle('agent-runtime:select-workspace', async (event) => {
+    if (agentRuntimeBusy) throw new Error('Aguarde a operação atual terminar antes de trocar o workspace.')
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const options: OpenDialogOptions = {
+      title: 'Autorizar workspace para inspeção',
+      buttonLabel: 'Autorizar workspace',
+      properties: ['openDirectory'],
+    }
+    const choice = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    if (choice.canceled || !choice.filePaths[0]) return null
+    const workspacePath = await realpath(choice.filePaths[0])
+    if (!(await stat(workspacePath)).isDirectory()) throw new Error('O caminho selecionado não é uma pasta.')
+    const next = createAgentRuntimeHost({
+      userData: app.getPath('userData'),
+      grants: {
+        [AGENT_RUNTIME_GRANT]: {
+          scopes: ['workspace:read', 'git:read'],
+          workspaceRoots: [workspacePath],
+        },
+      },
+    })
+    await next.init()
+    const previous = agentRuntimeHost
+    agentRuntimeHost = next
+    agentRuntimeWorkspace = { path: workspacePath, displayName: basename(workspacePath) || workspacePath }
+    if (previous) await previous.shutdown()
+    return agentRuntimeWorkspace
+  })
+  handle('agent-runtime:call-tool', async (_event, name: string, args: Record<string, unknown>): Promise<AgentRuntimeCallResult> => {
+    if (!agentRuntimeHost || !agentRuntimeWorkspace) throw new Error('Selecione um workspace antes de executar ferramentas.')
+    if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
+    const tool = agentRuntimeHost.listTools().find((candidate: { name: string }) => candidate.name === name)
+    if (!tool) throw new Error('A ferramenta não está autorizada para o workspace atual.')
+    if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Os argumentos devem ser um objeto.')
+    agentRuntimeBusy = true
+    try {
+      const result = await agentRuntimeHost.executeTool(name, args, AGENT_RUNTIME_GRANT)
+      if (result?.ok === false) {
+        const error = result.error as { code?: unknown; message?: unknown }
+        return { ok: false, error: {
+          ...(typeof error?.code === 'string' ? { code: error.code } : {}),
+          message: typeof error?.message === 'string' ? error.message.slice(0, 1000) : 'A ferramenta retornou um erro.',
+        } }
+      }
+      return { ok: true, value: result?.value }
+    } finally {
+      agentRuntimeBusy = false
+    }
+  })
+
+  handle('provider-bridge:call', async (_event, method: ProviderBridgeMethod, args: unknown[]) => {
+    if (typeof method !== 'string' || !PROVIDER_BRIDGE_METHODS.has(method)) {
+      throw new Error('Operação do gateway não autorizada.')
+    }
+    if (!Array.isArray(args) || args.length > 2) throw new Error('Argumentos inválidos para a operação do gateway.')
+    if (method === 'add_provider') {
+      const provider = args[0]
+      if (!provider || typeof provider !== 'object' || Array.isArray(provider)) throw new Error('Configuração do provedor inválida.')
+      const p = provider as Record<string, unknown>
+      const stringFields = ['name', 'base_url', 'api_key', 'models_raw', 'protocol', 'env_key']
+      for (const field of stringFields) {
+        if (p[field] !== undefined && (typeof p[field] !== 'string' || p[field].length > (field === 'api_key' ? 16_384 : 32_768))) {
+          throw new Error(`Campo inválido: ${field}.`)
+        }
+      }
+      if (p.auth !== undefined && (!p.auth || typeof p.auth !== 'object' || Array.isArray(p.auth))) throw new Error('Configuração OAuth inválida.')
+    } else if (method === 'set_active_model' || method === 'provider_detail' || method === 'remove_provider' || method === 'oauth_status') {
+      if (typeof args[0] !== 'string' || args[0].length > 512) throw new Error('Identificador de provedor/modelo inválido.')
+    } else if (method === 'add_oauth_provider') {
+      if (typeof args[0] !== 'string' || !['codex', 'claude', 'gemini'].includes(args[0])) throw new Error('Perfil OAuth não autorizado.')
+    } else if (args.length !== 0) {
+      throw new Error('Esta operação não aceita argumentos.')
+    }
+    if (method === 'remove_provider' && typeof args[0] === 'string') {
+      const state = pendingProviderOAuth.get(args[0])
+      if (state) {
+        pendingProviderOAuth.delete(args[0])
+        await ensureProviderBridgeHost().cancelOAuth(state)
+      }
+    }
+    return ensureProviderBridgeHost().call(method, ...args)
+  })
+  handle('provider-bridge:begin-oauth', async (_event, providerName: unknown) => {
+    if (typeof providerName !== 'string' || providerName.length < 1 || providerName.length > 100) throw new Error('Nome do provedor OAuth inválido.')
+    const previous = pendingProviderOAuth.get(providerName)
+    if (previous) {
+      pendingProviderOAuth.delete(providerName)
+      await ensureProviderBridgeHost().cancelOAuth(previous)
+    }
+    const begun = await ensureProviderBridgeHost().beginOAuth(providerName) as Record<string, unknown>
+    if (begun?.ok !== true || typeof begun.url !== 'string' || typeof begun.state !== 'string' || typeof begun.source !== 'string') {
+      throw new Error(typeof begun?.error === 'string' ? begun.error : 'O provedor não iniciou um login OAuth válido.')
+    }
+    try {
+      await shell.openExternal(validateProviderAuthorizeUrl(begun.source, begun.url))
+    } catch (error) {
+      await ensureProviderBridgeHost().cancelOAuth(begun.state)
+      throw error
+    }
+    pendingProviderOAuth.set(providerName, begun.state)
+    return { ok: true, source: begun.source }
+  })
+  handle('provider-bridge:cancel-oauth', async (_event, providerName: unknown) => {
+    if (typeof providerName !== 'string' || providerName.length > 100) throw new Error('Nome do provedor OAuth inválido.')
+    const state = pendingProviderOAuth.get(providerName)
+    if (!state) return { ok: true, canceled: false }
+    pendingProviderOAuth.delete(providerName)
+    return ensureProviderBridgeHost().cancelOAuth(state)
+  })
+  handle('provider-bridge:start-proxy', async () => {
+    return ensureProviderBridgeHost().startProxy()
+  })
+  handle('provider-bridge:stop-proxy', () => providerBridgeHost?.stopProxy())
+
   // Attachments: the file is chosen by the user in the system dialog, so the
   // renderer never names a path. The result is text, never the raw archive.
   handle('attachments:pick', async (event) => {
@@ -258,7 +407,24 @@ async function runRequest(sender: WebContents, request: HttpRequest, controller:
     if (!sender.isDestroyed()) sender.send('http:event', event)
   }
   try {
-    const { url, init, secret } = await prepareUpstream(request, keys, chatgpt, oauth)
+    let targetRequest = request
+    let bridgeCredential: { providerId: string; origin: string; token: string } | undefined
+    if (request.auth?.source === 'providerBridge') {
+      if (request.auth.providerId !== AI_BRIDGE_PROVIDER_ID) throw new Error('Provedor de gateway local não autorizado.')
+      const submitted = new URL(request.url)
+      if (submitted.protocol !== 'http:' || submitted.hostname !== '127.0.0.1' || !submitted.pathname.startsWith('/v1/')) {
+        throw new Error('O gateway integrado só pode acessar o caminho loopback de API previsto.')
+      }
+      const host = ensureProviderBridgeHost()
+      const endpoint = await host.startProxy()
+      const canonical = new URL(endpoint.baseUrl)
+      submitted.protocol = canonical.protocol
+      submitted.hostname = canonical.hostname
+      submitted.port = canonical.port
+      targetRequest = { ...request, url: submitted.href }
+      bridgeCredential = { providerId: AI_BRIDGE_PROVIDER_ID, origin: canonical.origin, token: host.proxyCredential().slice('Bearer '.length) }
+    }
+    const { url, init, secret } = await prepareUpstream(targetRequest, keys, chatgpt, oauth, bridgeCredential)
     const response = await net.fetch(url, { ...init, signal: controller.signal })
     // The credential we just sent: a hostile provider may echo it back in a
     // header or in the body, in a format the generic redactor would miss.
@@ -537,6 +703,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     app.setAppUserModelId('io.github.houchen181.parallax')
+    agentRuntimeHost = createAgentRuntimeHost({ userData: app.getPath('userData') })
+    await agentRuntimeHost.init()
     keys = new KeyStore(join(app.getPath('userData'), 'api-keys.json'), seal, unseal)
     await keys.load()
     chatgpt = createChatGPTAuth()
@@ -555,5 +723,13 @@ if (!app.requestSingleInstanceLock()) {
     claudeCode.cancelAll()
     cliAgents.cancelAll()
     if (process.platform !== 'darwin') app.quit()
+  })
+
+  app.on('before-quit', () => {
+    void agentRuntimeHost?.shutdown()
+    agentRuntimeHost = null
+    agentRuntimeWorkspace = null
+    void providerBridgeHost?.shutdown()
+    providerBridgeHost = null
   })
 }

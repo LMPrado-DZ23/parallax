@@ -1,0 +1,1150 @@
+/* AI Bridge – app.js */
+'use strict';
+
+// ── Icons ─────────────────────────────────────────────────────────────────────
+
+const ICONS = {
+  claude_code:    `<img src="assets/icons/claude-mark.png" class="ab-brand-mark ab-brand-mark--claude" alt="Claude Code">`,
+  claude_desktop: `<img src="assets/icons/claude-mark.png" class="ab-brand-mark ab-brand-mark--claude" alt="Claude Desktop">`,
+  codex:          `<img src="assets/icons/codex-mark.png" class="ab-brand-mark ab-brand-mark--codex" alt="Codex">`,
+  bridge:         `<img src="assets/icons/bridge-mark.svg" class="ab-brand-mark ab-brand-mark--bridge" alt="AI Bridge">`,
+};
+
+// ── State ─────────────────────────────────────────────────────────────────────
+
+let _state = { ok: false, providers: [], targets: [], proxy_running: false, port: null };
+let _currentScreen = 'home';
+let _currentTarget = null;
+let _refreshTimer = null;
+let _editingProvider = null;
+
+// ── Pywebview bridge ───────────────────────────────────────────────────────────
+
+async function api(method, ...args) {
+  try {
+    if (window.pywebview && window.pywebview.api && typeof window.pywebview.api[method] === 'function') {
+      return await window.pywebview.api[method](...args);
+    }
+  } catch (e) {
+    console.error('api error', method, e);
+  }
+  return null;
+}
+
+// ── Toast ─────────────────────────────────────────────────────────────────────
+
+function toast(msg, type = 'info') {
+  const container = document.getElementById('ab-toasts');
+  if (!container) return;
+  const el = document.createElement('div');
+  el.className = `ab-toast ab-toast--${type}`;
+  el.textContent = msg;
+  container.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('ab-toast--visible'));
+  setTimeout(() => {
+    el.classList.remove('ab-toast--visible');
+    setTimeout(() => el.remove(), 300);
+  }, 3000);
+}
+
+// ── Navigation ────────────────────────────────────────────────────────────────
+
+function go(screen, extra) {
+  document.querySelectorAll('.ab-screen').forEach(s => s.hidden = true);
+  const el = document.querySelector(`[data-screen="${screen}"]`);
+  if (!el) return;
+  el.hidden = false;
+  _currentScreen = screen;
+
+  if (screen === 'home') renderHome();
+  else if (screen === 'target') { _currentTarget = extra; renderTarget(extra); }
+  else if (screen === 'providers') renderProviders();
+  else if (screen === 'add') { _editingProvider = extra || null; renderAdd(extra); }
+  else if (screen === 'settings') renderSettings();
+  else if (screen === 'monitor') renderMonitor();
+  else if (screen === 'logs') renderLogs();
+  renderSidebar();
+}
+
+// ── Sidebar (menu persistente) ───────────────────────────────────────────────
+
+function renderSidebar() {
+  const providers = _state.providers || [];
+  const targets = _state.targets || [];
+
+  const targetsEl = document.getElementById('sidebar-targets');
+  if (targetsEl) {
+    targetsEl.innerHTML = targets.map(t => {
+      const state = t.connected ? 'on' : t.installed ? 'idle' : 'off';
+      const active = _currentScreen === 'target' && _currentTarget === t.id;
+      const hint = t.connected ? 'conectado' : t.installed ? 'instalado' : '—';
+      return `<button type="button" class="ab-navitem${active ? ' is-active' : ''}" data-nav-target="${escHtml(t.id)}">
+        <span class="ab-navdot ab-navdot--${state}"></span>
+        <span class="ab-navitem__name">${escHtml(t.name)}</span>
+        <span class="ab-navitem__hint">${hint}</span>
+      </button>`;
+    }).join('');
+    targetsEl.querySelectorAll('[data-nav-target]').forEach(btn => {
+      btn.addEventListener('click', () => go('target', btn.dataset.navTarget));
+    });
+  }
+
+  const providersEl = document.getElementById('sidebar-providers');
+  if (providersEl) {
+    providersEl.innerHTML = providers.map(p => {
+      const auth = p.auth || { kind: 'api_key' };
+      const dot = auth.kind === 'oauth' ? (auth.connected ? 'on' : 'idle') : 'oauth';
+      const active = _currentScreen === 'add' && _editingProvider === p.name;
+      return `<button type="button" class="ab-navitem${active ? ' is-active' : ''}" data-nav-provider="${escHtml(p.name)}">
+        <span class="ab-navdot ab-navdot--${dot}"></span>
+        <span class="ab-navitem__name">${escHtml(p.name)}</span>
+        <span class="ab-navitem__hint">${(p.models || []).length}</span>
+      </button>`;
+    }).join('') || '<div class="ab-hint" style="padding:4px 8px">Nenhum provedor ainda.</div>';
+    providersEl.querySelectorAll('[data-nav-provider]').forEach(btn => {
+      btn.addEventListener('click', () => go('add', btn.dataset.navProvider));
+    });
+  }
+
+  const settingsBtn = document.getElementById('btn-settings');
+  if (settingsBtn) settingsBtn.classList.toggle('is-active', _currentScreen === 'settings');
+  const monitorBtn = document.getElementById('btn-monitor');
+  if (monitorBtn) monitorBtn.classList.toggle('is-active', _currentScreen === 'monitor');
+  const logsBtn = document.getElementById('btn-logs');
+  if (logsBtn) logsBtn.classList.toggle('is-active', _currentScreen === 'logs');
+
+  const countEl = document.getElementById('home-provider-count');
+  if (countEl) countEl.textContent = providers.length;
+
+  const statusEl = document.getElementById('sidebar-status');
+  if (statusEl) {
+    const running = _state.proxy_running;
+    statusEl.textContent = running === false
+      ? 'proxy parado'
+      : `proxy ativo · porta ${_state.port || '—'}`;
+    statusEl.classList.toggle('ab-status--off', running === false);
+  }
+}
+
+// ── Render: Home ──────────────────────────────────────────────────────────────
+
+function renderHome() {
+  const provCount = _state.providers ? _state.providers.length : 0;
+  const badge = document.getElementById('home-provider-count');
+  if (badge) badge.textContent = provCount > 0 ? provCount : '';
+
+  const container = document.getElementById('target-cards');
+  if (!container) return;
+
+  const targets = _state.targets || [];
+  if (targets.length === 0) {
+    container.innerHTML = '<div class="ab-empty">Carregando alvos…</div>';
+    return;
+  }
+
+  container.innerHTML = targets.map(t => {
+    let dotClass = 'ab-target-card__dot';
+    let statusLabel = '';
+    if (t.connected && t.id === 'claude_desktop') { dotClass += ' ab-target-card__dot--available'; statusLabel = 'Conectado via AI Bridge'; }
+    else if (t.connected) { dotClass += ' ab-target-card__dot--connected'; statusLabel = 'Conectado'; }
+    else if (t.installed) { dotClass += ' ab-target-card__dot--available'; statusLabel = 'Instalado'; }
+    else { dotClass += ' ab-target-card__dot--unavailable'; statusLabel = 'Não instalado'; }
+
+    const icon = ICONS[t.id] || ICONS.bridge;
+
+    return `<button class="ab-target-card" data-target="${t.id}">
+      <div class="ab-target-card__icon">${icon}</div>
+      <div class="ab-target-card__body">
+        <div class="ab-target-card__name">${t.name}</div>
+        <div class="ab-target-card__desc">${t.desc || ''}</div>
+      </div>
+      <div class="ab-target-card__status">
+        <span class="${dotClass}"></span>
+        <span class="ab-target-card__status-label">${statusLabel}</span>
+      </div>
+    </button>`;
+  }).join('');
+
+  container.querySelectorAll('.ab-target-card').forEach(card => {
+    card.addEventListener('click', () => go('target', card.dataset.target));
+  });
+
+  const stats = document.getElementById('home-stats');
+  if (stats) {
+    const models = (_state.models || []).length;
+    stats.innerHTML =
+      `<div class="ab-stat"><span>${provCount}</span><small>provedores</small></div>` +
+      `<div class="ab-stat"><span>${models}</span><small>modelos</small></div>` +
+      `<div class="ab-stat"><span>${_state.proxy_running === false ? 'off' : 'ativo'}</span><small>proxy</small></div>`;
+  }
+  renderSidebar();
+}
+
+// ── Render: Target detail ─────────────────────────────────────────────────────
+
+function renderTarget(key) {
+  const targets = _state.targets || [];
+  const t = targets.find(x => x.id === key);
+  if (!t) { go('home'); return; }
+
+  const hasProvider = _state.providers && _state.providers.length > 0;
+
+  // Icons
+  const iconLeft = document.getElementById('target-icon-left');
+  const iconRight = document.getElementById('target-icon-right');
+  if (iconLeft) iconLeft.innerHTML = ICONS[t.id] || ICONS.bridge;
+  if (iconRight) iconRight.innerHTML = ICONS.bridge;
+
+  // Title / desc
+  const titleEl = document.getElementById('target-title');
+  const descEl = document.getElementById('target-desc');
+  if (titleEl) titleEl.textContent = t.name;
+  if (descEl) descEl.textContent = t.desc || '';
+
+  // Connection line
+  const connLine = document.getElementById('target-conn-line');
+  if (connLine) {
+    connLine.classList.toggle('ab-conn-bridge--active', t.mode === 'bridge' || (t.mode == null && t.connected));
+  }
+
+  // Status
+  const statusEl = document.getElementById('target-conn-status');
+  if (statusEl) {
+    if (!t.installed) statusEl.textContent = 'Não instalado neste sistema';
+    else if (t.id === 'claude_desktop' && t.mode === 'bridge') {
+      const available = (_state.models || []).slice(0, 3).map(m => m.label).join(' · ');
+      statusEl.textContent = available
+        ? 'AI Bridge configurado · modelos disponíveis: ' + available
+        : 'AI Bridge configurado, mas nenhum modelo está disponível.';
+    }
+    else if (t.id === 'claude_desktop' && t.mode === 'external') statusEl.textContent = 'Outro gateway está ativo. Escolha AI Bridge ou Provedor padrão.';
+    else if (t.connected && t.id === 'codex') statusEl.textContent = 'Conectado via AI Bridge · modelo padrão: ' + (_state.active_model_label || 'não selecionado');
+    else if (t.connected) statusEl.textContent = 'Conectado via AI Bridge';
+    else statusEl.textContent = 'Usando provedor original';
+  }
+
+  // Pill toggle
+  const pillBridge = document.getElementById('pill-bridge');
+  const pillOriginal = document.getElementById('pill-original');
+  if (pillBridge && pillOriginal) {
+    const bridgeActive = t.mode ? t.mode === 'bridge' : !!t.connected;
+    const originalActive = t.mode ? t.mode === 'original' : !t.connected;
+    pillBridge.classList.toggle('ab-pill-btn--active', bridgeActive);
+    pillOriginal.classList.toggle('ab-pill-btn--active', originalActive);
+  }
+
+  // Codex default model selection. This changes only the default model, not login/auth.
+  const modelWrap = document.getElementById('target-model-select-wrap');
+  const modelSelect = document.getElementById('target-model-select');
+  if (modelWrap) modelWrap.hidden = t.id !== 'codex';
+  if (modelSelect && t.id === 'codex') {
+    const models = _state.models || [];
+    modelSelect.innerHTML = models.length
+      ? models.map(m => '<option value="' + escHtml(m.value) + '">' + escHtml(m.label) + '</option>').join('')
+      : '<option value="">Nenhum modelo configurado</option>';
+    modelSelect.value = _state.active_model || (models[0]?.value || '');
+    modelSelect.disabled = models.length === 0;
+  }
+
+  // No provider warning
+  const noProv = document.getElementById('target-no-provider');
+  if (noProv) noProv.hidden = hasProvider;
+}
+
+// ── Render: Providers list ────────────────────────────────────────────────────
+
+function renderProviders() {
+  const container = document.getElementById('provider-list-screen');
+  if (!container) return;
+
+  const providers = _state.providers || [];
+  if (providers.length === 0) {
+    container.innerHTML = '<div class="ab-empty">Nenhum provedor configurado.</div>';
+    return;
+  }
+
+  container.innerHTML = providers.map(p => {
+    const modelCount = (p.models || []).length;
+    const auth = p.auth || { kind: 'api_key' };
+    const isOauth = auth.kind === 'oauth';
+    const isCookie = auth.kind === 'cookie';
+    const badge = isOauth
+      ? `<span class="ab-badge ab-badge--oauth">OAuth · ${escHtml(auth.source || '')}${auth.connected ? ' ✓' : ''}</span>`
+      : isCookie
+        ? '<span class="ab-badge ab-badge--cookie">Cookie</span>'
+        : '<span class="ab-badge ab-badge--api">API key</span>';
+    const session = (isOauth && !auth.connected)
+      ? '<span class="ab-badge ab-badge--off">sem sessão</span>' : '';
+    const meta = [p.base_url || '', modelCount ? `${modelCount} modelo${modelCount === 1 ? '' : 's'}` : '']
+      .filter(Boolean).join(' · ');
+    const initial = escHtml((p.name || '?').trim().charAt(0).toUpperCase());
+    const loginBtn = (isOauth && !auth.connected)
+      ? `<button class="ab-btn ab-btn--ghost ab-btn--sm" data-login="${escHtml(p.name)}">Entrar</button>` : '';
+    const reauthBtn = (isOauth && auth.connected)
+      ? `<button class="ab-btn ab-btn--ghost ab-btn--sm" data-reauth="${escHtml(p.name)}">Reautenticar</button>` : '';
+    return `<div class="ab-provider-item">
+      <div class="ab-provider-item__icon">${initial}</div>
+      <div class="ab-provider-item__info">
+        <div class="ab-provider-item__name">${escHtml(p.name)} ${badge} ${session}</div>
+        <div class="ab-provider-item__sub">${escHtml(meta)}</div>
+      </div>
+      <div class="ab-provider-item__actions">
+        ${loginBtn}
+        ${reauthBtn}
+        <button class="ab-btn ab-btn--ghost ab-btn--sm" data-edit="${escHtml(p.name)}">Editar</button>
+        <button class="ab-btn ab-btn--ghost ab-btn--sm ab-btn-danger" data-remove="${escHtml(p.name)}">Remover</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  container.querySelectorAll('[data-login]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const res = await api('get_oauth_login_url', btn.dataset.login);
+      btn.disabled = false;
+      if (res && res.ok) {
+        toast('Login aberto no navegador. Conclua e volte ao AI Bridge.', 'success');
+        pollOauth(btn.dataset.login);
+      } else toast(res?.error || 'Não foi possível iniciar o login.', 'error');
+    });
+  });
+
+  container.querySelectorAll('[data-reauth]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const res = await api('reauth_oauth', btn.dataset.reauth);
+      btn.disabled = false;
+      if (res && res.ok && res.renewed) toast('Sessão renovada.', 'success');
+      else if (res && res.ok && res.url) toast('Sessão expirada — login aberto no navegador.', 'info');
+      else toast(res?.error || 'Falha ao reautenticar.', 'error');
+      await refresh();
+      renderProviders();
+    });
+  });
+
+  container.querySelectorAll('[data-edit]').forEach(btn => {
+    btn.addEventListener('click', () => go('add', btn.dataset.edit));
+  });
+  container.querySelectorAll('[data-remove]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const name = btn.dataset.remove;
+      const item = btn.closest('.ab-provider-item');
+      if (!item) return;
+      const existing = item.querySelector('.ab-confirm');
+      if (existing) { existing.remove(); return; }
+      const confirm = document.createElement('div');
+      confirm.className = 'ab-confirm';
+      confirm.innerHTML = `<span class="ab-confirm__msg">Remover "${escHtml(name)}"?</span>
+        <button class="ab-confirm__yes btn btn-ghost btn-sm ab-btn-danger" type="button">Remover</button>
+        <button class="ab-confirm__no btn btn-ghost btn-sm" type="button">Cancelar</button>`;
+      item.appendChild(confirm);
+      confirm.querySelector('.ab-confirm__no').addEventListener('click', () => confirm.remove());
+      confirm.querySelector('.ab-confirm__yes').addEventListener('click', async () => {
+        confirm.remove();
+        const res = await api('remove_provider', name);
+        if (res && res.ok) {
+          toast(`Provedor "${name}" removido.`);
+          await refresh();
+          renderProviders();
+        } else {
+          toast(res?.error || 'Erro ao remover.', 'error');
+        }
+      });
+    });
+  });
+}
+
+// Aguarda o callback OAuth e atualiza a UI sozinho quando a sessão chegar.
+async function pollOauth(name, tries = 90) {
+  for (let i = 0; i < tries; i++) {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    const st = await api('oauth_status', name);
+    if (st && st.ok && st.auth && st.auth.connected) {
+      toast(`Login concluído — ${name} conectado.`, 'success');
+      await refresh();
+      renderProviders();
+      if (_currentScreen === 'add') syncAuthUi({ kind: 'oauth', source: 'codex', status: st.auth });
+      return;
+    }
+  }
+}
+
+// ── Logs persistidos ──────────────────────────────────────────────────────────
+
+async function renderLogs() {
+  const res = await api('get_logs', 100);
+  const list = document.getElementById('logs-list');
+  const pathEl = document.getElementById('logs-path');
+  if (pathEl) pathEl.textContent = res && res.dir ? `Arquivo: ${res.dir}\\events.jsonl` : '';
+  if (!list) return;
+  if (!res || !res.ok) { list.innerHTML = '<div class="ab-hint">Não foi possível ler os logs.</div>'; return; }
+  const rows = res.events || [];
+  list.innerHTML = rows.length
+    ? rows.map(ev => {
+        const time = new Date(ev.ts * 1000).toLocaleString('pt-BR');
+        return `<div class="ab-events__row">
+          <span class="ab-events__time">${time}</span>
+          <span class="ab-events__path">${escHtml(ev.provider || '')} ${escHtml(ev.method)} ${escHtml(ev.path)}</span>
+          <span class="ab-events__status ${ev.status >= 400 ? 'is-error' : ''}">${ev.status}</span>
+          <span class="ab-events__ms">${ev.ms} ms</span>
+        </div>`;
+      }).join('')
+    : '<div class="ab-hint">Nenhum evento persistido ainda.</div>';
+}
+
+// ── Monitoramento ──────────────────────────────────────────────────────────────
+
+function formatUptime(seconds) {
+  const s = Number(seconds) || 0;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+async function renderMonitor() {
+  const res = await api('get_metrics');
+  const stats = document.getElementById('monitor-stats');
+  const events = document.getElementById('monitor-events');
+  if (!res || !res.ok) {
+    if (events) events.innerHTML = '<div class="ab-hint">Não foi possível ler as métricas.</div>';
+    return;
+  }
+  if (stats) {
+    stats.innerHTML =
+      `<div class="ab-stat"><span>${res.requests ?? 0}</span><small>requisições</small></div>` +
+      `<div class="ab-stat"><span>${res.errors ?? 0}</span><small>erros</small></div>` +
+      `<div class="ab-stat"><span>${(Object.entries(res.by_provider || {}).sort((a, b) => b[1] - a[1])[0] || ['—'])[0]}</span><small>top provedor</small></div>` +
+      `<div class="ab-stat"><span>${res.avg_ms ?? 0} ms</span><small>latência média</small></div>` +
+      `<div class="ab-stat"><span>${formatUptime(res.uptime_s)}</span><small>ativo</small></div>` +
+      `<div class="ab-stat"><span>${res.running ? 'on' : 'off'}</span><small>proxy${res.port ? ' · ' + res.port : ''}</small></div>`;
+  }
+  if (events) {
+    const rows = (res.events || []).slice(0, 20);
+    events.innerHTML = rows.length
+      ? rows.map(ev => {
+          const time = new Date(ev.ts * 1000).toLocaleTimeString('pt-BR');
+          return `<div class="ab-events__row">
+            <span class="ab-events__time">${time}</span>
+            <span class="ab-events__path">${escHtml(ev.method)} ${escHtml(ev.path)}</span>
+            <span class="ab-events__status ${ev.status >= 400 ? 'is-error' : ''}">${ev.status}</span>
+            <span class="ab-events__ms">${ev.ms} ms</span>
+          </div>`;
+        }).join('')
+      : '<div class="ab-hint">Nenhuma requisição registrada ainda.</div>';
+  }
+}
+
+// ── Configurações ─────────────────────────────────────────────────────────────
+
+async function renderSettings() {
+  const res = await api('get_settings');
+  if (!res || !res.ok) return;
+  const settings = res.settings || {};
+  const start = document.getElementById('set-start-with-windows');
+  const close = document.getElementById('set-close-to-tray');
+  if (start) start.checked = !!settings.start_with_windows;
+  if (close) close.checked = !!settings.close_to_tray;
+  const proxyEl = document.getElementById('settings-proxy');
+  if (proxyEl) proxyEl.textContent = res.port ? `ativo · porta ${res.port}` : 'parado';
+}
+
+// ── Wizard (Adicionar provedor em 2 passos) ───────────────────────────────────
+
+let _addStep = 1;
+let _selectedEntry = null;
+
+function showAddStep(step) {
+  _addStep = step;
+  const layout = document.getElementById('wizard-layout');
+  if (layout) {
+    layout.classList.toggle('is-step1', step === 1);
+    layout.classList.toggle('is-step2', step === 2);
+  }
+  document.querySelectorAll('.ab-step').forEach(el => {
+    const n = Number(el.dataset.step);
+    el.classList.toggle('is-active', n === step);
+    el.classList.toggle('is-done', n < step);
+  });
+  const main = document.querySelector('.ab-main');
+  if (main) main.scrollTop = 0;
+  if (step === 2) renderModelPreview();
+}
+
+function renderSummary(entry) {
+  const nameEl = document.getElementById('selected-name');
+  const metaEl = document.getElementById('selected-meta');
+  const iconEl = document.getElementById('selected-icon');
+  if (!entry) {
+    if (nameEl) nameEl.textContent = 'Nenhum provedor selecionado';
+    if (metaEl) metaEl.textContent = 'Volte ao passo 1 para escolher.';
+    if (iconEl) iconEl.textContent = '•';
+    return;
+  }
+  const label = entry.label || entry.name || entry.id || 'Provedor';
+  const kind = entry.kind === 'oauth' ? `OAuth · ${entry.source || ''}` :
+               entry.kind === 'custom' ? 'API personalizada' : 'API key';
+  const bits = [kind, entry.base_url || (entry.kind === 'oauth' ? 'sessão da CLI' : ''),
+                entry.protocol ? `protocolo ${entry.protocol}` : ''].filter(Boolean);
+  if (nameEl) nameEl.textContent = label;
+  if (metaEl) metaEl.textContent = bits.join(' · ');
+  if (iconEl) iconEl.textContent = label.trim().charAt(0).toUpperCase();
+}
+
+function renderModelPreview() {
+  const chips = document.getElementById('model-preview-chips');
+  if (!chips) return;
+  let ids = selectedModelLines()
+    ? selectedModelLines().split('\n').map(line => line.split('|')[0].trim())
+    : (document.getElementById('f-models')?.value || '').split('\n').map(l => l.trim()).filter(Boolean);
+  ids = ids.filter(Boolean);
+  if (!ids.length) {
+    chips.innerHTML = '<span class="ab-hint">Nenhum modelo ainda — use “Buscar modelos” ou preencha a lista.</span>';
+    return;
+  }
+  const shown = ids.slice(0, 8);
+  chips.innerHTML = shown.map(id => `<span class="ab-chip">${escHtml(id)}</span>`).join('') +
+    (ids.length > shown.length ? `<span class="ab-chip ab-chip--more">+${ids.length - shown.length}</span>` : '');
+}
+
+// ── Render: Add/Edit provider ─────────────────────────────────────────────────
+
+async function renderAdd(editName) {
+  const titleEl = document.getElementById('add-screen-title');
+  const saveLabel = document.getElementById('save-label');
+  if (titleEl) titleEl.textContent = editName ? 'Editar Provedor' : 'Novo Provedor';
+  if (saveLabel) saveLabel.classList.add('hidden');
+
+  // Reset form
+  const form = document.getElementById('add-form');
+  if (form) form.reset();
+  const testResult = document.getElementById('test-result');
+  if (testResult) { testResult.hidden = true; testResult.textContent = ''; }
+  _selectedEntry = null;
+  renderSummary(null);
+  syncAuthUi(null);
+  showAddStep(editName ? 2 : 1);
+
+  // Catálogo de provedores (menu "Escolha o provedor")
+  const catalogEl = document.getElementById('provider-catalog');
+  if (catalogEl) {
+    const res = await api('get_catalog');
+    const entries = (res && res.catalog) ? res.catalog : [];
+    const groups = [
+      ['oauth', 'Assinaturas (OAuth)'],
+      ['api_key', 'API key'],
+      ['custom', 'Personalizado'],
+    ];
+    const badge = (entry) => entry.kind === 'oauth'
+      ? (entry.source || 'oauth')
+      : entry.kind === 'custom' ? 'custom' : 'api key';
+    const render = (filter = '') => {
+      const q = filter.trim().toLowerCase();
+      catalogEl.innerHTML = groups.map(([kind, title]) => {
+        const items = entries.filter(e => e.kind === kind && (
+          !q || `${e.label} ${e.description} ${e.source || ''}`.toLowerCase().includes(q)
+        ));
+        if (!items.length) return '';
+        return `<div class="ab-catalog__group">${title}</div>` + items.map(e =>
+          `<button type="button" class="ab-catalog__item" data-entry="${escHtml(e.id)}">
+             <span class="ab-catalog__label">${escHtml(e.label)}</span>
+             <span class="ab-catalog__badge ab-catalog__badge--${e.kind}">${escHtml(badge(e))}</span>
+             <span class="ab-catalog__desc">${escHtml(e.description || '')}</span>
+           </button>`).join('');
+      }).join('');
+      catalogEl.querySelectorAll('[data-entry]').forEach(btn => {
+        btn.addEventListener('click', () => applyCatalogEntry(entries.find(e => e.id === btn.dataset.entry)));
+      });
+    };
+    render();
+    const search = document.getElementById('catalog-search');
+    if (search) search.oninput = () => render(search.value);
+  }
+
+  // Load existing provider data for editing
+  if (editName) {
+    const detail = await api('get_provider_detail', editName);
+    if (detail && detail.ok) {
+      const fName = document.getElementById('f-name');
+      const fUrl = document.getElementById('f-url');
+      const fKey = document.getElementById('f-key');
+      const fModels = document.getElementById('f-models');
+      if (fName) fName.value = detail.name || editName;
+      if (fUrl) fUrl.value = detail.base_url || '';
+      if (fKey) {
+        fKey.value = '';
+        if (detail.has_key) {
+          fKey.placeholder = '••••••••';
+          if (saveLabel) saveLabel.classList.remove('hidden');
+        }
+      }
+      if (fModels) fModels.value = detail.models_raw || (detail.models || []).map(m =>
+        typeof m === 'string' ? m : `${m.id}|${m.label || m.name || m.id}`
+      ).join('\n');
+      const fProtocol = document.getElementById('f-protocol');
+      if (fProtocol) fProtocol.value = detail.protocol || '';
+      const fEnvKey = document.getElementById('f-env-key');
+      if (fEnvKey) fEnvKey.value = detail.env_key || '';
+      renderSummary({
+        label: detail.name,
+        kind: (detail.auth || {}).kind === 'oauth' ? 'oauth' : 'api_key',
+        source: (detail.auth || {}).source || '',
+        base_url: detail.base_url || '',
+        protocol: detail.protocol || '',
+      });
+      renderModelPreview();
+      syncAuthUi({ ...(detail.auth || { kind: 'api_key' }), status: detail.auth_status });
+    }
+  }
+}
+
+// ── OAuth helpers ────────────────────────────────────────────────────────────
+
+function currentAuth() {
+  const kind = document.getElementById('f-auth-kind')?.value || 'api_key';
+  if (kind === 'oauth') return { kind: 'oauth', source: document.getElementById('f-oauth-source')?.value || 'codex' };
+  if (kind === 'cookie') return { kind: 'cookie' };
+  return null;
+}
+
+function syncAuthUi(auth) {
+  const kind = (auth && (auth.kind === 'oauth' || auth.kind === 'cookie')) ? auth.kind : 'api_key';
+  const kindSel = document.getElementById('f-auth-kind');
+  if (kindSel) kindSel.value = kind;
+  if (auth && auth.source) {
+    const srcSel = document.getElementById('f-oauth-source');
+    if (srcSel) srcSel.value = auth.source;
+  }
+  document.getElementById('f-key-row')?.classList.toggle('hidden', kind !== 'api_key');
+  document.getElementById('f-oauth-row')?.classList.toggle('hidden', kind !== 'oauth');
+  document.getElementById('f-cookie-row')?.classList.toggle('hidden', kind !== 'cookie');
+  const cookieEl = document.getElementById('f-cookie');
+  if (cookieEl && kind === 'cookie') {
+    cookieEl.value = '';
+    cookieEl.placeholder = (auth && auth.has_cookie)
+      ? 'Cookie salvo — deixe em branco para manter'
+      : 'cole aqui o cookie exportado';
+  }
+  const statusEl = document.getElementById('oauth-status');
+  if (statusEl) {
+    const st = auth && auth.status;
+    if (kind !== 'oauth') statusEl.textContent = '';
+    else if (st && st.connected) statusEl.textContent = `Sessão encontrada (${st.source})${st.expired ? ' — expirada, será renovada' : ''}`;
+    else statusEl.textContent = 'Sem sessão — use “Entrar com…” ou faça login na CLI.';
+  }
+}
+
+function applyCatalogEntry(entry) {
+  if (!entry) return;
+  if (entry.kind === 'oauth') syncAuthUi({ kind: 'oauth', source: entry.source });
+  else syncAuthUi({ kind: 'api_key' });
+  const name = document.getElementById('f-name');
+  const url = document.getElementById('f-url');
+  const models = document.getElementById('f-models');
+  const protocol = document.getElementById('f-protocol');
+  if (name) name.value = entry.kind === 'custom' ? '' : entry.label;
+  if (url) url.value = entry.base_url || '';
+  if (models) models.value = entry.models || '';
+  if (protocol) protocol.value = entry.protocol || '';
+  const envKey = document.getElementById('f-env-key');
+  if (envKey) envKey.value = entry.env_key || '';
+  _discoveredModels = [];
+  renderModelPicker();
+  const status = document.getElementById('models-status');
+  if (status) status.textContent = '';
+  _selectedEntry = entry;
+  renderSummary(entry);
+  showAddStep(2);
+  renderModelPreview();
+  if (name) name.focus();
+}
+
+let _discoveredModels = [];
+
+function renderModelPicker() {
+  const box = document.getElementById('model-picker');
+  if (!box) return;
+  const onlyFree = document.getElementById('only-free')?.checked;
+  const models = _discoveredModels.filter(m => !onlyFree || m.free);
+  if (!_discoveredModels.length) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+  box.classList.remove('hidden');
+  box.innerHTML = models.length
+    ? models.map(m => `<label class="ab-catalog__item">
+        <input type="checkbox" data-model="${escHtml(m.id)}" checked />
+        <span class="ab-catalog__label">${escHtml(m.id)}</span>
+        ${m.free ? '<span class="ab-catalog__badge ab-catalog__badge--custom">grátis</span>' : ''}
+      </label>`).join('')
+    : '<div class="ab-label-hint px-1 py-2">Nenhum modelo para este filtro.</div>';
+}
+
+function selectedModelLines() {
+  const boxes = [...document.querySelectorAll('#model-picker input[data-model]:checked')];
+  if (!boxes.length) return '';
+  const byId = new Map(_discoveredModels.map(m => [m.id, m]));
+  return boxes.map(box => {
+    const model = byId.get(box.dataset.model);
+    const label = model && model.label && model.label !== model.id ? `|${model.label}` : '';
+    return `${box.dataset.model}${label}`;
+  }).join('\n');
+}
+
+// ── State refresh ─────────────────────────────────────────────────────────────
+
+async function refresh() {
+  const res = await api('state');
+  if (res) _state = res;
+  renderSidebar();
+}
+
+async function tickRefresh() {
+  await refresh();
+  if (_currentScreen === 'home') renderHome();
+  else if (_currentScreen === 'target' && _currentTarget) renderTarget(_currentTarget);
+}
+
+function startAutoRefresh() {
+  _refreshTimer = setInterval(tickRefresh, 3000);
+}
+
+// ── Utility ───────────────────────────────────────────────────────────────────
+
+function escHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// ── Wire up static controls ───────────────────────────────────────────────────
+
+function wireControls() {
+  // Explicit size controls remain usable even when Windows hides the border of a frameless window.
+  const resizeBy = (delta) => {
+    const api = window.pywebview?.api;
+    if (!api?.resize_window) return;
+    const width = Math.max(520, Math.min(1600, Math.round(window.innerWidth + delta)));
+    const height = Math.max(500, Math.min(1200, Math.round(window.innerHeight + delta)));
+    api.resize_window(width, height).catch(() => toast('Não foi possível redimensionar a janela.', 'error'));
+  };
+  document.getElementById('btn-smaller')?.addEventListener('click', () => resizeBy(-80));
+  const toggleMaximize = async () => {
+    const api = window.pywebview?.api;
+    if (!api?.maximize_window) { resizeBy(80); return; }
+    const res = await api.maximize_window();
+    if (!res || !res.ok) resizeBy(80);
+  };
+  document.getElementById('btn-larger')?.addEventListener('click', toggleMaximize);
+  // Duplo clique na barra de título maximiza/restaura, como nos apps nativos.
+  document.querySelector('.ab-titlebar')?.addEventListener('dblclick', (event) => {
+    if (event.target.closest('button')) return;
+    toggleMaximize();
+  });
+
+  // Frameless windows do not expose a native resize border; use this corner grip.
+  const resizeGrip = document.getElementById('ab-resize-grip');
+  if (resizeGrip) {
+    let drag = null;
+    let resizeTimer = null;
+    let lastSize = '';
+    const sendSize = (width, height) => {
+      const size = `${width}x${height}`;
+      if (size === lastSize || !window.pywebview?.api?.resize_window) return;
+      lastSize = size;
+      window.pywebview.api.resize_window(width, height).catch(() => { lastSize = ''; });
+    };
+    resizeGrip.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      drag = { x: event.screenX, y: event.screenY, width: window.innerWidth, height: window.innerHeight };
+      resizeGrip.setPointerCapture(event.pointerId);
+    });
+    resizeGrip.addEventListener('pointermove', (event) => {
+      if (!drag) return;
+      event.preventDefault();
+      const width = Math.max(520, Math.round(drag.width + event.screenX - drag.x));
+      const height = Math.max(500, Math.round(drag.height + event.screenY - drag.y));
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => sendSize(width, height), 80);
+    });
+    const stopResize = (event) => {
+      if (!drag) return;
+      const width = Math.max(520, Math.round(drag.width + event.screenX - drag.x));
+      const height = Math.max(500, Math.round(drag.height + event.screenY - drag.y));
+      clearTimeout(resizeTimer);
+      drag = null;
+      sendSize(width, height);
+    };
+    resizeGrip.addEventListener('pointerup', stopResize);
+    resizeGrip.addEventListener('pointercancel', stopResize);
+  }
+
+  // Window controls
+  // Redimensionamento pelas bordas/cantos, como um app nativo do Windows.
+  let edgeDrag = null;
+  const EDGE_MIN_W = 560;
+  const EDGE_MIN_H = 480;
+  document.querySelectorAll('[data-resize]').forEach((zone) => {
+    zone.addEventListener('pointerdown', async (event) => {
+      if (event.button !== 0) return;
+      const api = window.pywebview?.api;
+      if (!api?.get_window_geometry || !api?.set_window_geometry) return;
+      event.preventDefault();
+      const geo = await api.get_window_geometry();
+      if (!geo || !geo.ok) return;
+      const dir = zone.dataset.resize;
+      edgeDrag = {
+        dir, startX: event.screenX, startY: event.screenY,
+        x: geo.x, y: geo.y, width: geo.width, height: geo.height,
+      };
+      zone.setPointerCapture(event.pointerId);
+      const onMove = (moveEvent) => {
+        if (!edgeDrag) return;
+        const dx = moveEvent.screenX - edgeDrag.startX;
+        const dy = moveEvent.screenY - edgeDrag.startY;
+        let { x, y, width, height } = edgeDrag;
+        if (dir.includes('e')) width += dx;
+        if (dir.includes('s')) height += dy;
+        if (dir.includes('w')) { width -= dx; x += dx; }
+        if (dir.includes('n')) { height -= dy; y += dy; }
+        if (width < EDGE_MIN_W) { if (dir.includes('w')) x -= (EDGE_MIN_W - width); width = EDGE_MIN_W; }
+        if (height < EDGE_MIN_H) { if (dir.includes('n')) y -= (EDGE_MIN_H - height); height = EDGE_MIN_H; }
+        api.set_window_geometry(Math.round(x), Math.round(y), Math.round(width), Math.round(height));
+      };
+      const onUp = () => {
+        edgeDrag = null;
+        zone.removeEventListener('pointermove', onMove);
+        zone.removeEventListener('pointerup', onUp);
+        zone.removeEventListener('pointercancel', onUp);
+      };
+      zone.addEventListener('pointermove', onMove);
+      zone.addEventListener('pointerup', onUp);
+      zone.addEventListener('pointercancel', onUp);
+    });
+  });
+
+  document.getElementById('btn-minimize')?.addEventListener('click', () => {
+    window.pywebview?.api?.minimize();
+  });
+
+  // Hide to the system tray; the tray icon keeps "Mostrar" and "Sair".
+  document.getElementById('btn-tray')?.addEventListener('click', () => {
+    const api = window.pywebview?.api;
+    if (api?.hide_window) api.hide_window();
+    else toast('Bandeja do sistema indisponível.', 'error');
+  });
+  document.getElementById('btn-close')?.addEventListener('click', () => {
+    const api = window.pywebview?.api;
+    if (api?.request_close) api.request_close();
+    else if (api?.quit) api.quit();
+  });
+
+  // Home: providers button
+  document.getElementById('btn-providers')?.addEventListener('click', () => go('providers'));
+
+  // Target back
+  document.getElementById('btn-back-target')?.addEventListener('click', () => go('home'));
+
+  // Providers back + add
+  document.getElementById('btn-back-providers')?.addEventListener('click', () => go('home'));
+  document.getElementById('btn-add-sidebar')?.addEventListener('click', () => go('add'));
+  document.getElementById('btn-settings')?.addEventListener('click', () => go('settings'));
+  document.getElementById('btn-monitor')?.addEventListener('click', () => go('monitor'));
+  document.getElementById('btn-logs')?.addEventListener('click', () => go('logs'));
+  document.getElementById('btn-refresh-logs')?.addEventListener('click', () => renderLogs());
+  document.getElementById('btn-refresh-monitor')?.addEventListener('click', () => renderMonitor());
+  document.getElementById('btn-add-from-providers')?.addEventListener('click', () => go('add'));
+
+  const bindSetting = (id, key) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('change', async () => {
+      const res = await api('set_setting', key, el.checked);
+      if (!res || !res.ok) {
+        el.checked = !el.checked;
+        toast(res?.error || 'Não foi possível salvar a preferência.', 'error');
+        return;
+      }
+      toast('Preferência salva.', 'success');
+      renderSettings();
+    });
+  };
+  bindSetting('set-start-with-windows', 'start_with_windows');
+  bindSetting('set-close-to-tray', 'close_to_tray');
+
+  // Atalho para a extensão Cookie Editor (Chrome Web Store)
+  document.getElementById('btn-cookie-editor')?.addEventListener('click', async () => {
+    const url = 'https://chromewebstore.google.com/detail/cookie-editor/ookdjilphngeeeghgngjabigmpepanpl';
+    const res = await api('open_external', url);
+    if (!res || !res.ok) toast(res?.error || 'Não foi possível abrir o navegador.', 'error');
+  });
+
+  // Wizard: trocar provedor (volta ao passo 1) e prévia dos modelos
+  document.getElementById('btn-change-provider')?.addEventListener('click', () => showAddStep(1));
+  document.getElementById('f-models')?.addEventListener('input', renderModelPreview);
+  document.getElementById('model-picker')?.addEventListener('change', renderModelPreview);
+
+  // Add/Edit back + cancel
+  document.getElementById('btn-back-add')?.addEventListener('click', () =>
+    (_addStep === 2 && !_editingProvider) ? showAddStep(1) : go('providers'));
+  document.getElementById('btn-cancel')?.addEventListener('click', () =>
+    go('providers'));
+
+  // One-click mode switch. The backend performs a graceful restart when the
+  // desktop client must reload its configuration; no second confirmation dialog.
+  let _modeSwitchPending = false;
+  async function activateClientMode(mode) {
+    if (!_currentTarget || _modeSwitchPending) return;
+    if (mode === 'bridge' && (!_state.providers || !_state.providers.length)) {
+      toast('Adicione e salve um provedor antes de usar o AI Bridge.', 'error');
+      return;
+    }
+    _modeSwitchPending = true;
+    const bridgeButton = document.getElementById('pill-bridge');
+    const originalButton = document.getElementById('pill-original');
+    if (bridgeButton) bridgeButton.disabled = true;
+    if (originalButton) originalButton.disabled = true;
+    try {
+      const res = await api('activate_target', _currentTarget, mode);
+      if (res?.ok) {
+        toast(res.message || (mode === 'bridge' ? 'Modo AI Bridge aplicado.' : 'Modo original restaurado.'), 'success');
+        await refresh();
+        renderTarget(_currentTarget);
+      } else {
+        toast(res?.error || 'Não foi possível alternar o modo.', 'error');
+        await refresh();
+        renderTarget(_currentTarget);
+      }
+    } catch (error) {
+      toast('Falha ao alternar o modo: ' + (error?.message || error), 'error');
+      await refresh();
+      renderTarget(_currentTarget);
+    } finally {
+      _modeSwitchPending = false;
+      if (bridgeButton) bridgeButton.disabled = false;
+      if (originalButton) originalButton.disabled = false;
+    }
+  }
+
+  document.getElementById('pill-bridge')?.addEventListener('click', () => activateClientMode('bridge'));
+  document.getElementById('pill-original')?.addEventListener('click', () => activateClientMode('original'));
+  document.getElementById('target-model-select')?.addEventListener('change', async (event) => {
+    const result = await api('set_active_model', event.target.value);
+    if (result?.ok) {
+      await refresh();
+      renderTarget(_currentTarget);
+      toast('Modelo padrão atualizado. Novas sessões do Codex usarão este modelo.', 'success');
+    } else {
+      toast(result?.error || 'Não foi possível alterar o modelo padrão.', 'error');
+    }
+  });
+
+  // Go to providers from target screen
+  document.getElementById('btn-go-providers-from-target')?.addEventListener('click', () => go('providers'));
+
+  // Auth mode (API key vs OAuth)
+  document.getElementById('f-auth-kind')?.addEventListener('change', (e) => {
+    syncAuthUi({ kind: e.target.value, source: document.getElementById('f-oauth-source')?.value });
+  });
+
+  // Start the bridge's own OAuth login (saves the provider first when it is new)
+  document.getElementById('btn-oauth-login')?.addEventListener('click', async () => {
+    const name = document.getElementById('f-name')?.value?.trim();
+    const source = document.getElementById('f-oauth-source')?.value || 'codex';
+    if (!name) { toast('Informe o nome do provedor antes de entrar.', 'error'); return; }
+    let providerName = _editingProvider;
+    if (!providerName) {
+      const url = document.getElementById('f-url')?.value?.trim() || '';
+      const models = document.getElementById('f-models')?.value?.trim() || '';
+      const protocol = document.getElementById('f-protocol')?.value || '';
+      const saved = await api('add_provider', name, url, '', models, { kind: 'oauth', source }, protocol || null);
+      if (!saved || !saved.ok) { toast(saved?.error || 'Salve o provedor antes de entrar.', 'error'); return; }
+      providerName = name;
+    }
+    const res = await api('get_oauth_login_url', providerName);
+    const statusEl = document.getElementById('oauth-status');
+    if (res && res.ok) {
+      if (statusEl) statusEl.textContent = 'Login aberto no navegador — conclua para liberar o provedor.';
+      toast('Login aberto no navegador.', 'success');
+      pollOauth(providerName);
+    } else {
+      toast(res?.error || 'Não foi possível iniciar o login OAuth.', 'error');
+    }
+  });
+
+  // Show/hide API key
+  document.getElementById('btn-show-key')?.addEventListener('click', () => {
+    const input = document.getElementById('f-key');
+    if (!input) return;
+    const isHidden = input.type === 'password';
+    input.type = isHidden ? 'text' : 'password';
+    document.getElementById('icon-eye')?.classList.toggle('hidden', isHidden);
+    document.getElementById('icon-eye-off')?.classList.toggle('hidden', !isHidden);
+  });
+
+  // Buscar modelos direto na API do provedor
+  document.getElementById('btn-fetch-models')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-fetch-models');
+    const status = document.getElementById('models-status');
+    const name = document.getElementById('f-name')?.value?.trim() || '';
+    const url = document.getElementById('f-url')?.value?.trim() || '';
+    const key = document.getElementById('f-key')?.value?.trim() || '';
+    const envKey = document.getElementById('f-env-key')?.value?.trim() || '';
+    const auth = currentAuth();
+    if (!url && !_editingProvider) { toast('Informe a URL base para buscar os modelos.', 'error'); return; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Buscando…'; }
+    const res = await api('fetch_models', _editingProvider || name, url, key, envKey, auth);
+    if (btn) { btn.disabled = false; btn.textContent = 'Buscar modelos disponíveis'; }
+    if (!res || !res.ok) {
+      if (status) status.textContent = res?.error || '';
+      toast(res?.error || 'Falha ao buscar modelos.', 'error');
+      return;
+    }
+    _discoveredModels = res.models || [];
+    if (status) status.textContent = `${res.total} modelos · ${res.free_count} gratuitos`;
+    renderModelPicker();
+  });
+
+  document.getElementById('only-free')?.addEventListener('change', renderModelPicker);
+  document.getElementById('btn-select-all')?.addEventListener('click', () => {
+    document.querySelectorAll('#model-picker input[data-model]').forEach(box => { box.checked = true; });
+  });
+  document.getElementById('btn-clear-models')?.addEventListener('click', () => {
+    document.querySelectorAll('#model-picker input[data-model]').forEach(box => { box.checked = false; });
+  });
+
+  // Importar provedores/modelos do perfil do DeepSeek Harness
+  document.getElementById('btn-import-dsh')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-import-dsh');
+    if (btn) btn.disabled = true;
+    const res = await api('import_dsh_providers');
+    if (btn) btn.disabled = false;
+    if (res && res.ok) {
+      const names = res.imported || [];
+      if (names.length) {
+        toast(`${names.length} provedor(es) importado(s) do DeepSeek Harness: ${names.join(', ')}.`, 'success');
+        await refresh();
+        go('providers');
+      } else {
+        const why = (res.skipped || []).map(s => `${s.name} (${s.reason})`).join(', ');
+        toast(why ? `Nada novo para importar — ${why}.` : 'Nenhum provedor novo no DSH.', 'info');
+      }
+    } else {
+      toast(res?.error || 'Falha ao importar do DeepSeek Harness.', 'error');
+    }
+  });
+
+  // Test connection
+  document.getElementById('btn-test')?.addEventListener('click', async () => {
+    const url = document.getElementById('f-url')?.value?.trim();
+    const key = document.getElementById('f-key')?.value?.trim();
+    const auth = currentAuth();
+    const btn = document.getElementById('btn-test');
+    const resultEl = document.getElementById('test-result');
+    const importBtn = document.getElementById('btn-import-models');
+    if (!auth && !url) { toast('Preencha a URL antes de testar.', 'error'); return; }
+    if (!auth && !key && !_editingProvider) { toast('Preencha a chave antes de testar.', 'error'); return; }
+    if (auth && !_editingProvider) { toast('Salve o provedor OAuth antes de testar.', 'error'); return; }
+    if (btn) { btn.textContent = 'Testando…'; btn.disabled = true; }
+    if (importBtn) importBtn.hidden = true;
+    const res = await api('test_provider', url || '', key || '', _editingProvider || null);
+    if (btn) { btn.textContent = 'Testar conexão'; btn.disabled = false; }
+    if (resultEl) {
+      resultEl.hidden = false;
+      if (res && res.ok) {
+        resultEl.className = 'ab-test-ok';
+        resultEl.textContent = res.oauth
+          ? `✓ ${res.message || 'Sessão OAuth válida'} (${res.protocol})`
+          : `✓ Conexão OK — ${res.models_count ?? (res.models || []).length} modelo(s)`;
+        if (importBtn && (res.models || []).length) {
+          importBtn.hidden = false;
+          importBtn.onclick = () => {
+            const modelsField = document.getElementById('f-models');
+            const current = new Set((modelsField?.value || '').split(/\\r?\\n/).map(x => x.trim()).filter(Boolean));
+            (res.models || []).forEach(id => current.add(id));
+            if (modelsField) modelsField.value = Array.from(current).join('\\n');
+            importBtn.hidden = true;
+            toast(`${(res.models || []).length} modelos importados. Revise a lista antes de salvar.`, 'success');
+          };
+        }
+      } else {
+        resultEl.className = 'ab-test-error';
+        resultEl.textContent = `✗ ${res?.error || 'Falha na conexão'}`;
+      }
+    }
+  });
+
+  // Save provider form
+  document.getElementById('add-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('f-name')?.value?.trim();
+    const url = document.getElementById('f-url')?.value?.trim();
+    const key = document.getElementById('f-key')?.value?.trim();
+    const typedModels = document.getElementById('f-models')?.value?.trim() || '';
+    const models = selectedModelLines() || typedModels;
+    const auth = currentAuth();
+    const cookie = document.getElementById('f-cookie')?.value?.trim() || '';
+
+    if (!name) return;
+    if (!auth && !url) { toast('Preencha a URL do provedor.', 'error'); return; }
+    if (!auth && !key && !_editingProvider) { toast('Preencha a chave API.', 'error'); return; }
+    if (auth && auth.kind === 'cookie') {
+      if (!url) { toast('Informe a URL base que aceita o cookie.', 'error'); return; }
+      if (!cookie && !_editingProvider) { toast('Cole o cookie de sessão.', 'error'); return; }
+    }
+
+    const saveBtn = document.getElementById('btn-save');
+    if (saveBtn) saveBtn.disabled = true;
+
+    const protocol = document.getElementById('f-protocol')?.value || '';
+    const envKey = document.getElementById('f-env-key')?.value?.trim();
+    const res = await api('add_provider', name, url || '', key || '', models, auth, protocol || null, envKey || null, cookie || null);
+
+    if (saveBtn) saveBtn.disabled = false;
+
+    if (res && res.ok) {
+      const restartTargets = res.restart_required_targets || [];
+      const suffix = auth && auth.kind === 'oauth'
+        ? ' OAuth configurado — use “Entrar com…” se ainda não houver sessão.'
+        : (auth && auth.kind === 'cookie' ? ' Cookie salvo no keyring (fora do config).' : '');
+      if (restartTargets.length) {
+        toast(`Provedor "${name}" salvo.${suffix} Reinicie ${restartTargets.join(' e ')} para atualizar o seletor de modelos.`, 'success');
+      } else {
+        toast(`Provedor "${name}" salvo.${suffix}`, 'success');
+      }
+      await refresh();
+      go('providers');
+    } else {
+      toast(res?.error || 'Erro ao salvar.', 'error');
+    }
+  });
+}
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+
+async function boot() {
+  wireControls();
+  await refresh();
+  go('home');
+  startAutoRefresh();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => {
+    // pywebview fires window.addEventListener('pywebviewready') when the API is ready
+    window.addEventListener('pywebviewready', boot, { once: true });
+    // Fallback for dev: if pywebview not present, boot after 300ms
+    setTimeout(() => {
+      if (!window.pywebview) boot();
+    }, 300);
+  });
+} else {
+  window.addEventListener('pywebviewready', boot, { once: true });
+  setTimeout(() => { if (!window.pywebview) boot(); }, 300);
+}
+
+

@@ -102,6 +102,7 @@ export async function prepareUpstream(
   keys: KeyStore,
   chatgpt: ChatGPTAuth,
   oauth?: OAuthConnections,
+  providerBridge?: { providerId: string; origin: string; token: string },
 ): Promise<{ url: string; init: { method: string; headers: Record<string, string>; body?: string }; secret?: string }> {
   const url = new URL(request.url)
     if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`Esquema de URL não suportado: ${url.protocol}`)
@@ -124,6 +125,12 @@ export async function prepareUpstream(
     headers[credential.header] = credential.value
     secret = credential.value.replace(/^Bearer\s+/i, '')
     for (const [name, value] of Object.entries(credential.extraHeaders ?? {})) headers[name] = value
+  } else if (request.auth?.source === 'providerBridge') {
+    if (!providerBridge || request.auth.providerId !== providerBridge.providerId || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.origin !== providerBridge.origin) {
+      throw new Error('A autenticação do gateway local só pode ser usada no endpoint Parallax AI Bridge confirmado.')
+    }
+    secret = providerBridge.token
+    headers.authorization = `Bearer ${secret}`
   } else if (request.auth) {
     secret = keys.keyFor(request.auth.providerId, url)
     headers[request.auth.header.toLowerCase()] = (request.auth.prefix ?? '') + secret

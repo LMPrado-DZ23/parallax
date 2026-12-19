@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
   AttachmentInfo,
+  AgentRuntimeCallResult,
+  AgentRuntimeTool,
+  AgentRuntimeWorkspace,
   ChatGPTAccount,
   ChatGPTSignInResult,
   HttpEvent,
@@ -13,6 +16,7 @@ import type {
   CliAgentInfo,
   CliAgentTurn,
   ParallaxBridge,
+  ProviderBridgeMethod,
   SavedKeyInfo
 } from '../shared/bridge'
 
@@ -85,6 +89,19 @@ const bridge: ParallaxBridge = {
         ipcRenderer.removeListener('cli:event', handler)
       }
     },
+  },
+  agentRuntime: {
+    status: () => ipcRenderer.invoke('agent-runtime:status') as Promise<{ connected: boolean; busy: boolean; workspace: AgentRuntimeWorkspace | null }>,
+    tools: () => ipcRenderer.invoke('agent-runtime:tools') as Promise<AgentRuntimeTool[]>,
+    selectWorkspace: () => ipcRenderer.invoke('agent-runtime:select-workspace') as Promise<AgentRuntimeWorkspace | null>,
+    callTool: (name, args) => ipcRenderer.invoke('agent-runtime:call-tool', name, args) as Promise<AgentRuntimeCallResult>,
+  },
+  providerBridge: {
+    call: (method: ProviderBridgeMethod, ...args: unknown[]) => ipcRenderer.invoke('provider-bridge:call', method, args),
+    startProxy: () => ipcRenderer.invoke('provider-bridge:start-proxy') as Promise<{ baseUrl: string }>,
+    stopProxy: () => ipcRenderer.invoke('provider-bridge:stop-proxy') as Promise<void>,
+    beginOAuth: (providerName: string) => ipcRenderer.invoke('provider-bridge:begin-oauth', providerName) as Promise<{ ok: boolean; source: string }>,
+    cancelOAuth: (providerName: string) => ipcRenderer.invoke('provider-bridge:cancel-oauth', providerName) as Promise<{ ok: boolean; canceled?: boolean }>,
   },
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   file: {

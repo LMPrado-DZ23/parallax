@@ -1,0 +1,80 @@
+import { useState } from 'react'
+import './AgentRuntimePanel.css'
+
+export type RuntimeTool = { name: string; description?: string; inputSchema?: unknown }
+export type RuntimeWorkspace = { path: string; displayName: string }
+export type RuntimeOperation = { id: string; label: string }
+
+export type AgentRuntimePanelProps = {
+  connected: boolean
+  workspace?: RuntimeWorkspace | null
+  tools?: RuntimeTool[] | null
+  operation?: RuntimeOperation | null
+  result?: unknown
+  error?: string | null
+  onSelectWorkspace?: () => void
+  onCallTool?: (name: string, args: Record<string, unknown>) => void
+  onCancel?: (id: string) => void
+}
+
+export function submitRuntimeTool(name: string, text: string, callback?: AgentRuntimePanelProps['onCallTool']): string | null {
+  let parsed: unknown
+  try { parsed = JSON.parse(text) } catch { return 'JSON inválido.' }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'Os argumentos devem ser um objeto JSON.'
+  if (!callback) return 'Runtime indisponível.'
+  callback(name, parsed as Record<string, unknown>)
+  return null
+}
+
+export function AgentRuntimePanel({
+  connected, workspace, tools, operation, result, error,
+  onSelectWorkspace, onCallTool, onCancel,
+}: AgentRuntimePanelProps) {
+  const [argumentsText, setArgumentsText] = useState<Record<string, string>>({})
+  const [argumentErrors, setArgumentErrors] = useState<Record<string, string>>({})
+  const available = connected && Boolean(workspace?.path) && Boolean(onCallTool)
+  const submitTool = (name: string) => {
+    const validationError = submitRuntimeTool(name, argumentsText[name] ?? '{}', onCallTool)
+    setArgumentErrors((current) => ({ ...current, [name]: validationError ?? '' }))
+  }
+  return (
+    <section className="runtime-panel" aria-labelledby="runtime-title">
+      <header className="runtime-header">
+        <div><p className="runtime-eyebrow">PARALLAX · AGENTES</p><h1 id="runtime-title">Inspeção do workspace</h1><p className="runtime-empty">Ferramentas limitadas à leitura do workspace autorizado.</p></div>
+        <span className={`runtime-status ${connected ? 'is-connected' : ''}`} role="status">
+          <i aria-hidden="true" />{connected ? 'Conectado' : 'Desconectado'}
+        </span>
+      </header>
+
+      <div className="runtime-workspace">
+        <div className="runtime-workspace-copy"><span className="runtime-label">Workspace autorizado</span>
+          <strong>{workspace?.displayName || 'Indisponível'}</strong>
+          <code>{workspace?.path || 'Nenhum workspace selecionado'}</code></div>
+        <button type="button" className="runtime-button" disabled={!connected || !onSelectWorkspace} onClick={onSelectWorkspace}>Selecionar workspace</button>
+      </div>
+
+      {error && <div className="runtime-error" role="alert">{error}</div>}
+      {operation && <div className="runtime-operation" role="status"><span><b>{operation.label}</b><small>Operação em andamento</small></span>
+        {onCancel && <button type="button" className="runtime-button runtime-cancel" onClick={() => onCancel(operation.id)}>Cancelar</button>}</div>}
+
+      <div className="runtime-tools"><div className="runtime-section-heading"><h2>Ferramentas disponíveis</h2><span>{tools?.length ?? '—'}</span></div>
+        {!tools?.length ? <p className="runtime-empty">{connected ? 'Nenhuma ferramenta disponível.' : 'Conecte um runtime para carregar ferramentas.'}</p> :
+          <ul>{tools.map((tool) => {
+            const schema = tool.inputSchema
+            const supported = schema === undefined || Boolean(schema && typeof schema === 'object' && !Array.isArray(schema) && ((schema as { type?: unknown }).type === undefined || (schema as { type?: unknown }).type === 'object'))
+            const schemaSummary = schema === undefined ? 'Schema de entrada indisponível.' : supported ? JSON.stringify(schema) : 'Schema não suportado pelo editor JSON.'
+            return <li key={tool.name} className="runtime-tool-item"><div className="runtime-tool-content"><strong>{tool.name}</strong><p>{tool.description || 'Descrição indisponível'}</p>
+              <p className="runtime-schema">{schemaSummary}</p>
+              <label className="runtime-args-label" htmlFor={`runtime-args-${tool.name}`}>Argumentos JSON para {tool.name}</label>
+              <textarea id={`runtime-args-${tool.name}`} aria-describedby={`runtime-schema-${tool.name} runtime-error-${tool.name}`} rows={4} maxLength={8192} spellCheck={false} value={argumentsText[tool.name] ?? '{}'} onChange={(event) => { setArgumentsText((current) => ({ ...current, [tool.name]: event.target.value })); setArgumentErrors((current) => ({ ...current, [tool.name]: '' })) }} />
+              <span id={`runtime-schema-${tool.name}`} className="runtime-visually-hidden">{schemaSummary}</span>
+              {argumentErrors[tool.name] && <span id={`runtime-error-${tool.name}`} className="runtime-argument-error" role="alert">{argumentErrors[tool.name]}</span>}
+              {!supported && <span className="runtime-argument-error">Execução desativada: schema não suportado.</span>}
+              <button type="button" className="runtime-button runtime-run" disabled={!available || Boolean(operation) || !supported} onClick={() => submitTool(tool.name)}>Executar</button>
+            </div></li>
+          })}</ul>}
+      </div>
+      <div className="runtime-result"><h2>Resultado</h2><pre>{result === undefined || result === null ? 'Nenhum resultado disponível.' : typeof result === 'string' ? result : JSON.stringify(result, null, 2)}</pre></div>
+    </section>
+  )
+}

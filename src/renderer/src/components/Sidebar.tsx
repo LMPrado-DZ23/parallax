@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import {
   Columns2,
   Columns3,
+  Bot,
   Ellipsis,
   MessageSquare,
   PanelLeftClose,
@@ -38,12 +39,13 @@ export function suggestGroupModels(state: AppState): ModelRef[] {
   return []
 }
 
-function NavButton({ icon, label, hint, onClick }: { icon: ReactNode; label: string; hint?: string; onClick: () => void }) {
+function NavButton({ icon, label, hint, active, onClick }: { icon: ReactNode; label: string; hint?: string; active?: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-fg hover:bg-hover"
+      aria-current={active ? 'page' : undefined}
+      className={cn('flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-fg hover:bg-hover', active && 'bg-hover')}
     >
       <span className="flex size-4 items-center justify-center text-muted">{icon}</span>
       <span className="flex-1">{label}</span>
@@ -142,7 +144,7 @@ function SessionItem({ session, active, visible }: { session: Session; active: b
   )
 }
 
-export function Sidebar() {
+export function Sidebar({ onOpenAgents, agentsActive = false }: { onOpenAgents?: () => void; agentsActive?: boolean }) {
   const open = useStore((s) => s.sidebarOpen)
   const sessions = useStore((s) => s.sessions)
   const panes = useStore((s) => s.panes)
@@ -198,6 +200,7 @@ export function Sidebar() {
         {features.broadcast && (
           <NavButton icon={<Columns3 className="size-4" />} label="Comparar modelos" onClick={() => setNewCompareOpen(true)} />
         )}
+        {onOpenAgents && <NavButton icon={<Bot className="size-4" />} label="Agentes" active={agentsActive} onClick={onOpenAgents} />}
       </nav>
 
       <div className="px-2 pt-3">

@@ -8,8 +8,16 @@ files:
   - dist/main/**
   - dist/preload/**
   - dist/renderer/**
+  - integrations/agents-runtime/native/prebuilds/**
   - package.json
 asar: true
+asarUnpack:
+  - integrations/agents-runtime/native/prebuilds/**
+extraResources:
+  - from: integrations/provider-bridge/dist
+    to: ai-bridge
+    filter:
+      - ParallaxProviderBridge.exe
 win:
   target:
     - target: nsis

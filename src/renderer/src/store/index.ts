@@ -164,6 +164,9 @@ export function providerProblem(state: ReadinessState, provider: ProviderConfig 
     if (!account.planEnabled) return "O uso do plano ChatGPT não está habilitado para esta conta. Habilite em Configurações → Provedores."
     return null
   }
+  if (provider.presetId === 'ai-bridge-gateway') {
+    return bridge?.providerBridge ? null : 'O gateway local AI Bridge requer o aplicativo desktop Parallax.'
+  }
     if (!provider.baseUrl) return `Defina uma URL base para ${provider.name} em Configurações → Provedores.`
     // An official account connection replaces the manual key; a saved key is optional then.
     if (provider.requiresKey && !provider.oauth && !(provider.id in state.savedKeys)) {

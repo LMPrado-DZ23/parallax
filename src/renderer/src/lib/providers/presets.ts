@@ -28,6 +28,18 @@ const CLAUDE_MODELS: ModelInfo[] = [
 
 export const PRESETS: ProviderPreset[] = [
   {
+    id: 'ai-bridge-gateway',
+    name: 'AI Bridge local',
+    kind: 'openai',
+    baseUrl: '',
+    requiresKey: true,
+    description: 'Roteia os modelos configurados no gateway local AI Bridge.',
+    browserSupport: 'no',
+    defaults: { includeUsage: true, maxTokensParam: 'none' },
+    models: [],
+    builtIn: false,
+  },
+  {
     id: 'anthropic',
     name: 'Anthropic',
     kind: 'anthropic',
@@ -238,7 +250,7 @@ export function providerFromPreset(preset: ProviderPreset, id: string): Provider
 
 /** Presets offered in Settings. ChatGPT plan is listed everywhere; on the static website its panel explains how to get it. */
 export function availablePresets(): ProviderPreset[] {
-  return PRESETS
+  return PRESETS.filter((preset) => preset.id !== 'ai-bridge-gateway')
 }
 
 export function defaultProviders(): ProviderConfig[] {

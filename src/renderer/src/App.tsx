@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { AgentRuntimePanel, type RuntimeOperation, type RuntimeTool, type RuntimeWorkspace } from './components/AgentRuntimePanel'
 import { ChatGPTWelcome } from './components/ChatGPTWelcome'
 import { CompareDialog } from './components/CompareDialog'
 import { NewCompareDialog } from './components/NewCompareDialog'
@@ -70,9 +71,75 @@ function useCliRescan(hydrated: boolean) {
 
 export default function App() {
   const hydrated = useStore((s) => s.hydrated)
+  const [view, setView] = useState<'chat' | 'agents'>('chat')
+  const [runtimeConnected, setRuntimeConnected] = useState(false)
+  const [runtimeWorkspace, setRuntimeWorkspace] = useState<RuntimeWorkspace | null>(null)
+  const [runtimeTools, setRuntimeTools] = useState<RuntimeTool[]>([])
+  const [runtimeOperation, setRuntimeOperation] = useState<RuntimeOperation | null>(null)
+  const [runtimeResult, setRuntimeResult] = useState<unknown>()
+  const [runtimeError, setRuntimeError] = useState<string | null>(null)
   useTheme()
   useShortcuts()
   useCliRescan(hydrated)
+
+  useEffect(() => {
+    if (!hydrated) return
+    let active = true
+    const refreshRuntime = async () => {
+      const api = window.parallax?.agentRuntime
+      if (!api) {
+        if (active) setRuntimeConnected(false)
+        return
+      }
+      try {
+        const status = await api.status()
+        const tools = status.connected ? await api.tools() : []
+        if (!active) return
+        setRuntimeConnected(status.connected)
+        setRuntimeWorkspace(status.workspace)
+        setRuntimeTools(tools)
+      } catch (error) {
+        if (!active) return
+        setRuntimeConnected(false)
+        setRuntimeError(error instanceof Error ? error.message : 'O runtime de agentes não respondeu.')
+      }
+    }
+    void refreshRuntime()
+    return () => { active = false }
+  }, [hydrated])
+
+  const selectRuntimeWorkspace = async () => {
+    const api = window.parallax?.agentRuntime
+    if (!api || runtimeOperation) return
+    setRuntimeError(null)
+    try {
+      const workspace = await api.selectWorkspace()
+      if (!workspace) return
+      setRuntimeWorkspace(workspace)
+      setRuntimeTools(await api.tools())
+      setRuntimeResult(undefined)
+    } catch (error) {
+      setRuntimeError(error instanceof Error ? error.message : 'Não foi possível autorizar esse workspace.')
+    }
+  }
+
+  const callRuntimeTool = async (name: string, args: Record<string, unknown>) => {
+    const api = window.parallax?.agentRuntime
+    if (!api || !runtimeWorkspace || runtimeOperation) return
+    const operation = { id: `${Date.now()}`, label: name }
+    setRuntimeOperation(operation)
+    setRuntimeError(null)
+    setRuntimeResult(undefined)
+    try {
+      const result = await api.callTool(name, args)
+      if (result.ok) setRuntimeResult(result.value)
+      else setRuntimeError(result.error.message)
+    } catch (error) {
+      setRuntimeError(error instanceof Error ? error.message : 'A ferramenta não concluiu a operação.')
+    } finally {
+      setRuntimeOperation(null)
+    }
+  }
 
   // ?demo=compare or ?demo=group opens a ready-made demo (used for screenshots and the web version).
   useEffect(() => {
@@ -95,8 +162,21 @@ export default function App() {
 
   return (
     <div className="flex h-full">
-      <Sidebar />
-      <Workspace />
+      <Sidebar onOpenAgents={() => setView('agents')} agentsActive={view === 'agents'} />
+      {view === 'agents' ? (
+        <main className="min-w-0 flex-1 overflow-auto bg-app">
+          <AgentRuntimePanel
+            connected={runtimeConnected}
+            workspace={runtimeWorkspace}
+            tools={runtimeTools}
+            operation={runtimeOperation}
+            result={runtimeResult}
+            error={runtimeError}
+            onSelectWorkspace={() => void selectRuntimeWorkspace()}
+            onCallTool={(name, args) => void callRuntimeTool(name, args)}
+          />
+        </main>
+      ) : <Workspace />}
       <SettingsDialog />
       <CompareDialog />
       <NewCompareDialog />

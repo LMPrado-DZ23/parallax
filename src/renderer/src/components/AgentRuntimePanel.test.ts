@@ -1,0 +1,40 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { AgentRuntimePanel, submitRuntimeTool } from './AgentRuntimePanel'
+
+describe('AgentRuntimePanel', () => {
+  it('shows disconnected empty state and disables actions without runtime data', () => {
+    const html = renderToStaticMarkup(createElement(AgentRuntimePanel, { connected: false }))
+    expect(html).toContain('Desconectado')
+    expect(html).toContain('Conecte um runtime para carregar ferramentas.')
+    expect(html).toContain('Nenhum workspace selecionado')
+    expect(html).toContain('disabled=""')
+  })
+
+  it('renders only passed workspace, schema, operation, result and error', () => {
+    const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {
+      connected: true, workspace: { path: 'C:\\work\\demo', displayName: 'Demo' },
+      tools: [{ name: 'review', description: 'Revisar arquivos', inputSchema: { type: 'object', properties: { scope: { type: 'string' } } } }],
+      operation: { id: 'op-1', label: 'Revisão' }, result: { ok: true }, error: 'Falha parcial',
+      onSelectWorkspace: () => {}, onCallTool: () => {}, onCancel: () => {},
+    }))
+    expect(html).toContain('Demo')
+    expect(html).toContain('C:\\work\\demo')
+    expect(html).toContain('review')
+    expect(html).toContain('Revisão')
+    expect(html).toContain('&quot;ok&quot;: true')
+    expect(html).toContain('Falha parcial')
+    expect(html).toContain('scope')
+    expect(html).not.toContain('invented-tool')
+    expect(html).toContain('aria-describedby="runtime-schema-review runtime-error-review"')
+  })
+
+  it('rejects invalid JSON without callback and passes parsed object arguments', () => {
+    const callback = vi.fn()
+    expect(submitRuntimeTool('review', '{bad', callback)).toBe('JSON inválido.')
+    expect(callback).not.toHaveBeenCalled()
+    expect(submitRuntimeTool('review', '{"depth":2}', callback)).toBeNull()
+    expect(callback).toHaveBeenCalledExactlyOnceWith('review', { depth: 2 })
+  })
+})

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ExternalLink, KeyRound, LoaderCircle, Plus, RefreshCw, Terminal, Trash2 } from 'lucide-react'
+import { ExternalLink, KeyRound, LoaderCircle, Plus, RefreshCw, Share2, Terminal, Trash2 } from 'lucide-react'
 import { removeKey, saveKey } from '../../lib/keys'
 import { bridge, hasBackend, openExternal, runtime } from '../../lib/platform'
 import { adapterFor } from '../../lib/providers'
@@ -12,6 +12,7 @@ import { OAuthSection } from './OAuthSection'
 import { ClaudeCodeEditor } from './ClaudeCodeEditor'
 import { CliAgentEditor, CliAgentsPanel } from './CliAgents'
 import { ModelList, StatusLine, type Status } from './ProviderParts'
+import { ProviderBridgePanel } from './ProviderBridgePanel'
 
 function originOf(url: string): string | null {
   try {
@@ -48,6 +49,14 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
     if (provider.kind === 'chatgpt') return <ChatGPTEditor provider={provider} />
     if (provider.kind === 'claude-code') return <ClaudeCodeEditor provider={provider} />
     if (provider.kind === 'cli-agent') return <CliAgentEditor provider={provider} />
+    if (provider.presetId === 'ai-bridge-gateway') {
+      return (
+        <div className="mx-auto max-w-2xl space-y-2 rounded-xl border border-line p-5">
+          <h3 className="text-lg font-semibold">AI Bridge local</h3>
+          <p className="text-sm leading-relaxed text-muted">A chave temporária e o endpoint deste provedor são geridos pelo serviço local. Edite os perfis e conecte modelos em Configurações → Provedores → Gateway integrado.</p>
+        </div>
+      )
+    }
 
   if (provider.kind === 'demo') {
     return (
@@ -329,6 +338,7 @@ function ProviderEditor({ provider }: { provider: ProviderConfig }) {
 }
 
 const CLI_PANEL = '__cli__'
+const BRIDGE_PANEL = '__provider_bridge__'
 
 export function ProvidersTab() {
   const providers = useStore((s) => s.providers)
@@ -376,6 +386,16 @@ export function ProvidersTab() {
             >
               <Terminal className="size-4 shrink-0 text-muted" />
               <span className="min-w-0 flex-1 truncate">IAs pelo terminal (CLI)</span>
+            </button>
+          )}
+          {bridge?.providerBridge && (
+            <button
+              type="button"
+              onClick={() => setSelectedId(BRIDGE_PANEL)}
+              className={cn('flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm', selectedId === BRIDGE_PANEL ? 'bg-hover' : 'hover:bg-hover')}
+            >
+              <Share2 className="size-4 shrink-0 text-muted" />
+              <span className="min-w-0 flex-1 truncate">Gateway integrado</span>
             </button>
           )}
           {providers.map((provider) => {
@@ -447,7 +467,9 @@ export function ProvidersTab() {
             navegador, e as requisições saem dele direto para cada provedor.
           </div>
         )}
-        {selectedId === CLI_PANEL ? (
+        {selectedId === BRIDGE_PANEL ? (
+          <ProviderBridgePanel />
+        ) : selectedId === CLI_PANEL ? (
           <CliAgentsPanel onSelect={setSelectedId} />
         ) : selected ? (
           <ProviderEditor key={selected.id} provider={selected} />

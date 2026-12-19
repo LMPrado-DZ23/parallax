@@ -12,7 +12,7 @@ export interface AuthSpec {
    * "chatgpt" attaches the OAuth access token from Sign in with ChatGPT.
    * "oauth" attaches the credential of an official account connection.
    */
-  source?: 'key' | 'chatgpt' | 'oauth'
+  source?: 'key' | 'chatgpt' | 'oauth' | 'providerBridge'
 }
 
 export interface HttpRequest {
@@ -152,6 +152,14 @@ export interface CliAgentInfo {
 export type CliAgentTurn = ClaudeCodeTurn
 export type CliAgentEvent = ClaudeCodeEvent
 
+export type AgentRuntimeWorkspace = { path: string; displayName: string }
+export type AgentRuntimeTool = { name: string; description?: string; inputSchema?: unknown }
+export type AgentRuntimeCallResult =
+  | { ok: true; value: unknown }
+  | { ok: false; error: { code?: string; message: string } }
+
+export type ProviderBridgeMethod = 'state' | 'catalog' | 'presets' | 'provider_detail' | 'add_provider' | 'add_oauth_provider' | 'remove_provider' | 'set_active_model' | 'oauth_status'
+
 /** A file — usually a whole project ZIP — turned into bounded text context. */
 export interface AttachmentInfo {
   name: string
@@ -230,6 +238,20 @@ export interface ParallaxBridge {
     /** Spends one short turn to confirm this CLI version cannot read files outside its folder. */
     selfCheck(cliId: string): Promise<CliSelfCheck>
     onEvent(listener: (event: CliAgentEvent & { id: string }) => void): () => void
+  }
+  /** Local DZ23 tools, gated by a user-selected workspace and main-process scopes. */
+  agentRuntime?: {
+    status(): Promise<{ connected: boolean; busy: boolean; workspace: AgentRuntimeWorkspace | null }>
+    tools(): Promise<AgentRuntimeTool[]>
+    selectWorkspace(): Promise<AgentRuntimeWorkspace | null>
+    callTool(name: string, args: Record<string, unknown>): Promise<AgentRuntimeCallResult>
+  }
+  providerBridge?: {
+    call(method: ProviderBridgeMethod, ...args: unknown[]): Promise<unknown>
+    startProxy(): Promise<{ baseUrl: string }>
+    stopProxy(): Promise<void>
+    beginOAuth(providerName: string): Promise<{ ok: boolean; source: string }>
+    cancelOAuth(providerName: string): Promise<{ ok: boolean; canceled?: boolean }>
   }
   file?: {
     saveMarkdown(name: string, content: string): Promise<{ status: 'saved'; path: string } | { status: 'canceled' }>
