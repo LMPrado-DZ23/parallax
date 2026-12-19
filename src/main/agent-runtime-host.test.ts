@@ -31,6 +31,9 @@ describe('Agent runtime host', () => {
       const names = host.listTools().map((tool: { name: string }) => tool.name)
       expect(names).toContain('provider_inventory')
       expect(names).not.toContain('delegate')
+      expect(names).not.toContain('mission_start')
+      expect(names).not.toContain('mission_resume')
+      expect(names).not.toContain('verify_model')
       const inventory = await host.executeTool('provider_inventory', {}, 'inventory')
       expect(inventory.ok).toBe(true)
       expect(Array.isArray(inventory.value)).toBe(true)
@@ -38,6 +41,7 @@ describe('Agent runtime host', () => {
       expect(inventory.value.every((item: { credential_configured: boolean; enabled: boolean }) => !item.credential_configured && !item.enabled)).toBe(true)
       expect(JSON.stringify(inventory)).not.toContain('synthetic-test-credential')
       await expect(host.executeTool('delegate', { prompt: 'test' }, 'inventory')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('mission_start', { goal: 'test' }, 'inventory')).rejects.toThrow('not authorized')
       await expect(host.executeTool('provider_inventory', {}, 'unknown')).rejects.toThrow('not authorized')
     } finally {
       await host.shutdown()
@@ -75,7 +79,8 @@ describe('Agent runtime host', () => {
   })
 
   it('uses bridge profiles for local model discovery while keeping billable execution disabled', async () => {
-    const complete = async () => { throw new Error('completion must remain unavailable in this read-only test') }
+    let completionCalls = 0
+    const complete = async () => { completionCalls++; throw new Error('completion must remain unavailable in this read-only test') }
     const adapter = createAgentRuntimeProvider([
       { name: 'Codex Account', auth_type: 'oauth', auth: { connected: true }, models: [{ id: 'codex-main' }] },
     ], complete)
@@ -93,6 +98,7 @@ describe('Agent runtime host', () => {
       const result = await host.executeTool('discover_models', { provider: adapter.rotation[0].split(':')[0] }, 'discovery')
       expect(result.ok).toBe(true)
       expect(result.value).toEqual(expect.arrayContaining([expect.objectContaining({ models: expect.arrayContaining([expect.objectContaining({ id: 'codex-main' })]) })]))
+      expect(completionCalls).toBe(0)
     } finally {
       await host.shutdown()
     }

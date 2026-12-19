@@ -59,6 +59,17 @@ describe('Parallax agent runtime provider adapter', () => {
     const adapter = createAgentRuntimeProvider(profiles, async () => { throw new Error('token=never-leak') })
     const target = adapter.parseTarget(adapter.rotation[0])
     await expect(adapter.call(target, [])).rejects.toMatchObject({kind: 'provider_error'})
-    await expect(adapter.call(target, [], {signal: AbortSignal.abort()})).rejects.toMatchObject({kind: 'provider_error'})
+    await expect(adapter.call(target, [], {signal: AbortSignal.abort()})).rejects.toMatchObject({name: 'AbortError'})
+  })
+
+  it('preserves caller cancellation while a trusted completion is in flight', async () => {
+    const controller = new AbortController()
+    const adapter = createAgentRuntimeProvider(profiles, async () => new Promise((_resolve, reject) => {
+      controller.signal.addEventListener('abort', () => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })), { once: true })
+    }))
+    const target = adapter.parseTarget(adapter.rotation[0])
+    const call = adapter.call(target, [], { signal: controller.signal })
+    controller.abort()
+    await expect(call).rejects.toMatchObject({ name: 'AbortError' })
   })
 })

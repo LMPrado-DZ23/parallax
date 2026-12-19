@@ -127,7 +127,7 @@ export function createAgentRuntimeProvider(profiles: AgentRuntimeBridgeProfile[]
         throw new ProviderError({kind: 'configuration_error', provider: target.name, model: target.model, detail: 'provider target is unavailable'})
       }
       if (options.signal && typeof (options.signal as AbortSignal).aborted === 'boolean' && (options.signal as AbortSignal).aborted) {
-        throw new ProviderError({kind: 'provider_error', provider: target.name, model: target.model, detail: 'request cancelled'})
+        throw Object.assign(new Error('Provider completion cancelled.'), { name: 'AbortError' })
       }
       try {
         return await complete({
@@ -136,6 +136,7 @@ export function createAgentRuntimeProvider(profiles: AgentRuntimeBridgeProfile[]
           options: { ...options },
         })
       } catch (error) {
+        if ((options.signal as AbortSignal | undefined)?.aborted) throw Object.assign(new Error('Provider completion cancelled.'), { name: 'AbortError' })
         throw toProviderError(error, target)
       }
     },

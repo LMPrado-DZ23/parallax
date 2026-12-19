@@ -143,4 +143,102 @@ describe('Provider bridge host', () => {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
     }
   })
+
+  it('translates plain text to Anthropic Messages without exposing an upstream credential', async () => {
+    let observed: { url?: string; provider?: string; model?: string; system?: string; max_tokens?: number; authorization?: string } = {}
+    const server = createServer(async (request, response) => {
+      observed = { url: request.url, provider: String(request.headers['x-ai-bridge-provider'] ?? ''),
+        authorization: request.headers.authorization, system: '' }
+      const chunks: Buffer[] = []
+      for await (const chunk of request) chunks.push(Buffer.from(chunk))
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      observed = { ...observed, model: body.model, system: body.system, max_tokens: body.max_tokens }
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ content: [{ type: 'text', text: 'anthropic result' }], usage: { input_tokens: 3, output_tokens: 2 } }))
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as { port: number }).port
+    const host = createProviderBridgeHost({ userData: path.resolve('test-user-data'), integrationDir: path.resolve('integrations/provider-bridge'),
+      pythonExecutable: path.resolve('python.exe'), spawnProcess: vi.fn(() => new FakePythonChild(port)) as never })
+    hosts.push(host)
+    try {
+      const result = await host.completeChat({ providerName: 'Claude OAuth', modelId: 'claude-sonnet', protocol: 'anthropic',
+        messages: [{ role: 'system', content: 'Be concise' }, { role: 'user', content: 'review' }], options: { maxTokens: 50 } })
+      expect(result.content).toBe('anthropic result')
+      expect(observed).toMatchObject({ url: '/messages', provider: 'Claude OAuth', model: 'claude-sonnet', system: 'Be concise', max_tokens: 50 })
+      expect(observed.authorization).toMatch(/^Bearer [A-Za-z0-9_-]{43}$/)
+    } finally {
+      await host.shutdown()
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    }
+  })
+
+  it('does not put provider response bodies in internal errors', async () => {
+    const server = createServer(async (_request, response) => {
+      response.writeHead(401, { 'content-type': 'text/plain' })
+      response.end('access_token=provider-secret-sentinel')
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as { port: number }).port
+    const host = createProviderBridgeHost({ userData: path.resolve('test-user-data'), integrationDir: path.resolve('integrations/provider-bridge'),
+      pythonExecutable: path.resolve('python.exe'), spawnProcess: vi.fn(() => new FakePythonChild(port)) as never })
+    hosts.push(host)
+    try {
+      let caught: unknown
+      try { await host.completeChat({ providerName: 'Codex Account', modelId: 'codex-main', protocol: 'chat', messages: [{ role: 'user', content: 'review' }], options: {} }) }
+      catch (error) { caught = error }
+      expect(caught).toMatchObject({ status: 401 })
+      expect(String(caught)).not.toContain('provider-secret-sentinel')
+    } finally {
+      await host.shutdown()
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    }
+  })
+
+  it('bounds non-2xx response bodies and times out a stalled error stream', async () => {
+    let requestCount = 0
+    const server = createServer((_request, response) => {
+      requestCount++
+      response.writeHead(requestCount === 2 ? 502 : 500, { 'content-type': 'text/plain' })
+      if (requestCount === 2) response.flushHeaders()
+      else response.end(Buffer.alloc(2 * 1024 * 1024 + 1, 0x78))
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as { port: number }).port
+    const host = createProviderBridgeHost({ userData: path.resolve('test-user-data'), integrationDir: path.resolve('integrations/provider-bridge'),
+      pythonExecutable: path.resolve('python.exe'), spawnProcess: vi.fn(() => new FakePythonChild(port)) as never })
+    hosts.push(host)
+    try {
+      await expect(host.completeChat({ providerName: 'Codex Account', modelId: 'codex-main', protocol: 'chat',
+        messages: [{ role: 'user', content: 'review' }], options: {} })).rejects.toThrow('Provider response exceeded the size limit.')
+      const controller = new AbortController()
+      const call = host.completeChat({ providerName: 'Codex Account', modelId: 'codex-main', protocol: 'chat',
+        messages: [{ role: 'user', content: 'review' }], options: { timeoutMs: 15, signal: controller.signal } })
+      await expect(call).rejects.toMatchObject({ status: 408 })
+    } finally {
+      await host.shutdown()
+      server.closeAllConnections()
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    }
+  })
+
+  it('honors short request deadlines and distinguishes timeout from caller cancellation', async () => {
+    const server = createServer((_request, response) => { setTimeout(() => { if (!response.destroyed) response.end('{}') }, 100) })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as { port: number }).port
+    const host = createProviderBridgeHost({ userData: path.resolve('test-user-data'), integrationDir: path.resolve('integrations/provider-bridge'),
+      pythonExecutable: path.resolve('python.exe'), spawnProcess: vi.fn(() => new FakePythonChild(port)) as never })
+    hosts.push(host)
+    const request = { providerName: 'Codex Account', modelId: 'codex-main', protocol: 'chat', messages: [{ role: 'user', content: 'review' }] }
+    try {
+      await expect(host.completeChat({ ...request, options: { timeoutMs: 10 } })).rejects.toMatchObject({ status: 408 })
+      const controller = new AbortController()
+      const call = host.completeChat({ ...request, options: { timeoutMs: 1000, signal: controller.signal } })
+      setTimeout(() => controller.abort(), 10)
+      await expect(call).rejects.toMatchObject({ name: 'AbortError' })
+    } finally {
+      await host.shutdown()
+      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    }
+  })
 })

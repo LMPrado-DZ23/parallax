@@ -212,18 +212,25 @@ export function createProviderBridgeHost(options: Options) {
     if (parent?.aborted) throw new Error('Provider completion cancelled.')
     const onAbort = () => controller.abort()
     parent?.addEventListener('abort', onAbort, { once: true })
-    const timeoutMs = Number.isInteger(request.options.timeoutMs) ? Math.min(300_000, Math.max(1_000, Number(request.options.timeoutMs))) : 120_000
+    const timeoutMs = Number.isInteger(request.options.timeoutMs) ? Math.min(300_000, Math.max(1, Number(request.options.timeoutMs))) : 120_000
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
       const path = isResponses ? '/responses' : isAnthropic ? '/messages' : '/chat/completions'
-      const response = await fetch(`${endpoint.baseUrl}${path}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${localToken}`, 'content-type': 'application/json', 'x-ai-bridge-provider': request.providerName,
-          ...(isAnthropic ? { 'anthropic-version': '2023-06-01' } : {}) },
-        body,
-        signal: controller.signal,
-        redirect: 'error',
-      })
+      let response: globalThis.Response
+      try {
+        response = await fetch(`${endpoint.baseUrl}${path}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${localToken}`, 'content-type': 'application/json', 'x-ai-bridge-provider': request.providerName,
+            ...(isAnthropic ? { 'anthropic-version': '2023-06-01' } : {}) },
+          body,
+          signal: controller.signal,
+          redirect: 'error',
+        })
+      } catch {
+        if (parent?.aborted) throw Object.assign(new Error('Provider completion cancelled.'), { name: 'AbortError' })
+        if (controller.signal.aborted) throw Object.assign(new Error('Provider completion timed out.'), { status: 408 })
+        throw new Error('Provider bridge request failed.')
+      }
       const reader = response.body?.getReader()
       if (!reader) throw Object.assign(new Error('Provider returned no response body.'), { status: response.status })
       const chunks: Buffer[] = []
@@ -238,7 +245,7 @@ export function createProviderBridgeHost(options: Options) {
         }
       } finally { reader.releaseLock() }
       const text = Buffer.concat(chunks).toString('utf8')
-      if (!response.ok) throw Object.assign(new Error(text.slice(0, 8192)), { status: response.status })
+      if (!response.ok) throw Object.assign(new Error('Provider request failed.'), { status: response.status })
       let result: Record<string, any>
       try { result = JSON.parse(text) } catch { throw new Error('Provider returned invalid completion JSON.') }
       const content = isResponses
@@ -247,6 +254,10 @@ export function createProviderBridgeHost(options: Options) {
           : result?.choices?.[0]?.message?.content
       if (typeof content !== 'string' || content.length > 1_048_576) throw new Error('Provider returned an invalid completion.')
       return { content, ...(result.usage && typeof result.usage === 'object' ? { usage: result.usage } : {}) }
+    } catch (error) {
+      if (parent?.aborted) throw Object.assign(new Error('Provider completion cancelled.'), { name: 'AbortError' })
+      if (controller.signal.aborted) throw Object.assign(new Error('Provider completion timed out.'), { status: 408 })
+      throw error
     } finally {
       clearTimeout(timer)
       parent?.removeEventListener('abort', onAbort)
