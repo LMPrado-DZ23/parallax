@@ -79,7 +79,7 @@ let agentRuntimeHost: AgentRuntimeHost | null = null
 let agentRuntimeWorkspace: AgentRuntimeWorkspace | null = null
 let agentRuntimeBusy = false
 const AGENT_RUNTIME_GRANT = 'workspace-review'
-const AGENT_RUNTIME_TOOLS = ['workspace_read', 'workspace_search', 'git_readonly', 'mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel']
+const AGENT_RUNTIME_TOOLS = ['workspace_read', 'workspace_search', 'git_readonly', 'list_models', 'routing_explain', 'cost_estimate', 'mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel']
 let providerBridgeHost: ReturnType<typeof createProviderBridgeHost> | null = null
 const PROVIDER_BRIDGE_METHODS = new Set<ProviderBridgeMethod>([
   'state', 'catalog', 'presets', 'provider_detail', 'add_provider', 'add_oauth_provider', 'remove_provider', 'set_active_model', 'oauth_status',
@@ -299,7 +299,7 @@ function registerIpc() {
       providerAdapter: runtimeProvider,
       grants: {
         [AGENT_RUNTIME_GRANT]: {
-          scopes: ['workspace:read', 'git:read', 'memory:read', 'memory:write', 'mission:control'],
+          scopes: ['workspace:read', 'git:read', 'provider:discover', 'memory:read', 'memory:write', 'mission:control'],
           projectIds: [projectId],
           workspaceRoots: [workspacePath],
           tools: AGENT_RUNTIME_TOOLS,

@@ -71,6 +71,14 @@ test('cost_estimate sizes calls and tokens and reports unknown cost honestly', a
   assert.equal(consensus.calls, 3);
 });
 
+test('cost_estimate does not claim zero cost when no target can run', async t => {
+  const s = await stack(t, {registry: {}, cfg: {rotation: [], budget: {prices: {}}}});
+  const estimate = await s.tool('cost_estimate', {tool: 'delegate', prompt: 'review'});
+  assert.deepEqual(estimate.targets, []);
+  assert.equal(estimate.max_total_cost_usd, null);
+  assert.match(estimate.note, /No eligible targets/);
+});
+
 test('mission_list and playbook_get serve harnesses that have no MCP resources or prompts', async t => {
   const s = await stack(t);
   await s.tool('memory_checkpoint', {project_id: 'alpha', mission_id: 'm1', status: 'active', next_action: 'ship it', goal: 'release'});

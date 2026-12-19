@@ -44,11 +44,13 @@ export async function estimateCost(router, {tool = 'delegate', prompt = '', prom
     const cost = tier === 'local' ? 0 : price ? Number(((inputTokens * price.input_per_million_usd + outputTokens * price.output_per_million_usd) / 1e6).toFixed(6)) : null;
     return {target: targetKey(target), tier, max_cost_per_call_usd: cost, price_source: tier === 'local' ? 'local' : price ? 'price_table' : 'unknown'};
   });
-  const known = perTarget.every(t => t.max_cost_per_call_usd !== null);
+  const known = perTarget.length > 0 && perTarget.every(t => t.max_cost_per_call_usd !== null);
   const worst = perTarget.length ? Math.max(...perTarget.map(t => t.max_cost_per_call_usd ?? 0)) : 0;
   return {tool, calls, input_tokens_per_call: inputTokens, max_output_tokens_per_call: outputTokens, max_total_tokens: calls * (inputTokens + outputTokens),
     targets: perTarget, max_total_cost_usd: known ? Number((worst * calls).toFixed(6)) : null,
-    note: known ? 'Upper bound: every call at the configured output limit on the most expensive listed target.' : 'Cost unknown for at least one target: configure DZ23_PRICES_FILE. Free tiers may still bill beyond their quota.'};
+    note: !perTarget.length ? 'No eligible targets are configured for this task, so no cost estimate is available.'
+      : known ? 'Upper bound: every call at the configured output limit on the most expensive listed target.'
+        : 'Cost unknown for at least one target: configure DZ23_PRICES_FILE. Free tiers may still bill beyond their quota.'};
 }
 
 /** Account providers: installed CLI auth/key state and the OmniRoute gateway; never exposes credential values. */

@@ -134,17 +134,30 @@ describe('Agent runtime host', () => {
     const host = createAgentRuntimeHost({
       userData: await tempRoot(),
       providerAdapter: adapter,
-      grants: { discovery: { scopes: ['provider:discover'] } },
+      grants: { discovery: {
+        scopes: ['provider:discover'],
+        tools: ['list_models', 'routing_explain', 'cost_estimate'],
+      } },
     })
     try {
       await host.init()
       const names = host.listTools().map((tool: { name: string }) => tool.name)
-      expect(names).toContain('discover_models')
+      expect(names).toContain('list_models')
+      expect(names).toContain('routing_explain')
+      expect(names).toContain('cost_estimate')
+      expect(names).not.toContain('discover_models')
       expect(names).not.toContain('delegate')
       expect(names).not.toContain('verify_model')
-      const result = await host.executeTool('discover_models', { provider: adapter.rotation[0].split(':')[0] }, 'discovery')
-      expect(result.ok).toBe(true)
-      expect(result.value).toEqual(expect.arrayContaining([expect.objectContaining({ models: expect.arrayContaining([expect.objectContaining({ id: 'codex-main' })]) })]))
+      await expect(host.executeTool('discover_models', { provider: adapter.rotation[0].split(':')[0] }, 'discovery')).rejects.toThrow('not authorized')
+      const routing = await host.executeTool('routing_explain', {}, 'discovery')
+      expect(routing.ok).toBe(true)
+      expect(routing.value.targets).toEqual(expect.arrayContaining([expect.objectContaining({
+        target: expect.stringContaining('codex-main'), eligible: false, reason: 'mixed_not_allowed',
+      })]))
+      const estimate = await host.executeTool('cost_estimate', { tool: 'delegate', prompt: 'review' }, 'discovery')
+      expect(estimate.ok).toBe(true)
+      expect(estimate.value).toMatchObject({ targets: [], max_total_cost_usd: null })
+      expect(estimate.value.note).toMatch(/No eligible targets/)
       expect(completionCalls).toBe(0)
     } finally {
       await host.shutdown()
