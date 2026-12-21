@@ -3192,3 +3192,47 @@ Evidência: `docs/migration/evidence/ACP_REVIEWER_DEPENDENCY_GATE_2026-12-22.md`
 Estado atual: branch `codex/v41-parallax-integration`, HEAD `ca3fe71e5f5f8a4d61f8b1ec48ffb508bf5f5fbb`, 48 commits locais à frente de `origin/main`, sem push. A worktree expandida tem 2.865 registros (16 staged, 86 unstaged, 2.763 untracked), status SHA-256 `f5a7544fc076d8439a6630ddb3e76dc189bcb32a7ea2b522167b222127ab4f5b`; trabalho existente preservado.
 
 A matriz bruta continua 0/132; percentual oficial `NOT_VERIFIED`, G00 aberto. ETA continua `NOT_VERIFIED`; a estimativa anterior de 20–40 dias foi retirada por falta de base de cronograma. Nenhum provedor/API/OAuth foi chamado e não houve push, release ou deploy.
+
+## Revalidação de fontes e disponibilidade de revisão — 2026-12-22
+
+`npm run check:goal-sources` passou (3 snapshots, 0 divergências). `verify-g00-atomization-parity.mjs` passou estruturalmente (823 IDs-fonte, 0 ausentes/inesperados/divergências de recomendação; 4 schemas, 86 candidatos restantes, 271 candidatos de auditoria independentes). Esses verificadores não aprovam equivalência semântica nem fecham o ledger: matriz 0/132 verificados e zero vínculos atômicos.
+
+A lista de modelos de agentes disponíveis contém somente modelos GPT. O AI Bridge conectado relata execução desativada (30 entradas, 17 descobertas, 12 indisponíveis, 0 executáveis); Qwen 0.29.1 está descoberto, mas capability check também retorna execução desativada. O comando `deepseek` não está no PATH atual. Nenhum CLI/modelo foi executado e nenhum provedor foi chamado. REV-01 DeepSeek/Qwen segue pendente. Evidência: `docs/migration/evidence/G00_CURRENT_SOURCE_AND_REVIEW_CAPABILITY_2026-12-22.md`.
+
+O trabalho local de reconciliação continua; o bloqueio da revisão multimodelo não encerra tarefas independentes. Sem alteração na matriz, sem push e sem autorização/custo adicional.
+
+## Síntese independente dos crosswalks V3.2 — 2026-12-22
+
+Quatro subauditorias read-only em faixas sem sobreposição cobriram §§03–16; §§01–02 foram conferidas contra a tabela complementar. **Nenhum crosswalk está pronto para freeze**. Todos permanecem drafts analíticos: ainda precisam de atomização por obrigação, backlink V4.1 verificável, perfil/aplicabilidade, aceite mensurável, negativos e artefato de evidência. Nenhuma cláusula foi marcada `VERIFIED` e essas revisões não substituem DeepSeek/Qwen. A síntese e as fronteiras anti-duplicação estão em `docs/migration/evidence/G00_V32_CROSSWALK_AUDIT_SYNTHESIS_2026-12-22.md`.
+
+Pontos recorrentes: os drafts ainda usam candidatos temáticos V3.1 sem resolver a relação V4.1; nomes slash de §05 são UX proposta; matriz de combinações de §04 é por operação/perfil; §06 isolamento de processo não se confunde com §07 DAG nem com §08 estado durável; §09 sessão/contexto difere de transcript; §10 custo/quota/desconhecido e fallback de modelo/executor são conceitos separados; §11 exige ameaça/controle/negativo por superfície; §§13–16 separam execução do agente do resultado universal do produto. A revisão completa não altera os 132 estados da matriz.
+
+G00 continua aberto. Próximo passo documental: reconciliar §§03–05 em ledger de átomos candidatos e depois §§06–16, sem fechar o denominador antes da revisão e da prova. O canal conectado ainda não permite cumprir REV-01 sem incerteza de custo: inventário sem rede mostrou modelos DeepSeek/Qwen configurados, mas o cost estimate retornou custo máximo `null` e preço desconhecido; AI Bridge está com execução desligada. Nenhum provedor foi chamado.
+
+## Ledger candidato G00 — V3.2 §§03–05 — 2026-12-22
+
+Registrei 28 átomos candidatos em `docs/G00_V32_03_05_CANDIDATE_ATOM_LEDGER_2026-12-22.md`, com cláusula/linha de origem, destino V4.1 apenas candidato, aplicabilidade e evidência positiva/negativa proposta. Todos permanecem `NOT_VERIFIED`; nenhum destino foi tratado como equivalente e a matriz canônica não mudou. O ledger exige revisão semântica, reconciliação da proveniência histórica dos 127 IDs V4.0, revisão independente exigida e decisão de aplicabilidade antes de qualquer freeze. A contagem 28 é apenas desta fatia candidata, não o denominador do projeto.
+
+## Ledger candidato G00 — V3.2 §§06–08 — 2026-12-22
+
+Registrei 29 átomos candidatos para perfis/workspace, orquestração multiagente e jobs duráveis em `docs/G00_V32_06_08_CANDIDATE_ATOM_LEDGER_2026-12-22.md`. Mantive separados isolamento de SO/processos, DAG/ownership/conflito e estado/efeitos duráveis; cancelamento de processo, cancelamento do grafo e terminalidade do job não foram fundidos. Dois deltas sem átomo V4.1 direto identificado seguem explícitos. Todas as relações e provas continuam `NOT_VERIFIED`; a matriz não foi promovida.
+
+## Ledger candidato G00 — V3.2 §§09–11 — 2026-12-22
+
+Registrei 22 átomos candidatos em `docs/G00_V32_09_11_CANDIDATE_ATOM_LEDGER_2026-12-22.md`. O ledger separa checkpoint portátil de sessão/transcript nativo; custo incremental, quota e tokens; fallback de modelo e executor; e threat model, controle e teste negativo. Todos os vínculos são candidatos e permanecem `NOT_VERIFIED`; a matriz não foi alterada nem o denominador fechado.
+
+## Ledger candidato G00 — V3.2 §§12–16 — 2026-12-22
+
+Registrei 56 candidatos em `docs/G00_V32_12_16_CANDIDATE_ATOM_LEDGER_2026-12-22.md`, incluindo H01–H18 como cenários distintos. Separei o estado observável do produto de telemetria e estado durável; as obrigações A01–A09 de execução da missão de requisitos de resultado; e a universalidade do produto como resultado ainda sem equivalência fechada. Estes candidatos não são requisitos verificados nem elevam a contagem da matriz.
+
+## Resultado da primeira passagem documental V3.2 §§01–16 — 2026-12-22
+
+Existem ledgers candidatos para §§03–05 (28), §§06–08 (29), §§09–11 (22) e §§12–16 (56), totalizando 135 linhas analíticas candidatas. A soma não é denominador nem contagem normativa: ainda faltam revisão semântica, atomização/fusão por aceite independente, vínculo exato aos átomos V4.1, decisão de perfil/aplicabilidade e proveniência histórica dos 127 IDs V4.0. §§01–02 permanecem na tabela complementar anterior. Nenhum dos 135 candidatos está marcado como verificado.
+
+## Índice inicial de relações candidatas V3.2→V4.1 — 2026-12-22
+
+Gerei `outputs/G00_V32_TO_V41_CANDIDATE_LINK_INDEX_2026-12-22.csv` e o guia `.md` correspondente. Extração reprodutível: 135 candidatos; 134 citam pelo menos um ID válido da matriz, um não cita ID V4.1 diretamente. Isto mede apenas menções de IDs nas células de relação dos ledgers. A inspeção completa da matriz encontrou 132 IDs únicos, 132 estados `NOT_VERIFIED`, 132 campos `ID atômico vinculado` vazios; 128 campos `Vínculo atômico` como `PENDENTE_G00` e quatro DEST com texto `A01 / H14`. Esses quatro textos não foram aceitos como vínculos atômicos. O índice classifica todas as menções `RELATED_NOT_EQUIVALENCE`/`NOT_VERIFIED`; não fez comparação semântica de critérios e não altera o CSV canônico. Hashes e limites constam no guia.
+
+## Reconciliação semântica inicial §§03–05 vs matriz — 2026-12-22
+
+Comparei cada um dos 28 candidatos §§03–05 ao texto completo dos critérios de aceite, casos negativos, perfis e evidência das linhas V4.1 mencionadas. Resultado analítico: 28 `PARTIAL`, 0 `ABSENT`, 0 `CONFIRMED`; os 28 continuam com status de evidência `NOT_VERIFIED`. `PARTIAL` significa sobreposição temática/funcional com lacuna material, não cobertura aprovada. Exemplos de delta: contrato HostAdapter além de G01/U01, contrato comum de resultado/erros, matriz por combinação host/runtime/OS/operação, e semântica independente wait/background, fresh/resume, deadline/policy. Documento: `docs/migration/evidence/G00_V32_03_05_SEMANTIC_RECONCILIATION_DRAFT_2026-12-22.md`, commit local `e6dad77`. Matriz canônica sem alteração, denominador G00 aberto, DeepSeek/Qwen ainda pendentes. Revisão independente semântica ainda necessária.

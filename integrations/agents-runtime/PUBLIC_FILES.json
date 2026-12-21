@@ -263,6 +263,22 @@
       "sha256": "8c7d72af94200c2f009e3c024fdc0a153933fe52e1c50f3493c0d6503a1e8614"
     },
     {
+      "path": "docs/G00_V32_03_05_CANDIDATE_ATOM_LEDGER_2026-12-22.md",
+      "sha256": "088c89e8095f57b8eaa2ecf845b5941d2a5aa06540301bf585d7ad90fdc97894"
+    },
+    {
+      "path": "docs/G00_V32_06_08_CANDIDATE_ATOM_LEDGER_2026-12-22.md",
+      "sha256": "4f59c8975370527f58aa30cffdbaee1a2eeb420a39c45bc44ad5f462955e9e6d"
+    },
+    {
+      "path": "docs/G00_V32_09_11_CANDIDATE_ATOM_LEDGER_2026-12-22.md",
+      "sha256": "bc1742cfd83179e39f38fe2da0d5434d88e1aaf313bdc41d15c7b560b213ae80"
+    },
+    {
+      "path": "docs/G00_V32_12_16_CANDIDATE_ATOM_LEDGER_2026-12-22.md",
+      "sha256": "4be3f649902d05cf8af97d89c603bc539ace48b720addce64383c4422a1c530a"
+    },
+    {
       "path": "docs/G00_V32_AH_SOURCE_LEDGER_DRAFT.md",
       "sha256": "fd9f9acd22bb8f0e2c5cf7477ef2e77d48ad4cf250b7eaac4ad1bbf32bfe759c"
     },
@@ -332,7 +348,7 @@
     },
     {
       "path": "docs/GOAL_PROGRESS_STATUS.md",
-      "sha256": "d8fe870b0d1e9ab03c30d3dad56bfa5e86123a98a08fb2b0de570ddf293e79b6"
+      "sha256": "5a5368daeadc1e12e19c29d2dab043a63f33116f5e3b5fc0c64c1ee547433268"
     },
     {
       "path": "docs/GOAL_V3.1_18_CRITERIA_CROSSWALK.md",
