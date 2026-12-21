@@ -3246,3 +3246,9 @@ Comparei os 29 candidatos de §§06–08 com os critérios de aceite, negativos,
 Comparei os 22 candidatos §§09–11 com critérios, negativos, perfis e evidência da matriz V4.1. Resultado analítico: 21 `PARTIAL`, 1 `ABSENT` (sessão nativa como referência opaca vinculada ao principal/conta/projeto) e 0 `CONFIRMED`; os 22 permanecem `NOT_VERIFIED`. A ausência de aceite correspondente não significa que todas as funcionalidades relacionadas estejam ausentes. Evidência: `docs/migration/evidence/G00_V32_09_11_SEMANTIC_RECONCILIATION_DRAFT_2026-12-22.md`.
 
 Triagem semântica acumulada: 79/135 candidatos provisórios (~58,5%); não é percentual do projeto nem denominador canônico. A matriz mantém 0/132 verificados. DeepSeek/Qwen ainda não revisaram e nenhuma chamada foi feita.
+
+## Reconciliação semântica §§12–16 vs matriz — 2026-12-22
+
+Comparei 56 candidatos com critérios/negativos/evidência V4.1. Resultado: 27 `TEXTUALLY_COVERED` (A01–A09 e H01–H18 têm correspondentes de aceite na matriz), 29 `PARTIAL` e 0 `ABSENT`. `TEXTUALLY_COVERED` significa que o cenário está representado no texto da matriz, não que foi implementado ou executado; todos os estados continuam `NOT_VERIFIED`. A01–A09 também são subentregas, não automaticamente novos requisitos de produto. Evidência: `docs/migration/evidence/G00_V32_12_16_SEMANTIC_RECONCILIATION_DRAFT_2026-12-22.md`.
+
+Primeira rodada documental semântica §§03–16: 135/135 candidatos provisórios com disposição escrita. Isso não é denominador canônico, pois ainda há revisão independente, possível fusão/desdobramento e decisão de aplicabilidade. A matriz segue 0/132 verificados e sem links atômicos preenchidos. DeepSeek/Qwen continuam pendentes; nenhum provider foi chamado.
