@@ -652,7 +652,7 @@
     },
     {
       "path": "src/acp-runtime-composition.js",
-      "sha256": "6f4f873031d78ff5527a8038b8e958c83e7ec7a95b6343f4195fd698334dd753"
+      "sha256": "15b9e0a2d890e22b6531d8ee497a75cff1030aa0c2813fa9126463d8c89094fe"
     },
     {
       "path": "src/acp-session.js",
@@ -1276,7 +1276,7 @@
     },
     {
       "path": "test/acp-runtime-composition.test.js",
-      "sha256": "36af4d100c99b06ce6bffa5a885d50cc21b2ce235e2c8a9d0e884af59bfd4d5f"
+      "sha256": "42b3e4899d3adb5df915a83b675678207f310260150463981afdeb08f5d39bfb"
     },
     {
       "path": "test/acp-session.test.js",

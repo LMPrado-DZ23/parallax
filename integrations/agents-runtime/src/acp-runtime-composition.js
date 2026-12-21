@@ -11,7 +11,7 @@ const PROFILE_ID = /^[a-z0-9](?:[a-z0-9._-]{0,62})$/;
  * catalog, and per-task opaque profile IDs. No command, argv, env or path is read
  * from a mission task. Provider API/OAuth credentials are deliberately absent.
  */
-export function createTrustedDockerAcpMissionExecutor({cfg, projectId, profiles, taskProfiles, verifyProfile,
+export function createTrustedDockerAcpMissionExecutor({cfg, projectId, profiles, taskProfiles, routeDecisionSha256, verifyProfile,
   createReader, createStagedFilesystem, createEgressNetwork, startAcpProcess, resolveContext, remove,
   hostPlatform, timeoutMs, budgetMs, deadlineMs, now} = {}) {
   if (!cfg || !PROJECT_ID.test(projectId ?? '') || !Array.isArray(cfg.workspaceRoots)
@@ -25,17 +25,23 @@ export function createTrustedDockerAcpMissionExecutor({cfg, projectId, profiles,
     throw new TypeError('ACP mission composition requires a bounded per-task profile map');
   }
   const selected = Object.create(null);
-  for (const [taskId, profileId] of Object.entries(taskProfiles)) {
-    if (!TASK_ID.test(taskId) || typeof profileId !== 'string' || !PROFILE_ID.test(profileId)) {
+  for (const [taskId, profileValue] of Object.entries(taskProfiles)) {
+    const profileIds = typeof profileValue === 'string' ? [profileValue] : profileValue;
+    if (!TASK_ID.test(taskId) || !Array.isArray(profileIds) || profileIds.length < 1 || profileIds.length > 2
+        || profileIds.some(profileId => typeof profileId !== 'string' || !PROFILE_ID.test(profileId))
+        || new Set(profileIds).size !== profileIds.length) {
       throw new TypeError('ACP task profile map contains an invalid task or opaque profile ID');
     }
-    selected[taskId] = profileId;
+    selected[taskId] = [...profileIds];
   }
-  const selectedIds = new Set(Object.values(selected));
+  const selectedIds = new Set(Object.values(selected).flat());
+  if (Object.values(selected).some(ids => ids.length > 1) && !/^[a-f0-9]{64}$/.test(routeDecisionSha256 ?? '')) {
+    throw new TypeError('ACP fallback routing requires the main-process-bound route decision fingerprint');
+  }
   if (selectedIds.size < 2) throw new TypeError('Independent ACP execution requires at least two distinct runtime profiles');
 
   const registry = createAcpProfileRegistry({profiles, verifyProfile});
-  const defaultRuntimeId = Object.values(selected)[0];
+  const defaultRuntimeId = Object.values(selected)[0][0];
   const resolveRuntimeId = ({job, task} = {}) => {
     if (!job || job.project_id !== projectId || !task || typeof task.id !== 'string') {
       throw Object.assign(new Error('ACP task is outside its bound project or task plan'), {code: 'acp_project_scope_denied'});
@@ -49,15 +55,28 @@ export function createTrustedDockerAcpMissionExecutor({cfg, projectId, profiles,
         || acpNodes.some(node => !Object.hasOwn(selected, node.id))) {
       throw Object.assign(new Error('Every mission task must use its main-process-approved ACP profile mapping'), {code: 'acp_plan_invalid'});
     }
+    if (acpNodes.some(node => !Number.isSafeInteger(node.max_attempts) || node.max_attempts < 1
+        || node.max_attempts > selected[node.id].length)) {
+      throw Object.assign(new Error('ACP mission attempt count exceeds the main-process-bound runtime candidates'), {code: 'acp_plan_invalid'});
+    }
     const reviewers = acpNodes.filter(node => node.role === 'reviewer');
     const executors = acpNodes.filter(node => node.role !== 'reviewer');
     if (!reviewers.length || !executors.length
-        || reviewers.some(reviewer => executors.some(executor => selected[reviewer.id] === selected[executor.id]))) {
-      throw Object.assign(new Error('ACP mission requires an independent reviewer using a different runtime profile'), {code: 'acp_reviewer_independence_required'});
+        || reviewers.some(reviewer => executors.some(executor => selected[reviewer.id].some(id => selected[executor.id].includes(id))))) {
+      throw Object.assign(new Error('ACP mission requires a separate read-only reviewer using a different runtime profile'), {code: 'acp_reviewer_independence_required'});
     }
-    const id = selected[task.id];
-    if (!id) throw Object.assign(new Error('ACP task has no main-process-approved runtime profile'), {code: 'acp_runtime_unavailable'});
-    return id;
+    const executorIds = new Set(executors.map(node => node.id));
+    if (reviewers.some(reviewer => !Array.isArray(reviewer.depends_on)
+        || [...executorIds].some(executorId => !reviewer.depends_on.includes(executorId)))) {
+      throw Object.assign(new Error('Every ACP reviewer must depend on all executor tasks so staged proposals are available for audit'),
+        {code: 'acp_reviewer_evidence_required'});
+    }
+    const candidates = selected[task.id];
+    const attempt = task.attempt === undefined && candidates?.length === 1 ? 1 : task.attempt;
+    if (!candidates || !Number.isSafeInteger(attempt) || attempt < 1 || attempt > candidates.length) {
+      throw Object.assign(new Error('ACP task attempt has no main-process-approved runtime profile'), {code: 'acp_runtime_unavailable'});
+    }
+    return candidates[attempt - 1];
   };
   const resolveWorkspace = ({job} = {}) => {
     if (!job || job.project_id !== projectId) {
@@ -72,12 +91,28 @@ export function createTrustedDockerAcpMissionExecutor({cfg, projectId, profiles,
     return verified;
   };
 
-  return createDockerAcpDagExecutor({cfg, runtimeId: defaultRuntimeId, resolveRuntimeId, resolveWorkspace,
+  const executor = createDockerAcpDagExecutor({cfg, runtimeId: defaultRuntimeId, resolveRuntimeId, resolveWorkspace,
+    ...(routeDecisionSha256 ? {routeDecisionSha256} : {}),
     resolveRuntime, verifyRuntime, ...(createReader ? {createReader} : {}),
     ...(createStagedFilesystem ? {createStagedFilesystem} : {}), ...(createEgressNetwork ? {createEgressNetwork} : {}),
     ...(startAcpProcess ? {startAcpProcess} : {}), ...(resolveContext ? {resolveContext} : {}), ...(remove ? {remove} : {}),
     ...(hostPlatform ? {hostPlatform} : {}), ...(timeoutMs ? {timeoutMs} : {}), ...(budgetMs ? {budgetMs} : {}),
     ...(deadlineMs ? {deadlineMs} : {}), ...(now ? {now} : {})});
+  executor.validateRouteEscalation = ({job, task, routeEscalation} = {}) => {
+    if (!job || !task || !routeEscalation || !Array.isArray(selected[task.id]) || selected[task.id].length !== 2
+        || !/^[a-f0-9]{64}$/.test(routeDecisionSha256 ?? '') || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(task.attempt_id ?? '')) return false;
+    let primary;
+    let fallback;
+    try {
+      primary = resolveRuntimeId({job, task: {...task, attempt: 1}});
+      fallback = resolveRuntimeId({job, task: {...task, attempt: 2}});
+    } catch { return false; }
+    return routeEscalation.primary_profile_id === primary
+      && routeEscalation.fallback_profile_id === fallback
+      && routeEscalation.route_decision_sha256 === routeDecisionSha256
+      && routeEscalation.fallback_attempt_id === `${task.attempt_id}:fallback`;
+  };
+  return executor;
 }
 
 /** Parse the three main-process-only values passed to the isolated runtime child. */
@@ -101,6 +136,10 @@ export function createAcpMissionExecutorFromEnvironment(env, cfg, options = {}) 
   } catch {
     throw new TypeError('ACP runtime profile environment is not valid JSON');
   }
+  const routeDecisionSha256 = env.DZ23_ACP_ROUTE_DECISION_SHA256;
+  if (routeDecisionSha256 !== undefined && (typeof routeDecisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(routeDecisionSha256))) {
+    throw new TypeError('ACP route decision fingerprint is invalid');
+  }
   return createTrustedDockerAcpMissionExecutor({cfg, projectId: env.DZ23_ACP_PROJECT_ID,
-    profiles, taskProfiles, ...options});
+    profiles, taskProfiles, ...(routeDecisionSha256 ? {routeDecisionSha256} : {}), ...options});
 }

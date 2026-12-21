@@ -43,25 +43,82 @@ function fixture(overrides = {}) {
 test('binds ACP runtime selection and workspace to main-process project/task IDs', async () => {
   const {executor, seen, cfg} = fixture();
   const job = {id:'job-1', mission_id:'mission-1', project_id:`parallax-${'d'.repeat(32)}`,
-    nodes:[{id:'execute',executor:'acp',role:'worker'}, {id:'review',executor:'acp',role:'reviewer',depends_on:['execute']}]};
-  await assert.rejects(executor({task: {id:'review', role:'reviewer', prompt:'Review', acp_policy:'READ_ONLY_REVIEW', attempt_id:'attempt-1'},
+    nodes:[{id:'execute',executor:'acp',role:'worker',max_attempts:1}, {id:'review',executor:'acp',role:'reviewer',max_attempts:1,depends_on:['execute']}]};
+  await assert.rejects(executor({task: {id:'review', role:'reviewer', prompt:'Review', acp_policy:'READ_ONLY_REVIEW', attempt:1, attempt_id:'attempt-1'},
     job, signal: new AbortController().signal}), {code:'provider_effect_unknown'});
   assert.deepEqual(seen.map(item => item.type), ['reader', 'launch']);
   assert.equal(seen[0].workspace, cfg.workspaceRoots[0]);
   assert.equal(seen[1].cwd, cfg.workspaceRoots[0]);
 });
 
+test('rejects ACP plans whose reviewer does not depend on every executor before process launch', async () => {
+  const {executor, seen} = fixture({
+    profiles:[profile('executor-a-v1'),profile('executor-b-v1'),profile('reviewer-v1')],
+    taskProfiles:{'execute-a':'executor-a-v1','execute-b':'executor-b-v1',review:'reviewer-v1'},
+  });
+  const job = {id:'job-review-gap', mission_id:'mission-review-gap', project_id:`parallax-${'d'.repeat(32)}`,
+    nodes:[
+      {id:'execute-a',executor:'acp',role:'worker',max_attempts:1,depends_on:[]},
+      {id:'execute-b',executor:'acp',role:'worker',max_attempts:1,depends_on:[]},
+      {id:'review',executor:'acp',role:'reviewer',max_attempts:1,depends_on:['execute-a']},
+    ]};
+  await assert.rejects(executor({
+    task:{id:'execute-a',role:'worker',prompt:'Prepare staged changes',acp_policy:'STAGED_EXECUTION',attempt:1,attempt_id:'attempt-review-gap'},
+    job, signal:new AbortController().signal,
+  }), {code:'acp_reviewer_evidence_required'});
+  assert.deepEqual(seen, [], 'invalid review plan is rejected before any ACP process or workspace is opened');
+});
+
 test('rejects unbound project, unknown task and renderer-controlled profile identifiers', async () => {
   const {executor, seen} = fixture();
-  const task = {id:'execute', role:'worker', prompt:'Work', acp_policy:'STAGED_EXECUTION', attempt_id:'attempt-1'};
+  const task = {id:'execute', role:'worker', prompt:'Work', acp_policy:'STAGED_EXECUTION', attempt:1, attempt_id:'attempt-1'};
   const job = {id:'job-1', mission_id:'mission-1', project_id:`parallax-${'d'.repeat(32)}`,
-    nodes:[{id:'execute',executor:'acp',role:'worker'}, {id:'review',executor:'acp',role:'reviewer',depends_on:['execute']}]};
+    nodes:[{id:'execute',executor:'acp',role:'worker',max_attempts:1}, {id:'review',executor:'acp',role:'reviewer',max_attempts:1,depends_on:['execute']}]};
   await assert.rejects(executor({task, job:{...job, project_id:'parallax-other'}, signal:new AbortController().signal}),
     error => error.code === 'acp_project_scope_denied');
   await assert.rejects(executor({task:{...task, id:'unmapped'}, job, signal:new AbortController().signal}),
     error => error.code === 'acp_runtime_unavailable');
   assert.equal(seen.length, 0);
   assert.throws(() => fixture({taskProfiles:{execute:'../../host', review:'reviewer-v1'}}), /opaque profile ID/);
+});
+
+test('selects exactly the main-process-authorized fallback on attempt two', async () => {
+  const secondExecutor = profile('executor-v2');
+  const {executor, seen} = fixture({profiles:[profile('executor-v1'), secondExecutor, profile('reviewer-v1')],
+    taskProfiles:{execute:['executor-v1','executor-v2'],review:'reviewer-v1'},routeDecisionSha256:'f'.repeat(64)});
+  const job={id:'job-2',mission_id:'mission-2',project_id:`parallax-${'d'.repeat(32)}`,
+    nodes:[{id:'execute',executor:'acp',role:'worker',max_attempts:2},
+      {id:'review',executor:'acp',role:'reviewer',max_attempts:1,depends_on:['execute']}]};
+  await assert.rejects(executor({task:{id:'execute',role:'worker',prompt:'Work',acp_policy:'STAGED_EXECUTION',attempt:2,attempt_id:'attempt-2'},
+    job,signal:new AbortController().signal}),{code:'provider_effect_unknown'});
+  assert.ok(seen.at(-1).args.includes(secondExecutor.image));
+});
+
+test('validates persisted ACP fallback evidence against the exact authorized profile mapping and decision hash', () => {
+  const routeHash='f'.repeat(64);
+  const {executor}=fixture({profiles:[profile('executor-v1'),profile('executor-v2'),profile('reviewer-v1')],
+    taskProfiles:{execute:['executor-v1','executor-v2'],review:'reviewer-v1'},routeDecisionSha256:routeHash});
+  const job={id:'job-4',mission_id:'mission-4',project_id:`parallax-${'d'.repeat(32)}`,
+    nodes:[{id:'execute',executor:'acp',role:'worker',max_attempts:1},
+      {id:'review',executor:'acp',role:'reviewer',max_attempts:1,depends_on:['execute']} ]};
+  const task={id:'execute',role:'worker',attempt:1,attempt_id:'attempt-bound'};
+  const routeEscalation={primary_profile_id:'executor-v1',fallback_profile_id:'executor-v2',primary_failure_code:'acp_runtime_unverified',
+    prior_effect_outcome:'failed_before_effect',fallback_attempt_id:'attempt-bound:fallback',route_decision_sha256:routeHash};
+  assert.equal(executor.validateRouteEscalation({job,task,routeEscalation}),true);
+  assert.equal(executor.validateRouteEscalation({job,task,routeEscalation:{...routeEscalation,primary_profile_id:'other-profile'}}),false);
+  assert.equal(executor.validateRouteEscalation({job,task,routeEscalation:{...routeEscalation,route_decision_sha256:'a'.repeat(64)}}),false);
+  assert.equal(executor.validateRouteEscalation({job,task:{...task,id:'unknown'},routeEscalation}),false);
+});
+
+test('requires a decision fingerprint for fallback mappings and rejects more than one fallback attempt', async () => {
+  const profiles=[profile('executor-v1'),profile('executor-v2'),profile('reviewer-v1')];
+  assert.throws(()=>fixture({profiles,taskProfiles:{execute:['executor-v1','executor-v2'],review:'reviewer-v1'}}),/fingerprint/);
+  const executor=fixture({profiles,taskProfiles:{execute:['executor-v1','executor-v2'],review:'reviewer-v1'},routeDecisionSha256:'a'.repeat(64)}).executor;
+  const job={id:'job-3',mission_id:'mission-3',project_id:`parallax-${'d'.repeat(32)}`,
+    nodes:[{id:'execute',executor:'acp',role:'worker',max_attempts:3},
+      {id:'review',executor:'acp',role:'reviewer',max_attempts:1,depends_on:['execute']}]};
+  await assert.rejects(executor({task:{id:'execute',role:'worker',attempt:1},job,signal:new AbortController().signal}),
+    error=>error.code==='acp_plan_invalid');
 });
 
 test('requires two distinct registered runtime profiles and one canonical workspace', () => {
