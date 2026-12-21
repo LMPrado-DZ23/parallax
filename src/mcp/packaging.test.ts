@@ -29,7 +29,8 @@ const codexOverlayMcp = json('plugins/parallax/codex-mcp.json')
 const mcpb = json('mcpb/manifest.json')
 const codexMarket = json('.agents/plugins/marketplace.json')
 
-const TOOLS = ['ask_models', 'configure_keys', 'get_results', 'group_discussion', 'list_models']
+const TOOLS = ['account_status', 'acp_profiles', 'ask_models', 'budget_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'budget_system_reservations_list', 'cli_inventory', 'configure_keys', 'cost_estimate', 'desktop_target_action', 'desktop_targets', 'discover_models', 'get_results', 'git_readonly', 'group_discussion', 'handoff_export', 'list_models',
+  'list_projects', 'memory_checkpoint', 'memory_erase_confirm', 'memory_erase_preview', 'mission_cancel', 'mission_claim', 'mission_list', 'mission_pause', 'mission_release', 'mission_resume', 'mission_staged_proposal_read', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'mission_start_acp', 'mission_start_provider', 'mission_status', 'mission_status_job', 'mission_task_dlq_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_open', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_redrive', 'playbook_get', 'provider_catalog', 'provider_gateway_status', 'provider_inventory', 'provider_oauth_begin', 'provider_oauth_cancel', 'routing_explain', 'workspace_read', 'workspace_search']
 
 describe('plugin packages', () => {
   it('share the app version and name', () => {
@@ -77,6 +78,14 @@ describe('plugin packages', () => {
 
   it('list the tools the server registers', () => {
     expect(mcpb.tools.map((t: { name: string }) => t.name).sort()).toEqual(TOOLS)
+    expect(mcpb.tools.find((t:{name:string})=>t.name==='desktop_targets').description).toContain('Does not change client configuration')
+    expect(mcpb.tools.find((t:{name:string})=>t.name==='desktop_target_action').description).toContain('Requires native Parallax owner confirmation')
+    expect(mcpb.tools.find((t:{name:string})=>t.name==='provider_catalog').description).toContain('omits provider URLs')
+    expect(mcpb.tools.find((t:{name:string})=>t.name==='provider_gateway_status').description).toContain('sends no provider request')
+    const oauthBegin=mcpb.tools.find((t:{name:string})=>t.name==='provider_oauth_begin')
+    const oauthCancel=mcpb.tools.find((t:{name:string})=>t.name==='provider_oauth_cancel')
+    expect(oauthBegin.description).toContain('does not survive app restart')
+    expect(oauthCancel.description).toContain('does not own or cancel that flow')
   })
 
   it('ship the panelist subagent that the skill names', () => {
