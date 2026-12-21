@@ -62,6 +62,24 @@ test('U09: only a separate sandbox:approve actor can issue exact, short-lived ap
   assert.equal(replay.error.code, 'sandbox_approval_invalid');
 });
 
+test('U09: omitted timeout keeps the configured default bound into approval and execution', async t => {
+  const {s, workspace, args} = await setup(t);
+  const legacyArgs = {workspace: args.workspace, patch: 'not a valid unified diff', command: args.command};
+  const listed = await s.rpc('tools/list');
+  const tool = listed.result.tools.find(item => item.name === 'patch_validate');
+  assert.ok(tool)
+  assert.equal(tool.inputSchema.properties.timeout_ms.default, 300_000)
+  assert.equal(tool.inputSchema.required.includes('timeout_ms'), false)
+  const issued = await approve(s, legacyArgs);
+  assert.equal(issued.executor_identity, executor.identity);
+  const result = await s.tool('patch_validate', {...legacyArgs, approval_token: issued.approval_token}, executor);
+  assert.equal(result.rpcError, undefined, 'the legacy omission must pass schema validation')
+  assert.ok(['invalid_request', 'patch_rejected', 'sandbox_setup_failed'].includes(result.error?.code), JSON.stringify(result))
+  if (result.error?.code === 'invalid_request') assert.equal(result.error.message, 'patch must be a unified diff')
+  if (result.error?.code === 'sandbox_setup_failed') assert.equal(process.platform, 'win32')
+  assert.equal(await fs.readFile(path.join(workspace, 'value.txt'), 'utf8'), 'before\n');
+});
+
 test('U09: missing, expired, changed-argument, identity and scope mismatches reject before the sandbox', async t => {
   const {s, args} = await setup(t);
   const missing = await s.tool('patch_validate', args, executor);
