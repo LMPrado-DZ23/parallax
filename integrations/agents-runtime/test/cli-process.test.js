@@ -1,9 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnCli} from '../src/cli-providers.js';
+import {cliProcessContainmentAvailable} from '../src/cli-process.js';
+
+const nativeProcessContainmentMissing = process.platform === 'win32' && !(await cliProcessContainmentAvailable());
 
 function closeAfterKill(child) {
   return new Promise(resolve => {
+    if (typeof child.cancelStartupAndWait === 'function' && !child.pid) {
+      void child.cancelStartupAndWait(5000).then(result => resolve(result?.confirmed === true && result.activeProcesses === 0), () => resolve(false));
+      return;
+    }
     if (typeof child.terminateJobAndWait === 'function') {
       void child.terminateJobAndWait(5000).then(result => resolve(result?.confirmed === true && result.activeProcesses === 0), () => resolve(false));
       return;
@@ -14,7 +21,7 @@ function closeAfterKill(child) {
   });
 }
 
-test('account CLI stdout is capped before retaining an oversized stream chunk', async () => {
+test('account CLI stdout is capped before retaining an oversized stream chunk', {skip: nativeProcessContainmentMissing ? 'Windows Job Object addon is unavailable' : false}, async () => {
   const out = await spawnCli(process.execPath, ['-e', 'process.stdout.write("x".repeat(200_000))'], {
     timeoutMs: 5000,
     maxStdoutBytes: 1024,
@@ -25,7 +32,7 @@ test('account CLI stdout is capped before retaining an oversized stream chunk', 
   assert.equal(out.cleanupConfirmed, true);
 });
 
-test('account CLI cancellation awaits the injected process-tree cleanup result', async () => {
+test('account CLI cancellation awaits the injected process-tree cleanup result', {skip: nativeProcessContainmentMissing ? 'Windows Job Object addon is unavailable' : false}, async () => {
   const controller = new AbortController();
   let cleanupFinished = false;
   const outPromise = spawnCli(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
@@ -44,7 +51,7 @@ test('account CLI cancellation awaits the injected process-tree cleanup result',
   assert.equal(cleanupFinished, true);
 });
 
-test('account CLI reports when process-tree cleanup cannot be confirmed', async () => {
+test('account CLI reports when process-tree cleanup cannot be confirmed', {skip: nativeProcessContainmentMissing ? 'Windows Job Object addon is unavailable' : false}, async () => {
   const controller = new AbortController();
   const outPromise = spawnCli(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
     timeoutMs: 5000,
