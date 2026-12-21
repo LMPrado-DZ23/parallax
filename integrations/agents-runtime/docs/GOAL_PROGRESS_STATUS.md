@@ -3240,3 +3240,9 @@ Comparei cada um dos 28 candidatos §§03–05 ao texto completo dos critérios 
 ## Reconciliação semântica §§06–08 vs matriz — 2026-12-22
 
 Comparei os 29 candidatos de §§06–08 com os critérios de aceite, negativos, perfis e evidência das linhas V4.1 citadas. Resultado analítico: 28 `PARTIAL`, 1 `ABSENT` (proibição explícita de percentuais fixos de delegação) e 0 `CONFIRMED`; todos seguem `NOT_VERIFIED`. O documento `docs/migration/evidence/G00_V32_06_08_SEMANTIC_RECONCILIATION_DRAFT_2026-12-22.md` deixa explícito que `PARTIAL` indica somente sobreposição incompleta. Com §§03–05, a triagem documental soma 57/135 candidatos (~42,2%); esse denominador provisório não é requisito canônico nem progresso do produto. Matriz 0/132 verificados, G00 aberto e revisão DeepSeek/Qwen pendente.
+
+## Reconciliação semântica §§09–11 vs matriz — 2026-12-22
+
+Comparei os 22 candidatos §§09–11 com critérios, negativos, perfis e evidência da matriz V4.1. Resultado analítico: 21 `PARTIAL`, 1 `ABSENT` (sessão nativa como referência opaca vinculada ao principal/conta/projeto) e 0 `CONFIRMED`; os 22 permanecem `NOT_VERIFIED`. A ausência de aceite correspondente não significa que todas as funcionalidades relacionadas estejam ausentes. Evidência: `docs/migration/evidence/G00_V32_09_11_SEMANTIC_RECONCILIATION_DRAFT_2026-12-22.md`.
+
+Triagem semântica acumulada: 79/135 candidatos provisórios (~58,5%); não é percentual do projeto nem denominador canônico. A matriz mantém 0/132 verificados. DeepSeek/Qwen ainda não revisaram e nenhuma chamada foi feita.
