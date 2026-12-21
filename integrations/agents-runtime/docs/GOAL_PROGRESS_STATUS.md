@@ -3182,3 +3182,13 @@ Após a atualização da identidade ACP/UI, a suíte Parallax completa passou (5
 - Último bloco local: commit `18b4669`, builder/addon nativo Windows; evidência em `docs/migration/evidence/G01_NATIVE_WINDOWS_BUILD_AND_APPDIR_2026-12-22.md`. Testes focados 8/8, `check:release`, `check:public`, build/bundle e empacotamento local passaram conforme o registro; não foram promovidos IDs. Instalador NSIS e integrações reais de provedores não foram verificados.
 - Revisão independente read-only de matriz/status corroborou as contagens e apontou os registros mais antigos de 0/131 e SHA desatualizado. Detalhes: `docs/migration/evidence/G00_CURRENT_WORKTREE_MATRIX_RECONCILIATION_2026-12-22.md`.
 - Próximo passo: reconciliar as obrigações atômicas em G00 e corrigir os checkpoints antigos que se apresentam como atuais; continuar em paralelo fatias verticais sem atribuir status de requisito por mera aprovação de suíte.
+
+## Gate de dependência do revisor ACP — 2026-12-22
+
+A revisão read-only encontrou que o runtime exigia perfis distintos para executor e revisor, mas aceitava um revisor sem dependência de todos os executores. Corrigi a composição para exigir que cada revisor dependa de cada nó executor, rejeitando o plano antes de abrir workspace/processo. A auditoria independente de follow-up confirmou o fechamento desse caminho; desktop→runtime real, Docker/ACP real e múltiplos revisores seguem `NOT_VERIFIED`.
+
+Evidência: `docs/migration/evidence/ACP_REVIEWER_DEPENDENCY_GATE_2026-12-22.md`. Foco ACP: 16/16 PASS; `npm run check`: 271 JS, lint 0; `check:release` PASS, `check:public` PASS. A suíte ampla `npm test -- --test-concurrency=4` foi interrompida com exit 1 após relatar uma falha de cancelamento de missão pausada (~146,5 s) e deixar de emitir saída por vários minutos. O caso exato passou isoladamente 1/1 em ~31 s; a divergência não foi reproduzida e sua causa não foi determinada. Suíte completa: `INCONCLUSIVE`, sem alegar que passou.
+
+Estado atual: branch `codex/v41-parallax-integration`, HEAD `ca3fe71e5f5f8a4d61f8b1ec48ffb508bf5f5fbb`, 48 commits locais à frente de `origin/main`, sem push. A worktree expandida tem 2.865 registros (16 staged, 86 unstaged, 2.763 untracked), status SHA-256 `f5a7544fc076d8439a6630ddb3e76dc189bcb32a7ea2b522167b222127ab4f5b`; trabalho existente preservado.
+
+A matriz bruta continua 0/132; percentual oficial `NOT_VERIFIED`, G00 aberto. ETA continua `NOT_VERIFIED`; a estimativa anterior de 20–40 dias foi retirada por falta de base de cronograma. Nenhum provedor/API/OAuth foi chamado e não houve push, release ou deploy.
