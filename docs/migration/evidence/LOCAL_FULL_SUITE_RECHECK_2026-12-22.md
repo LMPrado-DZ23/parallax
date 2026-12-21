@@ -25,3 +25,10 @@ Raw matrix count remains 0/132 verified (0%, 132 pending). Official functional p
 ## External actions
 
 No provider call, additional spend, push, publication, deploy, release, merge, or repository deletion occurred.
+
+## Follow-up: stable default worker cap — 2026-12-22
+
+- Before the config change, full suite with the default worker setting had three resource-sensitive failures; with `--maxWorkers=4` and the existing 20 s test timeout, the full suite passed (600 passed, 1 skipped, 0 failed; 150.64 s).
+- Added `maxWorkers: 4` to the Vitest project configuration. Re-ran the exact default CI command `npm test` with no CLI overrides: PASS, exit 0, 69 test files passed, 600 tests passed, 1 skipped, 0 failed, 141.56 s.
+- This setting removes the environment-dependent worker oversubscription observed locally; it does not change acceptance criteria or skip tests. The skipped test remains the same existing test.
+- Requirement accounting remains unchanged: 0/132 matrix rows verified. This reliability fix is not a functional requirement promotion.
