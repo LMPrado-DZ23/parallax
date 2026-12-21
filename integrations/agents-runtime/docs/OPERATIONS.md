@@ -495,6 +495,7 @@ foi de fato feito).
 | `DZ23_MISSION_DEADLINE_MS` | `3600000` | 10 000–86 400 000 | Prazo total de um job de missão (`deadline_exceeded`) |
 | `DZ23_MISSION_PARALLEL_NODES` | `2` | 1–8 | Nós de um plano (`mission_start` com `plan`) executados ao mesmo tempo |
 | `DZ23_ADAPTIVE_ROUTING` | `true` | — | Reordena modelos dentro da mesma faixa de custo pelo histórico de sucesso, latência e cota (só com `free-first`) |
+| `DZ23_INFERENCE_CAPABILITIES` | vazio | JSON `provider:model -> task_type -> níveis 1..4` | Habilita seleção automática pelo nível classificado; só entre alvos presentes na rotação aprovada e elegíveis pelo teto/custo. No Parallax Desktop, a configuração não secreta é encaminhada ao runtime de missão, não às credenciais do provedor. |
 | `DZ23_ESCALATION_TARGET` | vazio | `provider:model` exato | Alvo escolhido pelo operador; deve estar na rotação e continuar elegível pela política de custo. Sem claim de qualidade superior. |
 | `DZ23_ESCALATION_TASK_TYPES` | `security,ops` | tipos de tarefa existentes | Com `target=auto`, tenta o alvo escolhido primeiro para esses tipos; nos demais, tenta uma vez após a primeira falha de provider com efeito conhecido como não aplicado. |
 | `DZ23_SANDBOX_ENABLED` | `false` | — | Liga `patch_validate` (exige também `DZ23_WORKSPACE_ROOTS` e `DZ23_SANDBOX_COMMANDS`) |
@@ -599,3 +600,7 @@ healthcheck autenticado e hostname fixo, para que um container recriado reconhe�
 deles; `/healthz` não exige escopo). A porta é publicada só em `127.0.0.1`. Não use `docker compose down -v`
 em atualizações: isso apaga a memória. A composição de serviço (`docker compose up`) não foi executada nesta entrega;
 o teste Docker de `patch_validate` foi exercitado separadamente.
+
+## Addon nativo Windows no Parallax
+
+`npm run build:agents-runtime-native` seleciona MSVC quando `cl.exe` e `link.exe` estão disponíveis; caso contrário usa MinGW-w64 com alvo Rust GNU. Para fixar um alvo, defina `PARALLAX_WINDOWS_RUST_TARGET` como `x86_64-pc-windows-msvc` ou `x86_64-pc-windows-gnu`. O addon é colocado em `integrations/agents-runtime/native/prebuilds/win32-x64/dz23_workspace_napi.node` e copiado para o bundle do runtime. Rode `npm run check:agents-runtime-native` para verificar isolamento de diretório e encerramento de processos em Windows. Esses testes locais não provam compatibilidade com todas as máquinas Windows nem com integrações externas.

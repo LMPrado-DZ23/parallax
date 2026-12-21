@@ -3,7 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {createSafePrebuildDirectory, installNativeAddonFile, validateNativeArtifactHeader} from '../scripts/package-native-addon.mjs';
+import {createSafePrebuildDirectory, installNativeAddonFile, resolveNativeBuildArtifact, validateNativeArtifactHeader} from '../scripts/package-native-addon.mjs';
+
+test('native addon packager selects the configured Rust artifact and preserves the legacy default', () => {
+  const artifact = {buildArtifact: 'msvc.dll', buildArtifacts: {
+    'x86_64-pc-windows-msvc': 'msvc.dll',
+    'x86_64-pc-windows-gnu': 'gnu.dll',
+  }};
+  assert.equal(resolveNativeBuildArtifact(artifact), 'msvc.dll');
+  assert.equal(resolveNativeBuildArtifact(artifact, 'x86_64-pc-windows-msvc'), 'msvc.dll');
+  assert.equal(resolveNativeBuildArtifact(artifact, 'x86_64-pc-windows-gnu'), 'gnu.dll');
+  assert.throws(() => resolveNativeBuildArtifact(artifact, 'x86_64-pc-windows-arm64'), /no configured artifact/);
+});
 
 function makeX64PeDll() {
   const header = Buffer.alloc(90);

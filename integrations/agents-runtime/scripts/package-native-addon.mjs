@@ -35,6 +35,13 @@ export function validateNativeArtifactHeader(format, header) {
   return false;
 }
 
+export function resolveNativeBuildArtifact(artifact, rustTarget) {
+  if (rustTarget === undefined) return artifact?.buildArtifact;
+  const selected = artifact?.buildArtifacts?.[rustTarget];
+  if (typeof selected !== 'string') throw new Error(`Native addon packaging has no configured artifact for Rust target ${rustTarget}`);
+  return selected;
+}
+
 function readNativeHeader(sourcePath, size, format) {
   const fd = fs.openSync(sourcePath, 'r');
   try {
@@ -103,15 +110,16 @@ export function installNativeAddonFile(sourcePath, destinationPath, expectedDire
   }
 }
 
-export function packageNativeAddon({target = platformKey()} = {}) {
+export function packageNativeAddon({target = platformKey(), rustTarget} = {}) {
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const artifact = config.artifacts[target];
   if (!artifact) throw new Error(`Native addon packaging is unsupported for ${target}`);
-  if (typeof artifact.buildArtifact !== 'string' || path.isAbsolute(artifact.buildArtifact)) {
+  const buildArtifact = resolveNativeBuildArtifact(artifact, rustTarget);
+  if (typeof buildArtifact !== 'string' || path.isAbsolute(buildArtifact)) {
     throw new Error('Native addon build artifact path must be relative to the project');
   }
   const rootReal = fs.realpathSync.native(root);
-  const sourcePath = path.resolve(rootReal, artifact.buildArtifact);
+  const sourcePath = path.resolve(rootReal, buildArtifact);
   const sourceReal = fs.realpathSync.native(sourcePath);
   if (!isWithinRoot(rootReal, sourceReal)) throw new Error('Native addon build artifact resolves outside the project');
   const stat = fs.lstatSync(sourcePath);
@@ -138,10 +146,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     const args = process.argv.slice(2);
     const values = new Map();
     for (let index = 0; index < args.length; index++) {
-      if (args[index] !== '--target' || !args[index + 1]) throw new Error('usage: node scripts/package-native-addon.mjs [--target <platform-arch>]');
+      if (!['--target', '--rust-target'].includes(args[index]) || !args[index + 1]) throw new Error('usage: node scripts/package-native-addon.mjs [--target <platform-arch>] [--rust-target <rust-target>]');
       values.set(args[index], args[++index]);
     }
-    packageNativeAddon({target: values.get('--target')});
+    packageNativeAddon({target: values.get('--target'), rustTarget: values.get('--rust-target')});
   } catch (error) {
     console.error(`NATIVE_ADDON_PACKAGE=FAIL ${error.message}`);
     process.exitCode = 1;

@@ -2,6 +2,8 @@
 
 Status: INVENTORY_ONLY / NOT_VERIFIED. Este documento registra trilhas de inspeção a partir das árvores locais atuais. Caminho ou teste existente não prova paridade, integração, homologação ou comportamento real. Nenhuma função foi aprovada como coberta, removida ou equivalente. Não altera a matriz canônica nem seu denominador.
 
+Atualização de estado: seções históricas datadas de 2026-12-19/20 que citam matriz de 131 IDs descrevem corretamente seus snapshots, mas foram supersedidas pela matriz canônica atual de 132 linhas. Estado local atual: nenhuma linha `VERIFIED`, todas 132 `NOT_VERIFIED`; o ledger/denominador ainda não foi reconciliado e aprovado em G00, então o percentual é `NOT_VERIFIED`, conforme Plano V4.1 §18. Branch `codex/v41-parallax-integration`, HEAD `8d431417d46bc350cce8addaf9552b6593a90d49`.
+
 ## Snapshots inspecionados
 
 - Destino Parallax: `LMPrado-DZ23/parallax`, `origin/main` SHA `531cbf335d30c52bcfa5a916e218dae119d68a97`, worktree isolada `codex/v41-parallax-integration`.
@@ -425,3 +427,193 @@ Esta leitura reforça as lacunas para priorização; não substitui execução d
 - Evidência pós-correção: `test/cli-process.test.js` e `test/cli-discovery.test.js` no container → **5 PASS, 1 SKIP (teste exclusivamente Windows), 0 FAIL**; `npm run check` → **229 arquivos, lint 0**; `git diff --check` → PASS. Suíte integral `node --test --test-concurrency=4 --test-timeout=300000 --test-reporter=dot` no container Linux Node 22.23.5 → exit 0. A imagem `dz23/sandbox-node22:local` foi verificada por digest `sha256:8f92466fa612eb0f45cdbf1bb55e84fb006aab1984c0b8c5c6329cd74a791e79`; montagens do runtime e node_modules foram read-only; rede `none`; identidade foi apenas fixture efêmera e container foi removido.
 - Uma revisão independente confirmou que `owner_host_identity_unknown` é recusa segura quando a imagem não fornece identidade persistente; a nova prova corrigiu a fixture de teste sem alterar a política de locks. Revisão independente estática separada do ajuste `cleanupUnconfirmed` não encontrou defeito: `finish` aguarda a promessa de limpeza, não cria flag falsa em fechamento normal e mantém sinalização para cancelamento, timeout e limite de saída. O teste existente `account CLI reports when process-tree cleanup cannot be confirmed` reproduz a corrida e passou após a correção.
 - NOT_VERIFIED: compilação e teste do Job Object MSVC nativo, suíte Windows no mesmo SHA, build/instalação empacotada Parallax com addon e execução de qualquer CLI/provedor real. Nenhum ID da matriz foi promovido; **131/131 NOT_VERIFIED, 0/131 (0%)**. Nenhum push/CI remoto, login, chamada externa, gasto ou deploy.
+
+## Inventário de CLIs no MCP desktop (2026-12-19)
+
+- O MCP stdio agora expõe `cli_inventory`, ligado ao processo principal Electron pelo bridge HTTP autenticado em loopback. A ferramenta usa `cliDiscoverySummary()` do runtime incorporado; a descoberta consulta aliases no PATH e caminhos de instalação conhecidos por CLI, sem chamar os executáveis nem ler credenciais. O bridge valida os campos, aceita somente `discovery_only` ou `text_response_only`, exige `agent_task_adapter=false` e retorna apenas nomes de executáveis (basename), nunca diretórios absolutos.
+- O texto de instruções MCP deixa explícito que encontrar um binário não o torna executor de tarefa. A lista foi incluída no MCP Bundle; o documento `docs/migration/V41_MCP_MISSION_TOOLS.md` registra contrato e limites.
+- Evidências em `docs/migration/evidence/MCP_CLI_INVENTORY_2026-12-19.txt`: teste de catálogo de CLIs 2/2, cinco suites focadas MCP 28/28, suíte completa Parallax 477 PASS / 1 SKIP, typecheck, lint, build de produção e `git diff --check` aprovados localmente.
+- A prova de integração usa callbacks desktop controlados, transporte MCP em memória e rotas HTTP locais reais. Não prova descoberta através do Electron empacotado na máquina do usuário, uma CLI real executando tarefa, adaptador de agente, autenticação em CLI, missão ACP real nem clientes MCP comerciais. Nenhuma CLI desconhecida foi lançada e nenhum provedor foi chamado.
+- A matriz canônica continua com 131 IDs únicos, todos `NOT_VERIFIED`; nenhum `ID atômico vinculado` foi preenchido. A ferramenta cobre apenas parte da descoberta prevista em U02 e não cumpre DEST-04, que exige execução, permissões, auditoria e testes por CLI. G00 permanece aberto; progresso formal **0/131 (0%)**, prazo `NOT_VERIFIED`.
+- Sem commit, push, CI remoto, login, custo, publicação ou deploy. `artifacts/` e as demais alterações anteriores permanecem preservados.
+
+- Revalidação depois de endurecer a forma do inventário: `npm run typecheck` PASS; cinco suites MCP, 28/28 PASS; `npm test` 57 arquivos, 477 PASS/1 SKIP; `npm run build`, `npm run lint` e `git diff --check` PASS. `node --test test/cli-discovery.test.js` no runtime: 2/2 PASS. Tentativa de revisão independente recusada por limite de threads; revisão manual não equivale a parecer independente.
+
+## Checkpoint local após refatoração de descoberta (2026-12-19)
+
+- Checkout/branch/SHA: `C:\Users\lmpra\Documents\Codex\2026-12-09\pre\work\parallax-unification`, `codex/v41-parallax-integration`, `8d431417d46bc350cce8addaf9552b6593a90d49`. Diff preservado, sem commit/push.
+- Gates locais Parallax aprovados: typecheck, 57 arquivos de teste (477 PASS/1 SKIP), lint, build de produção, bundle do runtime e smoke do bundle. Check do runtime: 258 JS sem problemas. Testes focados: catálogo/discovery 3/3, política/diagnósticos Gemini 2/2 e verificação de provedor 9/9.
+- Limitação: suíte standalone completa do runtime teve uma rodada FAIL antes do ajuste das expectativas de recibo; full rerun está pendente. `npm run build:agents-runtime-native` falhou porque `link.exe` não está disponível. O addon de contenção de processos não foi compilado/carregado e execução real de CLI no Windows não está comprovada.
+- Evidências e comandos completos: `docs/migration/evidence/MCP_CLI_INVENTORY_2026-12-19.txt`.
+- Status funcional não muda: 0/131 requisitos verificados (0%); 131 pendentes, G00 aberto, prazo em dias `NOT_VERIFIED`. Revisão independente pendente; nenhuma CLI/provider real usada.
+
+
+## Checkpoint de pacote isolado após revisão do teste local (2026-12-19)
+
+- A revisão do proprietário estava correta em apontar que `release/win-unpacked` e a instalação local não comprovavam as mudanças: o pacote existente antecedia os artefatos do checkout. Foi construído novo pacote fora do checkout em `%TEMP%/parallax-v41-checkout-unpacked-20261219/win-unpacked`. `npm run build` e electron-builder `--win --x64 --dir` passaram; hashes de main, preload, renderer e sidecar correspondem aos artefatos atuais. Ver detalhes em `docs/migration/evidence/AI_BRIDGE_OAUTH_PARITY_AUDIT_2026-12-19.md`.
+- O pacote isolado ainda não foi aberto para homologação visual/runtime; dependências Vitest/Electron dos testes continuam via caminho compartilhado. O instalado pessoal não foi tocado. Matriz V4.1: 131/131 NOT_VERIFIED, 0/131 (0%); nenhum requisito promovido.
+
+
+## Smoke empacotado e rótulo honesto de prontidão (2026-12-19)
+
+- Perfil temporário novo reproduziu a mensagem `1 provedor conectado`, embora a prontidão de `claude-code` não verificasse o login. Alterada a sidebar para `provedor(es) habilitado(s)` e mensagem neutra para configurar provedor; não afirma autenticação.
+- `npm run typecheck`, `npm run lint`, `npm test -- --maxWorkers=4` (57 arquivos; 477 PASS/1 SKIP), `npm run build` e empacotamento Windows x64 unpacked passaram. O executável temporário abriu com profile isolado; renderer em `resources/app.asar`, `readyState=complete`, texto presente, rótulo atualizado e zero exceções de runtime. Hashes main/preload/HTML e sidecar conferem com o checkout. Evidência completa e limites em `docs/migration/evidence/AI_BRIDGE_OAUTH_PARITY_AUDIT_2026-12-19.md`.
+- O rótulo agora indica habilitação, não autenticação real; nenhuma CLI, credencial, login ou provedor foi consultado intencionalmente. App instalado do usuário segue intacto. Matriz 131/131 NOT_VERIFIED; 0/131 (0%), G00 aberto.
+
+## Erratum de proveniência do perfil do smoke e reexecução isolada — 2026-12-19
+
+- As primeiras tentativas abriram o executável empacotado, mas usaram apenas `--user-data-dir`; a variável de aplicação `PARALLAX_USER_DATA` não foi passada. Como o ponto de entrada define `app.getPath('userData')` por essa variável (`src/main/index.ts:76`), isolamento do userData não foi comprovado. Corrijo qualquer frase anterior que as descreva como perfil da aplicação isolado. É possível que tenham lido o perfil padrão; não verifiquei se houve gravação. Nenhum token foi mostrado, nenhum login/refresh foi acionado e nenhuma inferência foi enviada.
+- Reexecução isolada correta: env `PARALLAX_USER_DATA` e `--user-data-dir` apontaram para a mesma pasta temporária. Com perfil OAuth sintético Codex, Gateway do executável do checkout carregou e mostrou `OAuth conectado` e `Renovar sessão`. O botão não foi clicado. Sem credencial real, chamada OAuth, modelo, CLI ou provider.
+- A origem remota continua congelada: `git ls-remote` verificou novamente main Parallax `531cbf3`, DZ23 `57233db` e AI Bridge `e5a76e0`; cópias de origem DZ23/AI Bridge limpas. Branch local Parallax SHA `8d431417d46bc350cce8addaf9552b6593a90d49`, 41 à frente, 0 atrás; 107 entradas de trabalho preservadas.
+- Thread de subagentes indisponível nesta sessão (`agent thread limit reached`); não obtida revisão independente. Vault `D:` indisponível. Matriz canônica continua 131 `NOT_VERIFIED`, progresso formal 0/131 (0%), G00 aberto.
+- Baseline Parallax `main` agora reproduzido em worktree limpo detached `work/source-parallax-main-clean` (147 arquivos, tree `80e56f7e6a0f3908b5be872d98eceedb1f77e2fa`); origens DZ23 e AI Bridge também revalidadas limpas e com tree IDs registrados em `docs/migration/G00_SOURCE_FREEZE_2026-12-19.md`. Ainda falta auditor independente e reconciliação cláusula→ID→aceite→prova; G00 NOT_VERIFIED.
+- Captura visual local da ação OAuth sintética: `artifacts/AI_BRIDGE_OAUTH_FIXTURE_UI_SCROLLED_20261219.png`, SHA-256 `3c772959f0ad7fc77e5f9a3f3258662b1ad1ccb5ce1d4de4ff63a3eb541587b5`. Smoke usa `PARALLAX_USER_DATA` explícito; o botão não foi acionado.
+
+
+## Fonte V4.0 de 127 IDs não localizada (2026-12-19)
+
+- A validação V4.1 declara que os 127 IDs de uma matriz V4.0 foram preservados e que o CSV correspondia a bytes de um ZIP, mas não fornece caminho/filename do ZIP. Busca read-only em pre e Downloads encontrou os dois textos V4.0, a matriz V4.1, pareceres e um ZIP sem relação demonstrada; não encontrou a matriz CSV V4.0 nem o ZIP de origem. Os resultados e escopo estão em docs/migration/G00_SOURCE_FREEZE_2026-12-19.md.
+- Não inferir os 127 IDs a partir de títulos nem promover G00. A preservação dos 127 IDs continua NOT_VERIFIED e requer recuperar o CSV/ZIP fonte; a reconciliação funcional dos snapshots atuais segue em paralelo.
+
+## Identidade única Parallax no handshake ACP e avisos de memória — 2026-12-20
+
+- O handshake ACP agora identifica `Parallax` e carrega a versão do `package.json`; os avisos de exclusão de memória em UI e diálogo nativo deixam de chamar o produto de DZ23. Os identificadores internos de compatibilidade foram preservados.
+- Evidência: `docs/migration/evidence/PARALLAX_PRODUCT_IDENTITY_ACP_2026-12-20.md`; teste ACP 20/20 PASS, bundle/smoke PASS, typecheck PASS e lint PASS. Build/testes de dependências usam o `node_modules` junction compartilhado já registrado; instalação limpa, renderização visual e instalação do pacote ainda não foram demonstradas nesta fatia.
+- Matriz V4.1 permanece **0/131 (0%)**, 131 pendentes e G00 aberto. Nenhum requisito é promovido por uma alteração de identidade isolada.
+
+## OpenCode ACP local interop probe — 2026-12-20
+
+- O OpenCode 1.19.6 local concluiu `initialize` ACP v1, `session/new` e `session/close` sob HOME/workspace temporários (`--pure`); exit code 0, sem prompt, inferência ou chamada paga. Evidência: `docs/migration/evidence/OPENCODE_ACP_LOCAL_PROTOCOL_2026-12-20.md`.
+- O probe foi lançado diretamente para verificar protocolo, sem isolamento fornecido pelo Parallax; não demonstra execução de missão, acesso seguro a arquivos, staging, cancelamento de prompt ou revisão independente. Não habilitar `agent_task_adapter` com base nesse resultado.
+- Matriz canônica segue 0/131, todos NOT_VERIFIED; nenhum ID promovido.
+
+## Regressão local após identidade Parallax e compatibilidade ACP — 2026-12-20
+
+- Evidência completa: `docs/migration/evidence/LOCAL_FULL_REGRESSION_2026-12-20.md`.
+- Suíte Parallax: 59 arquivos, 505 aprovados e 1 ignorado; build de produção, typecheck, lint, teste ACP focado e bundle/smoke passaram. Os comandos npm usaram o junction de dependências compartilhado, portanto não comprovam instalação limpa.
+
+## Revalidação do checkout ativo e referência xKCode — 2026-12-20
+
+- Confirmei que `C:\Users\lmpra\AppData\Local\Programs\xKCode` é o pacote Electron separado `xkcode-desktop` 2.5.7; não é a build do checkout Parallax. O checkout ativo permaneceu em `codex/v41-parallax-integration`, SHA `8d431417d46bc350cce8addaf9552b6593a90d49`.
+- xKCode traz como referência arquitetural MCP, plugins modulares, PTY e SSH. O Parallax já separa descoberta de CLI, adaptador de resposta textual, estado de autenticação e capacidade de execução de tarefa em `integrations/agents-runtime/src/cli-providers.js`; a oportunidade útil permanece melhorar manifests/diagnósticos e comprovar adaptadores de missão sob isolamento. Não foi copiado código do pacote compilado. Inventário e limites: `docs/migration/evidence/XKCODE_REFERENCE_AUDIT_2026-12-20.md`.
+- Reexecução no checkout: `npm test -- --reporter=dot` PASS (exit 0; 59 arquivos, 505 aprovados, 1 ignorado); `npm run typecheck` PASS (exit 0); `npm run lint` PASS (exit 0); `npm run build` PASS (exit 0; 2639 módulos Vite, bundles Electron main/server/preload gerados).
+- Limitação: `node_modules` é Junction para `C:\Users\lmpra\Documents\Codex\dyad\parallax-inventory\node_modules`. Portanto, os gates confirmam esta execução com árvore compartilhada, não uma instalação limpa reproduzível. O app instalado xKCode não foi usado para executar estes comandos.
+- A matriz canônica continua 0/131 `NOT_VERIFIED`; esta revalidação não promove requisitos. Permanecem abertos G00, reconciliação cláusula→ID→critério→evidência e a execução/homologação integral do GOAL V4.1.
+- O cruzamento provisório de `INT-04` confirmou que a interface já consulta versões e flags, enquanto o inventário MCP mantém aliases/capacidades sem versão e usa IDs diferentes. Evidência e lacunas: `docs/migration/evidence/INT-04_CLI_CATALOG_CROSSWALK_DRAFT_2026-12-20.md`; não é prova de catálogo único nem promoção de requisito.
+
+## Aliases CLI alinhados entre runtime MCP e interface — 2026-12-20
+
+- O registro de descoberta agora mapeia IDs MCP para IDs de assento desktop sem alterar os IDs legados. `CLI_DEFINITIONS` deriva os aliases de binário desse registro; estado de conta, cobrança e política continuam definidos no fluxo próprio do assento.
+- Teste de paridade dos aliases, testes de descoberta, typecheck, lint, suíte (506 aprovados/1 ignorado), bundle MCP/smoke e build de produção passaram no checkout ativo. Detalhes e lacunas de versão/revisão independente: `docs/migration/evidence/INT-04_CLI_CATALOG_CROSSWALK_DRAFT_2026-12-20.md`.
+- Isto fecha apenas uma parte técnica de `INT-04`; versões não chegam ao inventário MCP e os demais metadados ainda não estão num único registro. A matriz canônica mantém 131/131 `NOT_VERIFIED`; nenhum ID promovido.
+
+### Reteste do inventário de versões e vínculos (2026-12-20)
+
+- O inventário MCP agora projeta a versão do último scan desktop genérico já concluído, sem iniciar CLI. `not_checked` pede o scan desktop; `not_reported` pede inspeção da saída; `not_applicable` cobre catálogo sem fonte de versão genérica.
+- A revisão do crosswalk identificou Claude Code como fonte separada (`ClaudeCode.status()`), sem atualização no cache de `CliAgents`. O catálogo declara essa exceção, preserva a identidade `desktop_id` e evita sugerir uma varredura que não atualiza a versão. Testes garantem que novos vínculos desktop apontem a uma definição existente ou tenham exceção explícita.
+- Suíte final desta fatia: 59 arquivos, 507 aprovados, 1 ignorado; typecheck, lint, smoke do bundle MCP e build PASS. A evidência detalhada e os limites estão em `docs/migration/evidence/INT-04_CLI_CATALOG_CROSSWALK_DRAFT_2026-12-20.md`.
+- Não promove requisito: matriz permanece 131/131 `NOT_VERIFIED`; revisão independente e verificação real da versão via detector próprio de Claude continuam pendentes.
+- Matriz: 0/131 verificados; nenhum ID promovido por resultados agregados. A observação paralela de leitura com 2 colunas foi corrigida por leitura estruturada `;` que confirmou 36 colunas.
+
+## Revalidação G00 — crosswalk de arquivos rastreados e correção do critério (2026-12-20)
+
+- Fontes limpas fixadas: Parallax main `531cbf335d30c52bcfa5a916e218dae119d68a97`; DZ23 main `57233db61b4317b9678e217c326d8f7db9fbdb5f`; AI Bridge main `e5a76e0a767355bc8b3f4af5ddfae82f2a49228a`. Snapshot adicional DZ23 `codex/goal-v3.1-g03`: `2a2c8085b7e41a52154f54d48647158780845191`, limpo e shallow.
+- Crosswalk por caminho relativo dos arquivos rastreados, comparando SHA-256 de origem com a pasta integrada correspondente (é somente comparação de bytes, não de comportamento): Parallax 147 origem = 127 idênticos + 20 alterados + 0 ausentes; DZ23 G03 363 = 299 idênticos + 64 alterados + 0 ausentes; DZ23 main 150 = 62 idênticos + 88 alterados + 0 ausentes; AI Bridge main 84 = 65 idênticos + 19 alterados + 0 ausentes. O destino Parallax possui outros caminhos rastreados além da origem Parallax, incluindo runtime e bridge integrados. Nenhum número equivale a paridade funcional.
+- O snapshot G03 é shallow; não há base histórica suficiente para um diff confiável com main. Não alegar que os 64 arquivos diferentes são regressões, avanços ou equivalências sem comparação semântica e histórica.
+- Corrigido na matriz V4.1 o critério G00 para nomear os três repositórios (Parallax, DZ23 Subagents e AI Bridge), em vez de “dois checkouts”. A correção não acrescenta/remove IDs nem colunas. Hash SHA-256 da matriz corrigida: `02268E6FC2ABD7B1AE0D2E3B914A00A56011BD30B2CF1DC2138C9CBB1A71557A`.
+- Validação estrutural após a correção: 131 linhas de requisito, 131 IDs únicos, 36 colunas, 131 estados `NOT_VERIFIED`. Nenhum ID foi promovido; G00 segue aberto. Parecer independente permanece pendente; duas novas tentativas de spawn foram recusadas por limite de threads, sem revisão recebida.
+## Aditamento de requisito ROUTE-01 — 2026-12-20
+
+- O proprietário pediu roteamento adaptativo por complexidade e custo para APIs/OAuth e CLIs executoras/revisoras, incluindo executor e auditor independente.
+- A busca na matriz anterior (131 IDs) não encontrou critério de complexidade, seleção do mais barato apto ou aplicação conjunta a inferência e CLI. Incluído `ROUTE-01` como MUST sem editar nem remover qualquer ID prévio. Especificação: `outputs/PARALLAX_V41_ADENDO_ROTEAMENTO_COMPLEXIDADE.txt`.
+- A validação após adição confirmou 132 requisitos, 132 IDs únicos e 36 colunas. Os 132 estão `NOT_VERIFIED`. Progresso funcional recalculado: 0/132 (0%).
+- Essa alteração registra o requisito; não implementa roteamento nem comprova economia. A implementação permanece trabalho aberto sob G05/G07/G08/G09/G11, com testes e revisão independente necessários.
+
+## Isolamento OAuth e consentimento de sessão CLI (2026-12-20)
+
+- Corrigido o caminho OAuth integrado ao Provider Bridge: o login PKCE do Parallax e os tokens renovados são armazenados no keyring do Parallax; não são gravados nos arquivos de credenciais de Codex, Claude, Gemini ou outras fontes.
+- Perfis novos usam `credential_mode=parallax`. A leitura de uma sessão CLI/local exige ação explícita “Autorizar leitura da sessão CLI”; a revogação apaga e verifica o token derivado do keyring antes de trocar o modo. A sessão original da CLI não é alterada. Tokens e cabeçalhos não entram em estado, IPC, logs ou configuração JSON.
+- Evidência reproduzível no checkout atual: `python -m pytest -q -p no:cacheprovider --basetemp C:\Users\lmpra\Documents\Codex\2026-12-09\pre\artifacts\provider-bridge-final-20261220-r4 integrations/provider-bridge/tests` → 288 passed, exit 0. `npm test -- --maxWorkers=4 src/main/provider-bridge-oauth-consent.test.ts src/main/provider-bridge-host.integration.test.ts` → 6 passed, exit 0, incluindo cancelamento, autorização, revogação e remetente IPC não confiável. `npm run typecheck` exit 0; `npm run lint -- --deny-warnings` exit 0; `git diff --check` exit 0 (avisos de conversão CRLF em arquivos preexistentes).
+- Build isolado atual: PyInstaller 6.22.3/Python 3.12.10 gerou `ParallaxProviderBridge.exe` em `C:\Users\lmpra\Documents\Codex\2026-12-09\pre\artifacts\provider-bridge-oauth-consent-20261220-r3\dist`. Smoke test JSONL `ping` no executável → exit 0 e resposta `{"ok":true,"service":"parallax-provider-bridge"}`. Permanecem avisos PyInstaller `pycparser.lextab` e `pycparser.yacctab` ausentes; efeito não isoladamente determinado.
+- Evidência limitada a fixtures, keyring simulado e testes locais; nenhum login, refresh, provedor ou CLI real foi acionado. Os termos/compatibilidade de uso de cada OAuth fora do fluxo oficial do fornecedor e a interface instalada continuam `NOT_VERIFIED`. A revisão independente também está `NOT_VERIFIED`: dois revisores delegados recusaram sem inspecionar o código, incluindo uma resposta que classificou incorretamente o escopo como votação/eleições; nenhuma recusa foi contabilizada como parecer técnico.
+- Matriz canônica continua 0/132 verificados. Esta fatia não promove IDs; G00/G11 e homologação total seguem abertos.
+
+## Regressão integrada atual — runtime, Parallax e bundles (2026-12-20)
+
+- Suite completa atual do runtime integrado: `node --test --test-reporter=tap` em `integrations/agents-runtime` → 1.060 testes, 1.030 pass, 30 skipped, 0 fail, exit 0. TAP e SHA-256 estão registrados em `docs/migration/evidence/LOCAL_RUNTIME_AND_PARALLAX_REGRESSION_2026-12-20.md`.
+- Suite completa atual do Parallax: `npm test -- --maxWorkers=4` → 64 arquivos, 551 pass, 1 skipped, 0 fail, exit 0; root confirmado pelo Vitest como `work/parallax-unification`.
+- `npm run build` → typecheck, renderer Vite (2.640 módulos) e bundles Electron main/server/preload concluídos, exit 0.
+- `npm run check:agents-runtime-bundle` → bundle PASS; smoke confirma verifier fail-closed, 39 ferramentas MCP listadas e `mission_start` descobrível. O smoke não despacha missão.
+- Corrigi `integrations/agents-runtime/PUBLIC_FILES.json` para atualizar hashes das funções integradas e adicionar os três módulos públicos de roteamento antes ausentes. `npm --prefix integrations/agents-runtime run check:public` (411 tracked/410 listados), `check:release` (410 arquivos, sem padrões de segredo) e `check:package` (270 arquivos, clean install e shim `help`) passaram.
+- `npm run check:agents-runtime-native` segue sem aprovação: addon Windows não existe no checkout; MSVC/linker não foi encontrado. Sondagem GNU offline também falhou pois `napi-build` requer `libnode.dll`, ausente no Node/Electron local. Não instalei ferramentas nem baixei dependências; compilação nativa continua pendente.
+- Escopo é regressão local neste checkout, sem clientes/contas/provedores reais. A matriz canônica não muda: 0/132 verificados, 132 pendentes; G00 e G11 continuam abertos.
+
+## Correção posterior: job-ID via sessão ativa (2026-12-21)
+
+A anotação acima descreve corretamente o estado observado em 2026-12-19. No estado atual, `mission_pause`, `mission_resume` e `mission_cancel` aceitam também `job_id` pela superfície MCP. Jobs criados por missões controladas pelo Parallax são resolvidos por correspondência exata com a sessão de projeto registrada e atualmente selecionada; a operação não usa o host embutido para presumir que ele iniciou esses jobs. Jobs avulsos do runtime continuam em caminho separado, com consentimento explícito para retomada faturável.
+
+A suite local passou em 64 arquivos (555 aprovados, 1 ignorado), typecheck e builds; os testes novos de roteamento cobrem projeto selecionado, rejeição de job de outro projeto e ambiguidade. A integração real com janela Electron, um job pausado real e provedor externo permanece `NOT_VERIFIED`. O gate de custo finito continua bloqueado; essa correção não torna o runtime pronto para release e não promove linhas da matriz V4.1.
+
+## Reconciliação de checkouts G00 — observação atual (2026-12-21)
+
+Leitura local read-only de todas as cópias Git encontradas diretamente sob `pre/work` e do checkout Parallax legado em `dyad/parallax-inventory`. Esta lista registra identidade e sujeira Git; não decide qual revisão funcional de DZ23 é a base de corte.
+
+| Checkout | Branch | HEAD | Estado observado |
+| --- | --- | --- | --- |
+| `work/parallax-unification` | `codex/v41-parallax-integration` | `8d431417d46bc350cce8addaf9552b6593a90d49` | 267 entradas porcelain; preservar todas |
+| `work/source-parallax-main-clean` | detached | `531cbf335d30c52bcfa5a916e218dae119d68a97` | limpo |
+| `work/source-dz23-current` | `main` | `57233db61b4317b9678e217c326d8f7db9fbdb5f` | limpo; remoto `LMPrado-DZ23/dz23-subagents-universal-mcp` |
+| `work/source-dz23-goal-g03-snapshot` | `codex/goal-v3.1-g03` | `2a2c8085b7e41a52154f54d48647158780845191` | limpo; snapshot adicional, não equivalente a `main` |
+| `work/dz23-g00-clean-20261209-232319` | `codex/goal-v3.1-g00` | `57233db61b4317b9678e217c326d8f7db9fbdb5f` | 3 caminhos modificados: `PUBLIC_FILES.json`, `test/advanced.test.js`, `test/memory-io.test.js` |
+| `work/source-ai-bridge-current` | `main` | `e5a76e0a767355bc8b3f4af5ddfae82f2a49228a` | limpo |
+| `dyad/parallax-inventory` | `main` | `f82d8651a5a23f2a302c07a756310e5e8354fcd2` | 3 entradas porcelain; preservar e reconciliar antes de reutilizar |
+
+Os três arquivos locais alterados no checkout G00 e as três entradas do checkout Parallax legado não foram abertos nem sobrescritos nesta observação. A origem DZ23 continua ambígua para migração: `main` limpo é a referência publicada observada, enquanto o branch G00 tem o mesmo HEAD e três alterações locais; o snapshot G03 é uma revisão diferente e está limpa nesta cópia. Exigir revisão e decisão documentada antes do corte.
+
+Estado de verificação: 0 linhas `VERIFIED`, 132 `NOT_VERIFIED`; o denominador atômico segue sem aprovação, portanto o percentual é `NOT_VERIFIED` segundo Plano §18. Esta reconciliação não satisfaz G00, pois ainda faltam inventário semântico função→equivalência→teste dos três produtos, comparação dos três conjuntos de trabalho locais e revisão independente da matriz.
+
+### Crosswalk atual por hash de arquivos rastreados
+
+Reexecutado por SHA-256 contra a árvore de trabalho do destino neste bloco. Cada caminho de origem foi comparado com o mesmo caminho relativo no prefixo integrado correspondente; a busca encontrou zero caminhos ausentes. O destino está sujo e os números contam bytes, não equivalência funcional, licença, histórico ou cobertura de teste.
+
+| Origem | Arquivos rastreados na origem | Bytes idênticos | Bytes diferentes | Ausentes no prefixo destino |
+| --- | ---: | ---: | ---: | ---: |
+| Parallax `main` vs raiz do destino | 147 | 126 | 21 | 0 |
+| DZ23 `main` vs `integrations/agents-runtime/` | 150 | 62 | 88 | 0 |
+| DZ23 `codex/goal-v3.1-g03` vs `integrations/agents-runtime/` | 363 | 294 | 69 | 0 |
+| AI Bridge `main` vs `integrations/provider-bridge/` | 84 | 63 | 21 | 0 |
+
+Comandos de origem: `git -C <checkout> ls-files`, `Get-FileHash -Algorithm SHA256` em cada caminho relativo nos dois lados. As divergências em relação ao crosswalk de 2026-12-20 vêm da árvore de trabalho atual do destino; não foram rotuladas como regressão ou paridade sem inspeção semântica. A revisão semântica função→teste continua pendente.
+
+## Atualização após revalidação MCP (2026-12-21)
+
+`docs/migration/evidence/MCP_PROVIDER_MISSION_DISPATCH_LOCAL_2026-12-21.md` foi atualizado com revisão independente, disposição de achados, correção de cancelamento concorrente e corrida de janela, nova regressão completa e limites restantes. Resultado atual do checkout integrado: 68 arquivos de teste, 581 aprovados, 1 ignorado; typecheck e build passaram. A matriz continua 132/132 `NOT_VERIFIED`; G00 e a aprovação do denominador seguem abertos, portanto percentual válido e prazo permanecem `NOT_VERIFIED`.
+
+## Inventário independente por repositório e baseline de alterações locais (2026-12-21)
+
+Três inspeções paralelas, read-only, foram concluídas nos snapshots limpos: Parallax `531cbf335d30c52bcfa5a916e218dae119d68a97`, DZ23 `57233db61b4317b9678e217c326d8f7db9fbdb5f` e AI Bridge `e5a76e0a767355bc8b3f4af5ddfae82f2a49228a`. Os pareceres identificam áreas funcionais, arquivos e testes candidatos; classificam a prova integrada como PARTIAL/NOT_VERIFIED. Os IDs citados são candidatos e nenhum satisfaz sozinho o critério agregado da linha. Os agentes não executaram testes nem alteraram arquivos; seus inventários não são aprovação de G00.
+
+### Alterações locais preservadas comparadas com a base limpa
+
+- O checkout DZ23 `work/dz23-g00-clean-20261209-232319` tem três caminhos alterados. `test/advanced.test.js` passou a limpar/restaurar aliases de ambiente adicionais em torno do teste de registro de provedores. `test/memory-io.test.js` restringiu a injeção de falha de rename ao arquivo atômico do projeto e conta explicitamente três falhas transitórias. `PUBLIC_FILES.json` atualiza os hashes dos dois testes.
+- Reexecução do baseline `source-dz23-current` (base limpa) com `npm test`: FAIL, 293 testes, 291 pass, 1 fail, 1 skip. A única falha foi o teste de aliases de credenciais por variável de ambiente herdada do processo, que substituiu o alias sintético esperado. A saída do runner incluiu o valor da credencial herdada; por segurança, não foi copiado para este documento ou para logs anexos. O proprietário foi avisado para rotacioná-la como potencialmente exposta.
+- Reexecução do checkout DZ23 com as alterações locais: `npm test` PASS, 293 testes, 292 pass, 0 fail, 1 skip. Exit code 0. Isso demonstra que as alterações corrigem o teste sensível ao ambiente e que a nova injeção de falhas de I/O não quebra a suíte local; não prova equivalência funcional total nem muda a evidência de execução no branch integrado.
+- O checkout legado `dyad/parallax-inventory` tem `App.tsx` e `Sidebar.tsx` alterados e `IntegratedPanels.tsx` não rastreado. A inspeção mostra painéis novos de inferência/agentes; o painel de agentes declara conexão de serviço e seletor de workspace desabilitados. Essa cópia é `main` SHA `f82d8651a5a23f2a302c07a756310e5e8354fcd2`, 45 commits atrás de `origin/main`; suas alterações foram preservadas e não são prova da interface atual integrada.
+
+### Limites do inventário
+
+A leitura independente cobre agrupamentos funcionais, mas não detalha todos os caminhos, contratos, comandos, artefatos de distribuição e critérios negativos. Os vínculos ID→função→implementação integrada→teste ainda precisam ser desdobrados e revisados. Não há correspondência byte a byte suficiente para declarar paridade funcional. O crosswalk de hashes do apêndice anterior continua sendo apenas um inventário de arquivos.
+
+Nenhum item da matriz foi promovido. G00 segue aberto: faltam ledger atômico reconciliado, comparação semântica de cada função com o destino, verificação dos testes e artefatos requeridos por ID, auditoria documental independente da matriz e resolução formal das fontes locais divergentes.
+
+## Atualização da revisão de cancelamento e gates (2026-12-21)
+
+A auditoria read-only de follow-up confirmou os cinco ajustes do helper `SharedAbortableFlights` e executou o teste focado (6/6 PASS). Após esse código, a suíte integrada passou em 68 arquivos (583 pass, 1 skip), typecheck e build passaram. Ainda não comprova o cancelamento real em um cliente MCP/Electron, ACL Windows do token local, ou despacho com provedor/CLI real. Os estados da matriz não mudam.
+
+## Baseline AI Bridge reproduzido (2026-12-21)
+
+A suíte do checkout limpo `source-ai-bridge-current` foi executada com diretório temporário separado e cache desativado: 227 passed, exit 0. Um warning do pytest-asyncio sobre escopo futuro não reprovou a suíte. A evidência é local; nenhum provider/OAuth real foi chamado e nenhum estado da matriz foi alterado.
+
+## Correção de estado — addon nativo Windows e empacotamento (2026-12-22)
+
+Esta atualização complementa os registros anteriores, sem promovê-los a requisito verificado. O builder nativo selecionou o alvo Rust GNU após confirmar que `link.exe`/MSVC não estavam disponíveis. `npm run build:agents-runtime-native` concluiu e empacotou o addon; `npm run check:agents-runtime-native` passou com 20 trocas de diretório e zero vazamentos externos, e com encerramento do processo filho via Job Object. `npm run check:agents-runtime-bundle`, `npm run build` e `python integrations/provider-bridge/build_parallax_service.py` concluíram. O empacotamento Electron `npx electron-builder --win --x64 --dir --config dist/electron-builder-v41-local.yml --publish never` produziu `dist/release-v41-local/win-unpacked`, incluindo app.asar, addon nativo e executável do Provider Bridge. Não foi produzido instalador NSIS: `makensis.exe` não estava disponível. Nenhuma chamada real a provedor foi feita. Esta evidência local não valida todas as máquinas, credenciais, OAuth nem os 132 critérios da matriz. Todos os 132 continuam `NOT_VERIFIED`.

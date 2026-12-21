@@ -384,7 +384,7 @@
     },
     {
       "path": "docs/OPERATIONS.md",
-      "sha256": "381e5297a37f277b1a23bcca0978515808b6bd51df8e7b475668348247bac0d9"
+      "sha256": "4cfd143335ce0aa01ac761d346099b1547ef8e970510a1878ee97f90240a18c3"
     },
     {
       "path": "docs/PROVIDER_ARCHITECTURE.md",
@@ -488,7 +488,7 @@
     },
     {
       "path": "native/workspace-napi/package-targets.json",
-      "sha256": "c91f44f1e4a2e0735941ab0dbc263ae446c0968d5b00b335f45dd41e824a3aae"
+      "sha256": "1b6702508f7014f895542db7ec1adc49a892d6d0429e3c3e028b85b8175ee2cc"
     },
     {
       "path": "native/workspace-napi/process-smoke.mjs",
@@ -580,7 +580,7 @@
     },
     {
       "path": "scripts/package-native-addon.mjs",
-      "sha256": "d78c0de58249e00bc9f5ce2b5957a8b7dd49d3061c85c5ac1024aa8871efc32b"
+      "sha256": "9e2eaa52e148a0401eae20242985b1f6e1152d4061472f0cbf736cfe3edafa69"
     },
     {
       "path": "scripts/package-smoke.mjs",
@@ -1528,7 +1528,7 @@
     },
     {
       "path": "test/package-native-addon.test.js",
-      "sha256": "c7ce27a30c523bc6655b2324e52dbdc6b2598c4ac31dbd4d98a3f6e6fa6492a4"
+      "sha256": "7961f4267837f12f6b427fe1132a6c6dd10d52cd22949743307c8fe6e67d5aeb"
     },
     {
       "path": "test/provider-adapter.test.js",
@@ -1637,6 +1637,10 @@
     {
       "path": "test/windows-job-process.test.js",
       "sha256": "d0c88cd677ff45cc22085aa3caedc1b8003ff3a800ffe89d9a79eb060346157d"
+    },
+    {
+      "path": "test/windows-native-builder.test.js",
+      "sha256": "27f76ed0849148a6d8280b25ae60f913b0a83a3ad915cb40994fd69aee0c96b0"
     },
     {
       "path": "test/workspace.test.js",
