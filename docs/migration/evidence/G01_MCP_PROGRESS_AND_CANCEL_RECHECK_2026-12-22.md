@@ -58,7 +58,7 @@ The first full `npm test` run exposed a real packaged-tool parity failure: `mcpb
 - After correction: `npm run typecheck` — PASS, exit 0.
 - After correction: `npm test` — PASS, 69/69 files, 599 passed, 1 skipped, exit 0.
 - `npm run build:plugin` — PASS, generated `plugins/parallax/server/parallax-mcp.cjs` (1,083 KB) and third-party notices.
-- After generating the committed plugin bundle: `npx vitest run src/mcp/packaging.test.ts` — PASS, 7/7, exit 0; this runs the bundled server over stdio.
+- `npx vitest run src/mcp/packaging.test.ts` — PASS, 7/7, exit 0; this test builds a temporary server bundle from the current source and runs it over stdio. It does not execute the committed bundle file itself.
 - `git diff --check` — PASS, exit 0; Git reports existing CRLF/LF normalization warnings in other modified worktree files.
 
 This closes the observed declaration parity defect for the tested local MCPB manifest and server inventory. It does not prove installation or behavior in Claude Desktop or another external client. The V4.1 matrix remains 0/132 verified because its requirements are broader than this test. No commit, push, publication or external provider call was made.
