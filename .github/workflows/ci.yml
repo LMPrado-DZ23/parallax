@@ -60,6 +60,7 @@ jobs:
     runs-on: windows-latest
     env:
       DZ23_WINDOWS_JOB_ADDON_PATH: ${{ github.workspace }}\integrations\agents-runtime\native\prebuilds\win32-x64\dz23_workspace_napi.node
+      PARALLAX_WINDOWS_RUST_TARGET: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -67,6 +68,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: integrations/agents-runtime/package-lock.json
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           toolchain: stable-x86_64-pc-windows-msvc
