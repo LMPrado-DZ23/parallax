@@ -28,6 +28,18 @@ function commandFor(script) {
 async function assertProcessGone(pid) {
   const deadline = Date.now() + 3000;
   while (Date.now() < deadline) {
+    // Linux can retain a killed orphan as a zombie until the container's init
+    // reaps it. A zombie cannot execute; treat it as terminated for this test.
+    if (process.platform === 'linux') {
+      try {
+        const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8');
+        const state = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0];
+        if (state === 'Z') return;
+      } catch (error) {
+        if (error.code === 'ENOENT') return;
+        throw error;
+      }
+    }
     try { process.kill(pid, 0); }
     catch (error) { if (error.code === 'ESRCH') return; throw error; }
     await new Promise(resolve => setTimeout(resolve, 20));
