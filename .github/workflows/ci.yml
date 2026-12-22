@@ -55,6 +55,28 @@ jobs:
       - run: npm run check --prefix integrations/agents-runtime
       - run: npm run test:gate --prefix integrations/agents-runtime
 
+  agents-runtime-windows:
+    name: Agents runtime (Windows Job Object)
+    runs-on: windows-latest
+    env:
+      DZ23_WINDOWS_JOB_ADDON_PATH: ${{ github.workspace }}\integrations\agents-runtime\native\prebuilds\win32-x64\dz23_workspace_napi.node
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: integrations/agents-runtime/package-lock.json
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          toolchain: stable-x86_64-pc-windows-msvc
+          cache: false
+      - run: npm ci --prefix integrations/agents-runtime
+      - run: npm run check --prefix integrations/agents-runtime
+      - run: npm run build:agents-runtime-native
+      - run: npm run check:agents-runtime-native
+      - run: npm run test:gate --prefix integrations/agents-runtime
+
   provider-bridge:
     name: Provider bridge
     runs-on: ubuntu-22.04
