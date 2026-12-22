@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import path from 'node:path'
 import { createAgentRuntimeEnvironment } from './agent-runtime-environment'
 
 describe('createAgentRuntimeEnvironment', () => {
@@ -33,6 +34,16 @@ describe('createAgentRuntimeEnvironment', () => {
       userData: 'data', workspaceRoots: [], rotation: [],
       routingEnvironment: { DZ23_INFERENCE_CAPABILITIES: 'x'.repeat(64 * 1024 + 1) },
     })).toThrow(/DZ23_INFERENCE_CAPABILITIES.*bytes/i)
+  })
+
+  it('resolves host workspace roots without changing their path flavor', () => {
+    const platformRoot = process.platform === 'win32' ? 'C:\\tmp' : '/tmp'
+    const workspace = path.join(platformRoot, 'project', '..', 'project')
+    const env = createAgentRuntimeEnvironment({
+      userData: path.join(platformRoot, 'Parallax Data'), workspaceRoots: [workspace], rotation: [], routingEnvironment: {},
+    })
+    expect(env.DZ23_STATE_DIR).toBe(path.join(platformRoot, 'Parallax Data', 'parallax-agent-runtime'))
+    expect(env.DZ23_WORKSPACE_ROOTS).toBe(path.resolve(workspace))
   })
 
   it('keeps sandbox default-off even when process env contains sandbox settings', () => {

@@ -28,6 +28,10 @@ const SANDBOX_LIMITS: Record<string, readonly [number, number]> = {
   DZ23_SANDBOX_MAX_STAGING_BYTES: [67_108_864, 805_306_368],
 }
 
+function resolvedWorkspaceRoot(root: string): string {
+  return path.win32.isAbsolute(root) ? path.win32.normalize(root) : path.resolve(root)
+}
+
 function validatedSandbox(source: AgentRuntimeSandboxEnvironment): Record<string, string> {
   const result: Record<string, string> = {}
   for (const key of SANDBOX_KEYS) {
@@ -62,10 +66,11 @@ export function createAgentRuntimeEnvironment(input: {
       !Array.isArray(input.workspaceRoots) || !Array.isArray(input.rotation)) {
     throw new TypeError('invalid desktop agent runtime environment input')
   }
+  const userDataPath = path.win32.isAbsolute(input.userData) ? path.win32 : path
   const env: Record<string, string> = {
-    DZ23_STATE_DIR: path.join(input.userData, 'parallax-agent-runtime'),
+    DZ23_STATE_DIR: userDataPath.join(input.userData, 'parallax-agent-runtime'),
     DZ23_MEMORY_STORE: 'filesystem',
-    DZ23_WORKSPACE_ROOTS: input.workspaceRoots.map(root => path.resolve(root)).join(','),
+    DZ23_WORKSPACE_ROOTS: input.workspaceRoots.map(resolvedWorkspaceRoot).join(','),
     DZ23_ALLOW_PAID: 'false',
     DZ23_ROTATION: input.rotation.join(','),
   }
