@@ -361,6 +361,11 @@ mod platform {
                 .map_err(|_| err("workspace handle lock poisoned"))?;
             let mut parts = components(relative)?;
             let leaf = parts.pop().ok_or_else(|| err("addon file path required"))?;
+            if parts.is_empty() {
+                return Err(err(
+                    "addon destination must be inside a project subdirectory",
+                ));
+            }
             // Keep every opened directory handle alive until publication completes.
             let chain = self.open_dir_chain_for_publish(&parts.join("\\"))?;
             let parent = chain.last().expect("root handle is present");
