@@ -60,6 +60,7 @@ jobs:
     runs-on: windows-latest
     env:
       DZ23_WINDOWS_JOB_ADDON_PATH: ${{ github.workspace }}\integrations\agents-runtime\native\prebuilds\win32-x64\dz23_workspace_napi.node
+      DZ23_WORKSPACE_NATIVE_ADDON: ${{ github.workspace }}\integrations\agents-runtime\native\prebuilds\win32-x64\dz23_workspace_napi.node
       PARALLAX_WINDOWS_RUST_TARGET: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v7
