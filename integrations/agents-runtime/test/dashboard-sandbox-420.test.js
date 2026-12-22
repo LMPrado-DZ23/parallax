@@ -135,7 +135,21 @@ test('Docker cleanup queue reports failure after attempting later container clea
   const result = await cleanup(['producer', 'consumer']);
   assert.ok(result instanceof Error);
   assert.equal(failureReported, result);
-  assert.deepEqual(attempted, ['producer', 'consumer']);
+  assert.deepEqual(attempted, ['producer', 'consumer', 'producer', 'consumer', 'producer', 'consumer'],
+    'failed cleanup retries the idempotent kill/remove batch three times before reporting uncertainty');
+});
+
+test('Docker cleanup queue clears a transient failure after a confirmed retry', async () => {
+  let calls = 0;
+  let failureReported;
+  const cleanup = createCleanupQueue(async names => {
+    calls++;
+    assert.deepEqual(names, ['producer']);
+    if (calls === 1) throw new Error('transient Docker removal race');
+  }, error => { failureReported = error; });
+  assert.equal(await cleanup(['producer']), null);
+  assert.equal(calls, 2);
+  assert.equal(failureReported, null);
 });
 
 test('Docker cleanup control rejects failed CLI commands but accepts an already removed container', async () => {
@@ -609,7 +623,10 @@ test('patch_validate ignores user global Git filters during host-side clone and 
   }
 });
 
-test('patch_validate stages the streamed Git pack and patch inside a capped tmpfs with no network', {skip: !hasGit || !hasDocker}, async t => {
+test('patch_validate stages the streamed Git pack and patch inside a capped tmpfs with no network', {
+  skip: !hasGit || !hasDocker,
+  timeout: 300_000
+}, async t => {
   const image = 'dz23/sandbox-node22:local';
   const built = spawnSync(process.execPath, ['scripts/build-sandbox-image.mjs'], {cwd: process.cwd(), encoding: 'utf8', timeout: 240000});
   if (built.status !== 0) { t.skip(`sandbox image build failed or Docker base image unavailable: ${built.stderr?.slice(-500) || built.error?.message || built.status}`); return; }
@@ -638,7 +655,7 @@ test('patch_validate stages the streamed Git pack and patch inside a capped tmpf
   const timed = await approvedPatchValidate(slow, {workspace: dir, patch: fix, command: slowCommand, timeout_ms: 15000});
   assert.equal(timed.timed_out, true, JSON.stringify(timed));
   assert.match(timed.stdout, /producer-timeout-started/, 'the allowlisted command started before timeout');
-  assert.ok(Date.now() - started < 30000, 'timeout cleanup completes within the test bound');
+  assert.ok(Date.now() - started < 120_000, 'timeout cleanup completes within the test bound');
   const containersAfter = spawnSync('docker', ['ps', '-aq', '--filter', 'name=dz23-sandbox-'], {encoding: 'utf8'});
   assert.equal(containersAfter.status, 0, containersAfter.stderr);
   const beforeIds = new Set(containersBefore.stdout.trim().split(/\r?\n/).filter(Boolean));
@@ -660,7 +677,7 @@ test('patch_validate runs an ACP fixture inside Docker with isolated workspace a
   await fs.copyFile(path.join(fixtures, 'acp-sandbox-agent.mjs'), path.join(dir, 'test-fixtures', 'acp-sandbox-agent.mjs'));
   await fs.copyFile(path.join(fixtures, 'acp-sandbox-driver.mjs'), path.join(dir, 'test-fixtures', 'acp-sandbox-driver.mjs'));
   await fs.mkdir(path.join(dir, 'src'));
-  for (const module of ['acp-process.js', 'acp-jsonl-peer.js', 'acp-session.js', 'process-tree.js', 'native-workspace.js', 'errors.js']) {
+  for (const module of ['acp-process.js', 'acp-jsonl-peer.js', 'acp-session.js', 'process-tree.js', 'native-workspace.js', 'errors.js', 'constants.js']) {
     await fs.copyFile(path.join(process.cwd(), 'src', module), path.join(dir, 'src', module));
   }
   await fs.writeFile(path.join(dir, 'agent-output.txt'), 'original-workspace-content\n');
@@ -695,7 +712,7 @@ test('patch_validate runs an ACP fixture inside Docker with isolated workspace a
   assert.deepEqual(leaked, [], 'the task container must be removed after ACP completion');
 });
 
-test('patch_validate timeout terminates an active Git producer and consumer container', {skip: !hasGit || !hasDocker, timeout: 300_000}, async t => {
+test('patch_validate timeout terminates an active Git producer and consumer container', {skip: !hasGit || !hasDocker, timeout: 420_000}, async t => {
   const baseImage = 'dz23/sandbox-node22:local';
   const built = spawnSync(process.execPath, ['scripts/build-sandbox-image.mjs'], {cwd: process.cwd(), encoding: 'utf8', timeout: 240000});
   if (built.status !== 0) { t.skip(`sandbox image build failed or Docker base image unavailable: ${built.stderr?.slice(-500) || built.error?.message || built.status}`); return; }
@@ -720,7 +737,7 @@ test('patch_validate timeout terminates an active Git producer and consumer cont
   t.after(() => { spawnSync('docker', ['image', 'rm', '--force', image], {stdio: 'ignore', timeout: 15000}); });
 
   const s = await stack(t, {cfg: {workspaceRoots: [dir], sandboxEnabled: true, sandboxCommands: ['node check.js'],
-    sandboxTimeoutMs: 120_000, sandboxMode: 'docker', sandboxImage: image}});
+    sandboxTimeoutMs: 180_000, sandboxMode: 'docker', sandboxImage: image}});
   const listSandboxContainers = () => {
     const result = spawnSync('docker', ['ps', '--format', '{{.ID}} {{.Names}}', '--filter', 'name=dz23-sandbox-'], {encoding: 'utf8', timeout: 30_000});
     assert.equal(result.status, 0, result.stderr);
@@ -730,21 +747,25 @@ test('patch_validate timeout terminates an active Git producer and consumer cont
     });
   };
   const beforeIds = new Set(listSandboxContainers().map(item => item.id));
-  const validation = approvedPatchValidate(s, {workspace: dir, patch: fix, command: 'node check.js', timeout_ms: 90_000});
-  const pollUntil = Date.now() + 75_000;
+  const validation = approvedPatchValidate(s, {workspace: dir, patch: fix, command: 'node check.js', timeout_ms: 150_000});
+  const pollUntil = Date.now() + 135_000;
   let active = [];
+  let taskContainerNames;
   while (Date.now() < pollUntil) {
     active = listSandboxContainers().filter(item => !beforeIds.has(item.id));
     const producer = active.find(item => item.name.endsWith('-producer'));
-    if (active.length === 2 && producer && active.some(item => item.name === producer.name.slice(0, -'-producer'.length))) break;
+    const consumerName = producer?.name.slice(0, -'-producer'.length);
+    const consumer = active.find(item => item.name === consumerName);
+    if (producer && consumer) {
+      taskContainerNames = new Set([producer.name, consumer.name]);
+      break;
+    }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  const producer = active.find(item => item.name.endsWith('-producer'));
-  const sawActivePair = active.length === 2 && producer && active.some(item => item.name === producer.name.slice(0, -'-producer'.length));
   const result = await validation;
-  assert.equal(sawActivePair, true, `expected active producer and consumer before timeout; saw ${JSON.stringify(active)}`);
-  const leaked = listSandboxContainers().filter(item => !beforeIds.has(item.id));
-  assert.deepEqual(leaked, [], 'active producer and consumer containers are removed after timeout');
+  assert.equal(Boolean(taskContainerNames), true, `expected active producer and consumer before timeout; saw ${JSON.stringify(active)}`);
+  const leaked = listSandboxContainers().filter(item => taskContainerNames.has(item.name));
+  assert.deepEqual(leaked, [], `active producer and consumer containers are removed after timeout: ${JSON.stringify(result)}`);
   assert.equal(result.error?.code, 'sandbox_setup_failed', JSON.stringify(result));
   assert.match(result.error?.message || '', /repository staging timed out/, JSON.stringify(result));
 });

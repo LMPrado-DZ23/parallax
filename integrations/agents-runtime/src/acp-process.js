@@ -21,19 +21,20 @@ async function terminateAcpChild(child, terminateTree, timeoutMs, options = {}) 
   return terminateTree(child, options);
 }
 
-function validateOptions({command, args, cwd, env, startTimeoutMs, closeTimeoutMs, maxStdoutBytes, maxStderrBytes, readTextFile}) {
+function validateOptions({command, args, cwd, env, startTimeoutMs, closeTimeoutMs, maxStdoutBytes, maxStderrBytes, readTextFile, writeTextFile}) {
   if (typeof command !== 'string' || !path.isAbsolute(command) || command.includes('\0')) {
     throw new TypeError('command must be an absolute executable path');
   }
   if (!Array.isArray(args) || args.some(arg => typeof arg !== 'string' || arg.includes('\0'))) {
     throw new TypeError('args must be an array of strings without NUL bytes');
   }
-  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new TypeError('cwd must be an absolute path');
+  if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || cwd.includes('\0')) throw new TypeError('cwd must be an absolute path without NUL bytes');
   if (!env || typeof env !== 'object' || Array.isArray(env)
       || Object.entries(env).some(([key, value]) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== 'string' || value.includes('\0'))) {
     throw new TypeError('env must be an explicit environment object with string values');
   }
   if (readTextFile !== undefined && typeof readTextFile !== 'function') throw new TypeError('readTextFile must be a function');
+  if (writeTextFile !== undefined && typeof writeTextFile !== 'function') throw new TypeError('writeTextFile must be a function');
   for (const [name, value, min, max] of [
     ['startTimeoutMs', startTimeoutMs, 1, 60_000], ['closeTimeoutMs', closeTimeoutMs, 1, 60_000],
     ['maxStdoutBytes', maxStdoutBytes, 128, 256 * 1024 * 1024], ['maxStderrBytes', maxStderrBytes, 0, 64 * 1024 * 1024]
@@ -49,11 +50,11 @@ function validateOptions({command, args, cwd, env, startTimeoutMs, closeTimeoutM
  */
 export async function startAcpProcess({command, args = [], cwd, env = {}, startTimeoutMs = DEFAULT_START_TIMEOUT_MS,
   closeTimeoutMs = DEFAULT_CLOSE_TIMEOUT_MS, maxStdoutBytes = DEFAULT_MAX_STDOUT_BYTES,
-  maxStderrBytes = DEFAULT_MAX_STDERR_BYTES, readTextFile, spawnProcess,
+  maxStderrBytes = DEFAULT_MAX_STDERR_BYTES, readTextFile, writeTextFile, spawnProcess,
   windowsJobAddonPath = process.env.DZ23_WINDOWS_JOB_ADDON_PATH ?? resolveNativeWorkspaceAddonPath(),
   terminateTree = killProcessTree,
   peerOptions = {}, clientInfo} = {}) {
-  validateOptions({command, args, cwd, env, startTimeoutMs, closeTimeoutMs, maxStdoutBytes, maxStderrBytes, readTextFile});
+  validateOptions({command, args, cwd, env, startTimeoutMs, closeTimeoutMs, maxStdoutBytes, maxStderrBytes, readTextFile, writeTextFile});
   let selectedSpawner;
   if (process.platform === 'win32') {
     if (spawnProcess !== undefined) {
@@ -131,7 +132,7 @@ export async function startAcpProcess({command, args = [], cwd, env = {}, startT
     throw error;
   }
 
-  return new AcpProcessAgent({child, terminateTree, closeTimeoutMs, maxStdoutBytes, maxStderrBytes, peerOptions, clientInfo, readTextFile});
+  return new AcpProcessAgent({child, terminateTree, closeTimeoutMs, maxStdoutBytes, maxStderrBytes, peerOptions, clientInfo, readTextFile, writeTextFile});
 }
 
 class AcpProcessAgent {
@@ -147,7 +148,7 @@ class AcpProcessAgent {
   #outputError;
   #stats = {stdoutBytes: 0, stderrBytes: 0, stderrTruncated: false, exitCode: null, signal: null};
 
-  constructor({child, terminateTree, closeTimeoutMs, maxStdoutBytes, maxStderrBytes, peerOptions, clientInfo, readTextFile}) {
+  constructor({child, terminateTree, closeTimeoutMs, maxStdoutBytes, maxStderrBytes, peerOptions, clientInfo, readTextFile, writeTextFile}) {
     this.#child = child;
     this.#terminateTree = terminateTree;
     this.#closeTimeoutMs = closeTimeoutMs;
@@ -183,16 +184,19 @@ class AcpProcessAgent {
       }
     });
     this.#peer = new AcpJsonlPeer({...peerOptions, readable: child.stdout, writable: child.stdin});
-    this.session = new AcpSession({peer: this.#peer, readTextFile});
+    this.session = new AcpSession({peer: this.#peer, readTextFile, writeTextFile});
     if (clientInfo) this.clientInfo = structuredClone(clientInfo);
   }
 
   get stats() { return {...this.#stats}; }
   get state() { return this.session.state; }
   get exited() { return this.#child.exitCode !== null || this.#child.signalCode !== null; }
+  get modelOptions() { return this.session.modelOptions; }
 
   initialize(options = {}) { return this.session.initialize({...options, ...(this.clientInfo ? {clientInfo: this.clientInfo} : {})}); }
+  getSessionOptions(options) { return this.session.getSessionOptions(options); }
   newSession(options) { return this.session.newSession(options); }
+  setModel(value, options) { return this.session.setModel(value, options); }
   prompt(text, options) { return this.session.prompt(text, options); }
 
   async close() {
@@ -218,8 +222,11 @@ class AcpProcessAgent {
       ]).finally(() => clearTimeout(timer));
       if (this.#outputError) throw this.#outputError;
       if (sessionCloseError) throw sessionCloseError;
+      if (sessionClose.writesSettled !== true) {
+        throw processError('acp_session_write_cleanup_unconfirmed', 'ACP staged writes did not settle before session cleanup');
+      }
       return {...result, sessionCancellationConfirmed: sessionClose.cancelConfirmed,
-        processTreeTerminationConfirmed: true};
+        stagedWritesSettled: true, processTreeTerminationConfirmed: true};
     })();
     return this.#closePromise;
   }

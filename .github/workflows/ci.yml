@@ -1,0 +1,69 @@
+name: Parallax CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'codex/**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Desktop application
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run check:agents-runtime-bundle
+      - name: Check the web build
+        run: npm run build:web
+
+  agents-runtime:
+    name: Agents runtime
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: integrations/agents-runtime/package-lock.json
+      - run: npm ci --prefix integrations/agents-runtime
+      - run: npm run check --prefix integrations/agents-runtime
+      - run: npm run test:gate --prefix integrations/agents-runtime
+
+  provider-bridge:
+    name: Provider bridge
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux desktop libraries required by the bridge dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 libgtk-3-dev libwebkit2gtk-4.1-dev xvfb
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r integrations/provider-bridge/requirements.txt pytest
+      - name: Run provider bridge tests
+        run: python -m pytest integrations/provider-bridge/tests/ -q --basetemp=${{ runner.temp }}/parallax-provider-bridge-tests

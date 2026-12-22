@@ -11,7 +11,18 @@ export function createCleanupQueue(clean, onComplete) {
         while (true) {
           const pending = [...requested].filter(name => !completed.has(name));
           if (!pending.length) break;
-          try { await clean(pending); } catch (error) { failure ||= error; }
+          let lastError;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              await clean(pending);
+              lastError = undefined;
+              break;
+            } catch (error) {
+              lastError = error;
+              if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
+            }
+          }
+          if (lastError) failure ||= lastError;
           pending.forEach(name => completed.add(name));
         }
       } finally {

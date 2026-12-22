@@ -4,14 +4,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {stack, entry, waitFor} from './helpers-410.js';
 import {parseRateLimits, RoutingStats} from '../src/routing-stats.js';
-import {validatePlan, planHash, fullPlanHash, initialDagState, runDag, assertDagTransition, dagSummary, TASK_ATTEMPT_LIMIT} from '../src/mission-dag.js';
+import {validatePlan, planHash, fullPlanHash, initialDagState, runDag, assertDagTransition, dagSummary, missionTaskComplexitySignals, TASK_ATTEMPT_LIMIT} from '../src/mission-dag.js';
 import {assertMissionTaskTransition, taskTransitionReason, TASK_TRANSITION_LIMIT} from '../src/mission-task-state.js';
 import {assertJobTransition, jobStateForLoopStatus} from '../src/mission-job-state.js';
 import {ToolError} from '../src/errors.js';
 
 const registry = {fast: entry('fast'), slow: entry('slow'), paid: entry('paid', 'paid'), local: entry('local', 'local', 'local')};
 const settled = s => ['completed', 'awaiting_acceptance', 'failed', 'failed_safe', 'cancelled', 'deadline_exceeded', 'paused'].includes(s);
-async function waitForSettledJob(s, jobId, projectId, missionId, timeoutMs = 30_000) {
+async function waitForSettledJob(s, jobId, projectId, missionId, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const mission = await s.memory.getMission(projectId, missionId);
@@ -23,12 +23,14 @@ async function waitForSettledJob(s, jobId, projectId, missionId, timeoutMs = 30_
 }
 
 test('adaptive routing learns the best free model per task type without crossing cost tiers', async t => {
-  // Both free-tier models answer; slow takes much longer. The local model refuses (no cooldown for that kind).
+  // The local model refuses (no cooldown for that kind). Pin reported latency so CPU scheduling cannot reverse the fixture.
   const s = await stack(t, {registry, cfg: {rotation: ['slow:m', 'fast:m', 'local:m'], allowPaid: false}, caller: async target => {
     if (target.name === 'local') throw Object.assign(new Error('prompt is too long'), {status: 413, effectOutcome: 'failed_before_effect'});
-    await new Promise(resolve => setTimeout(resolve, target.name === 'slow' ? 1000 : 1));
     return {content: `ok ${target.name}`};
   }});
+  const record = s.router.stats.record.bind(s.router.stats);
+  s.router.stats.record = (target, taskType, observation) => record(target, taskType, {...observation,
+    ...(target.name === 'slow' ? {latencyMs: 1000} : target.name === 'fast' ? {latencyMs: 1} : {})});
   const first = await s.tool('routing_explain', {task_type: 'code'});
   assert.deepEqual(first.order, ['local:m', 'slow:m', 'fast:m'], 'local tier first, then rotation order before any observation');
   for (let i = 0; i < 3; i++) await s.tool('delegate', {prompt: `slow ${i}`, task_type: 'code', target: 'slow:m'});
@@ -95,6 +97,15 @@ test('plans are validated: unique ids, existing dependencies and no cycles', () 
   assert.throws(() => validatePlan({nodes: [{id: 'a', prompt: 'x', depends_on: ['b']}, {id: 'b', prompt: 'y', depends_on: ['a']}]}), /cycle/);
   assert.throws(() => validatePlan({nodes: [{id: 'schema', prompt: 'x', output_schema: {type: 'unsupported'}}]}), /invalid output_schema/);
   assert.equal(validatePlan({nodes: [{id: 'a', prompt: 'x'}, {id: 'b', prompt: 'y', depends_on: ['a']}]}).length, 2);
+});
+
+test('mission complexity inputs use only validated DAG facts and leave unknown dimensions conservative', () => {
+  const [root, child] = validatePlan({nodes: [{id: 'root', prompt: 'inspect'}, {id: 'child', prompt: 'review', depends_on: ['root']}]});
+  assert.deepEqual(missionTaskComplexitySignals(root, 1), {steps: 1, toolCalls: 1, filesTouched: 0, constraints: 0,
+    dependencies: 0, ambiguity: 0, priorFailures: 0, highRiskSignals: []});
+  assert.deepEqual(missionTaskComplexitySignals(child, 3), {steps: 1, toolCalls: 0, filesTouched: 0, constraints: 0,
+    dependencies: 1, ambiguity: 0, priorFailures: 2, highRiskSignals: []});
+  assert.throws(() => missionTaskComplexitySignals(child, 0), /positive attempt/);
 });
 
 test('DAG task state machine accepts runner transitions and rejects terminal reopens', () => {
@@ -226,7 +237,7 @@ test('a mission graph runs independent nodes in parallel and passes dependency r
   assert.equal(state.status, 'active', 'harness status untouched');
 });
 
-test('DAG nodes validate structured outputs and escalate once after two invalid responses', async t => {
+test('DAG nodes validate structured outputs and escalate once after two invalid responses', {timeout: 300_000}, async t => {
   const outputs = ['not json', '{"ok":"yes"}', '{"ok":true}'];
   const s = await stack(t, {registry, cfg: {missionDeadlineMs: 300_000, rotation: ['fast:m', 'slow:m'], escalationTarget: 'slow:m', escalationTaskTypes: [],
     escalationCapabilities: {'fast:m': {general: 10}, 'slow:m': {general: 20}}},
@@ -314,7 +325,9 @@ test('DAG cumulatively caps provider dispatches at three across task retries and
     plan_hash: hash, dag: initialDagState(nodes, null, hash), controller: new AbortController(), pauseRequested: false};
   let dispatches = 0;
   let fourthDenied = false;
-  const result = await runDag(job, {memory: s.memory, router: {cfg: {retryBaseDelayMs: 1, retryAfterCapMs: 1}, delegate: async ({claimProviderDispatch}) => {
+  const routingSignals = [];
+  const result = await runDag(job, {memory: s.memory, router: {cfg: {retryBaseDelayMs: 1, retryAfterCapMs: 1}, delegate: async ({claimProviderDispatch, complexity_signals}) => {
+    routingSignals.push(complexity_signals);
     assert.equal(await claimProviderDispatch({}), true);
     dispatches++;
     if (dispatches === 3) fourthDenied = !(await claimProviderDispatch({}));
@@ -325,6 +338,8 @@ test('DAG cumulatively caps provider dispatches at three across task retries and
   const mission = await s.memory.getMission('p', 'provider-dispatch-limit');
   assert.equal(result.status, 'failed');
   assert.equal(dispatches, 3);
+  assert.deepEqual(routingSignals.map(item => item.priorFailures), [0, 1, 2]);
+  assert.ok(routingSignals.every(item => item.steps === 1 && item.dependencies === 0 && item.highRiskSignals.length === 0));
   assert.equal(fourthDenied, true);
   assert.equal(mission.task_state.tasks.task.provider_dispatches, 3);
   assert.equal(initialDagState(nodes, mission.task_state, hash).task.provider_dispatches, 3);
@@ -509,7 +524,7 @@ test('DAG restores a persisted retry_wait deadline and dispatches only after it 
 
 test('real router failures with trusted no-effect proof flow into DAG retry_wait', async t => {
   let calls = 0;
-  const s = await stack(t, {cfg: {retryBaseDelayMs: 60, retryAfterCapMs: 1000, maxRetries: 0}, caller: async () => {
+  const s = await stack(t, {cfg: {missionDeadlineMs: 300_000, retryBaseDelayMs: 60, retryAfterCapMs: 1000, maxRetries: 0}, caller: async () => {
     if (++calls <= 2) throw Object.assign(new Error('temporary provider outage'),
       {kind: 'provider_unavailable', status: 503, effectOutcome: 'failed_before_effect'});
     return {content: 'done'};
