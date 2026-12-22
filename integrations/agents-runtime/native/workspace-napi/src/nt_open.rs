@@ -5,7 +5,7 @@ use windows_sys::Win32::{
         FileAttributeTagInfo, FileStandardInfo, GetFileInformationByHandleEx, GetFileType,
         FILE_ADD_FILE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_DELETE_CHILD,
         FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, FILE_STANDARD_INFO, FILE_TYPE_DISK,
+        FILE_SHARE_WRITE, FILE_STANDARD_INFO, FILE_TRAVERSE, FILE_TYPE_DISK,
     },
 };
 
@@ -24,14 +24,13 @@ struct UnicodeString {
 }
 
 /// Atomically publish bytes under a held, validated parent directory.
-/// The destination is changed only by a handle-relative rename; failures
-/// request deletion of the temporary file through its own handle.
+/// The temporary is created relative to that handle and renamed within the
+/// same directory; failures delete the temporary through its own handle.
 pub fn install_relative(parent: HANDLE, destination: &str, bytes: &[u8]) -> Result<(), String> {
     use std::sync::atomic::{AtomicU64, Ordering};
     use windows_sys::Win32::Storage::FileSystem::WriteFile;
     use windows_sys::Win32::Storage::FileSystem::{
-        FileDispositionInfo, FileRenameInfo, SetFileInformationByHandle, FILE_DISPOSITION_INFO,
-        FILE_RENAME_INFO,
+        FileDispositionInfo, SetFileInformationByHandle, FILE_DISPOSITION_INFO,
     };
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
@@ -83,26 +82,36 @@ pub fn install_relative(parent: HANDLE, destination: &str, bytes: &[u8]) -> Resu
         if name_bytes == 0 || name_bytes > u16::MAX as u32 {
             return Err("destination name too long".to_owned());
         }
-        let base = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
-        let size = base
+        let size = std::mem::size_of::<NativeRenameInformation>()
             .checked_add(name.len() * 2)
             .ok_or_else(|| "rename buffer too large".to_owned())?;
         let mut storage = vec![0u64; size.div_ceil(8)];
-        let info = storage.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+        let info = storage.as_mut_ptr().cast::<NativeRenameInformation>();
         unsafe {
-            (*info).Anonymous.ReplaceIfExists = true;
-            (*info).RootDirectory = parent;
-            (*info).FileNameLength = name_bytes;
-            ptr::copy_nonoverlapping(name.as_mut_ptr(), (*info).FileName.as_mut_ptr(), name.len());
+            (*info).flags.replace_if_exists = 1;
+            // A null root means the rename stays in the temporary file's own
+            // directory. Both names are single components and the directory
+            // chain remains held for the whole operation.
+            (*info).root_directory = ptr::null_mut();
+            (*info).file_name_length = name_bytes;
+            ptr::copy_nonoverlapping(
+                name.as_mut_ptr(),
+                (*info).file_name.as_mut_ptr(),
+                name.len(),
+            );
         }
         let buffer_size = u32::try_from(size).map_err(|_| "rename buffer too large".to_owned())?;
-        let ok = unsafe {
-            SetFileInformationByHandle(temp.raw(), FileRenameInfo, info.cast(), buffer_size)
+        let mut io_status = IoStatusBlock {
+            value: IoStatusValue { status: 0 },
+            information: 0,
         };
-        if ok == 0 {
+        let status = unsafe {
+            NtSetInformationFile(temp.raw(), &mut io_status, info.cast(), buffer_size, 10)
+        };
+        if status < 0 {
             return Err(format!(
-                "handle-relative addon rename failed: {}",
-                std::io::Error::last_os_error()
+                "native handle-relative addon rename failed: 0x{:08x}",
+                status as u32
             ));
         }
         Ok(())
@@ -200,6 +209,18 @@ struct IoStatusBlock {
     value: IoStatusValue,
     information: usize,
 }
+#[repr(C)]
+union NativeRenameFlags {
+    replace_if_exists: u8,
+    flags: u32,
+}
+#[repr(C)]
+struct NativeRenameInformation {
+    flags: NativeRenameFlags,
+    root_directory: HANDLE,
+    file_name_length: u32,
+    file_name: [u16; 1],
+}
 #[link(name = "ntdll")]
 extern "system" {
     fn NtCreateFile(
@@ -214,6 +235,14 @@ extern "system" {
         create_options: u32,
         ea_buffer: *mut std::ffi::c_void,
         ea_length: u32,
+    ) -> i32;
+
+    fn NtSetInformationFile(
+        file_handle: HANDLE,
+        io_status_block: *mut IoStatusBlock,
+        file_information: *mut std::ffi::c_void,
+        length: u32,
+        file_information_class: i32,
     ) -> i32;
 }
 
@@ -264,7 +293,12 @@ pub fn open_relative(parent: HANDLE, component: &str, directory: bool) -> Result
 
 /// Open a direct child directory with permission to create one relative file.
 pub fn open_directory_for_publish(parent: HANDLE, component: &str) -> Result<Handle, String> {
-    open_relative_with_access(parent, component, true, FILE_ADD_FILE | FILE_DELETE_CHILD)
+    open_relative_with_access(
+        parent,
+        component,
+        true,
+        FILE_ADD_FILE | FILE_DELETE_CHILD | FILE_TRAVERSE,
+    )
 }
 
 fn open_relative_with_access(
