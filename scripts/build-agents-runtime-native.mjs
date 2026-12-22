@@ -45,7 +45,7 @@ export function buildAndPackageWindowsAddon({ requested = process.env.PARALLAX_W
   const rustTarget = selectWindowsRustTarget({ requested, hasMsvc, hasGnu })
   console.log(`NATIVE_BUILD_TOOLCHAIN=${rustTarget}`)
   if (!run('cargo', ['build', '--locked', '--manifest-path', cargoManifest, '--target', rustTarget])) return false
-  return run(process.execPath, [packager, '--target', 'win32-x64', '--rust-target', rustTarget])
+  return run(process.execPath, [packager, '--target', 'win32-x64', '--rust-target', rustTarget, '--replace-existing'])
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

@@ -604,3 +604,5 @@ o teste Docker de `patch_validate` foi exercitado separadamente.
 ## Addon nativo Windows no Parallax
 
 `npm run build:agents-runtime-native` seleciona MSVC quando `cl.exe` e `link.exe` estão disponíveis; caso contrário usa MinGW-w64 com alvo Rust GNU. Para fixar um alvo, defina `PARALLAX_WINDOWS_RUST_TARGET` como `x86_64-pc-windows-msvc` ou `x86_64-pc-windows-gnu`. O addon é colocado em `integrations/agents-runtime/native/prebuilds/win32-x64/dz23_workspace_napi.node` e copiado para o bundle do runtime. Rode `npm run check:agents-runtime-native` para verificar isolamento de diretório e encerramento de processos em Windows. Esses testes locais não provam compatibilidade com todas as máquinas Windows nem com integrações externas.
+
+O builder substitui atomicamente o prebuild Windows versionado pelo arquivo compilado. Isso altera o arquivo `.node` na árvore local; reveja o diff antes de incluí-lo num commit. O empacotador chamado diretamente mantém o modo sem sobrescrita por padrão.

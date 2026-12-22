@@ -113,3 +113,26 @@ test('native addon installation refuses a hard-linked destination without changi
     fs.rmSync(temp, {recursive: true, force: true});
   }
 });
+
+test('explicit native addon replacement atomically updates only the destination hard link', t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dz23-native-replace-'));
+  const source = path.join(temp, 'source.node');
+  const external = path.join(temp, 'external-file');
+  const destination = path.join(temp, 'destination.node');
+  fs.writeFileSync(source, 'new addon bytes');
+  fs.writeFileSync(external, 'old addon bytes');
+  try {
+    fs.linkSync(external, destination);
+  } catch (error) {
+    fs.rmSync(temp, {recursive: true, force: true});
+    if (['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) return t.skip(`hard links unavailable: ${error.code}`);
+    throw error;
+  }
+  try {
+    installNativeAddonFile(source, destination, fs.realpathSync.native(temp), {replaceExisting: true});
+    assert.equal(fs.readFileSync(destination, 'utf8'), 'new addon bytes');
+    assert.equal(fs.readFileSync(external, 'utf8'), 'old addon bytes', 'replacement must not mutate another hard link');
+  } finally {
+    fs.rmSync(temp, {recursive: true, force: true});
+  }
+});

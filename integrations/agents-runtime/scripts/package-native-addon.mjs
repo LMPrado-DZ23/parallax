@@ -86,7 +86,7 @@ export function createSafePrebuildDirectory(rootReal, target) {
   return targetDirectory;
 }
 
-export function installNativeAddonFile(sourcePath, destinationPath, expectedDirectory) {
+export function installNativeAddonFile(sourcePath, destinationPath, expectedDirectory, {replaceExisting = false} = {}) {
   const validatedDirectory = expectedDirectory ?? fs.realpathSync.native(path.dirname(destinationPath));
   if (fs.realpathSync.native(path.dirname(destinationPath)) !== validatedDirectory) {
     throw new Error('Native addon destination directory changed after validation');
@@ -94,12 +94,26 @@ export function installNativeAddonFile(sourcePath, destinationPath, expectedDire
   const temporaryPath = path.join(path.dirname(destinationPath), `.dz23-addon-${randomBytes(16).toString('hex')}.tmp`);
   try {
     fs.copyFileSync(sourcePath, temporaryPath, fs.constants.COPYFILE_EXCL);
-    try {
-      fs.linkSync(temporaryPath, destinationPath);
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      const sameBytes = fs.readFileSync(sourcePath).equals(fs.readFileSync(destinationPath));
-      if (!sameBytes) throw new Error('Native addon destination already exists with different content; refusing to overwrite it');
+    if (replaceExisting) {
+      try {
+        const existing = fs.lstatSync(destinationPath);
+        if (!existing.isFile() || existing.isSymbolicLink()) {
+          throw new Error('Native addon destination is not a regular file');
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      // Publish the complete generated file atomically. The opt-in is used only
+      // by the Windows build pipeline; the default installer remains no-clobber.
+      fs.renameSync(temporaryPath, destinationPath);
+    } else {
+      try {
+        fs.linkSync(temporaryPath, destinationPath);
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        const sameBytes = fs.readFileSync(sourcePath).equals(fs.readFileSync(destinationPath));
+        if (!sameBytes) throw new Error('Native addon destination already exists with different content; refusing to overwrite it');
+      }
     }
     if (fs.realpathSync.native(path.dirname(destinationPath)) !== validatedDirectory) {
       try { fs.unlinkSync(destinationPath); } catch {}
@@ -110,7 +124,7 @@ export function installNativeAddonFile(sourcePath, destinationPath, expectedDire
   }
 }
 
-export function packageNativeAddon({target = platformKey(), rustTarget} = {}) {
+export function packageNativeAddon({target = platformKey(), rustTarget, replaceExisting = false} = {}) {
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const artifact = config.artifacts[target];
   if (!artifact) throw new Error(`Native addon packaging is unsupported for ${target}`);
@@ -136,7 +150,7 @@ export function packageNativeAddon({target = platformKey(), rustTarget} = {}) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  installNativeAddonFile(sourcePath, destination, fs.realpathSync.native(destinationDirectory));
+  installNativeAddonFile(sourcePath, destination, fs.realpathSync.native(destinationDirectory), {replaceExisting});
   console.log(`NATIVE_ADDON_PACKAGE=PASS target=${target} bytes=${stat.size} path=${path.relative(rootReal, destination).split(path.sep).join('/')}`);
   return destination;
 }
@@ -145,11 +159,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   try {
     const args = process.argv.slice(2);
     const values = new Map();
+    let replaceExisting = false;
     for (let index = 0; index < args.length; index++) {
-      if (!['--target', '--rust-target'].includes(args[index]) || !args[index + 1]) throw new Error('usage: node scripts/package-native-addon.mjs [--target <platform-arch>] [--rust-target <rust-target>]');
+      if (args[index] === '--replace-existing') {
+        replaceExisting = true;
+        continue;
+      }
+      if (!['--target', '--rust-target'].includes(args[index]) || !args[index + 1]) throw new Error('usage: node scripts/package-native-addon.mjs [--target <platform-arch>] [--rust-target <rust-target>] [--replace-existing]');
       values.set(args[index], args[++index]);
     }
-    packageNativeAddon({target: values.get('--target'), rustTarget: values.get('--rust-target')});
+    packageNativeAddon({target: values.get('--target'), rustTarget: values.get('--rust-target'), replaceExisting});
   } catch (error) {
     console.error(`NATIVE_ADDON_PACKAGE=FAIL ${error.message}`);
     process.exitCode = 1;
