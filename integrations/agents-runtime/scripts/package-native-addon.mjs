@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import {createRequire} from 'node:module';
 import {randomBytes} from 'node:crypto';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const configPath = path.join(root, 'native/workspace-napi/package-targets.json');
+const require = createRequire(import.meta.url);
 
 function platformKey() { return `${process.platform}-${process.arch}`; }
 
@@ -87,6 +89,9 @@ export function createSafePrebuildDirectory(rootReal, target) {
 }
 
 export function installNativeAddonFile(sourcePath, destinationPath, expectedDirectory, {replaceExisting = false} = {}) {
+  if (replaceExisting) {
+    throw new Error('Native addon replacement requires the handle-relative native installer');
+  }
   const validatedDirectory = expectedDirectory ?? fs.realpathSync.native(path.dirname(destinationPath));
   if (fs.realpathSync.native(path.dirname(destinationPath)) !== validatedDirectory) {
     throw new Error('Native addon destination directory changed after validation');
@@ -94,33 +99,37 @@ export function installNativeAddonFile(sourcePath, destinationPath, expectedDire
   const temporaryPath = path.join(path.dirname(destinationPath), `.dz23-addon-${randomBytes(16).toString('hex')}.tmp`);
   try {
     fs.copyFileSync(sourcePath, temporaryPath, fs.constants.COPYFILE_EXCL);
-    if (replaceExisting) {
-      try {
-        const existing = fs.lstatSync(destinationPath);
-        if (!existing.isFile() || existing.isSymbolicLink()) {
-          throw new Error('Native addon destination is not a regular file');
-        }
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
-      // Publish the complete generated file atomically. The opt-in is used only
-      // by the Windows build pipeline; the default installer remains no-clobber.
-      fs.renameSync(temporaryPath, destinationPath);
-    } else {
-      try {
-        fs.linkSync(temporaryPath, destinationPath);
-      } catch (error) {
-        if (error.code !== 'EEXIST') throw error;
-        const sameBytes = fs.readFileSync(sourcePath).equals(fs.readFileSync(destinationPath));
-        if (!sameBytes) throw new Error('Native addon destination already exists with different content; refusing to overwrite it');
-      }
+    try {
+      fs.linkSync(temporaryPath, destinationPath);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const sameBytes = fs.readFileSync(sourcePath).equals(fs.readFileSync(destinationPath));
+      if (!sameBytes) throw new Error('Native addon destination already exists with different content; refusing to overwrite it');
     }
     if (fs.realpathSync.native(path.dirname(destinationPath)) !== validatedDirectory) {
-      try { fs.unlinkSync(destinationPath); } catch {}
       throw new Error('Native addon destination directory changed during installation');
     }
   } finally {
     try { fs.unlinkSync(temporaryPath); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+}
+
+function installNativeAddonWithHeldWindowsHandles(sourcePath, destinationPath, rootReal) {
+  if (process.platform !== 'win32') throw new Error('Handle-relative native addon replacement is Windows-only');
+  const addonModule = new (require('node:module'))(sourcePath);
+  process.dlopen(addonModule, sourcePath);
+  const {WorkspaceRoot} = addonModule.exports;
+  if (typeof WorkspaceRoot !== 'function') throw new Error('Built native addon does not export WorkspaceRoot');
+  const identity = fs.statSync(rootReal, {bigint: true});
+  const handle = new WorkspaceRoot(rootReal, String(identity.dev), String(identity.ino));
+  try {
+    const relative = path.relative(rootReal, destinationPath);
+    if (!relative || path.isAbsolute(relative) || relative.split(/[\\/]/).includes('..')) {
+      throw new Error('Native addon install path is outside the project');
+    }
+    handle.installNativeAddon(relative, fs.readFileSync(sourcePath));
+  } finally {
+    handle.close();
   }
 }
 
@@ -142,15 +151,23 @@ export function packageNativeAddon({target = platformKey(), rustTarget, replaceE
   if (!validateNativeArtifactHeader(artifact.format, header)) {
     throw new Error(`Native addon build artifact is not an x64 ${artifact.format.toUpperCase()} shared library`);
   }
-  const destinationDirectory = createSafePrebuildDirectory(rootReal, target);
+  const destinationDirectory = replaceExisting
+    ? path.join(rootReal, 'native', 'prebuilds', target)
+    : createSafePrebuildDirectory(rootReal, target);
   const destination = path.join(destinationDirectory, 'dz23_workspace_napi.node');
-  try {
-    const existing = fs.lstatSync(destination);
-    if (!existing.isFile() || existing.isSymbolicLink()) throw new Error('Native addon destination is not a regular file');
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+  if (!replaceExisting) {
+    try {
+      const existing = fs.lstatSync(destination);
+      if (!existing.isFile() || existing.isSymbolicLink()) throw new Error('Native addon destination is not a regular file');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
   }
-  installNativeAddonFile(sourcePath, destination, fs.realpathSync.native(destinationDirectory), {replaceExisting});
+  if (replaceExisting) {
+    installNativeAddonWithHeldWindowsHandles(sourcePath, destination, rootReal);
+  } else {
+    installNativeAddonFile(sourcePath, destination, fs.realpathSync.native(destinationDirectory));
+  }
   console.log(`NATIVE_ADDON_PACKAGE=PASS target=${target} bytes=${stat.size} path=${path.relative(rootReal, destination).split(path.sep).join('/')}`);
   return destination;
 }

@@ -20,7 +20,7 @@ if (!addonStat?.isFile() || addonStat.isSymbolicLink()) {
   process.exit(1);
 }
 
-for (const script of ['runtime-smoke.mjs', 'process-smoke.mjs']) {
+for (const script of ['runtime-smoke.mjs', 'process-smoke.mjs', 'install-smoke.mjs']) {
   const result = spawnSync(process.execPath, [path.join(nativeRoot, script), addonPath], {cwd: root, stdio: 'inherit', windowsHide: true});
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);

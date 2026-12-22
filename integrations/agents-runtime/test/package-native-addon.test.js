@@ -114,7 +114,7 @@ test('native addon installation refuses a hard-linked destination without changi
   }
 });
 
-test('explicit native addon replacement atomically updates only the destination hard link', t => {
+test('native addon replacement refuses pathname-only replacement without the native handle installer', t => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dz23-native-replace-'));
   const source = path.join(temp, 'source.node');
   const external = path.join(temp, 'external-file');
@@ -129,9 +129,9 @@ test('explicit native addon replacement atomically updates only the destination 
     throw error;
   }
   try {
-    installNativeAddonFile(source, destination, fs.realpathSync.native(temp), {replaceExisting: true});
-    assert.equal(fs.readFileSync(destination, 'utf8'), 'new addon bytes');
-    assert.equal(fs.readFileSync(external, 'utf8'), 'old addon bytes', 'replacement must not mutate another hard link');
+    assert.throws(() => installNativeAddonFile(source, destination, fs.realpathSync.native(temp), {replaceExisting: true}), /handle-relative native installer/);
+    assert.equal(fs.readFileSync(destination, 'utf8'), 'old addon bytes');
+    assert.equal(fs.readFileSync(external, 'utf8'), 'old addon bytes', 'rejected pathname replacement must preserve existing links');
   } finally {
     fs.rmSync(temp, {recursive: true, force: true});
   }

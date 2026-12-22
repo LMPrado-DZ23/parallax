@@ -16,7 +16,7 @@ pub struct DirectoryEntry {
 
 #[cfg(windows)]
 mod platform {
-    use super::nt_open::{open_relative, Handle};
+    use super::nt_open::{install_relative, open_directory_for_publish, open_relative, Handle};
     use super::*;
     use std::{ffi::OsStr, os::windows::ffi::OsStrExt, ptr, sync::Mutex};
     use windows_sys::Win32::{
@@ -37,6 +37,9 @@ mod platform {
     const MAX_DIRECTORY_SCAN: usize = 100_000;
     struct Inner {
         root: Handle,
+        // Keep the volume-to-root chain open without FILE_SHARE_DELETE so a
+        // same-user rename cannot move the authorized root during an operation.
+        _ancestors: Vec<Handle>,
         gate: Mutex<()>,
     }
     unsafe impl Send for Inner {}
@@ -191,6 +194,7 @@ mod platform {
                 return Err(win_error("open workspace root"));
             }
             let mut root_handle = unsafe { Handle::from_raw(root) };
+            let mut ancestors = Vec::new();
             let root_tag: FILE_ATTRIBUTE_TAG_INFO = info(root, FileAttributeTagInfo)?;
             if root_tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
                 return Err(err("volume root may not be a reparse point"));
@@ -202,9 +206,10 @@ mod platform {
             for component in parts {
                 match component {
                     std::path::Component::Normal(name) => {
-                        root_handle =
-                            open_relative(root_handle.raw(), &name.to_string_lossy(), true)
-                                .map_err(err)?;
+                        let child = open_relative(root_handle.raw(), &name.to_string_lossy(), true)
+                            .map_err(err)?;
+                        ancestors.push(root_handle);
+                        root_handle = child;
                     }
                     std::path::Component::CurDir => {}
                     _ => return Err(err("unsupported workspace root path component")),
@@ -230,6 +235,7 @@ mod platform {
             Ok(Self {
                 inner: Inner {
                     root: root_handle,
+                    _ancestors: ancestors,
                     gate: Mutex::new(()),
                 },
             })
@@ -257,6 +263,31 @@ mod platform {
                 current = open_relative(current.raw(), &part, true).map_err(err)?;
             }
             Ok(current)
+        }
+
+        fn open_dir_chain_for_publish(&self, relative: &str) -> Result<Vec<Handle>> {
+            let mut duplicated = ptr::null_mut();
+            let process = unsafe { windows_sys::Win32::System::Threading::GetCurrentProcess() };
+            let ok = unsafe {
+                windows_sys::Win32::Foundation::DuplicateHandle(
+                    process,
+                    self.inner.root.raw(),
+                    process,
+                    &mut duplicated,
+                    0,
+                    0,
+                    windows_sys::Win32::Foundation::DUPLICATE_SAME_ACCESS,
+                )
+            };
+            if ok == 0 {
+                return Err(win_error("duplicate workspace root handle"));
+            }
+            let mut chain = vec![unsafe { Handle::from_raw(duplicated) }];
+            for part in components(relative)? {
+                let parent = chain.last().expect("root handle is present").raw();
+                chain.push(open_directory_for_publish(parent, &part).map_err(err)?);
+            }
+            Ok(chain)
         }
 
         pub fn list(&self, relative: &str, limit: u32) -> Result<Vec<DirectoryEntry>> {
@@ -320,6 +351,20 @@ mod platform {
             }
             data.truncate(offset);
             Ok(data.into())
+        }
+
+        pub fn install_native_addon(&self, relative: &str, bytes: &[u8]) -> Result<()> {
+            let _guard = self
+                .inner
+                .gate
+                .lock()
+                .map_err(|_| err("workspace handle lock poisoned"))?;
+            let mut parts = components(relative)?;
+            let leaf = parts.pop().ok_or_else(|| err("addon file path required"))?;
+            // Keep every opened directory handle alive until publication completes.
+            let chain = self.open_dir_chain_for_publish(&parts.join("\\"))?;
+            let parent = chain.last().expect("root handle is present");
+            install_relative(parent.raw(), &leaf, bytes).map_err(err)
         }
     }
 
@@ -630,22 +675,49 @@ impl WorkspaceRoot {
             .parse::<u64>()
             .map_err(|_| Error::from_reason("invalid workspace file identity"))?;
         Ok(Self {
-            inner: Some(platform::SecureRoot::open(&root, expected_device, expected_inode)?),
+            inner: Some(platform::SecureRoot::open(
+                &root,
+                expected_device,
+                expected_inode,
+            )?),
         })
     }
 
     #[napi]
     pub fn list(&self, relative: String, max_entries: u32) -> Result<Vec<DirectoryEntry>> {
-        self.inner.as_ref()
+        self.inner
+            .as_ref()
             .ok_or_else(|| Error::from_reason("workspace root is closed"))?
             .list(&relative, max_entries)
     }
 
     #[napi]
     pub fn read(&self, relative: String, max_bytes: u32) -> Result<Buffer> {
-        self.inner.as_ref()
+        self.inner
+            .as_ref()
             .ok_or_else(|| Error::from_reason("workspace root is closed"))?
             .read(&relative, max_bytes)
+    }
+
+    /// Atomically publishes addon bytes beneath the constructor-authorized root.
+    /// Containment uses held directory handles and a handle-relative rename.
+    #[cfg(windows)]
+    #[napi(js_name = "installNativeAddon")]
+    pub fn install_native_addon(&self, relative_path: String, addon_bytes: Buffer) -> Result<()> {
+        self.inner
+            .as_ref()
+            .ok_or_else(|| Error::from_reason("workspace root is closed"))?
+            .install_native_addon(&relative_path, addon_bytes.as_ref())
+    }
+
+    // Keep the N-API macro's generated callback present on non-Windows builds.
+    // The packaging tool only calls this method in the Windows native builder.
+    #[cfg(not(windows))]
+    #[napi(js_name = "installNativeAddon")]
+    pub fn install_native_addon(&self, _relative_path: String, _addon_bytes: Buffer) -> Result<()> {
+        Err(Error::from_reason(
+            "handle-relative native addon installation is Windows-only",
+        ))
     }
 
     #[napi]
