@@ -107,8 +107,21 @@ export async function runSandboxProcess(cfg, {command, work, home, timeoutMs, si
       else finish(null);
     });
     child.on('close', code => {
-      if (terminationPromise) Promise.resolve(terminationPromise).then(() => finish(code), () => finish(code));
-      else finish(code);
+      if (terminationPromise) {
+        Promise.resolve(terminationPromise).then(() => finish(code), () => finish(code));
+      } else if (platform !== 'win32' && child.pid) {
+        // A command can exit while a detached descendant keeps running. Reap
+        // the POSIX process group before reporting normal sandbox completion.
+        terminationPromise = Promise.resolve().then(() => terminateProcessTree(child)).then(success => {
+          terminationFailed = !success;
+          finish(code);
+        }, () => {
+          terminationFailed = true;
+          finish(code);
+        });
+      } else {
+        finish(code);
+      }
     });
   });
 }
