@@ -173,7 +173,210 @@ export type AgentRuntimeCallResult =
   | { ok: true; value: unknown }
   | { ok: false; error: { code?: string; message: string } }
 
-export type ProviderBridgeMethod = 'state' | 'catalog' | 'presets' | 'provider_detail' | 'add_provider' | 'add_oauth_provider' | 'remove_provider' | 'set_active_model' | 'oauth_status'
+export type ProviderBridgeMethod = 'state' | 'catalog' | 'get_settings' | 'set_setting' | 'dsh_providers' | 'import_dsh_providers' | 'presets' | 'provider_detail' | 'update_provider' | 'add_provider' | 'add_oauth_provider' | 'remove_provider' | 'set_active_model' | 'oauth_status' | 'oauth_set_credential_mode' | 'oauth_set_cli_refresh_writeback' | 'oauth_refresh' | 'get_logs' | 'get_metrics' | 'fetch_models' | 'test_provider'
+export type DesktopTargetActivationResult =
+  | { ok: true; message?: string }
+  | { ok: false; canceled?: boolean; error?: string }
+
+export interface Dz23ProviderVerificationRequest {
+  providerId: string
+  model: string
+  baseURL: string
+  inputPricePerMillionUsd: number
+  outputPricePerMillionUsd: number
+}
+
+export type Dz23ProviderVerificationResult = { status: 'cancelled' } | {
+  status: 'verified'
+  provider: string
+  model: string
+  verifiedAt: string
+  latencyMs: number
+  estimatedCostUsd: number | null
+  expectedReply: boolean
+}
+
+export interface Dz23RuntimeStatus {
+  available: boolean
+  nodeVersion?: string
+  tools?: string[]
+  reason?: 'node_runtime_unsupported' | 'runtime_start_failed' | 'mcp_handshake_failed'
+}
+
+/** Sanitized local discovery; DZ23 currently has no verified CLI task adapter. */
+export interface Dz23CliInventoryEntry {
+  id: string
+  desktop_id: string | null
+  version: string | null
+  version_state: 'not_applicable' | 'not_checked' | 'not_detected' | 'not_reported' | 'reported'
+  aliases: string[]
+  label: string
+  category: string
+  installed: boolean
+  matches: Array<{alias: string; executable: string}>
+  text_response_adapter: boolean
+  agent_task_adapter: false
+  capability: 'text_response_only' | 'discovery_only'
+  authentication_state: 'not_checked'
+  task_adapter_state: 'unavailable'
+  verification_state: 'not_run'
+  next_check: 'install_cli_then_refresh' | 'desktop_cli_version_scan_required' | 'check_cli_version_output' | 'text_response_only_task_adapter_unavailable' | 'task_adapter_and_policy_verification_required'
+  status: 'cli_not_detected' | 'text_response_adapter_only' | 'cli_detected_task_execution_unavailable'
+}
+
+export interface Dz23CliInventory {
+  runtime: { nodeVersion: string; tools: string[] }
+  discovered: Dz23CliInventoryEntry[]
+}
+
+export interface Dz23MissionList {
+  missions: unknown[]
+  total: number
+  next_cursor?: string
+}
+
+export interface Dz23MemoryErasurePreview {
+  scope: 'project'
+  expires_in_seconds: number
+  missions_checked: number
+  live_leases: number
+  active_jobs: number
+  orphaned_active_state: boolean
+  blocked: boolean
+  automatic_backups: string
+  external_manual_backups: 'NOT_VERIFIED'
+}
+
+export interface Dz23MemoryErasureReceipt {
+  erased: true
+  scope: 'project'
+  removed_entries: number
+  removed_missions: number
+  receipts_removed: number
+  usage_removed: number
+  expired_lease_records_removed: number
+  automatic_backups: {status: string; files_seen: number; files_rewritten: number}
+  external_manual_backups: 'NOT_VERIFIED'
+}
+
+export type Dz23MemoryErasureResult = {status:'cancelled'} | {status:'blocked'; preview:Dz23MemoryErasurePreview} | {status:'erased'; receipt:Dz23MemoryErasureReceipt}
+
+export type Dz23ContextHandoffExportResult = {status:'cancelled'} | {status:'saved'; path:string; sha256:string; files:number; diff_truncated:boolean}
+
+export interface Dz23MissionStatus {
+  project_id: string
+  mission_id: string
+  status: string
+  goal: string
+  next_action: string
+  updated_at?: string
+  sequence?: number
+  /** Persisted job IDs and states only; an empty list is not proof that a timed-out start never committed. */
+  job_receipts: Array<{ job_id: string; status: Dz23PersistedJobStatus; resumed_as?: string }>
+  job_receipts_truncated: boolean
+  proposal_digest: string
+  can_discard_staged_proposals?: boolean
+  staged_proposals: Array<{task_id: string; title: string; changes: Array<{path: string; baseSha256: string; stagedSha256: string; baseContent?: string; content: string}>}>
+  counts: { acceptance_criteria: number; completed_tasks: number; active_tasks: number; blocked_tasks: number }
+  usage: { calls: number; failed_calls: number; input_tokens: number; output_tokens: number; total_tokens: number; cost_usd: number | null; unknown_cost_calls: number } | null
+  active_reservations: { count: number; calls: number; tokens: number; reserved_cost_usd: number }
+  provider_quota: 'not_reported'
+}
+
+export interface Dz23PendingMissionStart { mission_id: string; created_at: string }
+export interface Dz23AcpProfileDto { id: string; version: string; image: string; executable: string }
+export type Dz23AcpRoutingCostSource = 'provider_price_table' | 'operator_declared' | 'local_execution' | 'subscription'
+export interface Dz23AcpRoutingMetadataDto {
+  profileId: string
+  capabilities: string[]
+  supportedComplexity: Array<1 | 2 | 3 | 4>
+  declaredVendor: string
+  declaredModel: string
+  executableDigest?: string
+  costSource: Dz23AcpRoutingCostSource
+  usdPerDispatch: number
+  evidenceReference: { ref: string; costSource: Dz23AcpRoutingCostSource; usdPerDispatch: number }
+  validUntil: string
+}
+export type Dz23AcpRoutingMetadataInput = Omit<Dz23AcpRoutingMetadataDto, 'profileId'> & { profileId: string }
+export type Dz23AcpProfileImportResult = {cancelled:true} | {cancelled:false; profile:Dz23AcpProfileDto}
+export interface Dz23AcpMissionStartRequest {
+  project_id: string
+  goal: string
+  acceptance_criteria?: string[]
+  routing_mode?: 'manual' | 'adaptive'
+  executor_profile_id?: string
+  reviewer_profile_id?: string
+  candidate_profile_ids?: string[]
+}
+export type Dz23AcpMissionStartResult =
+  | {status:'cancelled'}
+  | {status:'started'; project_id:string; mission_id:string; job_id:string; job_status:string}
+export interface Dz23MissionStartReconciliation {
+  missionId: string
+  outcome: 'admitted' | 'unknown'
+  cancellable?: boolean
+  evidence: string
+  jobs: Array<{job_id: string; status: Dz23PersistedJobStatus}>
+}
+
+/** Main-process-priced API/OAuth mission target; renderer never supplies credentials. */
+export interface Dz23ProviderMissionTargetRequest {
+  providerId: string
+  model: string
+  baseURL: string
+  authSource: 'key' | 'oauth'
+  inputPricePerMillionUsd: number
+  outputPricePerMillionUsd: number
+  /** Operator-declared capability; runtime still requires an eligible verified inference route. */
+  complexityByTaskType?: Partial<Record<'code' | 'review', Array<1 | 2 | 3 | 4>>>
+}
+
+export interface Dz23ProviderMissionStartRequest {
+  project_id: string
+  goal: string
+  acceptance_criteria?: string[]
+  plan: {nodes: Array<Record<string, unknown>>}
+  targets: Dz23ProviderMissionTargetRequest[]
+  dailyLimitUsd: number
+  callLimitUsd: number
+  maxCalls: number
+  routingMode?: 'manual' | 'adaptive'
+}
+
+export type Dz23ProviderMissionStartResult =
+  | {status: 'cancelled'}
+  | {status: 'started'; project_id: string; mission_id: string; job_id: string; job_status: string}
+
+export type Dz23PersistedJobStatus = 'queued' | 'running' | 'retry_wait' | 'paused' | 'completed' | 'awaiting_acceptance' |
+  'failed' | 'failed_safe' | 'cancelled' | 'deadline_exceeded' | 'superseded'
+
+export interface Dz23Project {
+  project_id: string
+  name: string
+  available: boolean
+  reason?: 'directory_missing' | 'directory_changed' | 'directory_invalid'
+}
+
+export interface Dz23ProjectInspection {
+  project_id: string
+  name: string
+  root: string
+  repository:
+    | { status: 'git'; root: string; branch: string | null; head: string | null; staged: number; unstaged: number; untracked: number; conflicted: number; changed: number }
+    | { status: 'not_git' }
+    | { status: 'unavailable'; reason: 'git_unavailable' | 'timeout' | 'output_limit' | 'inspection_failed' }
+}
+
+export interface Dz23WorkspaceSearchResult {
+  project_id: string
+  query: string
+  results: Array<{path: string; line: number; text: string}>
+  files_scanned: number
+  file_limit_reached?: boolean
+  time_limit_reached?: boolean
+}
+
 
 /** A file — usually a whole project ZIP — turned into bounded text context. */
 export interface AttachmentInfo {
@@ -254,6 +457,38 @@ export interface ParallaxBridge {
     selfCheck(cliId: string): Promise<CliSelfCheck>
     onEvent(listener: (event: CliAgentEvent & { id: string }) => void): () => void
   }
+  dz23Projects?: {
+    list(): Promise<Dz23Project[]>
+    pick(): Promise<Dz23Project | null>
+    inspect(projectId: string): Promise<Dz23ProjectInspection>
+    search(projectId: string, query: string, regex?: boolean, maxResults?: number): Promise<Dz23WorkspaceSearchResult>
+  }
+  dz23Missions?: {
+    exportHandoff(projectId: string, missionId: string): Promise<{status:'saved'; path:string}|{status:'cancelled'}>
+    exportPortableContext(projectId: string, missionId: string): Promise<Dz23ContextHandoffExportResult>
+    previewMemoryErasure(projectId: string): Promise<Dz23MemoryErasurePreview>
+    confirmMemoryErasure(projectId: string): Promise<Dz23MemoryErasureResult>
+    list(projectId: string, limit?: number, cursor?: string): Promise<Dz23MissionList>
+    status(projectId: string, missionId: string): Promise<Dz23MissionStatus>
+    canResumeAcp(projectId: string, missionId: string): Promise<boolean>
+    exportProposals(projectId: string, missionId: string, expectedDigest: string): Promise<{status:'saved'; path:string} | {status:'canceled'}>
+    discardProposals(projectId: string, missionId: string, expectedDigest: string): Promise<{discarded:boolean; replayed:boolean; proposal_digest:string; files:string[]; runtime_cleanup_confirmed:boolean}>
+    startProvider(request: Dz23ProviderMissionStartRequest): Promise<Dz23ProviderMissionStartResult>
+    startAcp(request: Dz23AcpMissionStartRequest): Promise<Dz23AcpMissionStartResult>
+    cancel(projectId: string, missionId: string): Promise<Record<string, unknown>>
+    pause(projectId: string, missionId: string): Promise<Record<string, unknown>>
+    resume(projectId: string, missionId: string): Promise<{status:'cancelled'}|{status:'resumed';project_id:string;mission_id:string;job_id:string;job_status:string}>
+    pendingStarts(projectId: string): Promise<Dz23PendingMissionStart[]>
+    reconcileStart(projectId: string, missionId: string): Promise<Dz23MissionStartReconciliation>
+  }
+  dz23AcpProfiles?: {
+    list(): Promise<Dz23AcpProfileDto[]>
+    importProfile(): Promise<Dz23AcpProfileImportResult>
+    remove(profileId: string): Promise<boolean>
+    routingMetadata(): Promise<Dz23AcpRoutingMetadataDto[]>
+    setRoutingMetadata(input: Dz23AcpRoutingMetadataInput): Promise<Dz23AcpRoutingMetadataDto | { cancelled: true }>
+    removeRoutingMetadata(profileId: string): Promise<boolean>
+  }
   /** Local DZ23 tools, gated by a user-selected workspace and main-process scopes. */
   agentRuntime?: {
     status(): Promise<{ connected: boolean; busy: boolean; workspace: AgentRuntimeWorkspace | null }>
@@ -275,6 +510,7 @@ export interface ParallaxBridge {
     desktopTargets(): Promise<unknown[]>
     connectDesktopTarget(target: 'claude_code' | 'claude_desktop' | 'codex'): Promise<{ ok: boolean; canceled?: boolean }>
     disconnectDesktopTarget(target: 'claude_code' | 'claude_desktop' | 'codex'): Promise<{ ok: boolean; canceled?: boolean }>
+    activateDesktopTarget(target: 'claude_code' | 'claude_desktop' | 'codex', mode: 'bridge' | 'original'): Promise<DesktopTargetActivationResult>
   }
   file?: {
     saveMarkdown(name: string, content: string): Promise<{ status: 'saved'; path: string } | { status: 'canceled' }>

@@ -39,6 +39,12 @@ async function fixture(t, {caller, cfg = {}} = {}) {
 
 const call = (id, name, args) => ({jsonrpc: '2.0', id, method: 'tools/call', params: {name, arguments: args}});
 
+function assertSystemDispatchContext(context) {
+  assert.deepEqual(Object.keys(context).sort(), ['attempt_id', 'model', 'operation', 'provider', 'provider_call_id', 'reservation_id', 'schema_version', 'scope']);
+  assert.deepEqual([context.schema_version, context.scope, context.operation, context.provider, context.model], [1, 'system', 'verify_model', 'p1', 'm1']);
+  for (const key of ['attempt_id', 'provider_call_id', 'reservation_id']) assert.match(context[key], /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+}
+
 test('verify_model requires explicit billable confirmation before any call', async t => {
   const {rpc, calls} = await fixture(t);
   const missing = (await rpc(call(1, 'verify_model', {target: 'p1:m1'}))).response.error;
@@ -58,9 +64,10 @@ test('verification default leaves enough output budget for reasoning models', as
   const {router, calls} = await fixture(t);
   const out = await router.verifyModel({target: 'p1:m1'});
   assert.equal(out.ok, true);
-  const options = {...calls[0].options}; delete options.beforeDispatch;
+  const {beforeDispatch, dispatchContext, ...options} = calls[0].options;
   assert.deepEqual(options, {timeoutMs: 15_000, maxTokens: 128, maxResponseBytes: 65_536});
-  assert.equal(typeof calls[0].options.beforeDispatch, 'function');
+  assert.equal(beforeDispatch, undefined, 'the transport receives the receipt, never the internal dispatch callback');
+  assertSystemDispatchContext(dispatchContext);
 });
 
 test('successful verification is minimal, persisted and visible in the inventory', async t => {
@@ -68,9 +75,10 @@ test('successful verification is minimal, persisted and visible in the inventory
   const out = await handler.executeTool('verify_model', {target: 'p1:m1', confirm_billable: true, timeout_ms: 2000, max_output_tokens: 4}, {requestId: 'req-verify-0001'});
   assert.equal(out.ok, true);
   assert.deepEqual([out.value.ok, out.value.inference_verified, out.value.expected_reply, out.value.usage.role, out.value.usage.request_id], [true, true, true, 'verify_model', 'req-verify-0001']);
-  const options = {...calls[0].options}; delete options.beforeDispatch;
+  const {beforeDispatch, dispatchContext, ...options} = calls[0].options;
   assert.deepEqual(options, {timeoutMs: 2000, maxTokens: 4, maxResponseBytes: 65_536});
-  assert.equal(typeof calls[0].options.beforeDispatch, 'function');
+  assert.equal(beforeDispatch, undefined, 'the transport receives the receipt, never the internal dispatch callback');
+  assertSystemDispatchContext(dispatchContext);
   assert.deepEqual(calls[0].messages, [{role: 'user', content: 'Reply with the single word OK.'}]);
   const stored = (await new ProjectMemory(dir).getProviderStatus()).providers.p1.models[0];
   assert.deepEqual([stored.model, stored.inference_verified, stored.last_success_at], ['m1', true, out.value.verified_at]);

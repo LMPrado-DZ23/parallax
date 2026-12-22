@@ -1,14 +1,41 @@
 import path from 'node:path';
+import {CLI_DISCOVERY_CATALOG} from './cli-discovery-catalog.js';
 
 const OPAQUE_ID = /^[a-z0-9](?:[a-z0-9._-]{0,62})$/;
 const IMAGE_DIGEST = /^[a-z0-9][a-z0-9._/:@-]*@sha256:[a-f0-9]{64}$/i;
 const FORBIDDEN_KEY = /(?:auth|credential|password|secret|token|api.?key)/i;
 const FORBIDDEN_VALUE = /(?:--(?:api[-_]?key|auth(?:entication)?|credential|password|secret|token)(?:=|$)|\bbearer\s+[a-z0-9._~+/-]+=*)/i;
 const PROFILE_KEYS = new Set(['id', 'version', 'executableSha256', 'dockerSha256', 'command', 'args', 'env', 'isolation', 'verified',
-  'image', 'executable', 'agentWorkspace', 'dockerEndpoint']);
+  'image', 'executable', 'agentWorkspace', 'dockerEndpoint', 'cliAdapter']);
+const CLI_ADAPTER_KEYS = new Set(['catalogId', 'version', 'binaryPath', 'binarySha256', 'attestation']);
+const CLI_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$/;
+export const CLI_ADAPTER_ATTESTATION = 'operator/packager-declared';
+
+const agentCliIds = new Set(CLI_DISCOVERY_CATALOG
+  .filter(entry => entry.category === 'official' || entry.category === 'multi-provider' || entry.category === 'local-runtime')
+  .map(entry => entry.id));
+
+/** Validate an operator/packager declaration; this is not vendor authenticity evidence. */
+export function isValidCliAdapter(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+      || (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) return false;
+  const keys = Reflect.ownKeys(value);
+  if (keys.some(key => typeof key !== 'string' || !CLI_ADAPTER_KEYS.has(key))) return false;
+  if (keys.length !== CLI_ADAPTER_KEYS.size || keys.some(key => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return !descriptor || !Object.hasOwn(descriptor, 'value');
+  })) return false;
+  return typeof value.catalogId === 'string' && agentCliIds.has(value.catalogId)
+    && typeof value.version === 'string' && CLI_VERSION.test(value.version)
+    && typeof value.binaryPath === 'string' && /^\/(?!.*(?:^|\/)\.\.?(?:\/|$))(?!.*\/\/)[^\0]+$/.test(value.binaryPath)
+    && !value.binaryPath.endsWith('/')
+    && typeof value.binarySha256 === 'string' && /^[a-f0-9]{64}$/i.test(value.binarySha256)
+    && value.attestation === CLI_ADAPTER_ATTESTATION;
+}
 
 function fail(code, message) {
-  return Object.assign(new Error(message), {code, retryAllowed: false});
+  // Registry checks happen before the Docker/ACP agent process is launched.
+  return Object.assign(new Error(message), {code, retryAllowed: false, effects: 'none'});
 }
 
 function cloneSafe(value, seen = new Set()) {
@@ -34,13 +61,20 @@ function cloneSafe(value, seen = new Set()) {
     }
   } else {
     if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) throw new TypeError('Profile objects must be plain objects');
+    // Keep ordinary JSON object semantics without assigning through a possible
+    // magic property name. Forbidden credential/prototype keys are rejected below.
     result = {};
     for (const key of Reflect.ownKeys(value)) {
       if (typeof key !== 'string') throw new TypeError('Profile objects cannot have symbol properties');
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor || !Object.hasOwn(descriptor, 'value')) throw new TypeError('Profile objects cannot contain accessors');
       if (FORBIDDEN_KEY.test(key)) throw fail('acp_profile_auth_forbidden', 'External authentication material is not allowed in ACP profiles');
-      result[key] = cloneSafe(descriptor.value, seen);
+      Object.defineProperty(result, key, {
+        value: cloneSafe(descriptor.value, seen),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
     }
   }
   seen.delete(value);
@@ -64,6 +98,9 @@ export function createAcpProfileRegistry({profiles, verifyProfile} = {}) {
   const entries = new Map();
   for (const source of profiles) {
     const profile = cloneSafe(source);
+    if (profile?.cliAdapter !== undefined && !isValidCliAdapter(profile.cliAdapter)) {
+      throw fail('acp_profile_invalid', 'ACP CLI adapter declaration is invalid');
+    }
     if (!profile || Array.isArray(profile) || typeof profile !== 'object'
         || Object.keys(profile).some(key => !PROFILE_KEYS.has(key))
         || typeof profile.id !== 'string' || !OPAQUE_ID.test(profile.id)
@@ -83,6 +120,10 @@ export function createAcpProfileRegistry({profiles, verifyProfile} = {}) {
         || typeof profile.executable !== 'string' || !/^\/(?!.*(?:^|\/)\.\.?(?:\/|$))(?!.*\/\/)[^\0]+$/.test(profile.executable)
         || profile.executable.endsWith('/') || profile.agentWorkspace !== '/workspace') {
       throw fail('acp_profile_invalid', 'ACP profile does not satisfy the fixed Docker runtime contract');
+    }
+    if (profile.cliAdapter && (profile.cliAdapter.binaryPath !== profile.executable
+        || profile.cliAdapter.binarySha256.toLowerCase() !== profile.executableSha256.toLowerCase())) {
+      throw fail('acp_profile_invalid', 'Declared CLI adapter must be the exact verified executable launched by the ACP profile');
     }
     if (entries.has(profile.id)) throw fail('acp_profile_duplicate', 'Duplicate ACP profile ID');
     entries.set(profile.id, deepFreeze(profile));

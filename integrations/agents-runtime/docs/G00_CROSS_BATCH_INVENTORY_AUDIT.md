@@ -58,6 +58,10 @@ O parse leu os quatro drafts e os quatro relatórios locais: por lote, o conjunt
 
 EVIDENCE: parser PowerShell comparando cabeçalhos do Plano §3–§5 aos IDs de linha nos quatro drafts -> 36/36 pais cobertos, 904 menções, 829 IDs únicos, nenhum pai ausente; provenance JSON -> 823 IDs-fonte + seis adições G00:22–27; contagem secundária pré-existente -> 75 referências (4 + 71). A contagem confirma cobertura nominal, não equivalência semântica ou denominator. Nenhum teste de implementação foi usado para sustentar esta conferência documental.
 
+### Errata de acompanhamento — 2026-12-22
+
+O roll-up acima de `0/54` totalmente verificado, `23/54` parcial e `31/54` pendente é um subtotal histórico de linhas-pai de G00, não o percentual atual do projeto. A matriz V4.1 observada contém 132 IDs, todos `NOT_VERIFIED`, sem vínculos atômicos. O percentual oficial continua `NOT_VERIFIED` até o freeze G00. Ver [G00_PROGRESS_RECHECK_2026-12-22.md](../../../docs/migration/evidence/G00_PROGRESS_RECHECK_2026-12-22.md).
+
 ### Errata da revisão independente do lote G06–G08/U13–U18 — 2026-12-13
 
 Uma revisão de follow-up do JSON com SHA-256 `356f82159aca989c92d188875c98d92b9e237ab3a1c83fb58406f195bd77d8c7` e do inventário Markdown confirmou as 249 decisões, a paridade de classes e os 249 IDs únicos. Corrigiu a interpretação anterior de “uma duplicidade + 72”: são 74 linhas recomendadas para merge, incluindo as duas linhas do par proposto G07:01↔U14:01, mais 72 outras linhas sem equivalência direta demonstrada. O par permanece apenas proposta de equivalência; não foi fundido.

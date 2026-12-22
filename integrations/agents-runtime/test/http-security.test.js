@@ -514,6 +514,39 @@ test('graceful shutdown finishes in-flight work and refuses new requests', async
   const response = await inflight;
   assert.equal(response.status, 200);
   assert.equal((await response.json()).result.isError, undefined);
-  await closed;
+  assert.deepEqual(await closed, {settled: true, accept_closed: true, pending_count: 0});
   assert.equal(server.listening, false);
+});
+
+test('HTTP shutdown stays bounded when server.close never delivers its callback', async t => {
+  const {server} = await serve(t);
+  const close = server.close;
+  server.close = callback => close.call(server, () => {});
+  const started = Date.now();
+  const result = await server.shutdown(20);
+  server.close = close;
+  assert.equal(result.settled, false);
+  assert.equal(result.accept_closed, false);
+  assert.equal(result.pending_count, 0);
+  assert.ok(Date.now() - started < 250, `shutdown took ${Date.now() - started}ms`);
+  assert.equal(server.listening, false);
+});
+
+test('HTTP shutdown reports handlers still active after forced socket close', async t => {
+  const gate = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  const {url, server, rpc} = await serve(t, {caller: async () => {
+    entered.resolve();
+    await gate.promise;
+    return {content: 'late completion'};
+  }});
+  const inflight = rpc(toolCall(2, 'delegate', {project_id: 'p', mission_id: 'm', prompt: 'slow'})).catch(() => null);
+  await entered.promise;
+  const result = await server.shutdown(10);
+  assert.equal(result.settled, false);
+  assert.ok(result.pending_count > 0);
+  gate.resolve();
+  await inflight;
+  await server.waitForHandlers();
+  assert.equal(server.inflight(), 0);
 });

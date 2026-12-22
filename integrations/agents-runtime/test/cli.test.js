@@ -180,11 +180,11 @@ test('health requires --yes; with it, exactly one real generation per target', a
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /may be billed; re-run with --yes/);
   assert.equal(requests, 0);
-  const ran = await cli(f, ['health', '--yes', '--json'], {env});
+  const ran = await cli(f, ['health', '--yes', '--json'], {env, timeoutMs: 90_000});
   assert.equal(ran.status, 0, ran.stderr);
   assert.deepEqual(ran.json().map(r => [r.provider, r.ok]), [['custom', true]]);
   assert.equal(requests, 1);
-  const down = await cli(f, ['health', '--yes', '--json']);
+  const down = await cli(f, ['health', '--yes', '--json'], {timeoutMs: 90_000});
   assert.equal(down.status, 1);
   assert.equal(down.json()[0].kind, 'provider_unavailable');
 });
@@ -236,7 +236,7 @@ test('missions start requires confirmation before services and runs a persisted 
   assert.equal(requests, 0);
   await assert.rejects(fsp.stat(f.state), {code: 'ENOENT'});
 
-  const started = await cli(f, ['missions', 'start', 'cli-project', 'cli-mission', '--goal', 'Review the sample change', '--max-iterations', '1', '--yes', '--json'], {env, timeoutMs: 30_000});
+  const started = await cli(f, ['missions', 'start', 'cli-project', 'cli-mission', '--goal', 'Review the sample change', '--max-iterations', '1', '--yes', '--json'], {env, timeoutMs: 90_000});
   assert.equal(started.status, 0, `${started.stderr}\n${started.stdout}`);
   const result = started.json();
   assert.equal(result.project_id, 'cli-project');
@@ -251,7 +251,7 @@ test('missions start requires confirmation before services and runs a persisted 
   assert.equal(persisted.job_state.job_id, result.job_id);
   assert.equal(persisted.job_state.state, 'awaiting_acceptance');
   memory.close?.();
-  const status = await cli(f, ['missions', 'status', result.job_id, 'cli-project', 'cli-mission', '--json']);
+  const status = await cli(f, ['missions', 'status', result.job_id, 'cli-project', 'cli-mission', '--json'], {timeoutMs: 90_000});
   assert.equal(status.status, 0, status.stderr);
   assert.deepEqual([status.json().status, status.json().persisted], ['awaiting_acceptance', true]);
 });

@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {missionCancel, missionStart, missionStatus} from '../src/mission-manager.js';
+import {missionCancel, missionShutdown, missionStart, missionStatus, startMissionQueueWorker} from '../src/mission-manager.js';
 import {createAcpDagExecutor} from '../src/acp-mission-executor.js';
 import {stack, waitFor} from './helpers-410.js';
 
 const plan = executor => ({nodes: [{id: 'task-1', title: 'Bounded task', role: 'qa', prompt: 'Inspect this task',
-  ...(executor ? {executor} : {})}]});
+  ...(executor ? {executor, acp_policy: 'STAGED_EXECUTION'} : {})}]});
 
 test('missionStart passes its optional ACP executor through dispatch and completes the ACP node', async t => {
   const s = await stack(t);
   let acpCalls = 0;
   let delegateCalls = 0;
+  let acpJobNodes;
   const session = new EventEmitter();
   session.agentCapabilities = {};
   const acpAgent = {
@@ -30,14 +31,17 @@ test('missionStart passes its optional ACP executor through dispatch and complet
   const runAcp = createAcpDagExecutor({cfg: {}, runtimeId: 'fixture-acp', resolveWorkspace: () => process.cwd(),
     resolveRuntime: async () => runtime, verifyRuntime: async value => ({...value, verified: true}),
     createReader: async () => async () => 'fixture workspace contents',
+    createStagedFilesystem: async () => ({readTextFile: async () => 'fixture workspace contents', writeTextFile: async () => true,
+      listChanges: () => [], discard() {}}),
     startIsolatedProcess: async () => acpAgent});
   let acpError;
   const acpExecutor = async input => {
     try { return await runAcp(input); }
     catch (error) { acpError = error; throw error; }
   };
+  const captureAcpExecutor = async input => { acpJobNodes = input.job.nodes; return acpExecutor(input); };
   const router = {...s.router, delegate: async () => { delegateCalls++; return {content: 'delegate path'}; }};
-  const started = await missionStart({router, memory: s.memory, acpExecutor},
+  const started = await missionStart({router, memory: s.memory, acpExecutor:captureAcpExecutor},
     {project_id: 'manager-acp', mission_id: 'injected', goal: 'Run ACP task', plan: plan('acp')});
 
   await waitFor(async () => ['awaiting_acceptance', 'completed', 'failed'].includes(
@@ -47,6 +51,42 @@ test('missionStart passes its optional ACP executor through dispatch and complet
   assert.deepEqual(status.dag, {nodes: 1, done: 1, running: 0, pending: 0, failed: 0, skipped: 0});
   assert.equal(acpCalls, 1);
   assert.equal(delegateCalls, 0);
+  assert.deepEqual(acpJobNodes.map(node => ({id:node.id,executor:node.executor,role:node.role})),
+    [{id:'task-1',executor:'acp',role:'qa'}], 'trusted composition receives the normalized, complete DAG');
+});
+
+test('persists bounded ACP fallback evidence separately from the logical DAG attempt', async t => {
+  const s=await stack(t);
+  const acpExecutor=async ({task})=>({status:'completed',content:'fallback result',
+    route_escalation:{primary_profile_id:'primary-v1',primary_failure_code:'acp_runtime_unverified',prior_effect_outcome:'failed_before_effect',
+      fallback_profile_id:'fallback-v1',fallback_attempt_id:`${task.attempt_id}:fallback`,route_decision_sha256:'f'.repeat(64)}});
+  acpExecutor.validateRouteEscalation=({task,routeEscalation})=>routeEscalation.primary_profile_id==='primary-v1'
+    && routeEscalation.fallback_profile_id==='fallback-v1' && routeEscalation.route_decision_sha256==='f'.repeat(64)
+    && routeEscalation.fallback_attempt_id===`${task.attempt_id}:fallback`;
+  const started=await missionStart({router:s.router,memory:s.memory,acpExecutor},
+    {project_id:'manager-acp',mission_id:'persist-fallback-evidence',goal:'Run ACP task',plan:plan('acp')});
+  await waitFor(async()=>['awaiting_acceptance','completed','failed'].includes((await missionStatus(s.memory,{job_id:started.job_id})).status));
+  const saved=await s.memory.getMission('manager-acp','persist-fallback-evidence');
+  const task=saved.task_state.tasks['task-1'];
+  assert.equal(task.attempts,1,'the DAG counts one logical task attempt');
+  assert.equal(task.acp_route_attempt_count,2,'the trusted route evidence accounts for both ACP profiles');
+  assert.equal(task.acp_route_escalation.fallback_attempt_id,`${task.attempt_id}:fallback`);
+});
+
+test('rejects ACP fallback evidence that does not match the authorized route binding', async t => {
+  const s=await stack(t);
+  const acpExecutor=async ({task})=>({status:'completed',content:'fallback result',
+    route_escalation:{primary_profile_id:'attacker-profile',primary_failure_code:'acp_runtime_unverified',prior_effect_outcome:'failed_before_effect',
+      fallback_profile_id:'fallback-v1',fallback_attempt_id:`${task.attempt_id}:fallback`,route_decision_sha256:'f'.repeat(64)}});
+  acpExecutor.validateRouteEscalation=()=>false;
+  const started=await missionStart({router:s.router,memory:s.memory,acpExecutor},
+    {project_id:'manager-acp',mission_id:'reject-forged-fallback-evidence',goal:'Run ACP task',plan:plan('acp')});
+  await waitFor(async()=>['awaiting_acceptance','completed','failed'].includes((await missionStatus(s.memory,{job_id:started.job_id})).status));
+  const status=await missionStatus(s.memory,{job_id:started.job_id});
+  assert.equal(status.status,'failed');
+  assert.equal(status.dag.failed,1);
+  const saved=await s.memory.getMission('manager-acp','reject-forged-fallback-evidence');
+  assert.equal(saved.task_state.tasks['task-1'].acp_route_escalation,undefined);
 });
 
 test('missionStart fails an ACP node closed without injection and never calls router.delegate', async t => {
@@ -84,6 +124,29 @@ test('missionStart keeps the normal node on router.delegate when an ACP executor
   assert.equal(acpCalls, 0);
 });
 
+test('missionStart passes CLI reviewer execution through the DAG lifecycle', async t => {
+  const s = await stack(t);
+  let cliCalls = 0;
+  let delegateCalls = 0;
+  const started = await missionStart({router: {...s.router, delegate: async () => { delegateCalls++; return {content: 'inference fallback'}; }},
+    memory: s.memory, cliExecutor: async ({task}) => {
+      cliCalls++;
+      assert.equal(task.cli_id, 'claude-review');
+      return {status: 'completed', content: 'CLI review completed'};
+    }}, {project_id: 'manager-cli', mission_id: 'cli-review', goal: 'Review changes',
+    plan: {nodes: [{id: 'review', role: 'reviewer', executor: 'cli', cli_id: 'claude-review', prompt: 'Review changes', max_attempts: 1}]}});
+
+  await waitFor(async () => ['awaiting_acceptance', 'completed', 'failed'].includes((await missionStatus(s.memory, {job_id: started.job_id})).status));
+  const status = await missionStatus(s.memory, {job_id: started.job_id});
+  assert.equal(status.status, 'awaiting_acceptance');
+  assert.equal(cliCalls, 1);
+  assert.equal(delegateCalls, 0);
+  const saved = await s.memory.getMission('manager-cli', 'cli-review');
+  assert.equal(saved.task_state.tasks.review.provider, 'cli');
+  assert.equal(saved.task_state.tasks.review.model, 'claude-review');
+  assert.equal(saved.task_state.tasks.review.state, 'succeeded');
+});
+
 test('mission cancellation waits for ACP cleanup and exposes unconfirmed cleanup before terminal state', async t => {
   const s = await stack(t);
   let signalExecutorStarted;
@@ -119,4 +182,106 @@ test('mission cancellation waits for ACP cleanup and exposes unconfirmed cleanup
   const afterCleanup = await s.memory.getMission('manager-acp', 'cancel-cleanup');
   assert.deepEqual(afterCleanup.loop_state.failed_nodes, status.failed_nodes);
   assert.equal(afterCleanup.task_state.tasks['task-1'].error, 'acp_cleanup_unconfirmed');
+});
+
+test('runtime shutdown aborts an active mission and waits for its execution cleanup', async t => {
+  const s = await stack(t);
+  let executorStarted;
+  let observedAbort;
+  const startedGate = new Promise(resolve => { executorStarted = resolve; });
+  const abortedGate = new Promise(resolve => { observedAbort = resolve; });
+  const started = await missionStart({router: s.router, memory: s.memory, acpExecutor: async ({signal}) => {
+    executorStarted();
+    await new Promise(resolve => signal.addEventListener('abort', resolve, {once: true}));
+    observedAbort();
+    throw signal.reason;
+  }}, {project_id: 'manager-acp', mission_id: 'runtime-shutdown', goal: 'Shutdown cleanup', plan: plan('acp')});
+  await startedGate;
+  const result = await missionShutdown({graceMs: 10_000});
+  await abortedGate;
+  assert.deepEqual(result, {settled: true, pending: []});
+  const status = await missionStatus(s.memory, {job_id: started.job_id});
+  assert.equal(status.status, 'cancelled');
+});
+
+test('runtime shutdown reports unconfirmed executor cleanup instead of claiming completion', async t => {
+  const s = await stack(t);
+  let executorStarted;
+  let allowCleanup;
+  const startedGate = new Promise(resolve => { executorStarted = resolve; });
+  const cleanupGate = new Promise(resolve => { allowCleanup = resolve; });
+  const started = await missionStart({router: s.router, memory: s.memory, acpExecutor: async ({signal}) => {
+    executorStarted();
+    await new Promise(resolve => signal.addEventListener('abort', resolve, {once: true}));
+    await cleanupGate;
+    throw signal.reason;
+  }}, {project_id: 'manager-acp', mission_id: 'runtime-shutdown-timeout', goal: 'Shutdown timeout', plan: plan('acp')});
+  await startedGate;
+  const result = await missionShutdown({graceMs: 1});
+  assert.deepEqual(result, {settled: false, pending: [started.job_id]});
+  allowCleanup();
+  await waitFor(async () => (await missionStatus(s.memory, {job_id: started.job_id})).status === 'cancelled');
+});
+
+test('runtime shutdown reports terminal-state persistence failure as unconfirmed', async t => {
+  const s = await stack(t);
+  let executorStarted;
+  const startedGate = new Promise(resolve => { executorStarted = resolve; });
+  const originalMutate = s.memory.mutateMission.bind(s.memory);
+  s.memory.mutateMission = async (projectId, missionId, mutate, options) => originalMutate(projectId, missionId, current => {
+    const next = mutate(current);
+    if (next.job_state?.state === 'cancelled') throw new Error('synthetic terminal write failure');
+    return next;
+  }, options);
+  const started = await missionStart({router: s.router, memory: s.memory, acpExecutor: async ({signal}) => {
+    executorStarted();
+    await new Promise(resolve => signal.addEventListener('abort', resolve, {once: true}));
+    throw signal.reason;
+  }}, {project_id: 'manager-acp', mission_id: 'runtime-shutdown-persist-fail', goal: 'Persistence failure', plan: plan('acp')});
+  await startedGate;
+  const result = await missionShutdown({graceMs: 1_000});
+  assert.deepEqual(result, {settled: false, pending: [started.job_id]});
+});
+
+test('queue worker stop is bounded while a recovery scan is blocked', async t => {
+  const s = await stack(t);
+  let scanStarted;
+  let finishScan;
+  const startedGate = new Promise(resolve => { scanStarted = resolve; });
+  const scanGate = new Promise(resolve => { finishScan = resolve; });
+  s.memory.listProjects = async () => { scanStarted(); await scanGate; return []; };
+  const worker = startMissionQueueWorker({router: s.router, memory: s.memory}, {intervalMs: 60_000});
+  await startedGate;
+  assert.deepEqual(await worker.stop(1), {settled: false});
+  finishScan();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(await worker.stop(100), {settled: true});
+});
+
+test('shutdown closes mission admission and settles a mission already inside admission', async t => {
+  const s = await stack(t);
+  let admissionStarted;
+  let finishAdmission;
+  const startedGate = new Promise(resolve => { admissionStarted = resolve; });
+  const admissionGate = new Promise(resolve => { finishAdmission = resolve; });
+  const originalAdmissionLock = s.memory.withMissionAdmissionLock.bind(s.memory);
+  s.memory.withMissionAdmissionLock = async callback => {
+    admissionStarted();
+    await admissionGate;
+    return originalAdmissionLock(callback);
+  };
+  const starting = missionStart({router: s.router, memory: s.memory, acpExecutor: async () => {
+    throw new Error('shutdown must prevent executor start');
+  }}, {project_id: 'manager-acp', mission_id: 'runtime-shutdown-admission', goal: 'Admission race', plan: plan('acp')});
+  await startedGate;
+  const stopping = missionShutdown({graceMs: 10_000, closeAdmission: true});
+  finishAdmission();
+  const started = await starting;
+  assert.equal(started.status, 'cancelled');
+  assert.deepEqual(await stopping, {settled: true, pending: []});
+  const persisted = await s.memory.getMission('manager-acp', 'runtime-shutdown-admission');
+  assert.equal(persisted.job_state.state, 'cancelled');
+  await assert.rejects(missionStart({router: s.router, memory: s.memory}, {
+    project_id: 'manager-acp', mission_id: 'runtime-shutdown-after-admission', goal: 'Reject new work',
+  }), {code: 'runtime_shutting_down'});
 });

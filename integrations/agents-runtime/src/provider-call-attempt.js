@@ -83,6 +83,9 @@ export async function attemptProviderTarget(router, target, messages,
             if (providerAttempt) await appendProviderAttemptEvent(router.memory, project_id, mission_id, providerAttempt, 'submitted', {fence});
             await router.budget.markSubmitted(admission.reservation);
             dispatched = true;
+            return Object.freeze({schema_version: 1, scope: 'mission', project_id, mission_id,
+              reservation_id: admission.reservation.usageId, attempt_id: providerAttempt.attempt_id,
+              provider_call_id: providerAttempt.provider_call_id, provider: target.name, model: target.model});
           }});
       } catch (raw) {
         const providerError = dispatched ? toProviderError(raw, target) : null;

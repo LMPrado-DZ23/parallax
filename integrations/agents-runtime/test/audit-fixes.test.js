@@ -246,6 +246,34 @@ test('stdio discards oversized frames without buffering them and keeps processin
   assert.ok(written.some(message => message.id === 7 && message.result));
 });
 
+test('stdio stop aborts in-flight requests and ignores new frames until handlers settle', async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const seen = [];
+  let entered;
+  let finish;
+  const enteredGate = new Promise(resolve => { entered = resolve; });
+  const finishGate = new Promise(resolve => { finish = resolve; });
+  const stdio = startStdio({maxFrameBytes: 4096, input, output, processMessage: async (_message, context) => {
+    seen.push(context.signal);
+    entered();
+    await finishGate;
+    return {response: {jsonrpc: '2.0', id: 1, result: {}}};
+  }});
+  input.write('{"jsonrpc":"2.0","id":1,"method":"slow"}\n');
+  await enteredGate;
+  stdio.stop();
+  assert.equal(seen[0].aborted, true);
+  input.write('{"jsonrpc":"2.0","id":2,"method":"late"}\n');
+  assert.equal(stdio.inflight(), 1);
+  finish();
+  await stdio.idle();
+  assert.equal(stdio.inflight(), 0);
+  assert.equal(seen.length, 1);
+  input.end();
+  await stdio.finished;
+});
+
 test('repair never proposes rolling back a record written by a newer schema', async t => {
   const memory = new ProjectMemory(await tempDir(t));
   await memory.recordCheckpoint('p', 'm', {goal: 'g', status: 'active'});

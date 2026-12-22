@@ -17,6 +17,56 @@ afterEach(async () => {
 })
 
 describe('Agent runtime host', () => {
+  it('exposes durable CLI review only with trusted injection and the dedicated CLI scope', async () => {
+    const workspace = await tempRoot()
+    const tools = ['cli_mission_review_start']
+    const base = { projectIds: ['project-cli'], workspaceRoots: [workspace], tools }
+    const hidden = createAgentRuntimeHost({userData: await tempRoot(), grants: {review: {...base, scopes: ['mission:control', 'memory:write', 'cli:execute']}}})
+    try {
+      await hidden.init()
+      expect(hidden.listTools().map((tool: {name: string}) => tool.name)).not.toContain('cli_mission_review_start')
+    } finally { await hidden.shutdown() }
+
+    const noScope = createAgentRuntimeHost({userData: await tempRoot(), grants: {review: {...base, scopes: ['mission:control', 'memory:write']}},
+      cliExecutor: async () => ({status: 'completed', provider: 'cli', model: 'codex', content: 'test'})})
+    try {
+      await noScope.init()
+      expect(noScope.listTools().map((tool: {name: string}) => tool.name)).not.toContain('cli_mission_review_start')
+      await expect(noScope.executeTool('cli_mission_review_start', {project_id: 'project-cli', mission_id: 'review-1', goal: 'Review', prompt: 'Check', cli_id: 'codex'}, 'review')).rejects.toThrow('Forbidden')
+    } finally { await noScope.shutdown() }
+
+    const enabled = createAgentRuntimeHost({userData: await tempRoot(), grants: {review: {...base, scopes: ['mission:control', 'memory:write', 'cli:execute']}},
+      cliExecutor: async () => ({status: 'completed', provider: 'cli', model: 'codex', content: 'test'})})
+    try {
+      await enabled.init()
+      expect(enabled.listTools().map((tool: {name: string}) => tool.name)).toContain('cli_mission_review_start')
+      expect(enabled.hasCliExecutorInjection()).toBe(true)
+    } finally { await enabled.shutdown() }
+  })
+
+  it('keeps sandbox tools hidden by default and exposes approval/execution only to distinct configured grants',async()=>{
+    const workspace=await tempRoot()
+    const grants={
+      executor:{scopes:['sandbox:execute'],projectIds:['project-a'],workspaceRoots:[workspace],tools:['patch_validate']},
+      approver:{scopes:['sandbox:approve'],projectIds:['project-a'],workspaceRoots:[workspace],tools:['patch_validate_approve']},
+    }
+    const disabled=createAgentRuntimeHost({userData:await tempRoot(),grants})
+    try{await disabled.init();expect(disabled.listTools().map((tool:{name:string})=>tool.name)).not.toEqual(expect.arrayContaining(['patch_validate','patch_validate_approve']));expect(disabled.sandboxConfiguredTimeout()).toBeUndefined()}
+    finally{await disabled.shutdown()}
+    const enabled=createAgentRuntimeHost({userData:await tempRoot(),grants,sandboxEnvironment:{DZ23_SANDBOX_ENABLED:'true',DZ23_SANDBOX_COMMANDS:'npm test;;node --test',DZ23_SANDBOX_MODE:'docker'}})
+    try{
+      await enabled.init()
+      const listed=enabled.listTools().map((tool:{name:string})=>tool.name)
+      expect(listed).toContain('patch_validate');expect(listed).toContain('patch_validate_approve')
+      expect(enabled.sandboxCommandAllowed('npm test',300000)).toBe(true)
+      expect(enabled.sandboxCommandAllowed('npm test',1800000)).toBe(false)
+      expect(enabled.sandboxCommandAllowed('npm run build',300000)).toBe(false)
+      expect(enabled.sandboxConfiguredTimeout()).toBe(300000)
+      expect(enabled.identityForGrant('executor')).not.toBe(enabled.identityForGrant('approver'))
+      await expect(enabled.executeTool('patch_validate_approve',{workspace,patch:'',command:'npm test',executor_identity:enabled.identityForGrant('executor')},'executor')).rejects.toThrow('not authorized')
+    }finally{await enabled.shutdown()}
+  })
+
   it('does not inherit ambient provider configuration and keeps paid tools denied', async () => {
     const oldProviders = process.env.DZ23_PROVIDERS
     const oldSentinel = process.env.DZ23_SENTINEL_API_KEY
@@ -75,16 +125,63 @@ describe('Agent runtime host', () => {
       userData: await tempRoot(),
       grants: {
         review: {
-          scopes: ['workspace:read', 'memory:read', 'memory:write', 'mission:control'],
+          scopes: ['workspace:read', 'memory:read', 'memory:write', 'mission:control', 'mission:lease', 'mission:reconcile'],
           projectIds: ['project-workspace-a'],
           workspaceRoots: [workspace],
-          tools: ['mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel', 'workspace_read'],
+          tools: ['mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel', 'memory_checkpoint',
+            'mission_task_reconciliation_preview', 'mission_task_dlq_redrive_preview', 'budget_reservations_list', 'mission_claim', 'mission_release',
+            'mission_staged_proposals', 'mission_staged_proposals_discard', 'workspace_read'],
         },
         workspaceOnly: {
           scopes: ['workspace:read'],
           projectIds: [],
           workspaceRoots: [workspace],
           tools: ['workspace_read'],
+        },
+        projectWithoutReconciliation: {
+          scopes: ['memory:read'],
+          projectIds: ['project-workspace-a'],
+          workspaceRoots: [workspace],
+          tools: ['mission_task_reconciliation_preview', 'mission_task_dlq_redrive_preview'],
+        },
+        systemInventory: {
+          scopes: ['admin:inventory'],
+          projectIds: [],
+          workspaceRoots: [],
+          tools: ['budget_system_reservations_list'],
+        },
+        systemReview: {
+          scopes: ['budget:reconcile'],
+          projectIds: [],
+          workspaceRoots: [],
+          tools: ['budget_system_reconcile'],
+        },
+        systemApproval: {
+          scopes: ['budget:reconcile', 'budget:reconcile:approve'],
+          projectIds: [],
+          workspaceRoots: [],
+          tools: ['budget_system_reconcile_decide'],
+        },
+        missionReview: {
+          scopes: ['memory:write', 'mission:reconcile'], projectIds: ['project-workspace-a'], workspaceRoots: [],
+          tools: ['mission_task_reconciliation_open'],
+        },
+        missionApproval: {
+          scopes: ['memory:write', 'mission:reconcile', 'mission:reconcile:approve'], projectIds: ['project-workspace-a'], workspaceRoots: [],
+          tools: ['mission_task_reconciliation_decide'],
+        },
+        erasurePreview: {
+          scopes: ['memory:read', 'memory:erase'], projectIds: ['project-workspace-a'], workspaceRoots: [],
+          tools: ['memory_erase_preview'],
+        },
+        erasureConfirm: {
+          scopes: ['memory:erase'], projectIds: ['project-workspace-a'], workspaceRoots: [],
+          tools: ['memory_erase_confirm'],
+        },
+        missionRedrive: {
+          scopes: ['mission:reconcile', 'mission:reconcile:redrive', 'mission:control', 'memory:write', 'delegate:execute'],
+          projectIds: ['project-workspace-a'], workspaceRoots: [],
+          tools: ['mission_task_reconciliation_redrive', 'mission_task_dlq_redrive'],
         },
       },
     })
@@ -96,17 +193,132 @@ describe('Agent runtime host', () => {
       expect(names).toContain('mission_status_job')
       expect(names).toContain('mission_pause')
       expect(names).toContain('mission_cancel')
+      expect(names).toContain('memory_checkpoint')
+      expect(names).toContain('memory_erase_preview')
+      expect(names).toContain('memory_erase_confirm')
+      expect(names).toContain('mission_task_reconciliation_preview')
+      expect(names).toContain('mission_task_dlq_redrive_preview')
+      expect(names).toContain('budget_reservations_list')
+      expect(names).toContain('budget_system_reservations_list')
+      expect(names).toContain('budget_system_reconcile')
+      expect(names).toContain('budget_system_reconcile_decide')
+      expect(names).toContain('mission_claim')
+      expect(names).toContain('mission_release')
+      expect(names).toContain('mission_staged_proposals')
+      expect(names).toContain('mission_staged_proposals_discard')
       expect(names).not.toContain('project_init')
       expect(names).not.toContain('mission_start')
       expect(names).not.toContain('mission_resume')
+      expect(names).toContain('mission_task_reconciliation_open')
+      expect(names).toContain('mission_task_reconciliation_decide')
+      expect(names).not.toContain('mission_task_reconciliation_redrive')
+      expect(names).not.toContain('mission_task_dlq_redrive')
       await host.initializeProject('review', {
         project_id: 'project-workspace-a', workspace, repository: workspace,
       })
       const listed = await host.executeTool('mission_list', { project_id: 'project-workspace-a' }, 'review')
       expect(listed.ok).toBe(true)
       expect(listed.value).toMatchObject({ missions: [], total: 0 })
+      const reservations = await host.executeTool('budget_reservations_list', {project_id: 'project-workspace-a'}, 'review')
+      expect(reservations).toMatchObject({ok: true, value: {reservations: [], total: 0}})
+      const systemReservations = await host.executeTool('budget_system_reservations_list', {limit: 10, offset: 0}, 'systemInventory')
+      expect(systemReservations).toMatchObject({ok: true, value: {scope: 'system', reservations: [], total: 0}})
+      await expect(host.executeTool('budget_system_reservations_list', {limit: 10}, 'review')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('budget_reservations_list', {project_id: 'project-workspace-a'}, 'systemInventory')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('budget_system_reconcile', {}, 'systemApproval')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('budget_system_reconcile_decide', {}, 'systemReview')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('mission_task_reconciliation_open', {}, 'missionApproval')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('mission_task_reconciliation_decide', {}, 'missionReview')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('memory_erase_preview', {}, 'erasureConfirm')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('memory_erase_confirm', {}, 'erasurePreview')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('mission_task_reconciliation_redrive', {}, 'missionRedrive')).rejects.toThrow('not authorized')
+      await expect(host.executeConsentedMissionTaskRedrive('mission_task_reconciliation_redrive', {project_id:'project-workspace-a',mission_id:'mission-a'}, 'review')).rejects.toThrow('not authorized')
+      const redriveNotFound=await host.executeConsentedMissionTaskRedrive('mission_task_dlq_redrive', {
+        project_id:'project-workspace-a',mission_id:'mission-redrive-missing',action_id:'dlq-redrive-a',expected_task_digest:'a'.repeat(64),
+        task_id:'task-a',task_attempt_id:'11111111-1111-4111-8111-111111111111',task_generation:1,plan_hash:'b'.repeat(64),expected_sequence:0,
+        expected_call_set_digest:'c'.repeat(64),nodes:[{id:'task-a',prompt:'review'}],reason:'verified safe retry',evidence_kind:'test_fixture',evidence_digest:'d'.repeat(64),
+      },'missionRedrive')
+      expect(redriveNotFound).toMatchObject({ok:false})
+      await expect(host.executeTool('budget_reservations_list', {project_id: 'project-workspace-b'}, 'review')).rejects.toThrow('Forbidden')
+      await expect(host.executeTool('budget_reservations_list', {project_id: 'project-workspace-a'}, 'workspaceOnly')).rejects.toThrow('not authorized')
+      const checkpoint = await host.executeTool('memory_checkpoint', {
+        project_id: 'project-workspace-a', mission_id: 'mission-checkpoint-a',
+        goal: 'Persist a project-scoped handoff', summary: 'The runtime host is connected.',
+        next_action: 'Review the saved checkpoint.', status: 'active',
+      }, 'review')
+      expect(checkpoint.ok).toBe(true)
+      const checkpointStatus = await host.executeTool('mission_status', {
+        project_id: 'project-workspace-a', mission_id: 'mission-checkpoint-a',
+      }, 'review')
+      expect(checkpointStatus.value).toMatchObject({
+        state: {
+          mission_id: 'mission-checkpoint-a', goal: 'Persist a project-scoped handoff',
+          summary: 'The runtime host is connected.', next_action: 'Review the saved checkpoint.', status: 'active',
+        },
+      })
+      const staged=await host.executeTool('mission_staged_proposals',{project_id:'project-workspace-a',mission_id:'mission-checkpoint-a'},'review')
+      expect(staged).toMatchObject({ok:true,value:{project_id:'project-workspace-a',mission_id:'mission-checkpoint-a',proposals:[]}})
+      await expect(host.executeTool('mission_staged_proposals',{project_id:'project-workspace-b',mission_id:'mission-checkpoint-a'},'review')).rejects.toThrow('Forbidden')
+      await expect(host.executeTool('mission_staged_proposals_discard',{project_id:'project-workspace-a',mission_id:'mission-checkpoint-a',expected_digest:'a'.repeat(64)},'workspaceOnly')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('memory_checkpoint', {
+        project_id: 'project-workspace-b', mission_id: 'mission-cross-project', goal: 'Must be rejected',
+      }, 'review')).rejects.toThrow()
+      await expect(host.executeTool('memory_checkpoint', {
+        project_id: 'project-workspace-a', mission_id: 'mission-checkpoint-denied', goal: 'No write grant',
+      }, 'workspaceOnly')).rejects.toThrow('not authorized')
+      const reconciliationPreview = await host.executeTool('mission_task_reconciliation_preview', {
+        project_id: 'project-workspace-a', mission_id: 'mission-not-uncertain', task_id: 'task-a',
+        task_attempt_id: '00000000-0000-4000-8000-000000000001', task_generation: 1,
+        plan_hash: 'a'.repeat(64), expected_sequence: 0,
+      }, 'review')
+      expect(reconciliationPreview).toMatchObject({ok: false, error: {code: 'mission_reconciliation_stale'}})
+      const dlqPreview = await host.executeTool('mission_task_dlq_redrive_preview', {
+        project_id: 'project-workspace-a', mission_id: 'mission-not-dead-letter', task_id: 'task-a',
+        task_attempt_id: '00000000-0000-4000-8000-000000000001', task_generation: 1,
+        plan_hash: 'a'.repeat(64), expected_sequence: 0, nodes: [{id: 'task-a', prompt: 'Check task state'}],
+      }, 'review')
+      expect(dlqPreview).toMatchObject({ok: false, error: {code: 'mission_reconciliation_stale'}})
+      await expect(host.executeTool('mission_task_reconciliation_preview', {
+        project_id: 'project-workspace-a', mission_id: 'mission-not-uncertain', task_id: 'task-a',
+        task_attempt_id: '00000000-0000-4000-8000-000000000001', task_generation: 1,
+        plan_hash: 'a'.repeat(64), expected_sequence: 0,
+      }, 'workspaceOnly')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('mission_task_reconciliation_preview', {
+        project_id: 'project-workspace-a', mission_id: 'mission-not-uncertain', task_id: 'task-a',
+        task_attempt_id: '00000000-0000-4000-8000-000000000001', task_generation: 1,
+        plan_hash: 'a'.repeat(64), expected_sequence: 0,
+      }, 'projectWithoutReconciliation')).rejects.toThrow('Forbidden')
+      await expect(host.executeTool('mission_task_reconciliation_preview', {
+        project_id: 'project-workspace-b', mission_id: 'mission-not-uncertain', task_id: 'task-a',
+        task_attempt_id: '00000000-0000-4000-8000-000000000001', task_generation: 1,
+        plan_hash: 'a'.repeat(64), expected_sequence: 0,
+      }, 'review')).rejects.toThrow('Forbidden')
+      await expect(host.executeTool('mission_task_dlq_redrive_preview', {
+        project_id: 'project-workspace-b', mission_id: 'mission-not-dead-letter', task_id: 'task-a',
+        task_attempt_id: '00000000-0000-4000-8000-000000000001', task_generation: 1,
+        plan_hash: 'a'.repeat(64), expected_sequence: 0, nodes: [{id: 'task-a', prompt: 'Check task state'}],
+      }, 'review')).rejects.toThrow('Forbidden')
+      await expect(host.executeTool('mission_task_dlq_redrive_preview', {
+        project_id: 'project-workspace-a', mission_id: 'mission-not-dead-letter', task_id: 'task-a',
+        task_attempt_id: '00000000-0000-4000-8000-000000000001', task_generation: 1,
+        plan_hash: 'a'.repeat(64), expected_sequence: 0, nodes: [{id: 'task-a', prompt: 'Check task state'}],
+      }, 'projectWithoutReconciliation')).rejects.toThrow('Forbidden')
+      const afterPreviews = await host.executeTool('mission_list', { project_id: 'project-workspace-a' }, 'review')
+      expect(afterPreviews).toMatchObject({ok: true, value: {total: 1, missions: [expect.objectContaining({mission_id: 'mission-checkpoint-a'})]}})
       const otherProject = await host.executeTool('mission_list', { project_id: 'project-workspace-b' }, 'review')
       expect(otherProject).toMatchObject({ ok: true, value: { missions: [] } })
+      const lease = await host.executeTool('mission_claim', {project_id:'project-workspace-a',mission_id:'mission-lease-a',identity:'test',lease_ms:10000}, 'review')
+      expect(lease.ok).toBe(true)
+      expect(lease.value).toMatchObject({project_id:'project-workspace-a',mission_id:'mission-lease-a',identity:'test'})
+      const leaseToken=(lease.value as {token:string}).token
+      const released=await host.executeTool('mission_release', {project_id:'project-workspace-a',mission_id:'mission-lease-a',token:leaseToken}, 'review')
+      expect(released).toMatchObject({ok:true,value:{released:true,project_id:'project-workspace-a',mission_id:'mission-lease-a'}})
+      await expect(host.executeTool('mission_claim', {project_id:'project-workspace-b',mission_id:'mission-lease-b',identity:'test'}, 'review')).rejects.toThrow('Forbidden')
+      await expect(host.executeTool('mission_claim', {project_id:'project-workspace-a',mission_id:'mission-lease-a',identity:'test'}, 'workspaceOnly')).rejects.toThrow('not authorized')
+      await expect(host.executeTool('mission_resume', {job_id:'job-1'}, 'review')).rejects.toThrow('not authorized')
+      await expect(host.executeConsentedMissionResume({job_id:'job-1'}, 'review')).resolves.toMatchObject({ok:false,error:{code:'job_not_found'}})
+      await expect(host.executeConsentedMissionResume({job_id:'job-1'}, 'workspaceOnly')).rejects.toThrow('not authorized')
+      await expect(host.executeConsentedMissionResume({job_id:'job-1',extra:'invalid'} as never, 'review')).rejects.toThrow('Invalid mission resume request')
       await expect(host.executeTool('mission_cancel', { job_id: 'job-1' }, 'review')).resolves.toMatchObject({ ok: false, error: { code: 'job_not_found' } })
       await expect(host.executeTool('mission_cancel', { job_id: 'job-1' }, 'workspaceOnly')).rejects.toThrow('not authorized')
       await expect(host.executeTool('project_init', { project_id: 'project-workspace-a' }, 'review')).rejects.toThrow('not authorized')

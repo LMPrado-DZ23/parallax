@@ -82,12 +82,14 @@ def fetch_models(base_url: str, headers: dict, provider_name: str = '',
     last_error = ''
     for url, request_headers in attempts:
         try:
-            resp = httpx.get(url, headers=request_headers, timeout=timeout)
+            # Never follow a provider-controlled redirect from a user-entered endpoint.
+            resp = httpx.get(url, headers=request_headers, timeout=timeout, follow_redirects=False)
         except httpx.HTTPError as exc:
-            last_error = str(exc)
+            # Exception strings can include URLs with user information or query secrets.
+            last_error = f'falha de conexão ({type(exc).__name__})'
             continue
         if resp.status_code != 200:
-            last_error = f'HTTP {resp.status_code}: {resp.text[:200]}'
+            last_error = f'HTTP {resp.status_code}'
             continue
         try:
             payload = resp.json()

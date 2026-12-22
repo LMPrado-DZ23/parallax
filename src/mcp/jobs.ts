@@ -2,7 +2,7 @@
 // for its job up to a time limit and hands back what has finished; get_results
 // collects the rest. Hosts such as Codex stop a tool call after 60 seconds, and
 // strong models often think for longer than that.
-import { randomBytes } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { groupTurns, stripSpeakerPrefix, systemPromptFor, type PromptSettings } from '../renderer/src/lib/prompt'
 import { isAbortError } from '../renderer/src/lib/http'
 import type { ChatTurn } from '../renderer/src/lib/providers/types'
@@ -30,7 +30,7 @@ export interface Turn extends Reply {
 }
 
 abstract class Job {
-  readonly id = randomBytes(4).toString('hex')
+  readonly id = randomUUID()
   readonly createdAt = Date.now()
   readonly controller = new AbortController()
   finishedAt?: number
@@ -339,11 +339,44 @@ export type AnyJob = AskJob | GroupJob
 const KEEP_FINISHED_MS = 30 * 60_000
 const MAX_JOBS = 50
 
+export interface JobReservation {
+  add<T extends AnyJob>(job: T): T
+  release(): void
+}
+
 export class JobStore {
   private jobs = new Map<string, AnyJob>()
+  private reservations = 0
+
+  hasCapacity(): boolean {
+    this.prune()
+    return this.jobs.size + this.reservations < MAX_JOBS
+  }
+
+  reserve(): JobReservation | undefined {
+    this.prune()
+    if (this.jobs.size + this.reservations >= MAX_JOBS) return undefined
+    this.reservations++
+    let reserved = true
+    const release = () => {
+      if (!reserved) return
+      reserved = false
+      this.reservations--
+    }
+    return {
+      add: <T extends AnyJob>(job: T) => {
+        if (!reserved) throw new Error('The Parallax MCP job reservation is no longer active.')
+        release()
+        this.jobs.set(job.id, job)
+        return job
+      },
+      release,
+    }
+  }
 
   add<T extends AnyJob>(job: T): T {
     this.prune()
+    if (this.jobs.size + this.reservations >= MAX_JOBS) throw new Error('The Parallax MCP job limit has been reached; wait for or stop an active job.')
     this.jobs.set(job.id, job)
     return job
   }
@@ -361,14 +394,23 @@ export class JobStore {
     for (const [id, job] of this.jobs) {
       if (job.finishedAt && now - job.finishedAt > KEEP_FINISHED_MS) this.jobs.delete(id)
     }
-    for (const [id, job] of this.jobs) {
-      if (this.jobs.size < MAX_JOBS) break
-      job.stop()
-      this.jobs.delete(id)
+    while (this.jobs.size >= MAX_JOBS) {
+      const finished = [...this.jobs].find(([, job]) => job.finished)
+      if (!finished) break
+      this.jobs.delete(finished[0])
     }
   }
 
   stopAll() {
     for (const job of this.jobs.values()) job.stop()
+  }
+
+  /** Abort running jobs and wait up to `ms` for their work to settle. */
+  async stopAllAndWait(ms: number): Promise<boolean> {
+    const active = [...this.jobs.values()].filter((job) => !job.finished)
+    for (const job of active) job.stop()
+    const deadline = Date.now() + Math.max(0, ms)
+    await Promise.all(active.map((job) => job.wait(Math.max(0, deadline - Date.now()))))
+    return active.every((job) => job.finished)
   }
 }

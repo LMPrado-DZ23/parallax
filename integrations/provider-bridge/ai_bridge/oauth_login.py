@@ -279,10 +279,13 @@ def complete(state: str, code: str) -> oauth.Token:
                 candidate['name'] == pending.provider_name for candidate in cfg.get_providers()
             ):
                 raise ValueError('Login cancelado ou perfil OAuth removido durante a autenticação.')
-            # Serialize the final authorization check and credential commit with
+            # Serialize the final authorization check and keyring commit with
             # cancel()/cancel_provider(). Otherwise a cancellation can land after
-            # the check but before save(), persisting credentials for a canceled login.
-            source.save(token)
+            # the check but before persistence, storing a cancelled login.
+            # Browser OAuth belongs to Parallax's own keyring profile. Do not
+            # overwrite or synchronize the credential file of the provider CLI.
+            oauth.set_credential_mode(provider, 'parallax')
+            oauth.store_provider_token(pending.provider_name, token)
             oauth.invalidate(pending.provider_name)
     finally:
         with _LOCK:

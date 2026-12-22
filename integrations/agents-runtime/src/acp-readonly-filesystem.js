@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {ToolError} from './errors.js';
-import {nativeWorkspaceEnabled, openNativeWorkspace, resolveNativeWorkspace} from './native-workspace.js';
+import {closeNativeWorkspace, nativeWorkspaceEnabled, openNativeWorkspace, resolveNativeWorkspace} from './native-workspace.js';
 import {isProtectedName} from './workspace.js';
 import {maskSecrets} from './privacy.js';
 
@@ -44,7 +44,9 @@ export async function createAcpReadOnlyFileReader({cfg, workspace, maxLines = MA
   const maxBytes = Number.isSafeInteger(cfg.workspaceMaxFileBytes) && cfg.workspaceMaxFileBytes > 0
     ? cfg.workspaceMaxFileBytes : 256 * 1024;
 
-  return async ({path: requested, line = 1, limit} = {}) => {
+  let closed = false;
+  const reader = async ({path: requested, line = 1, limit} = {}) => {
+    if (closed) throw denied();
     if (!Number.isSafeInteger(line) || line < 0
         || (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0 || limit > maxLines))) throw denied();
     const relative = acpWorkspaceRelativePath(workspaceRoot, requested);
@@ -62,4 +64,10 @@ export async function createAcpReadOnlyFileReader({cfg, workspace, maxLines = MA
     const startLine = Math.max(line, 1) - 1;
     return lines.slice(startLine, startLine + (limit ?? maxLines)).join('\n');
   };
+  reader.close = () => {
+    if (closed) return;
+    closed = true;
+    closeNativeWorkspace(handle);
+  };
+  return reader;
 }

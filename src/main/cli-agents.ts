@@ -18,6 +18,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { CliAgentEvent, CliAgentInfo, CliAgentTurn, CliSelfCheck } from '../shared/bridge'
 import { createParagraphRedactor, sanitizeExternal } from '../shared/redact'
+import { CLI_DISCOVERY_CATALOG } from '../shared/cli-discovery-catalog.mjs'
 
 const isWindows = process.platform === 'win32'
 /** A seat that produces nothing in this window is treated as stuck. */
@@ -26,6 +27,8 @@ const SCAN_TTL_MS = 60_000
 const MIN_FORCED_SCAN_MS = 15_000
 /** Turns running at once, across all CLIs. */
 const MAX_ACTIVE_TURNS = 8
+/** Allow a CLI to persist its completed turn briefly, then end lingering children. */
+const FINISHED_CLI_EXIT_GRACE_MS = 2_000
 const STOPPED_CLEANUP_DELAY_MS = 3_000
 /** A single stdout line or a whole answer beyond this ends the turn. */
 const MAX_LINE_CHARS = 2_000_000
@@ -367,7 +370,7 @@ function cursorLaunch(env: NodeJS.ProcessEnv): Launch | null {
 const NOT_PROVEN =
   'Ainda não foi comprovado que esta CLI responde sem ferramentas e sem ler arquivos fora da pasta temporária; o Parallax não a executa.'
 
-export const CLI_DEFINITIONS: CliDefinition[] = [
+const CLI_DEFINITION_OVERRIDES: CliDefinition[] = [
   {
     id: 'gemini',
     name: 'Gemini CLI',
@@ -524,6 +527,16 @@ export const CLI_DEFINITIONS: CliDefinition[] = [
     unusableReason: 'O Ollama entra pela API local (provedor "Ollama", adicionado automaticamente), não pela linha de comando.',
   },
 ]
+
+const DESKTOP_CLI_REGISTRY = new Map(CLI_DISCOVERY_CATALOG
+  .filter((entry) => entry.desktop_id)
+  .map((entry) => [entry.desktop_id, entry] as const))
+
+export const CLI_DEFINITIONS: CliDefinition[] = CLI_DEFINITION_OVERRIDES.map((definition) => {
+  const registryEntry = DESKTOP_CLI_REGISTRY.get(definition.id)
+  if (!registryEntry) throw new Error(`CLI ${definition.id} is missing from the shared discovery registry`)
+  return { ...definition, binaries: [...registryEntry.aliases] }
+})
 
 export function definitionFor(id: string): CliDefinition | undefined {
   return CLI_DEFINITIONS.find((d) => d.id === id)
@@ -938,6 +951,8 @@ export class CliAgents {
   private readonly active = new Set<string>()
   /** Active turns the user stopped (before or after their process started). */
   private readonly cancelled = new Set<string>()
+  /** Process was aborted for a protocol/security failure, not by the user. */
+  private readonly aborted = new Set<string>()
   /** Ends a running turn's wait at once, without waiting for the process to close. */
   private readonly stops = new Map<string, () => void>()
   /** Cleanups still running after a stopped turn returned. */
@@ -954,6 +969,11 @@ export class CliAgents {
     private readonly options: { sweepLeftovers?: boolean; checksFile?: string } = {},
   ) {
     this.loadChecks()
+  }
+
+  /** Return the last completed scan without starting any CLI process. */
+  cachedSnapshot(): CliAgentInfo[] | null {
+    return this.cache?.list.map((item) => ({ ...item, check: item.check ? { ...item.check } : undefined })) ?? null
   }
 
   /** Safety checks the user ran, per CLI: only a result for the exact installed version counts. */
@@ -1242,9 +1262,11 @@ export class CliAgents {
       onEvent({ type: 'error', message: sanitizeExternal(err instanceof Error ? err.message : String(err)) || 'A CLI falhou.' })
     } finally {
       const stopped = this.cancelled.has(id)
+      const interrupted = stopped || this.aborted.has(id)
       this.runs.delete(id)
       this.active.delete(id)
       this.cancelled.delete(id)
+      this.aborted.delete(id)
       this.stops.delete(id)
       // A killed process may still hold its folder for a moment on Windows: retry,
       // and do not make a stopped turn wait for that.
@@ -1252,7 +1274,7 @@ export class CliAgents {
       const roots = definitionFor(cliId)?.historyRoots?.(homedir()) ?? []
       const cleanup = async () => {
         // A killed CLI may still be writing its copy: give it a moment before looking.
-        if (stopped) await new Promise((resolve) => setTimeout(resolve, STOPPED_CLEANUP_DELAY_MS))
+        if (interrupted) await new Promise((resolve) => setTimeout(resolve, STOPPED_CLEANUP_DELAY_MS))
         await Promise.all([
           ...folders.map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined)),
           ...folders.flatMap((dir) => profileCopies(roots, dir).map((copy) => removeProvenCopy(copy, dir))),
@@ -1262,7 +1284,7 @@ export class CliAgents {
       const cleaning = cleanup().catch(() => undefined)
       this.cleaning.add(cleaning)
       void cleaning.finally(() => this.cleaning.delete(cleaning))
-      if (!stopped) await cleaning
+      if (!interrupted) await cleaning
     }
   }
 
@@ -1359,7 +1381,7 @@ export class CliAgents {
       else {
         deltaOut.flush()
         reasoningOut.flush()
-        if (event.type === 'done' || event.type === 'error') {
+        if (event.type === 'done') {
           finished = true
           // The answer is complete; a CLI that does not exit is ended shortly after.
           // Bound to this turn's own process, never to a later turn reusing the id.
@@ -1368,7 +1390,7 @@ export class CliAgents {
             this.cancelled.add(id)
             this.killTree(child, true)
             this.stops.get(id)?.()
-          }, 10_000).unref()
+          }, FINISHED_CLI_EXIT_GRACE_MS).unref()
         }
         onEvent(event)
       }
@@ -1378,8 +1400,11 @@ export class CliAgents {
       // After the turn ended (stopped or finished) there is nothing left to abort.
       if (finished || !this.active.has(id)) return
       emit({ type: 'error', message })
-      this.cancelled.add(id)
       this.killTree(child, true)
+      // Parser/security failures are not user-requested stops. Settle the turn
+      // immediately, while deferred cleanup gives the killed process time to
+      // release its workspace before removal.
+      this.aborted.add(id)
       this.stops.get(id)?.()
     }
     const feed = (line: string) => {

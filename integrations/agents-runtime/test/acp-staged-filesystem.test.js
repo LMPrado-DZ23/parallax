@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createAcpStagedFilesystem, createAcpStagedOverlay} from '../src/acp-staged-filesystem.js';
@@ -23,6 +24,22 @@ test('production staged filesystem fails closed without native backend', async (
   const workspace = path.resolve(os.tmpdir());
   await assert.rejects(createAcpStagedFilesystem({cfg: {workspaceRoots: [workspace]}, workspace}),
     error => error.code === 'workspace_backend_unsupported');
+});
+
+test('production staged filesystem releases its pinned native workspace when discarded', async t => {
+  if (process.env.DZ23_WORKSPACE_BACKEND !== 'native' || !path.isAbsolute(process.env.DZ23_WORKSPACE_NATIVE_ADDON || '')) {
+    t.skip('native workspace addon is not configured for this process');
+    return;
+  }
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'dz23-staged-native-'));
+  const file = path.join(workspace, 'README.md');
+  await fs.writeFile(file, 'baseline', 'utf8');
+  let staged;
+  t.after(async () => { staged?.discard(); await fs.rm(workspace, {recursive: true, force: true}); });
+  staged = await createAcpStagedFilesystem({cfg: {workspaceRoots: [workspace], workspaceMaxFileBytes: 1024}, workspace});
+  assert.equal(await staged.readTextFile({path: file}), 'baseline');
+  staged.discard();
+  await fs.rm(workspace, {recursive: true});
 });
 
 test('in-memory overlay reads, stages existing text files, hashes changes, and never mutates originals', async () => {

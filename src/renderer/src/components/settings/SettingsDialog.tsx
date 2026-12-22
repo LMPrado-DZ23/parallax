@@ -24,12 +24,13 @@ export function SettingsDialog() {
   return (
     <Dialog open={open} onClose={close} title="Configurações" className="h-[min(86vh,820px)] max-w-5xl">
       <div className="flex min-h-0 flex-1">
-        <nav className="w-48 shrink-0 space-y-0.5 border-r border-line bg-sidebar p-2">
+        <nav aria-label="Seções das configurações" className="w-48 shrink-0 space-y-0.5 border-r border-line bg-sidebar p-2">
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => openSettings(t.id)}
+              aria-current={tab === t.id ? 'page' : undefined}
               className={cn(
                 'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm',
                 tab === t.id ? 'bg-hover font-medium text-fg' : 'text-muted hover:bg-hover hover:text-fg',
@@ -40,7 +41,7 @@ export function SettingsDialog() {
             </button>
           ))}
         </nav>
-        <div className="min-w-0 flex-1 overflow-y-auto">
+        <div role="region" aria-label={TABS.find((item) => item.id === tab)?.label ?? 'Configurações'} className="min-w-0 flex-1 overflow-y-auto">
           {tab === 'providers' && <ProvidersTab />}
           {tab === 'features' && <FeaturesTab />}
           {tab === 'group' && <GroupTab />}

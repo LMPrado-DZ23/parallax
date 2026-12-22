@@ -63,6 +63,109 @@ export function checkRemainingCandidateSourceFields(sourceCandidates, markdown) 
   return {issues, sourceRows: source.size, crosswalkRows: rows.size};
 }
 
+function groupedValues(group, field, ids, prefix) {
+  const issues = [];
+  const values = group?.[field];
+  if (!values || typeof values !== 'object' || Array.isArray(values)) {
+    return {issues: [`${prefix}: grouped ${field} is missing or malformed`], byId: new Map()};
+  }
+  const entries = [];
+  for (const [range, value] of Object.entries(values)) {
+    let start;
+    let end;
+    if (/^\d+$/.test(range)) start = end = Number(range);
+    else {
+      const match = range.match(/^(\d+)-(\d+)$/);
+      if (!match) {
+        issues.push(`${prefix}: malformed ${field} key ${range}`);
+        continue;
+      }
+      start = Number(match[1]);
+      end = Number(match[2]);
+      if (start > end) {
+        issues.push(`${prefix}: reversed ${field} range ${range}`);
+        continue;
+      }
+    }
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1) {
+      issues.push(`${prefix}: invalid numeric ${field} key ${range}`);
+      continue;
+    }
+    for (const prior of entries) {
+      if (start <= prior.end && end >= prior.start) issues.push(`${prefix}: overlapping ${field} keys ${prior.key} and ${range}`);
+    }
+    entries.push({key: range, start, end, value});
+  }
+  const byId = new Map();
+  const expected = new Set(ids);
+  for (const entry of entries) {
+    const covered = ids.filter(id => id >= entry.start && id <= entry.end);
+    if (!covered.length) issues.push(`${prefix}: ${field} key ${entry.key} covers no declared ID`);
+    for (const id of covered) byId.set(id, entry.value);
+    if (covered.length !== entry.end - entry.start + 1) issues.push(`${prefix}: ${field} key ${entry.key} covers undeclared ID(s)`);
+  }
+  for (const id of expected) if (!byId.has(id)) issues.push(`${prefix}: ${field} value for ID ${id} is missing`);
+  return {issues, byId};
+}
+
+/** Validate that an expanded draft preserves the independently grouped audit exactly. */
+export function checkIndependentAuditBinding(mainAudit, independentAudit, actualSha256, expectedSha256) {
+  const issues = [];
+  if (actualSha256 !== expectedSha256) issues.push('Independent raw audit SHA-256 differs from the frozen source hash');
+  if (mainAudit?.audit_independent_sha256 !== actualSha256) issues.push('Expanded audit does not bind the exact independent raw audit bytes');
+  if (independentAudit?.candidates_approved !== false) issues.push('Independent raw audit must remain explicitly unapproved');
+  if (independentAudit?.implementation_verified !== false) issues.push('Independent raw audit must not claim implementation verification');
+  if (independentAudit?.denominator_changed !== false) issues.push('Independent raw audit must not claim denominator changes');
+
+  const dispositions = {
+    retain_distinct: 'DISTINCT_REQUIREMENT', merge_duplicate: 'MERGE_DUPLICATE', subcheck: 'SUBCHECK',
+    conditional: 'CONDITIONAL', constraint: 'CONSTRAINT', aggregate: 'AGGREGATE_GATE', NOT_VERIFIED: 'NOT_VERIFIED'
+  };
+  const expandedCandidates = mainAudit?.candidates || [];
+  const expanded = new Map(expandedCandidates.map(candidate => [candidate.id, candidate]));
+  if (expanded.size !== expandedCandidates.length) issues.push('Expanded audit contains duplicate candidate IDs');
+  let sourceCandidateCount = 0;
+  const rawIds = new Set();
+  for (const group of independentAudit?.decisions || []) {
+    const prefix = group.id_prefix;
+    if (typeof prefix !== 'string' || !/^V31:P:[A-Z0-9]+:$/.test(prefix) || !Array.isArray(group.ids)) {
+      issues.push('Independent raw audit contains a malformed grouped decision');
+      continue;
+    }
+    const groupIds = new Set();
+    for (const id of group.ids) {
+      if (!Number.isSafeInteger(id) || id < 1) issues.push(`${prefix}: invalid candidate sequence ${String(id)}`);
+      if (groupIds.has(id)) issues.push(`${prefix}: duplicate candidate sequence ${String(id)}`);
+      groupIds.add(id);
+    }
+    const decisionValues = groupedValues(group, 'decision_by_id', group.ids, prefix);
+    const reasonValues = groupedValues(group, 'reason', group.ids, prefix);
+    issues.push(...decisionValues.issues, ...reasonValues.issues);
+    for (const id of group.ids) {
+      sourceCandidateCount++;
+      const decision = decisionValues.byId.get(id);
+      const reason = reasonValues.byId.get(id);
+      const expectedId = `${prefix}${String(id).padStart(2, '0')}`;
+      if (rawIds.has(expectedId)) issues.push(`${expectedId}: independent raw audit contains a duplicate candidate ID`);
+      rawIds.add(expectedId);
+      const candidate = expanded.get(expectedId);
+      if (!candidate) {
+        issues.push(`${expectedId}: expanded candidate is missing`);
+        continue;
+      }
+      if (!dispositions[decision]) issues.push(`${expectedId}: unsupported raw disposition ${String(decision)}`);
+      else if (candidate.recommended_disposition !== dispositions[decision]) issues.push(`${expectedId}: expanded disposition differs from raw audit`);
+      if (typeof reason !== 'string' || !reason.trim()) issues.push(`${expectedId}: independent raw audit reason is missing or malformed`);
+      else if (candidate.reason !== reason) issues.push(`${expectedId}: expanded reason differs from raw audit`);
+      expanded.delete(expectedId);
+    }
+  }
+  if (sourceCandidateCount !== independentAudit?.candidate_rows) issues.push(`Independent raw audit declares ${independentAudit?.candidate_rows} candidates but groups ${sourceCandidateCount}`);
+  if (expandedCandidates.length !== independentAudit?.candidate_rows) issues.push(`Expanded audit contains ${expandedCandidates.length} candidates but raw audit declares ${independentAudit?.candidate_rows}`);
+  if (expanded.size) issues.push(`Expanded audit contains ${expanded.size} candidates absent from independent raw groups`);
+  return {issues, sourceCandidateCount, expandedCandidates: mainAudit?.candidates?.length || 0};
+}
+
 if (isMain && !sourceDir) {
   console.error('Usage: node scripts/verify-g00-atomization-parity.mjs <source-json-directory>');
   process.exitCode = 2;
@@ -156,11 +259,20 @@ if (isMain && !sourceDir) {
   failures.push(...crosswalk.issues);
   const sourceFields = checkRemainingCandidateSourceFields(remainingSourceCandidates, crosswalkMarkdown);
   failures.push(...sourceFields.issues);
+  const mainAuditPath = path.resolve(sourceDir, 'DZ23_AUDITORIA_ATOMIZACAO_G03_G05_U07_U12.json');
+  const independentAuditPath = path.resolve(sourceDir, 'DZ23_AUDITORIA_ATOMIZACAO_G03_G05_U07_U12_INDEPENDENTE_BRUTA.json');
+  const mainAudit = JSON.parse(fs.readFileSync(mainAuditPath, 'utf8'));
+  const independentAuditBytes = fs.readFileSync(independentAuditPath);
+  const independentAudit = JSON.parse(independentAuditBytes.toString('utf8'));
+  const independentSha256 = createHash('sha256').update(independentAuditBytes).digest('hex');
+  const independent = checkIndependentAuditBinding(mainAudit, independentAudit, independentSha256,
+    'ddebe000a048a133d4a3c0d4e3c0828b63cea72eee0c0083b5eeece094b2302f');
+  failures.push(...independent.issues);
   if (failures.length) {
     console.error(`G00_ATOMIZATION_PARITY=FAIL source_ids=${totalSourceIds} remaining_candidates=${crosswalk.rows} failures=${failures.length}`);
     for (const failure of failures) console.error(`- ${failure}`);
     process.exitCode = 1;
   } else {
-    console.log(`G00_ATOMIZATION_PARITY=PASS source_ids=${totalSourceIds} missing=0 unexpected=0 recommendation_mismatches=0 schemas=4 remaining_candidates=${crosswalk.uniqueIds}`);
+    console.log(`G00_ATOMIZATION_PARITY=PASS source_ids=${totalSourceIds} missing=0 unexpected=0 recommendation_mismatches=0 schemas=4 remaining_candidates=${crosswalk.uniqueIds} independent_audit_candidates=${independent.sourceCandidateCount} independent_sha256=verified`);
   }
 }

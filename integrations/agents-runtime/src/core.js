@@ -81,8 +81,10 @@ export class Router {
   async callTarget(target, messages, options = {}) {
     return this.limiter.run(targetKey(target), async () => {
       const started = this.clock();
-      await options.beforeDispatch?.();
-      const output = await this.providerAdapter.call(target, messages, options);
+      const {beforeDispatch, dispatchContext: _untrustedDispatchContext, ...callOptions} = options;
+      const dispatchContext = await beforeDispatch?.();
+      if (dispatchContext !== undefined) callOptions.dispatchContext = dispatchContext;
+      const output = await this.providerAdapter.call(target, messages, callOptions);
       this.recordLatency(target, this.clock() - started);
       return output;
     }, options.signal);
@@ -239,6 +241,9 @@ export class Router {
           beforeDispatch: async () => {
             await this.budget.markSubmitted(admission.reservation, makeSystemProviderAttemptEvent(attempt, 'submitted'));
             submitted = true;
+            return Object.freeze({schema_version: 1, scope: 'system', operation: 'health_check',
+              reservation_id: admission.reservation.usageId, attempt_id: attempt.attempt_id,
+              provider_call_id: attempt.provider_call_id, provider: target.name, model: target.model});
           }});
         const latency = this.clock() - started;
         const system_provider_attempt_event = makeSystemProviderAttemptEvent(attempt, 'succeeded');
@@ -309,6 +314,9 @@ export class Router {
         beforeDispatch: async () => {
           await this.budget.markSubmitted(admission.reservation, makeSystemProviderAttemptEvent(attempt, 'submitted'));
           submitted = true;
+          return Object.freeze({schema_version: 1, scope: 'system', operation: attempt.operation,
+            reservation_id: admission.reservation.usageId, attempt_id: attempt.attempt_id,
+            provider_call_id: attempt.provider_call_id, provider: resolved.name, model: resolved.model});
         }});
       const system_provider_attempt_event = makeSystemProviderAttemptEvent(attempt, 'succeeded');
       const usage = await this.budget.settle(admission.reservation, {...settleDetails, status: 'success', output, system_provider_attempt_event});

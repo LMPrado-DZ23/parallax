@@ -10,6 +10,7 @@ import {ProviderError} from '../src/provider-errors.js';
 import {ToolError} from '../src/errors.js';
 import {stack, waitFor} from './helpers-410.js';
 import {recoverQueuedMissions} from '../src/mission-recovery.js';
+import {missionStatus} from '../src/mission-manager.js';
 
 const actor = {authenticated: true, identity: 'token:operator-c', scopes: new Set(['mission:reconcile', 'mission:reconcile:redrive']), projectIds: new Set(['p'])};
 const uuid = () => crypto.randomUUID();
@@ -327,6 +328,7 @@ for (const memoryStore of ['filesystem', 'sqlite-wal']) test(`dead-letter redriv
     const current = await s.memory.getMission('p', missionId);
     return current?.job_state?.job_id === started.job_id && current.job_state.state === 'failed' && current.lease_fence?.released === true;
   });
+  await missionStatus(s.memory, {job_id: started.job_id, project_id: 'p', mission_id: missionId});
   const mission = await s.memory.getMission('p', missionId);
   const task = mission.task_state.tasks.task;
   assert.equal(task.state, 'dead_letter', JSON.stringify(task));
@@ -341,6 +343,13 @@ for (const memoryStore of ['filesystem', 'sqlite-wal']) test(`dead-letter redriv
     plan_hash: planHash, expected_sequence: mission.sequence, expected_call_set_digest: preview.call_set_digest, nodes: plan.nodes,
     reason: 'Retry using persistent safe-failure evidence', evidence_kind: 'provider_ledger', evidence_digest: 'c'.repeat(64)};
   const redriveContext = {authenticated: true, identity: 'token:operator-c', scopes: new Set(['mission:reconcile', 'mission:reconcile:redrive', 'mission:control', 'memory:write', 'delegate:execute']), projectIds: new Set(['p'])};
+  let admittedSpec = null;
+  const mutateMission = s.memory.mutateMission.bind(s.memory);
+  s.memory.mutateMission = (projectId, targetMissionId, update) => mutateMission(projectId, targetMissionId, current => {
+    const next = update(current);
+    if (admittedSpec === null && next.job_queue?.spec?.redrive?.source_state === 'dead_letter') admittedSpec = structuredClone(next.job_queue.spec);
+    return next;
+  });
   const [queued, replay] = await Promise.all([
     s.tool('mission_task_dlq_redrive', redriveArgs, redriveContext),
     s.tool('mission_task_dlq_redrive', redriveArgs, redriveContext)
@@ -349,17 +358,26 @@ for (const memoryStore of ['filesystem', 'sqlite-wal']) test(`dead-letter redriv
   assert.equal(replay.error, undefined, JSON.stringify(replay));
   assert.ok(queued.job_id, JSON.stringify(queued));
   assert.equal(replay.job_id, queued.job_id);
+  assert.equal(admittedSpec?.redrive?.source_state, 'dead_letter');
+  assert.equal(admittedSpec?.redrive?.expected_task_digest, preview.source_task_digest);
+  assert.equal(admittedSpec?.redrive?.task_attempt_id, task.attempt_id);
   await waitFor(async () => {
     const current = await s.memory.getMission('p', missionId);
-    return current?.task_reconciliations?.some(record => record.schema === 4 && record.action_id === 'dlq-mcp-once') === true ||
-      (current?.job_state?.job_id === queued.job_id && ['failed', 'completed', 'awaiting_acceptance'].includes(current.job_state.state));
+    return current?.task_reconciliations?.some(record => record.schema === 4 && record.action_id === 'dlq-mcp-once') === true;
   });
   const after = await s.memory.getMission('p', missionId);
   const auth = after.task_reconciliations.find(record => record.schema === 4 && record.action_id === 'dlq-mcp-once');
   assert.ok(auth, JSON.stringify({queued, job_state: after.job_state, job_queue: after.job_queue, reconciliation: after.task_reconciliations}));
   assert.equal(auth.redrive_job_id, queued.job_id);
   assert.equal(auth.next_generation, task.generation + 1);
-  assert.equal(after.job_queue.job_id, queued.job_id);
-  assert.equal(after.job_queue.spec.redrive.source_state, 'dead_letter');
-  assert.equal(after.job_queue.spec.redrive.expected_task_digest, preview.source_task_digest);
+  await waitFor(async () => ['failed', 'failed_safe', 'completed', 'awaiting_acceptance', 'cancelled', 'deadline_exceeded', 'paused'].includes(
+    (await missionStatus(s.memory, {job_id: queued.job_id, project_id: 'p', mission_id: missionId})).status), {attempts: 6000, delay: 10}).catch(async error => {
+    const [status, current] = await Promise.all([
+      missionStatus(s.memory, {job_id: queued.job_id, project_id: 'p', mission_id: missionId}),
+      s.memory.getMission('p', missionId)
+    ]);
+    error.message += `; diagnostic=${JSON.stringify({status, job_state: current.job_state, loop_state: current.loop_state,
+      task_state: current.task_state, job_queue: current.job_queue, lease_fence: current.lease_fence})}`;
+    throw error;
+  });
 });

@@ -77,6 +77,45 @@ test('ACP stdio process completes a v1 session with stderr isolated from protoco
   assert.ok(closed.exitCode !== null || closed.signal !== null);
 });
 
+test('ACP stdio process forwards staged write capability to its configured host broker', nativeRuntimeOptions, async t => {
+  const cwd = await fixtureDir(t);
+  const code = `
+    const readline = require('node:readline');
+    const input = readline.createInterface({input: process.stdin});
+    const send = message => process.stdout.write(JSON.stringify(message) + '\\n');
+    let promptId;
+    input.on('line', line => {
+      const request = JSON.parse(line);
+      if (request.method === 'initialize') send({jsonrpc:'2.0', id:request.id, result:{protocolVersion:1}});
+      else if (request.method === 'session/new') send({jsonrpc:'2.0', id:request.id, result:{sessionId:'write-session'}});
+      else if (request.method === 'session/prompt') {
+        promptId = request.id;
+        send({jsonrpc:'2.0', id:'agent-write-1', method:'fs/write_text_file', params:{sessionId:'write-session', path:'/workspace/task.txt', content:'staged'}});
+      } else if (request.id === 'agent-write-1' && promptId !== undefined) {
+        send({jsonrpc:'2.0', method:'session/update', params:{sessionId:'write-session', update:{sessionUpdate:'agent_message_chunk', content:{type:'text', text:'proposal created'}}}});
+        send({jsonrpc:'2.0', id:promptId, result:{stopReason:'end_turn'}});
+      }
+    });
+  `;
+  const calls = [];
+  const agent = await startAcpProcess(launchOptions(cwd, code, {
+    writeTextFile: async request => { calls.push(request); return true; },
+    terminateTree: async child => {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      if (child.exitCode === null && child.signalCode === null) await once(child, 'close');
+      return true;
+    }
+  }));
+  t.after(() => agent.close().catch(() => {}));
+  const initialized = await agent.initialize();
+  assert.deepEqual(initialized.agentCapabilities, {});
+  await agent.newSession({cwd});
+  const result = await agent.prompt('Propose a staged edit');
+  assert.equal(result.stopReason, 'end_turn');
+  assert.deepEqual(calls, [{sessionId:'write-session', path:'/workspace/task.txt', content:'staged'}]);
+  await agent.close();
+});
+
 test('Windows ACP launch fails closed without a native Job Object addon', {
   skip: process.platform !== 'win32' ? 'Windows-only containment gate' : false
 }, async t => {
@@ -335,6 +374,7 @@ test('ACP process validates its command, working directory and explicit environm
   await assert.rejects(startAcpProcess({...valid, cwd: 'relative'}), /absolute path/);
   await assert.rejects(startAcpProcess({...valid, env: null}), /explicit environment object/);
   await assert.rejects(startAcpProcess({...valid, readTextFile: true}), /readTextFile/);
+  await assert.rejects(startAcpProcess({...valid, writeTextFile: true}), /writeTextFile/);
 });
 
 test('ACP process reports a real spawn failure', nativeRuntimeOptions, async t => {

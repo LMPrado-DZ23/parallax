@@ -1,11 +1,33 @@
-import { realpath, stat, writeFile } from 'node:fs/promises'
+import { open, realpath, stat, writeFile } from 'node:fs/promises'
+import { discardParallaxMissionProposals, getParallaxMissionStatus, listParallaxMissions, verifyParallaxModel } from './dz23-mcp'
+import { startProviderGatewayForMissionTargets, startProviderGatewayForModel, type LocalProviderGateway } from './dz23-provider-gateway'
+import { runDz23McpModelVerification } from './dz23-mcp-model-verification'
+import { deriveDz23McpProviderMissionId, runDz23ProviderMissionAfterConsent } from './dz23-mission-consent'
+import { SharedAbortableFlights } from './shared-abortable-flight'
+import { runProviderBridgeOAuthModeIpc, type ProviderBridgeOAuthCredentialMode } from './provider-bridge-oauth-consent'
+import { Dz23MissionRuntimeSession } from './dz23-mission-runtime-session'
+import { findSelectedMissionJobOwner } from './dz23-mission-job-routing'
+import { controlOwnedMissionJob } from './dz23-owned-mission-job-control'
+import { Dz23MemoryErasureCoordinator } from './dz23-memory-erasure'
+import { Dz23PatchValidationJobs } from './dz23-patch-validation-jobs'
+import { resolveDz23Node } from './dz23-runtime'
+import { Dz23AcpProfileCatalog } from './dz23-acp-profile-catalog'
+import { AcpRoutingMetadataStore, validateAcpRoutingMetadataInput } from './dz23-acp-routing-metadata'
+import { Dz23AcpMissionBindings } from './dz23-acp-mission-bindings'
+import { deriveDz23McpAcpMissionId, validateDz23AcpMissionStartRequest } from './dz23-acp-mission-request'
+import { selectAcpAdaptiveMissionRoutes, type AcpAdaptiveCandidateInput } from './dz23-acp-adaptive-route'
+import { createAcpProfileVerifierProcess } from './dz23-acp-profile-verifier-process'
+import { saveStagedProposalReviewBundle } from './dz23-proposal-export'
+import { buildPortableContextHandoffFromWorkspace, selectedWorkspaceFiles, serializePortableContextHandoff } from './context-handoff'
 import { spawn } from 'node:child_process'
-import { basename, isAbsolute, join } from 'node:path'
-import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { basename, isAbsolute, join, resolve } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { constants as fsConstants, existsSync } from 'node:fs'
 import {
   BrowserWindow,
   Menu,
+  Tray,
+  nativeImage,
   app,
   ipcMain,
   nativeTheme,
@@ -17,22 +39,38 @@ import {
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
   type WebContents,
+  type MessageBoxOptions,
 } from 'electron'
-import type { AgentRuntimeCallResult, AgentRuntimeWorkspace, HttpEvent, HttpRequest } from '../shared/bridge'
+import type { AgentRuntimeCallResult, AgentRuntimeWorkspace, Dz23Project, Dz23WorkspaceSearchResult, HttpEvent, HttpRequest } from '../shared/bridge'
 import { KeyStore, prepareUpstream } from './backend'
 import { ChatGPTAuth, ChatGPTError, OPENAI_API_BASE, OPENAI_ISSUER, type Sealed } from './chatgpt'
 import { ingestFile } from './attachments'
 import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
 import { CliAgents, childEnv, definitionFor, systemTool } from './cli-agents'
+import { createCliMissionExecutor } from './cli-mission-executor'
+import { runConsentedCliMissionReview, type CliReviewStartRequest } from './cli-review-consent'
 import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
 import { createAgentRuntimeHost } from './agent-runtime-host'
 import { registerAgentRuntimeMissionIpc } from './agent-runtime-ipc'
+import { callAgentRuntimePanelTool, isAgentRuntimePanelTool, visibleAgentRuntimePanelTools } from './agent-runtime-panel-tools'
 import { createAgentRuntimeProvider, type AgentRuntimeBridgeProfile } from './agent-runtime-provider'
+// The embedded runtime entry is plain JavaScript and intentionally has no generated declaration file.
+// @ts-expect-error cliDiscoverySummary is exported by the bundled runtime entry.
+import { cliDiscoverySummary } from './agent-runtime-entry.js'
 import { createProviderBridgeHost, type DesktopTargetId, type ProviderBridgeMethod } from './provider-bridge-host'
 import { validateProviderAuthorizeUrl } from './provider-oauth-url'
+import { Dz23ProjectRegistry } from './dz23-project-registry'
+import { initializeAuthorizedProject } from './dz23-project-initialization'
+import { inspectDz23Project } from './dz23-project-inspector'
+import { dz23ProjectStateDir, searchParallaxWorkspace } from './dz23-mcp'
+import { localDataDir } from '../server/system'
+import { startDz23McpRuntimeBridge } from './dz23-mcp-runtime-bridge'
+import { createDz23McpProviderOAuth } from './dz23-mcp-provider-oauth'
+import { createDz23McpDesktopTarget, type DesktopTargetAction } from './dz23-mcp-desktop-target'
+import { projectStagedProposalManifest, readStagedProposalPart } from './dz23-mcp-staged-proposals'
 
 // Test seams are development-only. In a packaged build an inherited
 // VITE_DEV_SERVER_URL would make the app render (and trust) a foreign origin
@@ -47,10 +85,42 @@ if (app.isPackaged) {
   }
 }
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
-const REPO_URL = 'https://github.com/Houchen181/parallax'
+const REPO_URL = 'https://github.com/LMPrado-DZ23/parallax'
 
 // Lets tests and screenshot runs use a throwaway profile.
 if (process.env.PARALLAX_USER_DATA) app.setPath('userData', process.env.PARALLAX_USER_DATA)
+const dz23ProjectRegistry = new Dz23ProjectRegistry(join(app.getPath('userData'), 'dz23-projects.json'))
+let dz23McpRuntimeBridge: Awaited<ReturnType<typeof startDz23McpRuntimeBridge>> | undefined
+const dz23RuntimeRoot = app.isPackaged ? join(process.resourcesPath, 'dz23-runtime') : join(__dirname, '../dz23-runtime')
+const runAcpProfileVerification = createAcpProfileVerifierProcess({
+  scriptPath: join(dz23RuntimeRoot, 'src', 'profile-verifier-cli.js'),
+  resolveNode: () => resolveDz23Node(process.env),
+})
+const dz23AcpProfileCatalog = new Dz23AcpProfileCatalog(join(app.getPath('userData'), 'dz23-acp-profiles.json'), async profile => {
+  const result = await runAcpProfileVerification(profile)
+  if (!result.cleanupConfirmed) throw Object.assign(new Error('Não foi possível confirmar a limpeza do container de verificação ACP'),
+    {code:'docker_acp_profile_cleanup_unconfirmed', effects:'unknown'})
+  return result.verified
+})
+const dz23AcpRoutingMetadata = new AcpRoutingMetadataStore(join(app.getPath('userData'), 'dz23-acp-routing-metadata.json'))
+const dz23AcpMissionBindings = new Dz23AcpMissionBindings(join(app.getPath('userData'), 'dz23-acp-mission-bindings.json'))
+const dz23RecoverySessions = new Map<string, Dz23MissionRuntimeSession>()
+const dz23MemoryErasure = new Dz23MemoryErasureCoordinator(projectId => {
+  const session = dz23RecoverySessions.get(projectId)
+  if (!session) throw new Error('A sessão autorizada do projeto não está disponível')
+  return session
+})
+const dz23AcpRecoverySessions = new Map<string, Dz23MissionRuntimeSession>()
+const dz23ProviderMissions = new Map<string, { projectId: string; session: Dz23MissionRuntimeSession; gateway: LocalProviderGateway; gatewayClosed?: boolean; jobId: string }>()
+const dz23ProviderMissionStarts = new SharedAbortableFlights<Awaited<ReturnType<typeof performDz23ProviderMissionRequest>>>()
+const dz23AcpMissions = new Map<string, {projectId:string; session:Dz23MissionRuntimeSession; jobId:string}>()
+const dz23AcpMissionStarts = new Map<string, Promise<Awaited<ReturnType<typeof performDz23AcpMission>>>>()
+let dz23AcpProfileMutationQueue: Promise<void> = Promise.resolve()
+function withDz23AcpProfileMutation<T>(operation: () => Promise<T>): Promise<T> {
+  const next = dz23AcpProfileMutationQueue.then(operation)
+  dz23AcpProfileMutationQueue = next.then(() => undefined, () => undefined)
+  return next
+}
 
 // ---------------------------------------------------------------------------
 // API keys: encrypted with the OS (DPAPI on Windows) and bound to one origin,
@@ -78,11 +148,22 @@ type AgentRuntimeHost = ReturnType<typeof createAgentRuntimeHost>
 let agentRuntimeHost: AgentRuntimeHost | null = null
 let agentRuntimeWorkspace: AgentRuntimeWorkspace | null = null
 let agentRuntimeBusy = false
+const patchValidationJobs = new Dz23PatchValidationJobs()
 const AGENT_RUNTIME_GRANT = 'workspace-review'
-const AGENT_RUNTIME_TOOLS = ['workspace_read', 'workspace_search', 'git_readonly', 'list_models', 'routing_explain', 'cost_estimate', 'mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel']
+const AGENT_SYSTEM_INVENTORY_GRANT = 'system-budget-inventory'
+const AGENT_SYSTEM_RECONCILE_OPEN_GRANT = 'system-budget-review'
+const AGENT_SYSTEM_RECONCILE_DECIDE_GRANT = 'system-budget-approve'
+const AGENT_MISSION_RECONCILE_OPEN_GRANT = 'mission-reconcile-review'
+const AGENT_MISSION_RECONCILE_DECIDE_GRANT = 'mission-reconcile-approve'
+const AGENT_MISSION_TASK_REDRIVE_GRANT = 'mission-task-redrive'
+const AGENT_MEMORY_ERASE_PREVIEW_GRANT = 'memory-erasure-preview'
+const AGENT_MEMORY_ERASE_CONFIRM_GRANT = 'memory-erasure-confirm'
+const AGENT_SANDBOX_EXECUTE_GRANT = 'sandbox-executor'
+const AGENT_SANDBOX_APPROVE_GRANT = 'sandbox-owner-approver'
+const AGENT_RUNTIME_TOOLS = ['workspace_read', 'workspace_search', 'git_readonly', 'list_models', 'discover_models', 'routing_explain', 'cost_estimate', 'cli_inventory', 'cli_mission_review_start', 'mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel', 'mission_claim', 'mission_release', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'memory_erase_preview', 'memory_erase_confirm', 'memory_checkpoint', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_open', 'mission_task_reconciliation_decide', 'mission_task_dlq_redrive_preview', 'budget_reservations_list', 'budget_system_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'handoff_export', 'playbook_get', 'account_status']
 let providerBridgeHost: ReturnType<typeof createProviderBridgeHost> | null = null
 const PROVIDER_BRIDGE_METHODS = new Set<ProviderBridgeMethod>([
-  'state', 'catalog', 'presets', 'provider_detail', 'add_provider', 'add_oauth_provider', 'remove_provider', 'set_active_model', 'oauth_status',
+  'state', 'catalog', 'get_settings', 'set_setting', 'dsh_providers', 'import_dsh_providers', 'presets', 'provider_detail', 'update_provider', 'add_provider', 'add_oauth_provider', 'remove_provider', 'set_active_model', 'oauth_status', 'oauth_set_credential_mode', 'oauth_refresh',
 ])
 const PROVIDER_BRIDGE_DESKTOP_TARGETS = new Set<DesktopTargetId>(['claude_code', 'claude_desktop', 'codex'])
 const AI_BRIDGE_PROVIDER_ID = 'ai-bridge-gateway'
@@ -167,7 +248,718 @@ function handle(channel: string, fn: (event: IpcMainInvokeEvent, ...args: never[
   })
 }
 
+/** Single main-process path for renderer and MCP ACP starts; both receive the same native consent gate. */
+async function performDz23AcpMission(request: unknown, missionId: string, signal?:AbortSignal) {
+  signal?.throwIfAborted()
+  const input = request as Record<string, unknown> | null
+  if (typeof input?.project_id !== 'string') throw new TypeError('A registered project is required')
+  const validated = validateDz23AcpMissionStartRequest(request, missionId)
+  const project = await dz23ProjectRegistry.resolve(validated.mission.project_id)
+  const profiles = await dz23AcpProfileCatalog.list()
+  const persistedBinding = await dz23AcpMissionBindings.get(project.project_id,missionId)
+  let executorId = validated.profileIds?.executor
+  let escalationExecutorId: string | undefined
+  let reviewerId = validated.profileIds?.reviewer
+  let adaptiveRoute: ReturnType<typeof selectAcpAdaptiveMissionRoutes> | undefined
+  let adaptiveCandidates: AcpAdaptiveCandidateInput[] | undefined
+  let routingDecisionSha256: string | undefined
+  if (validated.routingMode === 'adaptive') {
+    const candidateIds = new Set(validated.candidateProfileIds!)
+    const metadata = await dz23AcpRoutingMetadata.list()
+    const metadataById = new Map(metadata.map(item => [item.profileId,item]))
+    const candidates: AcpAdaptiveCandidateInput[] = []
+    for (const id of candidateIds) {
+      const declaration = metadataById.get(id)
+      if (!declaration || !profiles.some(profile => profile.id === id)) {
+        throw new Error('Every adaptive ACP candidate must be a registered profile with saved routing declarations')
+      }
+      const available = profiles.some(profile => profile.id === id)
+        && await dz23AcpProfileCatalog.resolve(id).then(() => true, () => false)
+      candidates.push({profileId:id,declaredVendor:declaration.declaredVendor,declaredModel:declaration.declaredModel,
+        ...(declaration.executableDigest ? {executableDigest:declaration.executableDigest} : {}),
+        capabilities:declaration.capabilities,supportedComplexity:declaration.supportedComplexity,costSource:declaration.costSource,
+        usdPerDispatch:declaration.usdPerDispatch,evidenceReference:declaration.evidenceReference.ref,
+        validUntil:declaration.validUntil,available})
+    }
+    adaptiveCandidates = candidates
+    adaptiveRoute = selectAcpAdaptiveMissionRoutes({candidates,goal:validated.mission.goal,
+      acceptanceCriteria:validated.mission.acceptance_criteria,plan:validated.mission.plan})
+    executorId = adaptiveRoute.executor.profileId
+    escalationExecutorId = adaptiveRoute.escalation?.profileId
+    reviewerId = adaptiveRoute.reviewer.profileId
+    routingDecisionSha256=createHash('sha256').update(JSON.stringify({schema:1,policy:'acp-complexity-cost-v1',
+      candidateProfileIds:[...candidateIds].sort(),candidates,route:adaptiveRoute})).digest('hex')
+    if (persistedBinding && (executorId!==persistedBinding.executor_profile_id || escalationExecutorId!==persistedBinding.executor_escalation_profile_id
+        || reviewerId!==persistedBinding.reviewer_profile_id
+        || (persistedBinding.routing_mode ?? 'manual')!=='adaptive' || persistedBinding.routing_decision_sha256!==routingDecisionSha256)) {
+      throw new Error('ACP mission routing decision conflicts with its persisted idempotency binding')
+    }
+  } else if (persistedBinding) {
+    if (validated.profileIds!.executor!==persistedBinding.executor_profile_id
+        || validated.profileIds!.reviewer!==persistedBinding.reviewer_profile_id || (persistedBinding.routing_mode ?? 'manual')!=='manual') {
+      throw new Error('ACP mission idempotency binding conflicts with the selected profiles')
+    }
+    executorId = persistedBinding.executor_profile_id
+    escalationExecutorId = persistedBinding.executor_escalation_profile_id
+    reviewerId = persistedBinding.reviewer_profile_id
+  }
+  if (!executorId || !reviewerId) throw new Error('ACP routing did not resolve two mission profiles')
+  const executorDto = profiles.find(profile => profile.id === executorId)
+  const escalationExecutorDto = escalationExecutorId ? profiles.find(profile => profile.id === escalationExecutorId) : undefined
+  const reviewerDto = profiles.find(profile => profile.id === reviewerId)
+  if (!executorDto || !reviewerDto || executorDto.id === reviewerDto.id || (escalationExecutorId &&
+      (!escalationExecutorDto || escalationExecutorDto.id === executorDto.id || escalationExecutorDto.id === reviewerDto.id))) {
+    throw new Error('Selecione perfis ACP cadastrados e distintos para execução, escalada e auditoria')
+  }
+  const executeNode = validated.mission.plan.nodes.find(node => node.id === 'execute')
+  // DAG attempts remain one logical task attempt. A bounded ACP fallback is a
+  // separate, fingerprint-bound runtime subattempt recorded on the task state.
+  if (executeNode) executeNode.max_attempts = 1
+  if (!mainWindow || mainWindow.isDestroyed()) throw new Error('A janela confiável não está disponível para autorizar a missão ACP')
+  const consent = await dialog.showMessageBox(mainWindow, {
+    type:'warning', title:'Autorizar missão ACP local', message:'A missão iniciará um executor e um revisor ACP em perfil separado.',
+    detail:[
+      `Projeto autorizado: ${project.name}`,
+      `Pasta vinculada: ${project.path}`,
+      `Objetivo: ${validated.mission.goal}`,
+      `Critérios: ${validated.mission.acceptance_criteria.join(' | ') || 'usar o objetivo como critério'}`,
+      `Perfil executor: ${executorDto.id} · ${executorDto.image} · ${executorDto.executable}`,
+      ...(escalationExecutorDto ? [`Fallback de execução (uma tentativa apenas): ${escalationExecutorDto.id} · ${escalationExecutorDto.image} · ${escalationExecutorDto.executable}. Só será usado após falha comprovada antes de iniciar o agente; nunca após resultado incerto ou cancelamento.`] : []),
+      `Perfil revisor: ${reviewerDto.id} · ${reviewerDto.image} · ${reviewerDto.executable}`,
+      ...(adaptiveRoute ? [
+        `Roteamento ACP adaptativo: executor nível ${adaptiveRoute.executor.complexity} (score ${adaptiveRoute.executor.score}); auditor nível ${adaptiveRoute.reviewer.complexity} (score ${adaptiveRoute.reviewer.score}).`,
+        `Custo declarado máximo da missão: USD ${adaptiveRoute.declaredMaximumMissionCostUsd}; executor USD ${adaptiveRoute.executor.costUsdPerDispatch} (${adaptiveRoute.executor.costSource}; ${adaptiveRoute.executor.evidenceReference}); ${adaptiveRoute.escalation ? `fallback USD ${adaptiveRoute.escalation.costUsdPerDispatch} (${adaptiveRoute.escalation.costSource}; ${adaptiveRoute.escalation.evidenceReference}); ` : ''}auditor USD ${adaptiveRoute.reviewer.costUsdPerDispatch} (${adaptiveRoute.reviewer.costSource}; ${adaptiveRoute.reviewer.evidenceReference}).`,
+        `Identidades/modelos declarados: executor ${adaptiveRoute.executor.identity.vendor}/${adaptiveRoute.executor.identity.model}; auditor ${adaptiveRoute.reviewer.identity.vendor}/${adaptiveRoute.reviewer.identity.model}. Diversidade de modelo: ${adaptiveRoute.reviewerIndependence}.`,
+        `Candidatos inelegíveis para execução: ${adaptiveRoute.executor.exclusions.map(item=>`${item.profileId ?? 'perfil desconhecido'}: ${item.reasons.join(',')}`).join('; ') || 'nenhum'}.`,
+        `Candidatos inelegíveis para auditoria: ${adaptiveRoute.reviewer.exclusions.map(item=>`${item.profileId ?? 'perfil desconhecido'}: ${item.reasons.join(',')}`).join('; ') || 'nenhum'}.`,
+      ] : []),
+      'Os perfis ACP são distintos, mas a identidade real de modelo/provedor do revisor não foi verificada; independência entre modelos não está comprovada.',
+      ...(adaptiveRoute ? ['O roteamento usa capacidades, níveis, custo e identidade declarados por você. O Parallax verificou disponibilidade e isolamento local, mas não consegue comprovar o modelo carregado pelo agente nem o custo indicado pela referência.'] : []),
+      'O Parallax revalidará as imagens e tentará limpar os containers de preflight antes de iniciar a missão.',
+      'Durante a missão, os containers ACP não terão rede nem receberão credenciais API/OAuth. Tarefas que dependam de serviços remotos não funcionarão neste modo offline.',
+      'O executor recebe leitura brokerizada e pode propor alterações apenas em staging em memória. O revisor é somente leitura. Nenhuma alteração é aplicada ou commitada automaticamente.',
+      'Digest confere identidade do conteúdo da imagem, não autentica seu publicador. Só autorize imagens cuja origem você verificou.',
+    ].join('\n'),
+    buttons:['Cancelar','Autorizar e iniciar'],defaultId:0,cancelId:0,noLink:true,
+  } satisfies MessageBoxOptions)
+  if (consent.response !== 1) return {status:'cancelled' as const}
+  signal?.throwIfAborted()
+  let session!: Dz23MissionRuntimeSession
+  let createdBinding=false
+  await withDz23AcpProfileMutation(async () => {
+    if (adaptiveRoute && adaptiveCandidates) {
+      const latest = await dz23AcpRoutingMetadata.list()
+      const latestById = new Map(latest.map(item => [item.profileId,item]))
+      const latestCandidates: AcpAdaptiveCandidateInput[] = []
+      for (const prior of adaptiveCandidates) {
+        const current = latestById.get(prior.profileId)
+        if (!current) throw new Error('ACP adaptive routing metadata changed before dispatch; review the route again')
+        const available = profiles.some(profile => profile.id === current.profileId)
+          && await dz23AcpProfileCatalog.resolve(current.profileId).then(() => true, () => false)
+        latestCandidates.push({profileId:current.profileId,declaredVendor:current.declaredVendor,declaredModel:current.declaredModel,
+          ...(current.executableDigest ? {executableDigest:current.executableDigest} : {}),capabilities:current.capabilities,
+          supportedComplexity:current.supportedComplexity,costSource:current.costSource,usdPerDispatch:current.usdPerDispatch,
+          evidenceReference:current.evidenceReference.ref,validUntil:current.validUntil,available})
+      }
+      const rechecked = selectAcpAdaptiveMissionRoutes({candidates:latestCandidates,goal:validated.mission.goal,
+        acceptanceCriteria:validated.mission.acceptance_criteria,plan:validated.mission.plan})
+      if (JSON.stringify(rechecked)!==JSON.stringify(adaptiveRoute)) {
+        throw new Error('ACP adaptive route changed after consent was presented; no mission was started')
+      }
+    }
+    const [executorProfile, reviewerProfile] = await Promise.all([
+      dz23AcpProfileCatalog.resolve(executorId!), dz23AcpProfileCatalog.resolve(reviewerId!),
+    ])
+    const escalationProfile = escalationExecutorId ? await dz23AcpProfileCatalog.resolve(escalationExecutorId) : undefined
+    const existing = await dz23AcpMissionBindings.get(project.project_id,missionId)
+    if (existing && (existing.executor_profile_id!==executorProfile.id || existing.executor_escalation_profile_id!==escalationProfile?.id
+        || existing.reviewer_profile_id!==reviewerProfile.id
+        || (existing.routing_mode ?? 'manual')!==validated.routingMode || existing.routing_decision_sha256!==routingDecisionSha256)) {
+      throw new Error('ACP mission idempotency binding conflicts with the selected profiles')
+    }
+    if (!existing) {
+      await dz23AcpMissionBindings.add({project_id:project.project_id,mission_id:missionId,
+        executor_profile_id:executorProfile.id,...(escalationProfile ? {executor_escalation_profile_id:escalationProfile.id} : {}),
+        reviewer_profile_id:reviewerProfile.id,routing_mode:validated.routingMode,
+        ...(routingDecisionSha256 ? {routing_decision_sha256:routingDecisionSha256} : {})})
+      createdBinding=true
+    }
+    try {
+      session = new Dz23MissionRuntimeSession({projectId:project.project_id,
+        stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),
+        runtimeRoot:dz23RuntimeRoot,workspaceRoots:[project.path],
+        acpMission:{projectId:project.project_id,profiles:[executorProfile,...(escalationProfile ? [escalationProfile] : []),reviewerProfile],
+          taskProfiles:{execute:escalationProfile ? [executorProfile.id,escalationProfile.id] : executorProfile.id,review:reviewerProfile.id},
+          ...(routingDecisionSha256 ? {routeDecisionSha256:routingDecisionSha256} : {})}})
+    } catch (error) {
+      await dz23AcpMissionBindings.remove(project.project_id, missionId)
+      throw error
+    }
+  })
+  if (signal?.aborted) {
+    const closed=await session.close().catch(()=>({cleanupConfirmed:false,unresolvedMissionIds:[missionId]}))
+    if (closed.cleanupConfirmed) {
+      if (createdBinding) await dz23AcpMissionBindings.remove(project.project_id,missionId)
+    } else dz23AcpMissions.set(missionId,{projectId:project.project_id,session,jobId:''})
+    signal.throwIfAborted()
+  }
+  try {
+    signal?.throwIfAborted()
+    const started = await session.startMission(validated.mission, () => true)
+    dz23AcpMissions.set(missionId,{projectId:project.project_id,session,jobId:started.job_id})
+    return {status:'started' as const,project_id:started.project_id,mission_id:started.mission_id,job_id:started.job_id,job_status:started.status}
+  } catch (error) {
+    const pending = await session.pendingStarts().catch(() => [])
+    if (pending.some(item => item.mission_id === missionId)) dz23AcpMissions.set(missionId,{projectId:project.project_id,session,jobId:''})
+    else {
+      const closed = await session.close().catch(() => ({cleanupConfirmed:false,unresolvedMissionIds:[missionId]}))
+      if (closed.cleanupConfirmed) await dz23AcpMissionBindings.remove(project.project_id, missionId)
+      else dz23AcpMissions.set(missionId,{projectId:project.project_id,session,jobId:''})
+    }
+    throw error
+  }
+}
+
+async function startDz23AcpMission(request: unknown, requestId?: string, signal?:AbortSignal) {
+  signal?.throwIfAborted()
+  if (!requestId) return performDz23AcpMission(request,randomUUID(),signal)
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId)) {
+    throw new TypeError('MCP ACP mission requires a valid request_id UUID')
+  }
+  const input=request as Record<string,unknown> | null
+  if (!input || typeof input!=='object' || Array.isArray(input) || input.request_id!==requestId) throw new TypeError('Invalid MCP ACP mission request')
+  const normalizedInput={...input}
+  delete normalizedInput.request_id
+  const missionId=deriveDz23McpAcpMissionId(requestId,normalizedInput)
+  const projectId=normalizedInput.project_id as string
+  const inFlight=dz23AcpMissionStarts.get(missionId)
+  if (inFlight) return inFlight
+  const active=dz23AcpMissions.get(missionId)
+  if (active) {
+    if (active.projectId!==projectId || !active.jobId) throw new Error('The prior ACP start is unresolved; reconcile it before retrying')
+    const state=await active.session.status(active.jobId)
+    return {status:'started' as const,project_id:active.projectId,mission_id:missionId,job_id:active.jobId,
+      job_status:typeof state.status==='string'?state.status:'unknown'}
+  }
+  const operation=performDz23AcpMission(normalizedInput,missionId,signal).finally(()=>dz23AcpMissionStarts.delete(missionId))
+  dz23AcpMissionStarts.set(missionId,operation)
+  return operation
+}
+
+async function performDz23ProviderMissionRequest(request: unknown, missionId: string, signal?: AbortSignal, trustedSender?: WebContents) {
+  signal?.throwIfAborted()
+  const input=request as Record<string,unknown> | null
+  if (!input || typeof input!=='object' || Array.isArray(input)) throw new TypeError('Invalid provider mission request')
+  const project=await dz23ProjectRegistry.resolve(input.project_id as string)
+  const trustedRequest={...input,project_id:project.project_id,mission_id:missionId}
+  const result=await runDz23ProviderMissionAfterConsent(trustedRequest,async disclosure=>{
+    signal?.throwIfAborted()
+    if (!mainWindow || mainWindow.isDestroyed() || (trustedSender && trustedSender!==mainWindow.webContents)) throw new Error('A trusted Parallax window is required to authorize this mission')
+    const choice=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Autorizar missão API/OAuth',message:disclosure.message,
+      detail:disclosure.detail,buttons:['Cancelar','Autorizar e iniciar'],defaultId:0,cancelId:0,noLink:true} satisfies MessageBoxOptions)
+    signal?.throwIfAborted()
+    if (!mainWindow || mainWindow.isDestroyed() || (trustedSender && trustedSender!==mainWindow.webContents)) throw new Error('The trusted Parallax window closed before mission consent completed')
+    return choice.response===1
+  },async validated=>{
+    signal?.throwIfAborted()
+    if (!mainWindow || mainWindow.isDestroyed() || (trustedSender && trustedSender!==mainWindow.webContents)) throw new Error('A trusted Parallax window is required before starting this mission')
+    if (dz23ProviderMissions.has(missionId)) throw new Error('Provider mission identifier collision')
+    const gateway=await startProviderGatewayForMissionTargets({keys,chatgpt,oauth,targets:validated.targets,
+      projectId:project.project_id,missionId,maxCalls:validated.maxCalls})
+    let session:Dz23MissionRuntimeSession
+    try {
+      session=new Dz23MissionRuntimeSession({projectId:project.project_id,
+        stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),
+        runtimeRoot:dz23RuntimeRoot,workspaceRoots:[project.path],providerGateway:gateway,missionBudget:validated.budget})
+    } catch(error) { await gateway.close().catch(()=>undefined); throw error }
+    try {
+      signal?.throwIfAborted()
+      const started=await session.startMission(validated.mission,()=>true)
+      dz23ProviderMissions.set(missionId,{projectId:project.project_id,session,gateway,jobId:started.job_id})
+      return {project_id:started.project_id,mission_id:started.mission_id,job_id:started.job_id,job_status:started.status}
+    } catch(error) {
+      const pending=await session.pendingStarts().catch(()=>[])
+      if (pending.some(item=>item.mission_id===missionId)) dz23ProviderMissions.set(missionId,{projectId:project.project_id,session,gateway,jobId:''})
+      else {
+        const closed=await session.close().catch(()=>({cleanupConfirmed:false,unresolvedMissionIds:[missionId]}))
+        if (closed.cleanupConfirmed) await gateway.close().catch(()=>undefined)
+      }
+      throw error
+    }
+  })
+  return result.status==='cancelled'?{status:'cancelled' as const}:{status:'started' as const,...result.result}
+}
+
+async function startDz23ProviderMissionFromMcp(request: unknown, requestId: string, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId)) {
+    throw new TypeError('MCP provider mission requires a valid request_id UUID')
+  }
+  if (!request || typeof request!=='object' || Array.isArray(request)) throw new TypeError('Invalid MCP provider mission request')
+  const input=request as Record<string,unknown>
+  const missionId=deriveDz23McpProviderMissionId(requestId,input)
+  const projectId=input.project_id as string
+  const active=dz23ProviderMissions.get(missionId)
+  if (active) {
+    if (active.projectId!==projectId || !active.jobId) throw new Error('The prior provider mission start is unresolved; reconcile it before retrying')
+    const state=await active.session.status(active.jobId)
+    return {status:'started' as const,project_id:active.projectId,mission_id:missionId,job_id:active.jobId,
+      job_status:typeof state.status==='string'?state.status:'unknown'}
+  }
+  return dz23ProviderMissionStarts.run(missionId,flightSignal=>performDz23ProviderMissionRequest(input,missionId,flightSignal),signal)
+}
+
+async function resolveSelectedParallaxProject() {
+  const selected=agentRuntimeWorkspace
+  if (!selected) return undefined
+  for (const candidate of await dz23ProjectRegistry.list()) {
+    if (!candidate.available) continue
+    const project=await dz23ProjectRegistry.resolve(candidate.project_id)
+    if (runtimeProjectId(project.path)===selected.projectId) return project
+  }
+  return undefined
+}
+
+async function resolveSelectedDz23MissionJob(jobId: string) {
+  if (!jobId || jobId.length>128) return undefined
+  const project=await resolveSelectedParallaxProject()
+  if (!project) return undefined
+  const owner=findSelectedMissionJobOwner(jobId,project.project_id,dz23ProviderMissions,dz23AcpMissions)
+  return owner?{project,missionId:owner.missionId,kind:owner.kind}:undefined
+}
+
+async function cancelDz23Mission(projectId: string, missionId: string): Promise<Record<string,unknown>> {
+  const project = await dz23ProjectRegistry.resolve(projectId)
+  const active = dz23ProviderMissions.get(missionId)
+  let activeAcp = dz23AcpMissions.get(missionId)
+  if (!active && (!activeAcp || activeAcp.projectId !== project.project_id)) {
+    const binding = await dz23AcpMissionBindings.get(project.project_id, missionId)
+    if (binding) {
+      const session = await getDz23AcpRecoverySession(project.project_id, project.path, missionId)
+      const recovered = await session.attachRecoveredMissionJob(missionId)
+      activeAcp = {projectId:project.project_id,session,jobId:recovered.job_id}
+      dz23AcpMissions.set(missionId,activeAcp)
+    }
+  }
+  const activeSession = active?.projectId === project.project_id ? active : activeAcp?.projectId === project.project_id ? activeAcp : undefined
+  if (!activeSession || !activeSession.jobId) throw new Error('Esta sessão não possui um job ativo cancelável; reconcilie o início antes de tentar novamente')
+  const result = await activeSession.session.cancel(activeSession.jobId)
+  if (['completed','awaiting_acceptance','failed','failed_safe','cancelled','deadline_exceeded','superseded'].includes(String(result.status))) {
+    const closed = await activeSession.session.close()
+    if (closed.cleanupConfirmed) {
+      if (active?.projectId === project.project_id) { await active.gateway.close(); dz23ProviderMissions.delete(missionId) }
+      if (activeAcp?.projectId === project.project_id) {
+        dz23AcpMissions.delete(missionId)
+        await dz23AcpMissionBindings.remove(project.project_id,missionId)
+        dz23AcpRecoverySessions.delete(`${project.project_id}\0${missionId}`)
+      }
+    }
+  }
+  return {...result,project_id:project.project_id,mission_id:missionId,job_id:activeSession.jobId}
+}
+
+async function pauseDz23Mission(projectId: string, missionId: string): Promise<Record<string,unknown>> {
+  const project = await dz23ProjectRegistry.resolve(projectId)
+  const provider = dz23ProviderMissions.get(missionId)
+  const acp = dz23AcpMissions.get(missionId)
+  const active = provider?.projectId === project.project_id ? provider : acp?.projectId === project.project_id ? acp : undefined
+  if (!active?.jobId) throw new Error('A pausa só está disponível para uma missão ainda controlada pela sessão Parallax ativa')
+  const result = await active.session.pause(active.jobId)
+  return {...result,project_id:project.project_id,mission_id:missionId}
+}
+
+async function resumeDz23Mission(projectId: string, missionId: string, window: BrowserWindow | null, signal?:AbortSignal) {
+  signal?.throwIfAborted()
+  const project = await dz23ProjectRegistry.resolve(projectId)
+  const provider = dz23ProviderMissions.get(missionId)
+  let acp = dz23AcpMissions.get(missionId)
+  if (!provider && (!acp || acp.projectId !== project.project_id)) {
+    const binding = await dz23AcpMissionBindings.get(project.project_id,missionId)
+    if (binding) {
+      const session = await getDz23AcpRecoverySession(project.project_id,project.path,missionId)
+      const recovered = await session.attachRecoveredMissionJob(missionId)
+      if (recovered.status !== 'paused') throw new Error('Only an exactly identified persisted paused ACP job can be resumed')
+      acp = {projectId:project.project_id,session,jobId:recovered.job_id}
+      dz23AcpMissions.set(missionId,acp)
+    }
+  }
+  const active = provider?.projectId === project.project_id ? provider : acp?.projectId === project.project_id ? acp : undefined
+  if (!active?.jobId) throw new Error('A retomada só está disponível para uma missão ainda controlada pela sessão Parallax ativa')
+  const before = await active.session.status(active.jobId)
+  if (before.status !== 'paused' || before.project_id !== project.project_id || before.mission_id !== missionId) {
+    throw new Error('A missão não está pausada ou seu estado não pôde ser confirmado')
+  }
+  const isProvider = provider?.projectId === project.project_id
+  const consentOptions:MessageBoxOptions = {
+    type:'warning',title:'Retomar missão',message:'Retomar pode iniciar novas chamadas de agentes.',
+    detail:isProvider
+      ? `Projeto: ${project.name}\nMissão: ${missionId}\nJob pausado: ${active.jobId}\nA execução pode gerar cobranças do provedor. Os limites e reservas configurados para a missão continuam aplicáveis, mas a cobrança real pode diferir da estimativa.`
+      : `Projeto: ${project.name}\nMissão: ${missionId}\nJob pausado: ${active.jobId}\nA missão ACP local continuará em staging. Nenhuma alteração é aplicada automaticamente à pasta do projeto.`,
+    buttons:['Manter pausada','Retomar missão'],defaultId:0,cancelId:0,noLink:true,
+  }
+  const consent = window ? await dialog.showMessageBox(window,consentOptions) : await dialog.showMessageBox(consentOptions)
+  if (consent.response !== 1) return {status:'cancelled' as const}
+  signal?.throwIfAborted()
+  const resumed = await active.session.resume(active.jobId)
+  active.jobId = resumed.job_id
+  return {status:'resumed' as const,project_id:resumed.project_id,mission_id:resumed.mission_id,job_id:resumed.job_id,job_status:resumed.status}
+}
+
 function registerIpc() {
+  handle('dz23:projects:list', async () => dz23ProjectRegistry.list())
+  handle('dz23:projects:pick', async (event): Promise<Dz23Project | null> => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const options: OpenDialogOptions = {
+      title: 'Selecionar projeto para as missões',
+      buttonLabel: 'Autorizar pasta',
+      properties: ['openDirectory'],
+    }
+    const choice = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
+    if (choice.canceled || !choice.filePaths[0]) return null
+    return dz23ProjectRegistry.register(choice.filePaths[0])
+  })
+  handle('dz23:projects:inspect', async (_event, projectId: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    return inspectDz23Project(project)
+  })
+  handle('dz23:projects:search', async (_event, projectId: string, query: string, regex?: boolean, maxResults?: number): Promise<Dz23WorkspaceSearchResult> => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    return searchParallaxWorkspace({
+      projectId: project.project_id,
+      workspaceRoot: project.path,
+      query,
+      regex,
+      maxResults,
+      stateDir: dz23ProjectStateDir(join(app.getPath('userData'), 'dz23-runtime'), project.project_id),
+      runtimeRoot: dz23RuntimeRoot,
+    })
+  })
+
+  handle('dz23:acp-profiles:list', async () => dz23AcpProfileCatalog.list())
+  handle('dz23:acp-routing-metadata:list', async () => dz23AcpRoutingMetadata.list())
+  handle('dz23:acp-routing-metadata:set', async (event, input: unknown) => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Invalid ACP routing metadata')
+    const metadata = validateAcpRoutingMetadataInput(input)
+    const profile = (await dz23AcpProfileCatalog.list()).find(item => item.id === metadata.profileId)
+    if (!profile) throw new Error('Cadastre e verifique o perfil ACP antes de configurar o roteamento')
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const consentOptions:MessageBoxOptions = {
+      type:'warning',title:'Autorizar metadados de roteamento ACP',
+      message:'Estas declarações serão armazenadas para uso futuro no roteamento ACP. A seleção automática ainda não está conectada. O Parallax não confirma o modelo nem a cobrança real.',
+      detail:[
+        'Perfil verificado: ' + profile.id,
+        'Fornecedor declarado: ' + metadata.declaredVendor,
+        'Modelo declarado: ' + metadata.declaredModel,
+        'Capacidades declaradas: ' + (metadata.capabilities.join(', ') || 'nenhuma'),
+        'Níveis de complexidade declarados: ' + metadata.supportedComplexity.join(', '),
+        'Custo declarado por despacho: USD ' + String(metadata.usdPerDispatch) + ' (' + metadata.costSource + ')',
+        'Referência de evidência declarada: ' + metadata.evidenceReference.ref,
+        'Válido até: ' + metadata.validUntil,
+        'O Parallax valida a consistência e a expiração destes campos, mas não verifica se a referência comprova o custo nem se fornecedor/modelo correspondem ao que o CLI realmente executa.',
+        'Uma missão ACP ainda exigirá consentimento separado e manterá o executor em staging e o revisor somente leitura.',
+      ].join('\n'),
+      buttons:['Cancelar','Salvar declarações'],defaultId:0,cancelId:0,noLink:true,
+    }
+    const consent = window ? await dialog.showMessageBox(window,consentOptions) : await dialog.showMessageBox(consentOptions)
+    if (consent.response !== 1) return {cancelled:true as const}
+    return withDz23AcpProfileMutation(() => dz23AcpRoutingMetadata.set(metadata, async () => true))
+  })
+  handle('dz23:acp-routing-metadata:remove', async (event, profileId: string) => {
+    if (typeof profileId !== 'string' || !/^parallax-acp-[a-f0-9]{32}$/.test(profileId)) throw new TypeError('Invalid ACP profile ID')
+    const metadata = await dz23AcpRoutingMetadata.get(profileId)
+    if (!metadata) return false
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const consentOptions:MessageBoxOptions = {
+      type:'warning',title:'Remover declarações de roteamento ACP',
+      message:'O perfil deixará de ser elegível para seleção ACP automática.',
+      detail:'Perfil: ' + profileId + '\nFornecedor/modelo declarados: ' + metadata.declaredVendor + ' / ' + metadata.declaredModel,
+      buttons:['Manter declarações','Remover'],defaultId:0,cancelId:0,noLink:true,
+    }
+    const consent = window ? await dialog.showMessageBox(window,consentOptions) : await dialog.showMessageBox(consentOptions)
+    return consent.response === 1 ? withDz23AcpProfileMutation(() => dz23AcpRoutingMetadata.remove(profileId, async () => true)) : false
+  })
+  handle('dz23:acp-profiles:import', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const options: OpenDialogOptions = {
+      title: 'Importar manifesto local de perfil ACP',
+      buttonLabel: 'Revisar manifesto',
+      properties: ['openFile'],
+      filters: [{name:'Perfil ACP JSON',extensions:['json']}],
+    }
+    const choice = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    if (choice.canceled || choice.filePaths.length !== 1) return {cancelled:true as const}
+    const filePath = choice.filePaths[0]
+    const manifestHandle = await open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0))
+    let manifestBytes: Buffer
+    try {
+      const fileStat = await manifestHandle.stat()
+      if (!fileStat.isFile() || fileStat.size > 256 * 1024) throw new Error('O manifesto ACP excede o limite ou não é um arquivo regular')
+      const bounded = Buffer.alloc(256 * 1024 + 1)
+      const {bytesRead} = await manifestHandle.read(bounded,0,bounded.byteLength,0)
+      if (bytesRead > 256 * 1024) throw new Error('O manifesto ACP excede o limite')
+      manifestBytes = bounded.subarray(0,bytesRead)
+    } finally { await manifestHandle.close() }
+    let candidate: unknown
+    try { candidate = JSON.parse(manifestBytes.toString('utf8')) }
+    catch { throw new Error('O manifesto ACP não é JSON válido') }
+    const manifestSha256 = createHash('sha256').update(manifestBytes).digest('hex')
+    try {
+      const profile = await dz23AcpProfileCatalog.add(candidate, async review => {
+        const consentOptions:MessageBoxOptions = {
+          type:'warning', title:'Autorizar verificação de perfil ACP',
+          message:'Revise a origem do manifesto antes de cadastrar este perfil.',
+          detail:[
+            `SHA-256 do manifesto: ${manifestSha256}`,
+            `Imagem imutável: ${review.image}`,
+            `Executável dentro do container: ${review.executable}`,
+            `Cliente Docker: ${review.command}`,
+            `Endpoint Docker local: ${review.dockerEndpoint}`,
+            `Argumentos configurados: ${review.args.length} (valores omitidos)`,
+            ...(review.cliAdapter ? [`CLI declarado: ${review.cliAdapter.catalogId} ${review.cliAdapter.version}`,
+              `Binário CLI: ${review.cliAdapter.binaryPath}`,
+              `SHA-256 CLI: ${review.cliAdapter.binarySha256}`,
+              `Atestação: ${review.cliAdapter.attestation} (declaração local, sem autenticação do fornecedor)`] : []),
+            'O Parallax confere o Docker local, o digest da imagem e o hash do executável declarado. Isso confirma consistência com o manifesto, não a identidade de quem publicou a imagem.',
+            'A verificação criará um container parado, sem rede; não iniciará o agente, não fará pull nem chamada de modelo e tentará removê-lo ao final.',
+            'Este consentimento cadastra o perfil para uso futuro. Uma missão ACP exigirá confirmação separada.',
+          ].join('\n'),
+          buttons:['Cancelar','Verificar e cadastrar'],defaultId:0,cancelId:0,noLink:true,
+        }
+        const consent = window ? await dialog.showMessageBox(window,consentOptions) : await dialog.showMessageBox(consentOptions)
+        return consent.response === 1
+      })
+      return {cancelled:false as const,profile}
+    } catch (error) {
+      if (error instanceof Error && error.message === 'ACP profile enrollment cancelled') return {cancelled:true as const}
+      throw error
+    }
+  })
+  handle('dz23:acp-profiles:remove', async (event, profileId: string) => {
+    if (typeof profileId !== 'string' || !/^parallax-acp-[a-f0-9]{32}$/.test(profileId)) throw new TypeError('Invalid ACP profile ID')
+    const profile = (await dz23AcpProfileCatalog.list()).find(item => item.id === profileId)
+    if (!profile) return false
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const consentOptions:MessageBoxOptions = {
+      type:'warning',title:'Remover perfil ACP',message:'Remover este perfil impede novas missões de selecioná-lo.',
+      detail:`Perfil: ${profile.id}\nImagem: ${profile.image}\nExecutável: ${profile.executable}`,
+      buttons:['Manter perfil','Remover'],defaultId:0,cancelId:0,noLink:true,
+    }
+    const consent = window ? await dialog.showMessageBox(window,consentOptions) : await dialog.showMessageBox(consentOptions)
+    return consent.response === 1 ? withDz23AcpProfileMutation(async () => {
+      if (await dz23AcpMissionBindings.referencesProfile(profileId)) {
+        throw new Error('Este perfil está vinculado a uma missão ACP não finalizada. Finalize ou reconcilie a missão antes de removê-lo.')
+      }
+      return dz23AcpProfileCatalog.remove(profileId)
+    }) : false
+  })
+  handle('dz23:missions:list', async (_event, projectId: string, limit?: number, cursor?: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    return listParallaxMissions({
+      stateDir: dz23ProjectStateDir(join(app.getPath('userData'), 'dz23-runtime'), project.project_id), projectId: project.project_id,
+      runtimeRoot: dz23RuntimeRoot, limit, cursor,
+    })
+  })
+  handle('dz23:missions:status', async (_event, projectId: string, missionId: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    let status = await getParallaxMissionStatus({
+      stateDir: dz23ProjectStateDir(join(app.getPath('userData'), 'dz23-runtime'), project.project_id), projectId: project.project_id,
+      missionId, runtimeRoot: dz23RuntimeRoot,
+    })
+    const active = dz23ProviderMissions.get(missionId)
+    const activeAcp = dz23AcpMissions.get(missionId)
+    const terminal = ['completed', 'awaiting_acceptance', 'failed', 'failed_safe', 'cancelled', 'deadline_exceeded', 'superseded'].includes(status.status)
+    const hasStagedProposals = status.staged_proposals.length > 0
+    if (active?.projectId === project.project_id && active.jobId && terminal) {
+      if (hasStagedProposals) {
+        if (!active.gatewayClosed) { await active.gateway.close(); active.gatewayClosed = true }
+      } else {
+        const closed = await active.session.close()
+        if (closed.cleanupConfirmed) {
+          if (!active.gatewayClosed) await active.gateway.close()
+          dz23ProviderMissions.delete(missionId)
+        }
+      }
+    }
+    if (activeAcp?.projectId === project.project_id && activeAcp.jobId && terminal && !hasStagedProposals) {
+      const closed = await activeAcp.session.close()
+      if (closed.cleanupConfirmed) {
+        dz23AcpMissions.delete(missionId)
+        await dz23AcpMissionBindings.remove(project.project_id, missionId)
+        dz23AcpRecoverySessions.delete(`${project.project_id}\0${missionId}`)
+      }
+    }
+    if (!activeAcp && terminal && !hasStagedProposals) {
+      const recoveredKey = `${project.project_id}\0${missionId}`
+      const recovered = dz23AcpRecoverySessions.get(recoveredKey)
+      const closed = recovered ? await recovered.close() : {cleanupConfirmed:true,unresolvedMissionIds:[]}
+      if (closed.cleanupConfirmed && await dz23AcpMissionBindings.get(project.project_id, missionId)) {
+        await dz23AcpMissionBindings.remove(project.project_id, missionId)
+        dz23AcpRecoverySessions.delete(recoveredKey)
+      }
+    }
+    if (terminal && hasStagedProposals) status = {...status, can_discard_staged_proposals: true}
+    return status
+  })
+  handle('dz23:missions:can-resume-acp', async (_event, projectId: string, missionId: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    const binding = await dz23AcpMissionBindings.get(project.project_id, missionId)
+    if (!binding) return false
+    const status = await getParallaxMissionStatus({
+      stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),
+      projectId:project.project_id,missionId,runtimeRoot:dz23RuntimeRoot,
+    })
+    return !status.job_receipts_truncated && status.job_receipts.filter(receipt => receipt.status === 'paused').length === 1
+  })
+  handle('dz23:missions:memory-erasure-preview', async (_event, projectId: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    getDz23RecoverySession(project.project_id, project.path)
+    return dz23MemoryErasure.preview(project.project_id)
+  })
+  handle('dz23:missions:memory-erasure-confirm', async (event, projectId: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    const preview = dz23MemoryErasure.getPendingPreview(project.project_id)
+    if (!preview) throw new Error('A prévia expirou ou não existe. Gere uma nova prévia antes de confirmar.')
+    if (preview.blocked) return dz23MemoryErasure.confirm(project.project_id, true)
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) throw new Error('A janela confiável não está disponível para confirmar o apagamento')
+    const clean = (value: string) => value.replace(/[\r\n\0]/g, ' ').slice(0, 300)
+    const choice = await dialog.showMessageBox(mainWindow, {
+      type: 'warning', title: 'Apagar memória do Parallax deste projeto',
+      message: `Apagar os dados de memória do projeto “${clean(project.name)}”?`,
+      detail: `Escopo: memória e histórico de missões deste projeto registrado. Missões verificadas: ${preview.missions_checked}; jobs ativos: ${preview.active_jobs}; leases ativos: ${preview.live_leases}; estado ativo órfão: ${preview.orphaned_active_state ? 'sim' : 'não'}. Estado de backups automáticos: ${clean(preview.automatic_backups)}; os backups automáticos detectados serão reescritos pelo runtime. Backups manuais externos: NOT_VERIFIED. Os arquivos da pasta de trabalho não serão alterados. Esta prévia expira em ${preview.expires_in_seconds} segundos.`,
+      buttons: ['Cancelar', 'Apagar memória do projeto'], defaultId: 0, cancelId: 0, noLink: true,
+    } satisfies MessageBoxOptions)
+    return dz23MemoryErasure.confirm(project.project_id, choice.response === 1)
+  })
+  handle('dz23:missions:handoff-export', async (event, projectId: string, missionId: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9._:-]{0,127})$/.test(missionId)) throw new TypeError('ID de missão inválido')
+    const handoff = await getDz23RecoverySession(project.project_id, project.path).exportHandoff(missionId)
+    if (handoff.project_id !== project.project_id || handoff.mission_id !== missionId) throw new Error('O handoff retornou outro escopo de projeto ou missão')
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const safeMissionFilePart = missionId.replace(/[^A-Za-z0-9._-]/g,'_')
+    const options = {title:'Exportar handoff da missão',buttonLabel:'Salvar handoff',
+      defaultPath:join(app.getPath('documents'),`parallax-${project.project_id}-${safeMissionFilePart}-handoff.md`),
+      filters:[{name:'Handoff Markdown',extensions:['md']}]}
+    const choice = window ? await dialog.showSaveDialog(window,options) : await dialog.showSaveDialog(options)
+    if (choice.canceled || !choice.filePath) return {status:'cancelled' as const}
+    await writeFile(choice.filePath,handoff.markdown,'utf8')
+    return {status:'saved' as const,path:choice.filePath}
+  })
+  handle('dz23:missions:export-context', async (event, projectId: string, missionId: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9._:-]{0,127})$/.test(missionId)) throw new TypeError('ID de missão inválido')
+    const status = await getParallaxMissionStatus({
+      stateDir: dz23ProjectStateDir(join(app.getPath('userData'), 'dz23-runtime'), project.project_id),
+      projectId: project.project_id, missionId, runtimeRoot: dz23RuntimeRoot,
+    })
+    if (status.project_id !== project.project_id || status.mission_id !== missionId) throw new Error('A missão retornou um escopo inesperado')
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const picked = window ? await dialog.showOpenDialog(window, {
+      title: 'Selecionar arquivos para o pacote de contexto', defaultPath: project.path,
+      properties: ['openFile','multiSelections'],
+    }) : await dialog.showOpenDialog({
+      title: 'Selecionar arquivos para o pacote de contexto', defaultPath: project.path,
+      properties: ['openFile','multiSelections'],
+    })
+    if (picked.canceled || picked.filePaths.length === 0) return {status:'cancelled' as const}
+    const allowedFiles = selectedWorkspaceFiles(project.path, picked.filePaths)
+    const payload = await buildPortableContextHandoffFromWorkspace(project.path, {
+      objective: status.goal,
+      allowedFiles,
+      pending: status.next_action.trim() ? [status.next_action] : [],
+      references: [`missão:${missionId}`, `estado:${status.status}`],
+    })
+    const confirmation = {
+      type: 'warning' as const, title: 'Revisar pacote de contexto portátil',
+      message: `Exportar contexto da missão ${missionId} para um arquivo local?`,
+      detail: `${payload.allowed_files.length} arquivo(s) selecionado(s); diff${payload.diff_truncated ? ' truncado explicitamente em 128 KiB' : ''}; hash SHA-256 ${payload.sha256}. O pacote não será enviado para nenhum agente ou provedor. A redação de credenciais é heurística: revise o arquivo antes de compartilhá-lo.`,
+      buttons: ['Cancelar','Salvar pacote JSON'], defaultId: 0, cancelId: 0, noLink: true,
+    } satisfies MessageBoxOptions
+    const consent = window ? await dialog.showMessageBox(window, confirmation) : await dialog.showMessageBox(confirmation)
+    if (consent.response !== 1) return {status:'cancelled' as const}
+    const safeMissionFilePart = missionId.replace(/[^A-Za-z0-9._-]/g,'_')
+    const saveOptions = {title:'Salvar pacote de contexto portátil', buttonLabel:'Salvar pacote',
+      defaultPath:join(app.getPath('documents'),`parallax-${project.project_id}-${safeMissionFilePart}-context.json`),
+      filters:[{name:'Pacote de contexto JSON',extensions:['json']}]}
+    const choice = window ? await dialog.showSaveDialog(window, saveOptions) : await dialog.showSaveDialog(saveOptions)
+    if (choice.canceled || !choice.filePath) return {status:'cancelled' as const}
+    await writeFile(choice.filePath, serializePortableContextHandoff(payload), 'utf8')
+    return {status:'saved' as const,path:choice.filePath,sha256:payload.sha256,files:payload.allowed_files.length,diff_truncated:payload.diff_truncated}
+  })
+  handle('dz23:missions:export-proposals', async (event, projectId: string, missionId: string, expectedDigest: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    const options = {
+      title: 'Exportar propostas para revisão', buttonLabel: 'Exportar',
+      defaultPath: join(app.getPath('documents'), `parallax-${project.project_id}-${missionId}-proposals.json`),
+      filters: [{name: 'Pacote de revisão JSON', extensions: ['json']}],
+    }
+    const window = BrowserWindow.fromWebContents(event.sender)
+    return saveStagedProposalReviewBundle({
+      readStatus: () => getParallaxMissionStatus({
+        stateDir: dz23ProjectStateDir(join(app.getPath('userData'), 'dz23-runtime'), project.project_id), projectId: project.project_id,
+        missionId, runtimeRoot: dz23RuntimeRoot,
+      }),
+      expectedDigest,
+      choosePath: async () => {
+        const choice = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
+        return choice.canceled ? null : choice.filePath ?? null
+      },
+      writeContent: (path, content) => writeFile(path, content, 'utf8'),
+    })
+  })
+  handle('dz23:missions:discard-proposals', async (_event, projectId: string, missionId: string, expectedDigest: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    const active = dz23ProviderMissions.get(missionId)
+    const activeAcp = dz23AcpMissions.get(missionId)
+    const receipt = await discardParallaxMissionProposals({
+      stateDir: dz23ProjectStateDir(join(app.getPath('userData'), 'dz23-runtime'), project.project_id),
+      projectId: project.project_id, missionId, expectedDigest, runtimeRoot: dz23RuntimeRoot,
+    })
+    if (active?.projectId !== project.project_id && activeAcp?.projectId !== project.project_id) return {...receipt, runtime_cleanup_confirmed: true}
+    if (active?.projectId === project.project_id && !active.gatewayClosed) { await active.gateway.close(); active.gatewayClosed = true }
+    const session = active?.projectId === project.project_id ? active.session : activeAcp!.session
+    const closed = await session.close().catch(() => ({cleanupConfirmed: false, unresolvedMissionIds: [missionId]}))
+    if (closed.cleanupConfirmed) {
+      if (active?.projectId === project.project_id) dz23ProviderMissions.delete(missionId)
+      if (activeAcp?.projectId === project.project_id) {
+        dz23AcpMissions.delete(missionId)
+        await dz23AcpMissionBindings.remove(project.project_id, missionId)
+        dz23AcpRecoverySessions.delete(`${project.project_id}\0${missionId}`)
+      }
+    }
+    return {...receipt, runtime_cleanup_confirmed: closed.cleanupConfirmed}
+  })
+  handle('dz23:missions:start-provider', async (event, request: unknown) =>
+    performDz23ProviderMissionRequest(request,randomUUID(),undefined,event.sender))
+  handle('dz23:missions:start-acp', async (event, request: unknown) => {
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) throw new Error('A janela confiável não está disponível para autorizar a missão ACP')
+    return startDz23AcpMission(request)
+  })
+  handle('dz23:missions:cancel', async (_event, projectId: string, missionId: string) => cancelDz23Mission(projectId,missionId))
+  handle('dz23:missions:pause', async (_event, projectId: string, missionId: string) => pauseDz23Mission(projectId,missionId))
+  handle('dz23:missions:resume', async (event, projectId: string, missionId: string) =>
+    resumeDz23Mission(projectId,missionId,BrowserWindow.fromWebContents(event.sender)))
+  handle('dz23:missions:pending-starts', async (_event, projectId: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    const session = getDz23RecoverySession(project.project_id, project.path)
+    return (await session.pendingStarts()).map(({mission_id, created_at}) => ({mission_id, created_at}))
+  })
+  handle('dz23:missions:reconcile-start', async (_event, projectId: string, missionId: string) => {
+    const project = await dz23ProjectRegistry.resolve(projectId)
+    const active = dz23ProviderMissions.get(missionId)
+    const activeAcp = dz23AcpMissions.get(missionId)
+    const binding = await dz23AcpMissionBindings.get(project.project_id, missionId)
+    const session = active?.projectId === project.project_id ? active.session
+      : activeAcp?.projectId === project.project_id ? activeAcp.session
+      : binding ? await getDz23AcpRecoverySession(project.project_id, project.path, missionId)
+      : getDz23RecoverySession(project.project_id, project.path)
+    const result = await session.reconcileStart(missionId)
+    if (active?.projectId === project.project_id && result.outcome === 'admitted' && result.jobs.length === 1) {
+      active.jobId = result.jobs[0].job_id
+    }
+    if (activeAcp?.projectId === project.project_id && result.outcome === 'admitted' && result.jobs.length === 1) activeAcp.jobId = result.jobs[0].job_id
+    return {...result, cancellable: (active?.projectId === project.project_id || activeAcp?.projectId === project.project_id) && result.outcome === 'admitted' && result.jobs.length === 1}
+  })
   handle('keys:list', () => keys.list())
   handle('keys:set', (_event, providerId: string, key: string, baseUrl: string) => keys.set(providerId, key, baseUrl))
   handle('keys:remove', (_event, providerId: string) => keys.remove(providerId))
@@ -260,14 +1052,15 @@ function registerIpc() {
     await openCliLogin(cliId)
   })
 
-  // DZ23 runtime: the only initial grant is read-only access to the directory
-  // the user explicitly selected. Provider and CLI credentials are not passed.
+  // DZ23 runtime: the grant is scoped to the selected project, but it includes
+  // project-memory writes and mission controls. The renderer must disclose that
+  // scope and sensitive controls must use a confirmed main-process path.
   handle('agent-runtime:status', () => ({
     connected: Boolean(agentRuntimeHost),
     busy: agentRuntimeBusy,
     workspace: agentRuntimeWorkspace,
   }))
-  handle('agent-runtime:tools', () => agentRuntimeHost?.listTools() ?? [])
+  handle('agent-runtime:tools', () => visibleAgentRuntimePanelTools(agentRuntimeHost?.listTools() ?? []))
   registerAgentRuntimeMissionIpc(handle, {
     getHost: () => agentRuntimeHost,
     getWorkspace: () => agentRuntimeWorkspace,
@@ -277,6 +1070,23 @@ function registerIpc() {
       agentRuntimeBusy = true
     },
     release: () => { agentRuntimeBusy = false },
+    confirmMissionControl: async (action, workspace, jobId) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return false
+      const isPause = action === 'pause'
+      const decision = await dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        title: isPause ? 'Confirmar pausa da missão' : 'Confirmar cancelamento da missão',
+        message: isPause ? 'Autorizar a pausa desta execução?' : 'Autorizar o cancelamento desta execução?',
+        detail: `Projeto: ${workspace.displayName}\nExecução: ${jobId}\n${isPause
+          ? 'A pausa será aplicada no próximo ponto seguro do runtime.'
+          : 'Chamadas já enviadas a provedores podem continuar gerando custos.'}`,
+        buttons: ['Manter sem alteração', isPause ? 'Pausar execução' : 'Cancelar execução'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      })
+      return decision.response === 1
+    },
     getMissionReadiness: () => {
       const toolNames = new Set(agentRuntimeHost?.listTools().map((tool: { name: string }) => tool.name) ?? [])
       const hasMissionDispatch = toolNames.has('mission_start') && toolNames.has('mission_resume')
@@ -300,9 +1110,30 @@ function registerIpc() {
   handle('agent-runtime:select-workspace', async (event) => {
     if (agentRuntimeBusy) throw new Error('Aguarde a operação atual terminar antes de trocar o workspace.')
     const parent = BrowserWindow.fromWebContents(event.sender)
+    const authorizationOptions: MessageBoxOptions = {
+      type: 'info',
+      title: 'Autorizar o runtime local de agentes',
+      message: 'Revise o acesso antes de escolher uma pasta.',
+      detail: [
+        'O runtime poderá ler arquivos e metadados Git dentro da pasta escolhida.',
+        'A memória de agentes vinculada ao projeto poderá ser lida e atualizada.',
+        'O runtime poderá consultar missões. Pausar, cancelar, reclamar ou liberar uma missão exige confirmação.',
+        'Esta autorização não permite escrita direta nos arquivos do workspace e não entrega automaticamente credenciais OAuth, API ou CLI ao runtime.',
+        'Se você usar o revisor CLI, ele receberá somente o texto de revisão e as evidências incluídas nele, sem acesso aos arquivos do workspace. A CLI usa sua própria sessão local e pode consumir a cota da sua conta.',
+        'A execução ACP permanece bloqueada enquanto executor, isolamento e limite de custo não forem verificados.',
+      ].join('\n\n'),
+      buttons: ['Cancelar', 'Continuar para escolher pasta'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    }
+    const authorization = parent
+      ? await dialog.showMessageBox(parent, authorizationOptions)
+      : await dialog.showMessageBox(authorizationOptions)
+    if (authorization.response !== 1) return null
     const options: OpenDialogOptions = {
-      title: 'Autorizar workspace para inspeção',
-      buttonLabel: 'Autorizar workspace',
+      title: 'Selecionar workspace para o runtime de agentes',
+      buttonLabel: 'Selecionar workspace',
       properties: ['openDirectory'],
     }
     const choice = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options)
@@ -316,12 +1147,69 @@ function registerIpc() {
     const next = createAgentRuntimeHost({
       userData: app.getPath('userData'),
       providerAdapter: runtimeProvider,
+      cliExecutor: createCliMissionExecutor(cliAgents),
+      // Only the explicit DZ23_SANDBOX_* allowlist is copied into the runtime; the process environment is never inherited wholesale.
+      sandboxEnvironment:process.env,
       grants: {
         [AGENT_RUNTIME_GRANT]: {
-          scopes: ['workspace:read', 'git:read', 'provider:discover', 'memory:read', 'memory:write', 'mission:control'],
+          scopes: ['workspace:read', 'git:read', 'provider:discover', 'memory:read', 'memory:write', 'mission:control', 'mission:lease', 'mission:reconcile', 'cli:execute'],
           projectIds: [projectId],
           workspaceRoots: [workspacePath],
           tools: AGENT_RUNTIME_TOOLS,
+        },
+        [AGENT_SYSTEM_INVENTORY_GRANT]: {
+          scopes: ['admin:inventory'],
+          projectIds: [],
+          workspaceRoots: [],
+          tools: ['budget_system_reservations_list'],
+        },
+        [AGENT_SYSTEM_RECONCILE_OPEN_GRANT]: {
+          scopes: ['budget:reconcile'],
+          projectIds: [],
+          workspaceRoots: [],
+          tools: ['budget_system_reconcile'],
+        },
+        [AGENT_SYSTEM_RECONCILE_DECIDE_GRANT]: {
+          scopes: ['budget:reconcile', 'budget:reconcile:approve'],
+          projectIds: [],
+          workspaceRoots: [],
+          tools: ['budget_system_reconcile_decide'],
+        },
+        [AGENT_MISSION_RECONCILE_OPEN_GRANT]: {
+          scopes: ['memory:write', 'mission:reconcile'],
+          projectIds: [projectId],
+          workspaceRoots: [],
+          tools: ['mission_task_reconciliation_open'],
+        },
+        [AGENT_MISSION_RECONCILE_DECIDE_GRANT]: {
+          scopes: ['memory:write', 'mission:reconcile', 'mission:reconcile:approve'],
+          projectIds: [projectId],
+          workspaceRoots: [],
+          tools: ['mission_task_reconciliation_decide'],
+        },
+        [AGENT_MISSION_TASK_REDRIVE_GRANT]: {
+          scopes: ['mission:reconcile', 'mission:reconcile:redrive', 'mission:control', 'memory:write', 'delegate:execute'],
+          projectIds: [projectId],
+          workspaceRoots: [],
+          tools: ['mission_task_reconciliation_redrive', 'mission_task_dlq_redrive'],
+        },
+        [AGENT_MEMORY_ERASE_PREVIEW_GRANT]: {
+          scopes: ['memory:read', 'memory:erase'],
+          projectIds: [projectId],
+          workspaceRoots: [],
+          tools: ['memory_erase_preview'],
+        },
+        [AGENT_MEMORY_ERASE_CONFIRM_GRANT]: {
+          scopes: ['memory:erase'],
+          projectIds: [projectId],
+          workspaceRoots: [],
+          tools: ['memory_erase_confirm'],
+        },
+        [AGENT_SANDBOX_EXECUTE_GRANT]: {
+          scopes:['sandbox:execute'],projectIds:[projectId],workspaceRoots:[workspacePath],tools:['patch_validate'],
+        },
+        [AGENT_SANDBOX_APPROVE_GRANT]: {
+          scopes:['sandbox:approve'],projectIds:[projectId],workspaceRoots:[workspacePath],tools:['patch_validate_approve'],
         },
       },
     })
@@ -346,47 +1234,141 @@ function registerIpc() {
   handle('agent-runtime:call-tool', async (_event, name: string, args: Record<string, unknown>): Promise<AgentRuntimeCallResult> => {
     if (!agentRuntimeHost || !agentRuntimeWorkspace) throw new Error('Selecione um workspace antes de executar ferramentas.')
     if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
+    if (name === 'cli_mission_review_start') {
+      const host = agentRuntimeHost
+      const selected = agentRuntimeWorkspace
+      if (!args || typeof args !== 'object' || Array.isArray(args) || !mainWindow || mainWindow.isDestroyed()) throw new Error('A solicitação de revisão CLI não está disponível.')
+      agentRuntimeBusy = true
+      try {
+        return await runConsentedCliMissionReview({host,cliAgents,workspace:selected,grantId:AGENT_RUNTIME_GRANT,
+          request:args as unknown as CliReviewStartRequest,
+          confirm:async disclosure=>{
+            const consent=await dialog.showMessageBox(mainWindow!,{type:'warning',title:'Autorizar revisão independente por CLI',
+              message:`Enviar o texto desta revisão para ${disclosure.cliName}?`,
+              detail:`Projeto: ${disclosure.projectName}\nMissão: ${disclosure.missionId}\nCLI local: ${disclosure.cliName} (${disclosure.cliId})${disclosure.version ? ` ${disclosure.version}` : ''}\nTexto enviado: ${disclosure.promptChars} caracteres\nSHA-256 do texto: ${disclosure.promptSha256}\n\nO adaptador Parallax fornece somente o texto informado; não fornece caminho/arquivos do workspace nem ferramentas de escrita. O processo CLI ainda executa com as permissões normais do usuário do sistema operacional. A CLI usa a própria sessão local, que pode consumir cota ou gerar cobrança conforme a conta/CLI. Nenhum fallback para API/OAuth será feito.`,
+              buttons:['Cancelar','Enviar uma vez'],defaultId:0,cancelId:0,noLink:true})
+            return consent.response===1
+          },
+          isWorkspaceCurrent:()=>agentRuntimeWorkspace?.projectId===selected.projectId&&agentRuntimeWorkspace?.path===selected.path})
+      } finally {agentRuntimeBusy = false}
+    }
+    if (!isAgentRuntimePanelTool(name)) throw new Error('Esta ferramenta exige o fluxo dedicado de confirmação e não pode ser chamada pelo painel genérico.')
     const tool = agentRuntimeHost.listTools().find((candidate: { name: string }) => candidate.name === name)
     if (!tool) throw new Error('A ferramenta não está autorizada para o workspace atual.')
     if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Os argumentos devem ser um objeto.')
     agentRuntimeBusy = true
     try {
-      const result = await agentRuntimeHost.executeTool(name, args, AGENT_RUNTIME_GRANT)
-      if (result?.ok === false) {
-        const error = result.error as { code?: unknown; message?: unknown }
-        return { ok: false, error: {
-          ...(typeof error?.code === 'string' ? { code: error.code } : {}),
-          message: typeof error?.message === 'string' ? error.message.slice(0, 1000) : 'A ferramenta retornou um erro.',
-        } }
-      }
-      return { ok: true, value: result?.value }
+      return await callAgentRuntimePanelTool({
+        host: agentRuntimeHost,
+        workspace: agentRuntimeWorkspace,
+        grantId: AGENT_RUNTIME_GRANT,
+        name,
+        args,
+        confirm: async (action, workspace, missionId, identity) => {
+          if (!mainWindow || mainWindow.isDestroyed()) return false
+          const isClaim = action === 'mission_claim'
+          const decision = await dialog.showMessageBox(mainWindow, {
+            type: 'warning',
+            title: isClaim ? 'Confirmar reserva da missão' : 'Confirmar liberação da missão',
+            message: isClaim ? 'Autorizar esta reserva de missão?' : 'Autorizar esta liberação de missão?',
+            detail: `Projeto: ${workspace.displayName}\nMissão: ${missionId}\nIdentidade: ${identity === undefined ? '(não informada)' : JSON.stringify(identity)}\n${isClaim
+              ? 'A missão ficará vinculada à identidade informada até a expiração ou liberação da reserva.'
+              : 'A reserva atual desta missão será liberada.'}`,
+            buttons: ['Não alterar', isClaim ? 'Reservar missão' : 'Liberar missão'],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true,
+          })
+          return decision.response === 1
+        },
+      })
     } finally {
       agentRuntimeBusy = false
     }
   })
 
-  handle('provider-bridge:call', async (_event, method: ProviderBridgeMethod, args: unknown[]) => {
+  handle('provider-bridge:call', async (event, method: ProviderBridgeMethod, args: unknown[]) => {
     if (typeof method !== 'string' || !PROVIDER_BRIDGE_METHODS.has(method)) {
       throw new Error('Operação do gateway não autorizada.')
     }
-    if (!Array.isArray(args) || args.length > 2) throw new Error('Argumentos inválidos para a operação do gateway.')
+    const maxArgs = method === 'fetch_models' || method === 'test_provider' ? 4 : 2
+    if (!Array.isArray(args) || args.length > maxArgs) throw new Error('Argumentos inválidos para a operação do gateway.')
     if (method === 'add_provider') {
       const provider = args[0]
       if (!provider || typeof provider !== 'object' || Array.isArray(provider)) throw new Error('Configuração do provedor inválida.')
       const p = provider as Record<string, unknown>
-      const stringFields = ['name', 'base_url', 'api_key', 'models_raw', 'protocol', 'env_key']
+      const stringFields = ['name', 'base_url', 'api_key', 'models_raw', 'protocol', 'env_key', 'cookie']
       for (const field of stringFields) {
-        if (p[field] !== undefined && (typeof p[field] !== 'string' || p[field].length > (field === 'api_key' ? 16_384 : 32_768))) {
+        const limit = field === 'api_key' ? 16_384 : field === 'cookie' ? 32_768 : 32_768
+        if (p[field] !== undefined && (typeof p[field] !== 'string' || p[field].length > limit)) {
           throw new Error(`Campo inválido: ${field}.`)
         }
       }
       if (p.auth !== undefined && (!p.auth || typeof p.auth !== 'object' || Array.isArray(p.auth))) throw new Error('Configuração OAuth inválida.')
-    } else if (method === 'set_active_model' || method === 'provider_detail' || method === 'remove_provider' || method === 'oauth_status') {
+    } else if (method === 'update_provider') {
+      if (typeof args[0] !== 'string' || args[0].length < 1 || args[0].length > 100 || !args[1] || typeof args[1] !== 'object' || Array.isArray(args[1])) {
+        throw new Error('Atualização do provedor inválida.')
+      }
+      const update = args[1] as Record<string, unknown>
+      const allowed = new Set(['name', 'base_url', 'api_key', 'models_raw', 'protocol', 'env_key', 'cookie'])
+      if (Object.keys(update).some(field => !allowed.has(field))) throw new Error('Atualização contém campos não autorizados.')
+      for (const [field, value] of Object.entries(update)) {
+        const limit = field === 'name' ? 100 : field === 'api_key' ? 16_384 : field === 'cookie' ? 32_768 : field === 'base_url' ? 2_048 : 32_768
+        if (typeof value !== 'string' || value.length > limit) throw new Error(`Campo inválido: ${field}.`)
+      }
+    } else if (method === 'set_active_model' || method === 'provider_detail' || method === 'remove_provider' || method === 'oauth_status' || method === 'oauth_refresh') {
       if (typeof args[0] !== 'string' || args[0].length > 512) throw new Error('Identificador de provedor/modelo inválido.')
+    } else if (method === 'oauth_set_credential_mode') {
+      if (args.length !== 2 || typeof args[0] !== 'string' || args[0].length < 1 || args[0].length > 100 || !['parallax', 'cli-consented'].includes(String(args[1]))) {
+        throw new Error('Origem de credencial OAuth inválida.')
+      }
+    } else if (method === 'import_dsh_providers') {
+      if (args.length !== 1 || !Array.isArray(args[0]) || args[0].length < 1 || args[0].length > 50 ||
+          args[0].some(name => typeof name !== 'string' || name.length < 1 || name.length > 100)) {
+        throw new Error('Seleção de perfis DSH inválida.')
+      }
+    } else if (method === 'fetch_models' || method === 'test_provider') {
+      if ((args.length !== 2 && args.length !== 4) || typeof args[0] !== 'string' || args[0].length > 2_048 ||
+          typeof args[1] !== 'string' || args[1].length > 32_768 ||
+          (args.length === 4 && (typeof args[2] !== 'string' || !['api_key', 'cookie'].includes(args[2]) ||
+            typeof args[3] !== 'string' || args[3].length > 100))) {
+        throw new Error('Parâmetros de descoberta/teste do provedor inválidos.')
+      }
+    } else if (method === 'set_setting') {
+      if (args.length !== 2 || typeof args[0] !== 'string' || !['close_to_tray', 'start_with_windows'].includes(args[0]) || typeof args[1] !== 'boolean') {
+        throw new Error('Preferência do gateway inválida.')
+      }
+      if (args[0] === 'start_with_windows' && process.platform !== 'win32') {
+        throw new Error('Iniciar com o sistema está disponível somente no Windows.')
+      }
+    } else if (method === 'get_settings') {
+      if (args.length !== 0) throw new Error('Esta operação não aceita argumentos.')
     } else if (method === 'add_oauth_provider') {
       if (typeof args[0] !== 'string' || !['codex', 'claude', 'gemini'].includes(args[0])) throw new Error('Perfil OAuth não autorizado.')
     } else if (args.length !== 0) {
       throw new Error('Esta operação não aceita argumentos.')
+    }
+    if (method === 'oauth_set_credential_mode') {
+      const providerName = args[0] as string
+      const credentialMode = args[1] as ProviderBridgeOAuthCredentialMode
+      return runProviderBridgeOAuthModeIpc(event, providerName, credentialMode, {
+        getTrustedWindow: () => mainWindow && !mainWindow.isDestroyed() ? mainWindow : null,
+        showNativeConfirmation: async (window, name) => {
+          const response = await dialog.showMessageBox(window, {
+            type: 'warning',
+            buttons: ['Cancelar', 'Autorizar leitura'],
+            defaultId: 0,
+            cancelId: 0,
+            title: 'Autorizar leitura da sessão CLI',
+            message: `Permitir ao Parallax ler a sessão local de ${name}?`,
+            detail: 'As próximas solicitações de inferência poderão usar esta conta. Tokens renovados ficam no keyring do Parallax; o arquivo da CLI não será alterado. Você pode revogar o acesso nas configurações.',
+          })
+          return response.response === 1
+        },
+        setCredentialMode: (name, mode) => ensureProviderBridgeHost().call('oauth_set_credential_mode', name, mode) as Promise<{
+          ok: true; cancelled?: false; auth?: unknown
+        } | {ok: false; error: string}>,
+      })
     }
     if (method === 'remove_provider' && typeof args[0] === 'string') {
       const state = pendingProviderOAuth.get(args[0])
@@ -395,7 +1377,47 @@ function registerIpc() {
         await ensureProviderBridgeHost().cancelOAuth(state)
       }
     }
+    if (method === 'set_setting') {
+      const key = args[0] as 'close_to_tray' | 'start_with_windows'
+      const value = args[1] as boolean
+      const loginItemArgs = app.isPackaged ? ['--autostart'] : [app.getAppPath(), '--autostart']
+      const previousLoginSetting = key === 'start_with_windows'
+        ? app.getLoginItemSettings({ path: process.execPath, args: loginItemArgs }).openAtLogin
+        : undefined
+      if (key === 'start_with_windows') {
+        try {
+          app.setLoginItemSettings({ openAtLogin: value, path: process.execPath, args: loginItemArgs })
+          const applied = app.getLoginItemSettings({ path: process.execPath, args: loginItemArgs }).openAtLogin === value
+          if (!applied) throw new Error('O Windows não confirmou a alteração de inicialização do Parallax.')
+        } catch (error) {
+          app.setLoginItemSettings({ openAtLogin: previousLoginSetting === true, path: process.execPath, args: loginItemArgs })
+          throw error
+        }
+      }
+      try {
+        const result = await ensureProviderBridgeHost().call(method, ...args) as { ok?: boolean; settings?: Record<string, boolean> }
+        if (result.ok !== true) throw new Error('Não foi possível salvar a preferência do Parallax.')
+        if (result.settings) {
+          parallaxDesktopSettings = {
+            close_to_tray: result.settings.close_to_tray === true,
+            start_with_windows: result.settings.start_with_windows === true,
+          }
+          syncParallaxTray()
+        }
+        return result
+      } catch (error) {
+        if (key === 'start_with_windows') {
+          app.setLoginItemSettings({ openAtLogin: previousLoginSetting === true, path: process.execPath, args: loginItemArgs })
+        }
+        throw error
+      }
+    }
     const result = await ensureProviderBridgeHost().call(method, ...args)
+    if (method === 'get_settings' && result && typeof result === 'object') {
+      const loginItemArgs = app.isPackaged ? ['--autostart'] : [app.getAppPath(), '--autostart']
+      return { ...(result as Record<string, unknown>), autostart_supported: process.platform === 'win32',
+        autostart: process.platform === 'win32' && app.getLoginItemSettings({ path: process.execPath, args: loginItemArgs }).openAtLogin }
+    }
     if (method === 'state' && result && typeof result === 'object' && Array.isArray((result as { providers?: unknown }).providers)) {
       agentRuntimeHost?.refreshProviderProfiles((result as { providers: AgentRuntimeBridgeProfile[] }).providers)
     }
@@ -471,6 +1493,28 @@ function registerIpc() {
     if (result?.ok !== true) throw new Error(typeof result?.error === 'string' ? result.error : 'Não foi possível restaurar a configuração original.')
     return { ok: true }
   })
+  handle('provider-bridge:desktop-target-activate', async (event, target: unknown, mode: unknown) => {
+    if (typeof target !== 'string' || !PROVIDER_BRIDGE_DESKTOP_TARGETS.has(target as DesktopTargetId)) throw new Error('Destino de desktop não autorizado.')
+    if (mode !== 'bridge' && mode !== 'original') throw new Error('Modo de ativação não autorizado.')
+    const targetName = target === 'claude_code' ? 'Claude Code' : target === 'claude_desktop' ? 'Claude Desktop' : 'Codex Desktop'
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const response = window
+      ? await dialog.showMessageBox(window, {
+        type: 'warning', buttons: ['Cancelar', mode === 'bridge' ? 'Ativar gateway e abrir' : 'Restaurar modo original e abrir'], defaultId: 0, cancelId: 0,
+        title: `${mode === 'bridge' ? 'Ativar AI Bridge' : 'Restaurar modo original'} — ${targetName}`,
+        message: `O Parallax pode alterar a configuração e abrir ou reiniciar o ${targetName}.`,
+        detail: mode === 'bridge'
+          ? 'A ativação consulta a lista de modelos do provedor ativo antes da troca. Isso faz uma requisição de rede que pode gerar cobrança conforme a política do provedor. O cliente pode ser reiniciado; se a abertura falhar, o AI Bridge tenta restaurar o modo anterior.'
+          : 'O aplicativo pode ser reiniciado para aplicar a configuração original. Prossiga apenas se aceitar o encerramento e a reabertura do cliente.',
+      })
+      : { response: 0 }
+    if (response.response !== 1) return { ok: false, canceled: true }
+    const result = await ensureProviderBridgeHost().activateDesktopTarget(target as DesktopTargetId, mode) as { ok?: unknown; error?: unknown; message?: unknown }
+    if (result?.ok !== true) {
+      return { ok: false, error: typeof result?.error === 'string' ? result.error : 'Não foi possível ativar o modo do aplicativo.' }
+    }
+    return { ok: true, message: typeof result.message === 'string' ? result.message : undefined }
+  })
 
   // Attachments: the file is chosen by the user in the system dialog, so the
   // renderer never names a path. The result is text, never the raw archive.
@@ -500,7 +1544,50 @@ function registerIpc() {
 // in the main process and providers without browser CORS support still work.
 // ---------------------------------------------------------------------------
 
+function getDz23RecoverySession(projectId: string, workspaceRoot: string): Dz23MissionRuntimeSession {
+  let session = dz23RecoverySessions.get(projectId)
+  if (!session) {
+    session = new Dz23MissionRuntimeSession({projectId,
+      stateDir: dz23ProjectStateDir(join(app.getPath('userData'), 'dz23-runtime'), projectId),
+      runtimeRoot: app.isPackaged ? join(process.resourcesPath, 'dz23-runtime') : resolve(__dirname, '../dz23-runtime'),
+      workspaceRoots: [workspaceRoot]})
+    dz23RecoverySessions.set(projectId, session)
+  }
+  return session
+}
+
+async function getDz23AcpRecoverySession(projectId: string, workspaceRoot: string, missionId: string): Promise<Dz23MissionRuntimeSession> {
+  const key = `${projectId}\0${missionId}`
+  let session = dz23AcpRecoverySessions.get(key)
+  if (session) return session
+  const binding = await dz23AcpMissionBindings.get(projectId, missionId)
+  if (!binding) throw new Error('A missão ACP não possui vínculo persistido de perfis; recuperação automática recusada')
+  const [executorProfile, reviewerProfile, escalationProfile] = await Promise.all([
+    dz23AcpProfileCatalog.resolve(binding.executor_profile_id), dz23AcpProfileCatalog.resolve(binding.reviewer_profile_id),
+    ...(binding.executor_escalation_profile_id ? [dz23AcpProfileCatalog.resolve(binding.executor_escalation_profile_id)] : [Promise.resolve(undefined)]),
+  ])
+  if (executorProfile.id === reviewerProfile.id || escalationProfile?.id === executorProfile.id || escalationProfile?.id === reviewerProfile.id) {
+    throw new Error('Os perfis persistidos de executor, fallback e revisor não são distintos')
+  }
+  const executeNode = binding.executor_escalation_profile_id ? [executorProfile.id,binding.executor_escalation_profile_id] : executorProfile.id
+  session = new Dz23MissionRuntimeSession({projectId,
+    stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),projectId),
+    runtimeRoot:dz23RuntimeRoot,workspaceRoots:[workspaceRoot],
+    localMissionControlMissionId:missionId,
+    acpMission:{projectId,profiles:[executorProfile,...(escalationProfile ? [escalationProfile] : []),reviewerProfile],
+      taskProfiles:{execute:executeNode,review:reviewerProfile.id},
+      ...(binding.routing_decision_sha256 ? {routeDecisionSha256:binding.routing_decision_sha256} : {})}})
+  dz23AcpRecoverySessions.set(key,session)
+  return session
+}
+
+// ---------------------------------------------------------------------------
+// Streaming HTTP on behalf of the renderer. Requests run here so that keys stay
+// in the main process and providers without browser CORS support still work.
+// ---------------------------------------------------------------------------
+
 const inflight = new Map<string, AbortController>()
+
 
 async function runRequest(sender: WebContents, request: HttpRequest, controller: AbortController) {
   const send = (event: HttpEvent) => {
@@ -699,6 +1786,89 @@ function openClaudeTerminal(command: string): Promise<void> {
 // ---------------------------------------------------------------------------
 
 let mainWindow: BrowserWindow | null = null
+const dz23McpDesktopTarget=createDz23McpDesktopTarget({
+  getState:async targetId=>{
+    const inventory=await ensureProviderBridgeHost().desktopTargets() as {ok?:unknown;targets?:unknown}
+    if (inventory?.ok!==true||!Array.isArray(inventory.targets)) throw new Error('Desktop target inventory is unavailable.')
+    const target=inventory.targets.find(item=>item&&typeof item==='object'&&!Array.isArray(item)&&(item as Record<string,unknown>).id===targetId) as Record<string,unknown>|undefined
+    if (!target||typeof target.connected!=='boolean'||(target.installed!==undefined&&typeof target.installed!=='boolean')) throw new Error('Desktop target state is invalid.')
+    return {installed:typeof target.installed==='boolean'?target.installed:null,connected:target.connected}
+  },
+  connect:targetId=>ensureProviderBridgeHost().connectDesktopTarget(targetId),
+  disconnect:targetId=>ensureProviderBridgeHost().disconnectDesktopTarget(targetId),
+  confirm:async(action:DesktopTargetAction,targetId:DesktopTargetId)=>{
+    if (!mainWindow) return false
+    const name=targetId==='claude_code'?'Claude Code':targetId==='claude_desktop'?'Claude Desktop':'Codex Desktop'
+    const connecting=action==='connect'
+    const response=await dialog.showMessageBox(mainWindow,{
+      type:'warning',buttons:['Cancelar',connecting?'Conectar':'Restaurar'],defaultId:0,cancelId:0,
+      title:connecting?`Conectar ${name} ao gateway local`:`Restaurar configuração do ${name}`,
+      message:connecting?`O Parallax vai alterar a configuração do ${name} para usar o gateway local.`:`O Parallax vai restaurar a cópia de segurança da configuração do ${name}.`,
+      detail:connecting?'A alteração é feita no perfil local. O serviço cria uma cópia de segurança e permite restaurá-la ao desconectar. Prossiga apenas se quiser compartilhar com o aplicativo os provedores configurados no gateway.':'As alterações feitas nessa configuração depois da conexão podem ser substituídas pela cópia de segurança.',
+    })
+    return response.response===1
+  },
+})
+const dz23McpProviderOAuth=createDz23McpProviderOAuth({
+  pendingByProvider:pendingProviderOAuth,
+  getProvider:async name=>{
+    const state=await ensureProviderBridgeHost().call('state')
+    if (!state || typeof state!=='object' || Array.isArray(state) || !Array.isArray((state as Record<string,unknown>).providers)) return null
+    const provider=((state as Record<string,unknown>).providers as unknown[]).find(item=>item && typeof item==='object' && !Array.isArray(item) && (item as Record<string,unknown>).name===name)
+    return provider && typeof provider==='object'&&!Array.isArray(provider)?provider as {auth_type?:unknown;auth?:unknown}:null
+  },
+  beginOAuth:name=>ensureProviderBridgeHost().beginOAuth(name),
+  cancelOAuth:state=>ensureProviderBridgeHost().cancelOAuth(state),
+  validateAuthorizationUrl:validateProviderAuthorizeUrl,
+  openExternal:url=>shell.openExternal(url),
+  confirm:async(action,providerName)=>{
+    showParallaxWindow()
+    if (!mainWindow || mainWindow.isDestroyed()) return false
+    const isBegin=action==='begin'
+    const result=await dialog.showMessageBox(mainWindow,{type:'warning',title:isBegin?'Login OAuth solicitado via MCP':'Cancelamento OAuth solicitado via MCP',
+      message:isBegin?`Abrir login OAuth para ${providerName}?`:`Cancelar o login OAuth pendente de ${providerName}?`,
+      detail:isBegin?'O Parallax abrirá o domínio oficial do provedor no navegador. A autorização e os tokens permanecem no fluxo local protegido do Parallax.':'O Parallax cancelará somente o fluxo iniciado pelo mesmo pedido MCP. Nenhuma credencial será exibida ao cliente MCP.',
+      buttons:['Não autorizar','Confirmar'],defaultId:0,cancelId:0,noLink:true})
+    return result.response===1
+  },
+})
+let parallaxTray: Tray | null = null
+let parallaxDesktopSettings = { close_to_tray: false, start_with_windows: false }
+let appIsQuitting = false
+const launchedAtLogin = process.argv.includes('--autostart')
+
+function showParallaxWindow() {
+  if (!mainWindow) createWindow()
+  if (mainWindow?.isMinimized()) mainWindow.restore()
+  mainWindow?.show()
+  mainWindow?.focus()
+}
+
+function syncParallaxTray() {
+  const shouldExist = parallaxDesktopSettings.close_to_tray || parallaxDesktopSettings.start_with_windows
+  if (shouldExist && !parallaxTray) {
+    const iconPath = app.isPackaged
+      ? join(process.resourcesPath, 'parallax-tray.png')
+      : join(app.getAppPath(), 'build/icon.png')
+    const icon = nativeImage.createFromPath(iconPath)
+    if (icon.isEmpty()) {
+      console.error('Parallax system-tray icon could not be loaded.')
+      return
+    }
+    parallaxTray = new Tray(icon.resize({ width: 16, height: 16 }))
+    parallaxTray.setToolTip('Parallax')
+    parallaxTray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Abrir Parallax', click: showParallaxWindow },
+      { type: 'separator' },
+      { label: 'Sair do Parallax', click: () => app.quit() },
+    ]))
+    parallaxTray.on('click', showParallaxWindow)
+    parallaxTray.on('double-click', showParallaxWindow)
+  } else if (!shouldExist && parallaxTray) {
+    parallaxTray.destroy()
+    parallaxTray = null
+  }
+}
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -722,7 +1892,18 @@ function createWindow() {
   mainWindow = win
 
   win.once('ready-to-show', () => {
-    if (!process.env.PARALLAX_CAPTURE && !process.env.PARALLAX_HIDDEN) win.show()
+    const shouldStartHidden = launchedAtLogin && parallaxTray !== null
+    if (!process.env.PARALLAX_CAPTURE && !process.env.PARALLAX_HIDDEN && !shouldStartHidden) win.show()
+  })
+
+  win.on('close', (event) => {
+    if (parallaxDesktopSettings.close_to_tray && !appIsQuitting) {
+      syncParallaxTray()
+    }
+    if (parallaxDesktopSettings.close_to_tray && parallaxTray && !appIsQuitting) {
+      event.preventDefault()
+      win.hide()
+    }
   })
 
   // Links in model output open in the user's browser, never inside the app.
@@ -795,14 +1976,391 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
+    showParallaxWindow()
   })
 
   app.whenReady().then(async () => {
     app.setAppUserModelId('io.github.houchen181.parallax')
+    try {
+      dz23McpRuntimeBridge = await startDz23McpRuntimeBridge({
+        dataDir:localDataDir(),
+        listProjects:() => dz23ProjectRegistry.list(),
+        initializeProject:async (input,control) => {
+          control.signal.throwIfAborted()
+          const project=await dz23ProjectRegistry.resolve(input.project_id)
+          const selected=agentRuntimeWorkspace
+          const host=agentRuntimeHost
+          if (!selected || !host) throw new Error('Select this registered project in the Parallax desktop app before initializing its memory.')
+          if (agentRuntimeBusy) throw new Error('Another runtime operation is in progress.')
+          agentRuntimeBusy=true
+          try {
+            control.signal.throwIfAborted()
+            const initialized=await initializeAuthorizedProject(input,{registeredProjectId:project.project_id,registeredWorkspace:project.path,
+              selectedProjectId:selected.projectId,selectedWorkspace:selected.path},fields=>{
+              control.signal.throwIfAborted()
+              return host.initializeProject(AGENT_RUNTIME_GRANT,fields)
+            })
+            if (initialized?.ok===false) throw new Error('The runtime rejected project initialization.')
+            return {project_id:project.project_id,status:'initialized'}
+          } finally { agentRuntimeBusy=false }
+        },
+        listCliInventory:async () => cliDiscoverySummary(process.env, cliAgents.cachedSnapshot()),
+        listAcpProfiles:() => dz23AcpProfileCatalog.list(),
+        providerInventory:() => ensureProviderBridgeHost().call('state'),
+        listDesktopTargets:() => ensureProviderBridgeHost().desktopTargets(),
+        changeDesktopTarget:(input,control)=>dz23McpDesktopTarget.execute(input,{signal:control.signal}),
+        providerCatalog:() => ensureProviderBridgeHost().call('catalog'),
+        providerGatewayStatus:() => ensureProviderBridgeHost().call('get_metrics'),
+        verifyModel:async (input,control) => {
+          const result=await runDz23McpModelVerification(input,async disclosure=>{
+            control.signal.throwIfAborted()
+            if (!mainWindow||mainWindow.isDestroyed()) throw new Error('A trusted Parallax window is required for model verification consent')
+            const choice=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Verificação faturável de modelo',message:disclosure.message,
+              detail:disclosure.detail,buttons:['Cancelar','Autorizar chamada única'],defaultId:0,cancelId:0,noLink:true})
+            control.signal.throwIfAborted()
+            return choice.response===1
+          },async (request,signal)=>{
+            control.signal.throwIfAborted()
+            const gateway=await startProviderGatewayForModel({keys,chatgpt,oauth,providerId:request.providerId,model:request.model,
+              baseURL:request.baseURL,authSource:request.authSource,timeoutMs:request.timeoutMs})
+            try {
+              const verified=await verifyParallaxModel({stateDir:join(app.getPath('userData'),'dz23-runtime','system'),
+                providerId:request.providerId,model:request.model,gateway,
+                prices:{providerId:request.providerId,model:request.model,inputPricePerMillionUsd:request.inputPricePerMillionUsd,
+                  outputPricePerMillionUsd:request.outputPricePerMillionUsd,dailyLimitUsd:0.10},
+                timeoutMs:request.timeoutMs,maxOutputTokens:request.maxOutputTokens,signal})
+              return {inference_verified:true,provider:verified.provider,model:verified.model,verified_at:verified.verifiedAt,
+                latency_ms:verified.latencyMs,estimated_cost_usd:verified.estimatedCostUsd,expected_reply:verified.expectedReply}
+            } finally { await gateway.close() }
+          },control.signal)
+          return result.status==='cancelled'?{status:'cancelled'}:{status:'verified',...result.result}
+        },
+        beginProviderOAuth:(input,control)=>dz23McpProviderOAuth.begin(input,{signal:control.signal}),
+        cancelProviderOAuth:(input,control)=>dz23McpProviderOAuth.cancel(input,{signal:control.signal}),
+        inspectWorkspace:async input => {
+          const project=await dz23ProjectRegistry.resolve(input.project_id)
+          const selected=agentRuntimeWorkspace
+          const host=agentRuntimeHost
+          if (!selected || !host) throw new Error('Selecione o workspace na janela Parallax antes de autorizar leitura via MCP.')
+          const selectedPath=await realpath(selected.path)
+          const samePath=process.platform==='win32'
+            ? resolve(project.path).toLocaleLowerCase('en-US')===resolve(selectedPath).toLocaleLowerCase('en-US')
+            : resolve(project.path)===resolve(selectedPath)
+          if (!samePath) throw new Error('O projeto da chamada MCP não corresponde ao workspace selecionado no Parallax.')
+          if (agentRuntimeBusy) throw new Error('Outra operação do runtime está em andamento.')
+          if (!host.listTools().some((tool:{name:string})=>tool.name===input.tool)) throw new Error('A ferramenta de leitura não está autorizada para o workspace.')
+          agentRuntimeBusy=true
+          try {
+            const result=await host.executeTool(input.tool,{...input.arguments,workspace:project.path},AGENT_RUNTIME_GRANT)
+            if (result?.ok===false) throw new Error('O runtime recusou a ferramenta de leitura do workspace.')
+            return result?.value
+          } finally { agentRuntimeBusy=false }
+        },
+        listMissions:async input => {
+          const project = await dz23ProjectRegistry.resolve(input.project_id)
+          return listParallaxMissions({stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),
+            projectId:project.project_id,limit:input.limit,cursor:input.cursor})
+        },
+        missionStatus:async input => {
+          const project = await dz23ProjectRegistry.resolve(input.project_id)
+          return getParallaxMissionStatus({stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),
+            projectId:project.project_id,missionId:input.mission_id})
+        },
+        startProviderMission:(input,control) => startDz23ProviderMissionFromMcp(input.request,input.request_id,control.signal),
+        startAcpMission:(request,control) => startDz23AcpMission(request,
+          request && typeof request==='object' && !Array.isArray(request) && typeof (request as Record<string,unknown>).request_id==='string'
+            ? (request as Record<string,unknown>).request_id as string : undefined,control.signal),
+        inspectAgentRuntimeTool:async (input,control) => {
+          control.signal.throwIfAborted()
+          if(input.tool==='patch_validate_status'||input.tool==='patch_validate_cancel') {
+            const selected=agentRuntimeWorkspace
+            const jobId=input.arguments.job_id
+            const projectId=input.arguments.project_id
+            if(!selected||typeof jobId!=='string'||typeof projectId!=='string'||projectId!==selected.projectId) throw new Error('Patch validation job is not available for the selected project.')
+            const job=input.tool==='patch_validate_cancel'?await patchValidationJobs.cancel(projectId,jobId):patchValidationJobs.get(projectId,jobId)
+            if(!job) throw new Error('Patch validation job was not found; local job state is not durable across app restarts.')
+            return job
+          }
+          if (input.tool==='mission_pause'||input.tool==='mission_resume'||input.tool==='mission_cancel') {
+            const jobId=input.arguments.job_id
+            const leaseToken=input.arguments.lease_token
+            const owned=typeof jobId==='string'?await resolveSelectedDz23MissionJob(jobId):undefined
+            if (owned) {
+              return controlOwnedMissionJob({tool:input.tool,jobId:jobId as string,...(typeof leaseToken==='string'?{leaseToken:leaseToken as string}:{})},{
+                owner:{projectId:owned.project.project_id,projectName:owned.project.name,missionId:owned.missionId},signal:control.signal,
+                confirm:async action=>{
+                  if (!mainWindow||mainWindow.isDestroyed()) throw new Error('A trusted Parallax window is required to control this mission job.')
+                  const isPause=action==='pause'
+                  const consent=await dialog.showMessageBox(mainWindow,{type:'warning',title:isPause?'Pausar missão':'Cancelar missão',
+                    message:isPause?'Autorizar o pedido de pausa?':'Autorizar o cancelamento da missão?',
+                    detail:`Projeto autorizado: ${owned.project.name}\nMissão: ${owned.missionId}\nJob: ${jobId}${isPause?'\nA pausa será aplicada quando o runtime alcançar o ponto seguro.':'\nChamadas já enviadas ao provedor podem continuar gerando custos.'}`,
+                    buttons:['Manter sem alteração',isPause?'Pausar missão':'Cancelar missão'],defaultId:0,cancelId:0,noLink:true})
+                  return consent.response===1
+                },
+                pause:()=>pauseDz23Mission(owned.project.project_id,owned.missionId),
+                cancel:()=>cancelDz23Mission(owned.project.project_id,owned.missionId),
+                resume:()=>resumeDz23Mission(owned.project.project_id,owned.missionId,mainWindow,control.signal),
+              })
+            }
+          }
+          const host=agentRuntimeHost
+          if(input.tool==='patch_validate_approve') {
+            const selected=agentRuntimeWorkspace
+            if(!host||!selected||!mainWindow||mainWindow.isDestroyed()||agentRuntimeBusy
+                ||!host.listTools().some((tool:{name:string})=>tool.name==='patch_validate_approve')) {
+              throw new Error('Patch validation approval is unavailable. Select an authorized project and enable the sandbox with an allowlisted command first.')
+            }
+            const patch=input.arguments.patch
+            const command=input.arguments.command
+            const timeout=input.arguments.timeout_ms===undefined?host.sandboxConfiguredTimeout():Number(input.arguments.timeout_ms)
+            if(typeof patch!=='string'||patch.length>1_000_000||typeof command!=='string'||command.length<1||command.length>500
+                ||/[\0\r\n]/.test(command)||!Number.isInteger(timeout)||Number(timeout)<5000||Number(timeout)>1800000) {
+              throw new Error('Invalid patch validation approval request.')
+            }
+            const timeoutMs=Number(timeout)
+            if(!host.sandboxCommandAllowed(command,timeoutMs)) {
+              throw new Error('The sandbox is disabled, the command is not allowlisted, or the timeout exceeds the configured sandbox limit.')
+            }
+            const patchDigest=createHash('sha256').update(patch,'utf8').digest('hex')
+            const patchPreview=JSON.stringify(patch.slice(0,6000))
+            const approvedProjectId=selected.projectId
+            const approvedWorkspacePath=selected.path
+            agentRuntimeBusy=true
+            try {
+              const consent=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Autorizar validação de patch em sandbox',
+                message:'Autorizar este patch e comando exatos para validação temporária?',
+                detail:`Projeto: ${selected.displayName}\nWorkspace autorizado: ${selected.path}\nComando: ${command}\nTimeout: ${timeoutMs} ms\nSHA-256 do patch: ${patchDigest}\n\nPrévia escapada como string JSON reversível (máximo 6000 caracteres da origem):\n${patchPreview}${patch.length>6000?'\n… diff truncado nesta prévia; o hash acima vincula a aprovação ao conteúdo completo.':''}\n\nA validação usa uma cópia temporária. O sandbox precisa estar habilitado e o comando precisa constar na lista permitida.`,
+                buttons:['Negar aprovação','Autorizar uma vez'],defaultId:0,cancelId:0,noLink:true})
+              control.signal.throwIfAborted()
+              if(consent.response!==1) return {status:'owner_declined'}
+              if(agentRuntimeWorkspace?.projectId!==approvedProjectId||agentRuntimeWorkspace?.path!==approvedWorkspacePath) {
+                throw new Error('The selected project changed while approval was open; no sandbox approval was issued.')
+              }
+              const executorIdentity=host.identityForGrant(AGENT_SANDBOX_EXECUTE_GRANT)
+              const issued=await host.executeTool('patch_validate_approve',{workspace:selected.path,patch,command,timeout_ms:timeoutMs,
+                executor_identity:executorIdentity},AGENT_SANDBOX_APPROVE_GRANT)
+              if(issued?.ok===false) throw new Error('The runtime rejected patch validation approval.')
+              return issued?.value
+            } finally { agentRuntimeBusy=false }
+          }
+          if(input.tool==='patch_validate') {
+            const selected=agentRuntimeWorkspace
+            if(!host||!selected||agentRuntimeBusy||!host.listTools().some((tool:{name:string})=>tool.name==='patch_validate')) {
+              throw new Error('Patch validation is unavailable. Select an authorized project and enable the sandbox first.')
+            }
+            const {patch,command,approval_token:approvalToken}=input.arguments
+            const timeout=input.arguments.timeout_ms===undefined?host.sandboxConfiguredTimeout():Number(input.arguments.timeout_ms)
+            if(typeof patch!=='string'||patch.length>1_000_000||typeof command!=='string'||command.length<1||command.length>500
+                ||/[\0\r\n]/.test(command)||typeof approvalToken!=='string'||approvalToken.length<32||approvalToken.length>128
+                ||!Number.isInteger(timeout)||Number(timeout)<5000||Number(timeout)>1800000||!host.sandboxCommandAllowed(command,Number(timeout))) {
+              throw new Error('Patch validation request is invalid or exceeds the configured sandbox policy.')
+            }
+            const timeoutMs=Number(timeout)
+            agentRuntimeBusy=true
+            try {
+              const job=patchValidationJobs.start(selected.projectId,async signal=>{
+                try {
+                  const result=await host.executeTool('patch_validate',{workspace:selected.path,patch,command,timeout_ms:timeoutMs,approval_token:approvalToken},
+                    AGENT_SANDBOX_EXECUTE_GRANT,signal)
+                  if(result?.ok===false) throw new Error(`Runtime tool error: ${sanitizeExternal(result.error?.message??result.error?.code??'patch validation failed',1000)}`)
+                  const value=result?.value
+                  if(!value||typeof value!=='object'||Array.isArray(value)) throw new Error('Patch validation returned an invalid result.')
+                  return value as Record<string,unknown>
+                } finally { agentRuntimeBusy=false }
+              })
+              return {...job,note:'The local sandbox continues until it finishes or its configured timeout; inspect or cancel it with the patch validation job tools.'}
+            } catch(error) {
+              agentRuntimeBusy=false
+              throw error
+            }
+          }
+          const runtimeTool=input.tool==='mission_staged_proposal_read'?'mission_staged_proposals':input.tool
+          const isMissionTaskRedrive=input.tool==='mission_task_reconciliation_redrive'||input.tool==='mission_task_dlq_redrive'
+          if (!host || agentRuntimeBusy || !['cost_estimate','routing_explain','mission_status_job','handoff_export','playbook_get','account_status','discover_models','mission_pause','mission_resume','mission_cancel','mission_claim','mission_release','mission_staged_proposals','mission_staged_proposals_discard','mission_staged_proposal_read','cli_mission_review_start','budget_reservations_list','budget_system_reservations_list','budget_system_reconcile','budget_system_reconcile_decide','mission_task_reconciliation_preview','mission_task_reconciliation_open','mission_task_reconciliation_decide','mission_task_reconciliation_redrive','mission_task_dlq_redrive_preview','mission_task_dlq_redrive','memory_erase_preview','memory_erase_confirm','memory_checkpoint'].includes(input.tool)
+              || (!isMissionTaskRedrive&&input.tool!=='mission_resume'&&(!AGENT_RUNTIME_TOOLS.includes(runtimeTool)||!host.listTools().some((tool:{name:string})=>tool.name===runtimeTool)))
+              || (isMissionTaskRedrive&&typeof host.executeConsentedMissionTaskRedrive!=='function')
+              || (input.tool==='mission_resume'&&typeof host.executeConsentedMissionResume!=='function')) {
+            throw new Error('The selected local runtime tool is unavailable or not authorized.')
+          }
+          if((input.tool as string)==='cli_mission_review_start') {
+            const selected=agentRuntimeWorkspace
+            const projectId=input.arguments.project_id
+            const missionId=input.arguments.mission_id
+            const cliId=input.arguments.cli_id
+            const prompt=input.arguments.prompt
+            if(!selected||!mainWindow||mainWindow.isDestroyed()||!host.hasCliExecutorInjection()
+                ||projectId!==selected.projectId||typeof missionId!=='string'||typeof cliId!=='string'||typeof prompt!=='string'
+                ||!host.listTools().some((tool:{name:string})=>tool.name==='cli_mission_review_start')) {
+              throw new Error('The selected project or trusted CLI reviewer is unavailable.')
+            }
+            agentRuntimeBusy=true
+            try {
+              const result=await runConsentedCliMissionReview({host,cliAgents,workspace:selected,grantId:AGENT_RUNTIME_GRANT,
+                request:{...input.arguments,project_id:selected.projectId} as CliReviewStartRequest,
+                confirm:async disclosure=>{
+                  control.signal.throwIfAborted()
+                  const choice=await dialog.showMessageBox(mainWindow!,{type:'warning',title:'Autorizar revisão independente por CLI',
+                    message:`Enviar o texto desta revisão para ${disclosure.cliName}?`,
+                    detail:`Projeto: ${disclosure.projectName}\nMissão: ${disclosure.missionId}\nCLI local: ${disclosure.cliName} (${disclosure.cliId})${disclosure.version?` ${disclosure.version}`:''}\nTexto enviado: ${disclosure.promptChars} caracteres\nSHA-256 do texto: ${disclosure.promptSha256}\n\nO adaptador Parallax fornece somente o texto informado; não fornece caminho/arquivos do workspace nem ferramentas de escrita. O processo CLI ainda executa com as permissões normais do usuário do sistema operacional. A CLI usa a própria sessão local, que pode consumir cota ou gerar cobrança conforme a conta/CLI. Nenhum fallback para API/OAuth será feito.`,
+                    buttons:['Cancelar','Enviar uma vez'],defaultId:0,cancelId:0,noLink:true})
+                  control.signal.throwIfAborted()
+                  return choice.response===1
+                },
+                isWorkspaceCurrent:()=>agentRuntimeWorkspace?.projectId===selected.projectId&&agentRuntimeWorkspace?.path===selected.path})
+              if(!result.ok) throw new Error(`The runtime rejected CLI review: ${sanitizeExternal(result.error.message,1000)}`)
+              return result.value
+            } finally {agentRuntimeBusy=false}
+          }
+          agentRuntimeBusy=true
+          try {
+            control.signal.throwIfAborted()
+            if(input.tool==='mission_staged_proposals'||input.tool==='mission_staged_proposal_read'||input.tool==='mission_staged_proposals_discard') {
+              const selected=agentRuntimeWorkspace
+              const missionId=input.arguments.mission_id
+              if(!selected||!mainWindow||mainWindow.isDestroyed()||typeof missionId!=='string') throw new Error('A selected project and trusted Parallax window are required for staged proposals.')
+              const raw=await host.executeTool('mission_staged_proposals',{project_id:selected.projectId,mission_id:missionId},AGENT_RUNTIME_GRANT)
+              if(raw?.ok===false) throw new Error('The selected runtime could not read staged mission proposals.')
+              if(input.tool==='mission_staged_proposals') return projectStagedProposalManifest(raw?.value,selected.projectId,missionId)
+              if(input.tool==='mission_staged_proposal_read') {
+                return readStagedProposalPart(raw?.value,selected.projectId,missionId,{task_id:String(input.arguments.task_id),path:String(input.arguments.path),part:input.arguments.part as 'base'|'proposal'})
+              }
+              const manifest=projectStagedProposalManifest(raw?.value,selected.projectId,missionId)
+              if(manifest.proposal_digest!==input.arguments.expected_digest) throw new Error('Staged proposals changed; read the current proposal manifest before requesting discard.')
+              const fileCount=manifest.proposals.reduce((total,proposal)=>total+proposal.changes.length,0)
+              if(fileCount===0) throw new Error('There are no staged proposals to discard.')
+              const consent=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Descartar propostas staged de missão',
+                message:'Autorizar a remoção das propostas staged desta missão?',
+                detail:`Projeto selecionado: ${selected.displayName}\nMissão: ${missionId}\nArquivos staged: ${fileCount}\nDigest: ${manifest.proposal_digest}\nSomente os dados staged da memória serão removidos. Nenhum arquivo do workspace será alterado. O runtime exige que todas as tarefas estejam em estado terminal.`,
+                buttons:['Manter propostas','Descartar propostas'],defaultId:0,cancelId:0,noLink:true})
+              control.signal.throwIfAborted()
+              if(consent.response!==1) return {discarded:false,status:'owner_declined'}
+              const discarded=await host.executeTool('mission_staged_proposals_discard',{project_id:selected.projectId,mission_id:missionId,expected_digest:manifest.proposal_digest},AGENT_RUNTIME_GRANT)
+              if(discarded?.ok===false) throw new Error('The selected runtime rejected staged proposal discard.')
+              return discarded.value
+            }
+            if(input.tool==='mission_cancel'||input.tool==='mission_pause'||input.tool==='mission_resume') {
+              const jobId=input.arguments.job_id
+              const selected=agentRuntimeWorkspace
+              if(typeof jobId!=='string'||!selected||!mainWindow||mainWindow.isDestroyed()) throw new Error('A selected project and trusted Parallax window are required to control a runtime job.')
+              const isPause=input.tool==='mission_pause'
+              const isResume=input.tool==='mission_resume'
+              const action=isPause?'pausa':isResume?'retomada':'cancelamento'
+              const consent=await dialog.showMessageBox(mainWindow,{type:'warning',title:`Solicitação de ${action} de tarefa via MCP`,
+                message:`Autorizar a ${action} desta tarefa?`,detail:`Projeto selecionado: ${selected.displayName}\nJob: ${jobId}${isPause?'\nA solicitação entra em vigor no ponto seguro do runtime.':isResume?'\nA retomada cria um novo job e pode iniciar várias chamadas faturáveis ao provedor. Esta integração não verificou um custo máximo finito para o job; os limites e reservas configurados no runtime continuam aplicáveis. A chamada fica vinculada somente ao projeto atualmente selecionado.':'\nChamadas já enviadas ao provedor podem continuar gerando custos.'}`,
+                buttons:['Manter tarefa sem alteração',isPause?'Pausar tarefa':isResume?'Retomar tarefa':'Cancelar tarefa'],defaultId:0,cancelId:0,noLink:true})
+              control.signal.throwIfAborted()
+              if(consent.response!==1) return isPause?{job_id:jobId,status:'owner_declined',pause_requested:false}:{job_id:jobId,status:'owner_declined'}
+              if(isResume) {
+                const leaseToken=input.arguments.lease_token
+                const resumed=await host.executeConsentedMissionResume({job_id:jobId,...(typeof leaseToken==='string'?{lease_token:leaseToken}:{})},AGENT_RUNTIME_GRANT)
+                if(resumed?.ok===false) throw new Error('The selected runtime could not resume this mission job.')
+                return resumed?.value
+              }
+            }
+            if(input.tool==='memory_erase_confirm') {
+              const selected=agentRuntimeWorkspace
+              if(!selected||!mainWindow||mainWindow.isDestroyed()) throw new Error('A selected project and trusted Parallax window are required to confirm memory erasure.')
+              const missionId=typeof input.arguments.mission_id==='string'?input.arguments.mission_id:undefined
+              const previewResult=await host.executeTool('memory_erase_preview',{project_id:selected.projectId,...(missionId?{mission_id:missionId}:{})},AGENT_MEMORY_ERASE_PREVIEW_GRANT)
+              if(previewResult?.ok!==true||!previewResult.value||typeof previewResult.value!=='object') throw new Error('Could not verify the current memory-erasure scope.')
+              const preview=previewResult.value as Record<string,unknown>
+              if(preview.blocked===true) return {status:'blocked',blocked:true,scope:preview.scope,missions_checked:preview.missions_checked,
+                live_leases:preview.live_leases,active_jobs:preview.active_jobs,orphaned_active_state:preview.orphaned_active_state,
+                automatic_backups:preview.automatic_backups,external_manual_backups:'NOT_VERIFIED'}
+              const clean=(value:unknown)=>String(value??'unknown').replace(/[\r\n\0]/g,' ').slice(0,240)
+              const scope=missionId?`mission ${missionId}`:'entire project memory'
+              const consent=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Confirm Parallax memory erasure',
+                message:`Erase ${scope} for “${clean(selected.displayName)}”?`,
+                detail:`Missions checked: ${clean(preview.missions_checked)}\nActive jobs: ${clean(preview.active_jobs)}\nLive leases: ${clean(preview.live_leases)}\nOrphaned active state: ${preview.orphaned_active_state===true?'yes':'no'}\nAutomatic backups: ${clean(preview.automatic_backups)}\nExternal manual backups: NOT_VERIFIED\nWorkspace files are not changed. The runtime will recheck active work before erasing.`,
+                buttons:['Cancel','Erase memory'],defaultId:0,cancelId:0,noLink:true})
+              control.signal.throwIfAborted()
+              if(consent.response!==1) return {status:'cancelled'}
+              const erased=await host.executeTool('memory_erase_confirm',{project_id:selected.projectId,challenge:String(input.arguments.challenge),
+                ...(missionId?{mission_id:missionId}:{})},AGENT_MEMORY_ERASE_CONFIRM_GRANT)
+              if(erased?.ok===false) throw new Error('The runtime rejected memory erasure or found active work.')
+              return erased?.value
+            }
+            if(isMissionTaskRedrive) {
+              const selected=agentRuntimeWorkspace
+              if(!selected||!mainWindow||mainWindow.isDestroyed()) throw new Error('A selected project and trusted Parallax window are required to authorize task redrive.')
+              const args:Record<string,unknown>={...(input.arguments as Record<string,unknown>),project_id:selected.projectId}
+              const missionId=String(args.mission_id??'')
+              const taskId=String(args.task_id??'')
+              const attemptId=String(args.task_attempt_id??'')
+              const actionId=String(args.action_id??'')
+              const detail=`Project: ${selected.displayName}\nMission: ${missionId}\nTask: ${taskId}\nPrevious attempt: ${attemptId}\nAction: ${actionId}\nPlan digest: ${String(args.plan_hash??'')}\nCall/task digest: ${String(args.expected_call_set_digest??args.expected_task_digest??'')}\nEvidence: ${String(args.evidence_kind??'')} / ${String(args.evidence_digest??'')}\n\nThis authorizes a fresh fenced task generation. It never replays the previous provider attempt. The runtime will enforce fresh budget admission, but provider calls may incur charges; no finite total-cost ceiling was verified for this task graph.`
+              const consent=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Authorize billable mission task redrive',
+                message:'Start a new task generation? Provider calls may incur charges.',detail,
+                buttons:['Do not start','Authorize redrive'],defaultId:0,cancelId:0,noLink:true})
+              control.signal.throwIfAborted()
+              if(consent.response!==1) return {status:'owner_declined',mission_id:missionId,task_id:taskId}
+              const result=await host.executeConsentedMissionTaskRedrive(input.tool as 'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive',args,AGENT_MISSION_TASK_REDRIVE_GRANT)
+              if(result?.ok===false) throw new Error('The runtime rejected the mission task redrive or its safety checks.')
+              return result?.value
+            }
+            if(input.tool==='budget_system_reconcile'||input.tool==='budget_system_reconcile_decide'
+                ||input.tool==='mission_task_reconciliation_open'||input.tool==='mission_task_reconciliation_decide') {
+              if(!mainWindow||mainWindow.isDestroyed()) throw new Error('A trusted Parallax window is required to authorize system-budget reconciliation.')
+              const args=input.arguments
+              const isDecision=input.tool==='budget_system_reconcile_decide'||input.tool==='mission_task_reconciliation_decide'
+              const isMissionReconciliation=input.tool==='mission_task_reconciliation_open'||input.tool==='mission_task_reconciliation_decide'
+              const decision=String(args.decision??'unresolved')
+              const usage=args.usage&&typeof args.usage==='object'?args.usage as Record<string,unknown>:undefined
+              const detail=isMissionReconciliation
+                ? `Project: ${agentRuntimeWorkspace?.displayName??'selected project'}\nMission: ${String(args.mission_id)}\nTask: ${String(args.task_id)}\nAttempt: ${String(args.task_attempt_id)}\nGeneration: ${String(args.task_generation)}\nAction: ${String(args.action_id)}${isDecision?`\nResolves: ${String(args.resolves_action_id)}\nDecision: ${decision}\nOpen digest: ${String(args.expected_open_digest)}`:''}\nCall-set digest: ${String(args.expected_call_set_digest)}\nEvidence: ${String(args.evidence_kind)} / ${String(args.evidence_digest)}\n${isDecision?'This releases only the matching submitted reservation and leaves the DAG task uncertain. No provider call is started.':'This records an unresolved review only; task and reservation states do not change.'}`
+                : isDecision
+                ? `Attempt: ${String(args.attempt_id)}\nProvider call: ${String(args.provider_call_id)}\nReservation: ${String(args.reservation_id)}\nOpening review: ${String(args.resolves_action_id)}\nCurrent event digest: ${String(args.expected_event_digest)}\nOpening digest: ${String(args.expected_open_digest)}\nDecision: ${decision}${usage?`\nReported usage: ${JSON.stringify(usage)}`:''}\nEvidence: ${String(args.evidence_kind)} / ${String(args.evidence_digest)}\nThis updates local accounting and may release the reservation. It will not retry the provider call.`
+                : `Attempt: ${String(args.attempt_id)}\nProvider call: ${String(args.provider_call_id)}\nReservation: ${String(args.reservation_id)}\nCurrent event digest: ${String(args.expected_event_digest)}\nEvidence: ${String(args.evidence_kind)} / ${String(args.evidence_digest)}\nThis records an unresolved review only. The reservation remains active and no provider call will be retried.`
+              const consent=await dialog.showMessageBox(mainWindow,{type:'warning',title:isMissionReconciliation?(isDecision?'Aprovar reconciliação da tarefa':'Registrar revisão pendente da tarefa'):(isDecision?'Aprovar reconciliação do orçamento do sistema':'Registrar revisão pendente do orçamento do sistema'),
+                message:isDecision?'Autorizar esta decisão de contabilização?':'Autorizar o registro de revisão pendente?',detail,
+                buttons:['Não registrar','Autorizar'],defaultId:0,cancelId:0,noLink:true})
+              control.signal.throwIfAborted()
+              if(consent.response!==1) return {status:'owner_declined',decision:input.tool}
+            }
+            const argumentsForRuntime=input.tool==='mission_claim'||input.tool==='mission_release'||input.tool==='budget_reservations_list'
+              ? {...input.arguments,project_id:agentRuntimeWorkspace?.projectId}
+              : input.tool==='mission_task_reconciliation_preview'||input.tool==='mission_task_reconciliation_open'||input.tool==='mission_task_reconciliation_decide'||input.tool==='mission_task_dlq_redrive_preview'||input.tool==='memory_erase_preview'||input.tool==='memory_checkpoint'
+                ? {...input.arguments,project_id:agentRuntimeWorkspace?.projectId}
+              : input.arguments
+            const grantId=input.tool==='mission_task_reconciliation_open'?AGENT_MISSION_RECONCILE_OPEN_GRANT
+              :input.tool==='mission_task_reconciliation_decide'?AGENT_MISSION_RECONCILE_DECIDE_GRANT
+              :input.tool==='memory_erase_preview'?AGENT_MEMORY_ERASE_PREVIEW_GRANT
+              :input.tool==='budget_system_reservations_list'?AGENT_SYSTEM_INVENTORY_GRANT
+              :input.tool==='budget_system_reconcile'?AGENT_SYSTEM_RECONCILE_OPEN_GRANT
+                :input.tool==='budget_system_reconcile_decide'?AGENT_SYSTEM_RECONCILE_DECIDE_GRANT:AGENT_RUNTIME_GRANT
+            const result=await host.executeTool(input.tool,argumentsForRuntime,grantId)
+            if (result?.ok===false) throw new Error('The local runtime rejected the inspection request.')
+            return result?.value
+          } finally { agentRuntimeBusy=false }
+        },
+        pauseMission:async (input,control) => {
+          control.signal.throwIfAborted()
+          const project=await dz23ProjectRegistry.resolve(input.project_id)
+          if (!mainWindow || mainWindow.isDestroyed()) throw new Error('A janela confiável não está disponível para autorizar a pausa')
+          const consent=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Pausar missão solicitada via MCP',
+            message:'Autorizar pedido de pausa?',detail:`Projeto: ${project.name}\nMissão: ${input.mission_id}\nA pausa entra em vigor conforme o runtime encerrar a iteração atual.`,
+            buttons:['Manter execução','Pausar missão'],defaultId:0,cancelId:0,noLink:true})
+          control.signal.throwIfAborted()
+          return consent.response===1?pauseDz23Mission(input.project_id,input.mission_id):{status:'cancelled'}
+        },
+        resumeMission:(input,control) => {
+          if (!mainWindow || mainWindow.isDestroyed()) throw new Error('A janela confiável não está disponível para autorizar a retomada')
+          return resumeDz23Mission(input.project_id,input.mission_id,mainWindow,control.signal)
+        },
+        cancelMission:async (input,control) => {
+          control.signal.throwIfAborted()
+          const project=await dz23ProjectRegistry.resolve(input.project_id)
+          if (!mainWindow || mainWindow.isDestroyed()) throw new Error('A janela confiável não está disponível para autorizar o cancelamento')
+          const consent=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Cancelar missão solicitada via MCP',
+            message:'Autorizar pedido de cancelamento?',detail:`Projeto: ${project.name}\nMissão: ${input.mission_id}\nO agente será interrompido; chamadas já enviadas podem continuar gerando custos. Propostas staged não serão aplicadas automaticamente.`,
+            buttons:['Manter execução','Cancelar missão'],defaultId:0,cancelId:0,noLink:true})
+          control.signal.throwIfAborted()
+          return consent.response===1?cancelDz23Mission(input.project_id,input.mission_id):{status:'cancelled'}
+        },
+      })
+    } catch {
+      console.error('Parallax MCP desktop runtime bridge could not be started; mission tools remain unavailable.')
+    }
     agentRuntimeHost = createAgentRuntimeHost({ userData: app.getPath('userData') })
     await agentRuntimeHost.init()
     keys = new KeyStore(join(app.getPath('userData'), 'api-keys.json'), seal, unseal)
@@ -811,12 +2369,20 @@ if (!app.requestSingleInstanceLock()) {
     await chatgpt.load()
     oauth = createOAuthConnections()
     await oauth.load()
+    try {
+      const desktopSettings = await ensureProviderBridgeHost().call('get_settings') as { settings?: Record<string, boolean> }
+      parallaxDesktopSettings = {
+        close_to_tray: desktopSettings.settings?.close_to_tray === true,
+        start_with_windows: desktopSettings.settings?.start_with_windows === true || launchedAtLogin,
+      }
+      syncParallaxTray()
+    } catch {
+      // Startup must remain usable even when the optional Bridge sidecar is unavailable.
+    }
     registerIpc()
     buildMenu()
     createWindow()
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
-    })
+    app.on('activate', showParallaxWindow)
   })
 
   app.on('window-all-closed', () => {
@@ -826,6 +2392,11 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('before-quit', () => {
+    appIsQuitting = true
+    parallaxTray?.destroy()
+    parallaxTray = null
+    void dz23McpRuntimeBridge?.close().catch(() => console.error('Parallax MCP runtime bridge shutdown was not confirmed.'))
+    dz23McpRuntimeBridge = undefined
     void agentRuntimeHost?.shutdown()
     agentRuntimeHost = null
     agentRuntimeWorkspace = null

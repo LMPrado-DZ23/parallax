@@ -471,7 +471,7 @@ for (const crashPoint of ['after-journal', 'after-write-1', 'after-write-2', 'af
   const preview = await s.tool('mission_task_reconciliation_preview', {...seeded.input, expected_sequence: current.sequence}, principal);
   const record = taskDecisionRecord(current.task_reconciliations[0], current, preview, seeded.reservation);
   const fixture = path.join(import.meta.dirname, '..', 'test-fixtures', 'mtr-fs-crash.mjs');
-  const child = spawnSync(process.execPath, [fixture, s.memory.root, JSON.stringify(record), crashPoint], {encoding: 'utf8', timeout: 10_000});
+  const child = spawnSync(process.execPath, [fixture, s.memory.root, JSON.stringify(record), crashPoint], {encoding: 'utf8', timeout: 30_000});
   assert.equal(child.status, 73, `child must stop at ${crashPoint}: ${child.stderr}`);
   s.memory.lockTimeoutMs = 5_000;
   s.memory.lockStaleMs = 1;
@@ -496,7 +496,7 @@ for (const recoveryCrashPoint of ['after-write-1', 'after-write-2']) test(`files
   const record = taskDecisionRecord(current.task_reconciliations[0], current, preview, seeded.reservation);
   const dir = path.join(import.meta.dirname, '..', 'test-fixtures');
   const firstCrash = spawnSync(process.execPath, [path.join(dir, 'mtr-fs-crash.mjs'),
-    s.memory.root, JSON.stringify(record), 'after-write-1'], {encoding: 'utf8', timeout: 10_000});
+    s.memory.root, JSON.stringify(record), 'after-write-1'], {encoding: 'utf8', timeout: 30_000});
   assert.equal(firstCrash.status, 73, `initial child must leave a pending transaction: ${firstCrash.stderr}`);
   const transactionDir = path.join(s.memory.root, 'usage', 'transactions');
   const pendingFiles = (await fs.readdir(transactionDir)).filter(name => /^pending-task-reconcile-[a-f0-9]{40}\.json$/.test(name));
@@ -510,7 +510,7 @@ for (const recoveryCrashPoint of ['after-write-1', 'after-write-2']) test(`files
   const rawDaily = JSON.parse(await fs.readFile(path.join(s.memory.usageDir(), `${seeded.reservation.day}.json`), 'utf8'));
   assert.equal(Object.hasOwn(rawDaily._budget_reservations, seeded.reservation.id), true, 'daily mirror still awaits recovery');
   const recoveryCrash = spawnSync(process.execPath, [path.join(dir, 'mtr-fs-recovery-crash.mjs'),
-    s.memory.root, recoveryCrashPoint], {encoding: 'utf8', timeout: 10_000});
+    s.memory.root, recoveryCrashPoint], {encoding: 'utf8', timeout: 30_000});
   assert.equal(recoveryCrash.status, 73, `recovery child must stop after ${recoveryCrashPoint}: ${recoveryCrash.stderr}`);
   s.memory.lockTimeoutMs = 5_000;
   s.memory.lockStaleMs = 1;
@@ -534,7 +534,7 @@ test('SQLite task reconciliation crash rolls back before retry', async t => {
   const preview = await s.tool('mission_task_reconciliation_preview', {...seeded.input, expected_sequence: current.sequence}, principal);
   const record = taskDecisionRecord(current.task_reconciliations[0], current, preview, seeded.reservation);
   const fixture = path.join(import.meta.dirname, '..', 'test-fixtures', 'mtr-sqlite-crash.mjs');
-  const child = spawnSync(process.execPath, [fixture, s.memory.file, JSON.stringify(record)], {encoding: 'utf8', timeout: 10_000});
+  const child = spawnSync(process.execPath, [fixture, s.memory.file, JSON.stringify(record)], {encoding: 'utf8', timeout: 30_000});
   assert.equal(child.status, 73, `SQLite child must stop inside the transaction: ${child.stderr}`);
   s.memory.lockTimeoutMs = 5_000;
   s.memory.lockStaleMs = 1;

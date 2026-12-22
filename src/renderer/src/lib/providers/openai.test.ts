@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { authForProvider } from './auth'
+import { openaiAdapter } from './openai'
+import { setTransport } from '../http'
 import type { ProviderConfig } from '../types'
 
 function provider(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
@@ -25,6 +27,25 @@ describe('OpenAI compatible provider authentication', () => {
       prefix: 'Bearer ',
       source: 'oauth',
     })
+  })
+
+  it('uses the OAuth preset connector when refreshing models for a duplicated Gemini provider', async () => {
+    const calls: Array<{ url: string; auth: ReturnType<typeof authForProvider> }> = []
+    setTransport(async (url, options) => {
+      calls.push({ url, auth: options.auth })
+      return Response.json({ data: [{ id: 'gemini-2.5-flash', display_name: 'Gemini 2.5 Flash' }] })
+    })
+    try {
+      await expect(openaiAdapter.listModels(provider())).resolves.toEqual([
+        { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+      ])
+    } finally {
+      setTransport(null)
+    }
+    expect(calls).toEqual([{
+      url: 'https://generativelanguage.googleapis.com/v1beta/openai/models',
+      auth: { providerId: 'gemini', header: 'authorization', prefix: 'Bearer ', source: 'oauth' },
+    }])
   })
 
   it('keeps API key storage scoped to the duplicated provider id', () => {

@@ -14,6 +14,12 @@ vi.mock('../lib/platform', () => ({
   newId: () => crypto.randomUUID(),
 }))
 
+vi.mock('idb-keyval', () => ({
+  del: vi.fn(async () => undefined),
+  get: vi.fn(async () => undefined),
+  set: vi.fn(async () => undefined),
+}))
+
 const { useStore, providerProblem } = await import('./index')
 
 describe('reconhecimento automático das CLIs', () => {

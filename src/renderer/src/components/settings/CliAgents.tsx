@@ -96,7 +96,10 @@ export function CliAgentEditor({ provider }: { provider: ProviderConfig }) {
       <div>
         <h3 className="text-lg font-semibold">{provider.name}</h3>
         <p className="mt-1 text-sm leading-relaxed text-muted">
-          Roda a {info?.name ?? 'CLI'} instalada nesta máquina, com o login dela. Sem chave no Parallax.
+          Usa a {info?.name ?? 'CLI'} instalada nesta máquina para gerar respostas no chat, com o login dela. Sem chave no Parallax.
+        </p>
+        <p className="mt-2 text-xs leading-relaxed text-subtle">
+          Este adaptador é somente de resposta textual. Ele não executa tarefas no projeto nem concede acesso ao workspace; missões de agente usam o fluxo próprio de execução e revisão.
         </p>
       </div>
       <SettingRow
@@ -199,8 +202,11 @@ export function CliAgentsPanel({ onSelect }: { onSelect: (providerId: string) =>
         <div>
           <h3 className="text-lg font-semibold">IAs pelo terminal (CLI)</h3>
           <p className="mt-1 text-sm leading-relaxed text-muted">
-            O Parallax procura sozinho as CLIs de IA instaladas neste computador e adiciona como IA cada uma que pode rodar com segurança. A
+            O Parallax procura sozinho CLIs para uso como provedores de resposta no chat e adiciona cada uma que pode rodar com segurança. A
             busca roda ao abrir o app e quando a janela volta ao foco; só lê a versão e a ajuda de cada uma, sem gastar cota.
+          </p>
+          <p className="mt-2 text-xs leading-relaxed text-subtle">
+            Encontrar ou conectar uma CLI aqui não habilita execução de tarefas no projeto. Missões exigem um adaptador de tarefa ou perfil de agente verificado e autorização própria no painel de missões.
           </p>
         </div>
         <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={() => void rescan()} disabled={scanning}>

@@ -2,10 +2,12 @@ import {config} from './config.js';
 import {createMemoryStore} from './memory-store-factory.js';
 import {Router} from './core.js';
 import {createMcpHandler} from './mcp.js';
+import {missionShutdown} from './mission-manager.js';
 import {createRpcProcessor} from './rpc.js';
 import {startHttp, httpSecurityProblem, unauthenticatedHttpProblem} from './http.js';
 import {parseTarget} from './providers.js';
 import {createDefaultProviderAdapter} from './provider-adapter.js';
+import {providerGatewayFetchFromEnv} from './provider-gateway-fetch.js';
 import {startStdio} from './stdio.js';
 import {ConfigError} from './errors.js';
 import {createLogger} from './logger.js';
@@ -17,52 +19,90 @@ import {recoverAutomaticMemoryBackupErasures} from './memory-erasure-backups.js'
 import {clearRecoveredMemoryErasureGuards} from './memory-erasure-guard.js';
 import {recoverConfirmedMemoryErasures} from './memory-erasure-recovery.js';
 import {startMissionQueueWorker} from './mission-manager.js';
+import {createAcpMissionExecutorFromEnvironment} from './acp-runtime-composition.js';
+import {createDockerAcpProfileVerifier} from './docker-acp-profile-verifier.js';
 
 const EX_CONFIG = 78;
 
 /** Start the MCP server on stdio (default) or HTTP (--http). */
-export async function serve(argv = [], {acpExecutor} = {}) {
+export async function serve(argv = [], {acpExecutor, cliExecutor} = {}) {
   if (acpExecutor !== undefined && typeof acpExecutor !== 'function') throw new TypeError('acpExecutor must be supplied by trusted server composition');
+  if (cliExecutor !== undefined && typeof cliExecutor !== 'function') throw new TypeError('cliExecutor must be supplied by trusted server composition');
+  const readOnly = argv.includes('--read-only');
+  const proposalMaintenance = argv.includes('--proposal-maintenance');
+  if (readOnly && proposalMaintenance) throw new TypeError('read-only and proposal maintenance modes cannot be combined');
+  if (readOnly && argv.includes('--http')) throw new TypeError('read-only mode is available only over stdio');
+  if (proposalMaintenance && argv.includes('--http')) throw new TypeError('proposal maintenance mode is available only over stdio');
+  const acpProfileEnvironmentKeys = ['DZ23_ACP_PROJECT_ID', 'DZ23_ACP_PROFILE_CATALOG_JSON', 'DZ23_ACP_TASK_PROFILES_JSON'];
+  const hasAcpProfileEnvironment = acpProfileEnvironmentKeys.some(key => process.env[key] !== undefined);
+  if (hasAcpProfileEnvironment && (acpProfileEnvironmentKeys.some(key => typeof process.env[key] !== 'string' || !process.env[key])
+      || acpExecutor !== undefined || argv.includes('--http') || readOnly || proposalMaintenance)) {
+    throw new TypeError('ACP profile composition requires a complete trusted stdio-only profile session');
+  }
   let cfg;
+  let runtimeEnv = process.env;
+  let providerGatewayFetch;
   try {
-    cfg = config();
+    providerGatewayFetch = readOnly || proposalMaintenance ? null : providerGatewayFetchFromEnv(process.env);
+    if (providerGatewayFetch) {
+      const bases = Object.fromEntries(Object.entries(providerGatewayFetch.providerBases)
+        .filter(([provider, baseURL]) => /^[a-z][a-z0-9_]{0,63}$/.test(provider) && typeof baseURL === 'string')
+        .map(([provider, baseURL]) => [`DZ23_${provider.toUpperCase()}_BASE_URL`, baseURL]));
+      runtimeEnv = {...process.env, ...bases, DZ23_PROVIDER_GATEWAY_PROVIDERS: providerGatewayFetch.providerIds.join(',')};
+    }
+    cfg = config(runtimeEnv);
   } catch (error) {
+    if (error instanceof TypeError && /Provider gateway/.test(error.message)) error = new ConfigError(error.message);
     if (!(error instanceof ConfigError)) throw error;
     process.stderr.write(`${JSON.stringify({ts: new Date().toISOString(), level: 'error', event: 'config_invalid', message: error.message})}\n`);
     process.exit(EX_CONFIG);
   }
 
   const logger = createLogger({level: cfg.logLevel});
-  logger.addSecrets([cfg.token]);
+  logger.addSecrets([cfg.token, process.env.DZ23_PROVIDER_GATEWAY_TOKEN]);
   for (const issue of cfg.configIssues) logger[issue.level === 'error' ? 'error' : 'warn']('config_issue', issue);
   if (cfg.configIssues.some(issue => issue.level === 'error')) {
     logger.error('config_invalid', {message: 'fix the configuration errors above before starting; run: dz23-subagents config validate'});
     process.exit(EX_CONFIG);
   }
+  let missionAcpExecutor = acpExecutor;
+  if (hasAcpProfileEnvironment) {
+    try {
+      missionAcpExecutor = createAcpMissionExecutorFromEnvironment(process.env, cfg,
+        {verifyProfile: createDockerAcpProfileVerifier()});
+    } catch (error) {
+      logger.error('acp_profile_composition_invalid', {error_name: error?.name, code: error?.code});
+      process.exit(EX_CONFIG);
+    }
+  }
   const metrics = new Metrics();
-  const memory = await createMemoryStore(cfg, {logger});
+  const memory = await createMemoryStore(cfg, {logger, readOnly});
   assertMemoryStore(memory);
   assertMemoryStoreMaintenance(memory);
-  const backupErasures = await recoverAutomaticMemoryBackupErasures(cfg.memoryBackupDir);
-  if (backupErasures.recovered) logger.warn('memory_backup_erasure_recovered', {count: backupErasures.recovered});
-  const recoveredErasures = await memory.recoverErasures();
-  if (recoveredErasures.length) logger.warn('memory_erasure_recovered', {count: recoveredErasures.length});
-  const confirmedErasures = await recoverConfirmedMemoryErasures(memory, cfg.memoryBackupDir);
-  if (confirmedErasures.recovered) logger.warn('memory_confirmed_erasure_recovered', {count: confirmedErasures.recovered});
-  const recoveredGuards = await clearRecoveredMemoryErasureGuards(memory);
-  if (recoveredGuards) logger.warn('memory_erasure_guards_recovered', {count: recoveredGuards});
+  if (!readOnly && !proposalMaintenance) {
+    const backupErasures = await recoverAutomaticMemoryBackupErasures(cfg.memoryBackupDir);
+    if (backupErasures.recovered) logger.warn('memory_backup_erasure_recovered', {count: backupErasures.recovered});
+    const recoveredErasures = await memory.recoverErasures();
+    if (recoveredErasures.length) logger.warn('memory_erasure_recovered', {count: recoveredErasures.length});
+    const confirmedErasures = await recoverConfirmedMemoryErasures(memory, cfg.memoryBackupDir);
+    if (confirmedErasures.recovered) logger.warn('memory_confirmed_erasure_recovered', {count: confirmedErasures.recovered});
+    const recoveredGuards = await clearRecoveredMemoryErasureGuards(memory);
+    if (recoveredGuards) logger.warn('memory_erasure_guards_recovered', {count: recoveredGuards});
+  }
   let router;
   try {
     // Provider registry problems (bad base URL, unreadable secret file, unknown rotation provider) are configuration errors.
-    const providerAdapter = createDefaultProviderAdapter();
+    const providerAdapter = createDefaultProviderAdapter(runtimeEnv, providerGatewayFetch ? {fetchImpl: providerGatewayFetch} : {});
     router = new Router(cfg, memory, {providerAdapter, logger, metrics});
     for (const entry of cfg.rotation) parseTarget(entry, providerAdapter.registry);
   } catch (error) {
     logger.error('config_invalid', {message: `invalid provider configuration: ${String(error?.message).slice(0, 200)}; run: dz23-subagents config validate`});
     process.exit(EX_CONFIG);
   }
-  const missionDeps = {router, memory, ...(acpExecutor ? {acpExecutor} : {})};
-  const handler = createMcpHandler(router, memory, {logger, metrics, ...(acpExecutor ? {acpExecutor} : {})});
+  const missionDeps = {router, memory, ...(missionAcpExecutor ? {acpExecutor: missionAcpExecutor} : {}), ...(cliExecutor ? {cliExecutor} : {})};
+  const handler = createMcpHandler(router, memory, {logger, metrics, readOnly,
+    ...(proposalMaintenance ? {toolAllowlist: new Set(['mission_staged_proposals', 'mission_staged_proposals_discard'])} : {}),
+    ...(missionAcpExecutor ? {acpExecutor: missionAcpExecutor} : {}), ...(cliExecutor ? {cliExecutor} : {})});
   let server = null;
   let stdio = null;
 
@@ -88,8 +128,8 @@ export async function serve(argv = [], {acpExecutor} = {}) {
     stdio = startStdio({processMessage: createRpcProcessor(handler, {logger}), maxFrameBytes: cfg.maxStdioFrameBytes, maxInflight: cfg.stdioMaxInflight, logger});
     logger.info('server_started', {transport: 'stdio', version: SERVER_VERSION, protocol_versions: SUPPORTED_PROTOCOL_VERSIONS});
   }
-  const missionQueueWorker = startMissionQueueWorker(missionDeps, {logger});
-  const backupScheduler = startMemoryBackupScheduler({memory, directory: cfg.memoryBackupDir,
+  const missionQueueWorker = readOnly || proposalMaintenance ? null : startMissionQueueWorker(missionDeps, {logger});
+  const backupScheduler = readOnly || proposalMaintenance ? null : startMemoryBackupScheduler({memory, directory: cfg.memoryBackupDir,
     intervalMs: cfg.memoryBackupIntervalMs, logger, metrics});
 
   let stopping = false;
@@ -98,21 +138,36 @@ export async function serve(argv = [], {acpExecutor} = {}) {
     stopping = true;
     logger.info('shutdown_started', {signal, grace_ms: cfg.shutdownGraceMs});
     // Allow the five-second bounded backup shutdown to finish after transport drain.
-    const hardStop = setTimeout(() => process.exit(1), cfg.shutdownGraceMs + 7000);
-    hardStop.unref();
+    const hardStop = setTimeout(() => process.exit(1), cfg.shutdownGraceMs * 2 + 7000);
+    let shutdownExitCode = 0;
     try {
-      await missionQueueWorker.stop();
-      if (server) await server.shutdown(cfg.shutdownGraceMs);
+      // Set the global admission fence and abort active jobs before draining transports.
+      // A request already in mission admission is tracked by its launchReady promise.
+      const missionStopping = missionShutdown({graceMs: cfg.shutdownGraceMs, closeAdmission: true});
+      const queueStopping = missionQueueWorker?.stop(cfg.shutdownGraceMs) || Promise.resolve({settled: true});
+      let transportStopping = Promise.resolve({settled: true, pending_count: 0});
+      if (server) transportStopping = server.shutdown(cfg.shutdownGraceMs);
       else if (stdio) {
-        // Stop paid work first; cancelled calls settle their usage records while idle() waits within the grace period.
-        stdio.abortAll();
-        await Promise.race([stdio.idle(), new Promise(resolve => setTimeout(resolve, cfg.shutdownGraceMs).unref())]);
+        stdio.stop();
+        let timer;
+        const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(false), cfg.shutdownGraceMs); });
+        const settled = await Promise.race([stdio.idle().then(() => true), timeout]);
+        clearTimeout(timer);
+        transportStopping = Promise.resolve({settled, pending_count: settled ? 0 : stdio.inflight()});
       }
-      await backupScheduler.stop();
+      const [missionStop, queueStop, transportStop] = await Promise.all([missionStopping, queueStopping, transportStopping]);
+      if (!missionStop.settled || !queueStop.settled || !transportStop.settled) {
+        logger.error('shutdown_unconfirmed', {mission_pending: missionStop.pending.length,
+          queue_settled: queueStop.settled, transport_pending: transportStop.pending_count});
+        // Do not close mission storage while an executor, queue scan, or request handler may still write.
+        shutdownExitCode = 1;
+      } else {
+        await backupScheduler?.stop();
+      }
     } finally {
-      memory.close?.();
-      logger.info('shutdown_completed', {signal});
-      process.exit(0);
+      if (shutdownExitCode === 0) memory.close?.();
+      logger.info(shutdownExitCode === 0 ? 'shutdown_completed' : 'shutdown_unconfirmed', {signal});
+      process.exit(shutdownExitCode);
     }
   };
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { shutdown(signal); });

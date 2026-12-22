@@ -101,18 +101,31 @@ test('account_status output schema documents discovery and distinguishes text fr
   const output = tools.account_status.outputSchema;
   assert.deepEqual(output.required, ['accounts', 'discovered', 'selection', 'gateways', 'order', 'note']);
   const discovered = output.properties.discovered.items;
-  assert.deepEqual(discovered.required, ['id', 'aliases', 'label', 'category', 'installed', 'matches', 'text_response_adapter', 'agent_task_adapter', 'capability', 'status']);
+  assert.deepEqual(discovered.required, ['id', 'aliases', 'label', 'category', 'installed', 'matches', 'text_response_adapter', 'agent_task_adapter', 'capability', 'authentication_state', 'task_adapter_state', 'verification_state', 'next_check', 'status']);
   const result = {
     accounts: [{provider: 'claude-code', label: 'Claude Code', installed: true, logged_in: false, method: 'none', policy_blocked: false,
-      login: 'claude auth login', verified_text_response_adapter: true, selected: false}],
+      login: 'claude auth login', verified_adapter: true, verified_text_response_adapter: true, selected: false}],
     discovered: [{id: 'claude-code', aliases: ['claude'], label: 'Claude Code', category: 'official', installed: true,
       matches: [{alias: 'claude', executable: 'claude.exe'}], text_response_adapter: true, agent_task_adapter: false,
-      capability: 'text_response_only', status: 'agent_execution_unsupported_until_adapter_and_policy_verified'}],
+      capability: 'text_response_only', authentication_state: 'not_checked', task_adapter_state: 'unavailable', verification_state: 'not_run',
+      next_check: 'text_response_only_task_adapter_unavailable', status: 'text_response_adapter_only'}],
     selection: 'off', gateways: [], order: 'local first', note: 'No provider calls.'
   };
   result.accounts.push({provider: 'gemini-cli', label: 'Gemini CLI', installed: true, logged_in: false,
     credential_configured: true, credential_verified: false, method: 'gemini_api_key_configured_unverified', policy_blocked: false,
-    login: 'configure GEMINI_API_KEY', verified_text_response_adapter: true, selected: true});
+    login: 'configure GEMINI_API_KEY', verified_adapter: true, verified_text_response_adapter: true, selected: true});
   assert.deepEqual(validate(output, result), result);
   assert.throws(() => validate(output, {...result, discovered: [{...result.discovered[0], agent_task_adapter: true}]}), ValidationError);
+});
+
+test('cli_inventory reports cached CLI versions without granting login or task authority', () => {
+  const output = tools.cli_inventory.outputSchema;
+  const item = {id: 'gemini-cli', desktop_id: 'gemini', version: '3.2.1', version_state: 'reported', aliases: ['gemini'],
+    label: 'Gemini CLI', category: 'official', installed: true, matches: [{alias: 'gemini', executable: 'gemini.cmd'}],
+    text_response_adapter: false, agent_task_adapter: false, capability: 'discovery_only', authentication_state: 'not_checked',
+    task_adapter_state: 'unavailable', verification_state: 'not_run', next_check: 'task_adapter_and_policy_verification_required',
+    status: 'cli_detected_task_execution_unavailable'};
+  assert.deepEqual(validate(output, {discovered: [item]}), {discovered: [item]});
+  assert.throws(() => validate(output, {discovered: [{...item, version: 'unknown'}]}), ValidationError);
+  assert.throws(() => validate(output, {discovered: [{...item, agent_task_adapter: true}]}), ValidationError);
 });

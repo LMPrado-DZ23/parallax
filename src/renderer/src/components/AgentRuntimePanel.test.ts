@@ -12,6 +12,14 @@ describe('AgentRuntimePanel', () => {
     expect(html).toContain('disabled=""')
   })
 
+  it('discloses the project memory and workspace access scope', () => {
+    const html = renderToStaticMarkup(createElement(AgentRuntimePanel, { connected: true }))
+    expect(html).toContain('ler o workspace e o Git')
+    expect(html).toContain('atualizar a memória de agentes do projeto')
+    expect(html).toContain('não permite escrita direta nos arquivos da pasta')
+    expect(html).toContain('nem compartilha automaticamente credenciais OAuth, API ou CLI')
+  })
+
   it('renders only passed workspace, schema, operation, result and error', () => {
     const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {
       connected: true, workspace: { path: 'C:\\work\\demo', displayName: 'Demo', projectId: 'parallax_demo' },
@@ -34,7 +42,8 @@ describe('AgentRuntimePanel', () => {
     expect(html).toContain('Cancelar missão')
     expect(html).toContain('Detalhes da missão')
     expect(html).not.toContain('invented-tool')
-    expect(html).toContain('aria-describedby="runtime-schema-review runtime-error-review"')
+    expect(html).toContain('aria-describedby="runtime-schema-review"')
+    expect(html).toContain('<div class="runtime-error" role="alert">Falha parcial</div>')
   })
 
   it('rejects invalid JSON without callback and passes parsed object arguments', () => {
@@ -71,5 +80,18 @@ describe('AgentRuntimePanel', () => {
     expect(html).toContain('Execução bloqueada até resolver os pré-requisitos')
     expect(html).toContain('ACP executor is not configured.')
     expect(html).toContain('No finite cost bound is configured.')
+  })
+
+  it('offers a local CLI review form only for scan-approved CLIs and discloses quota use', () => {
+    const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {
+      connected: true, workspace: {path:'C:\\work\\demo',displayName:'Demo',projectId:'parallax_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
+      cliReviewers:[{id:'codex',name:'Codex CLI',version:'1.2.3',usable:true}], onStartCliReview:()=>{},
+    }))
+    expect(html).toContain('Revisão independente por CLI')
+    expect(html).toContain('Codex CLI · 1.2.3')
+    expect(html).toContain('pode consumir cota ou gerar cobrança')
+    expect(html).toContain('Iniciar revisão CLI')
+    expect(html).toContain('Atualizar CLIs')
+    expect(html).not.toContain('Claude Code ·')
   })
 })

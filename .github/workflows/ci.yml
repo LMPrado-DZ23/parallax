@@ -34,6 +34,10 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run check:agents-runtime-bundle
+      - name: Verify the committed plugin bundle is current
+        run: |
+          npm run build:plugin
+          git diff --exit-code -- plugins/ || { echo "::error::Run npm run build:plugin and commit the generated plugin files."; exit 1; }
       - name: Check the web build
         run: npm run build:web
 

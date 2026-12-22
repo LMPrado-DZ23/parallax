@@ -6,6 +6,7 @@ export type RuntimeWorkspace = { path: string; displayName: string; projectId: s
 export type RuntimeMission = { project_id: string; mission_id: string; status?: string; loop_status?: string; goal?: string; next_action?: string; updated_at?: string; dag?: { nodes: number; done: number; failed: number } }
 export type RuntimeMissionReadiness = { ready: boolean; projectId?: string; checks: Array<{ id: string; status: 'pass' | 'blocked'; detail: string }> }
 export type RuntimeOperation = { id: string; label: string }
+export type RuntimeCli = { id: string; name: string; version?: string; usable: boolean; reason?: string }
 
 export type AgentRuntimePanelProps = {
   connected: boolean
@@ -17,6 +18,7 @@ export type AgentRuntimePanelProps = {
   selectedMissionId?: string | null
   missionStatus?: unknown
   missionReadiness?: RuntimeMissionReadiness | null
+  cliReviewers?: RuntimeCli[]
   error?: string | null
   onSelectWorkspace?: () => void
   onCallTool?: (name: string, args: Record<string, unknown>) => void
@@ -25,6 +27,8 @@ export type AgentRuntimePanelProps = {
   onPauseMission?: (jobId: string) => void
   onCancelMission?: (jobId: string) => void
   onCheckMissionReadiness?: () => void
+  onStartCliReview?: (input: { cliId: string; goal: string; prompt: string }) => void
+  onRefreshCliReviewers?: () => void
   onCancel?: (id: string) => void
 }
 
@@ -38,11 +42,14 @@ export function submitRuntimeTool(name: string, text: string, callback?: AgentRu
 }
 
 export function AgentRuntimePanel({
-  connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, missionReadiness, error,
-  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onCancel,
+  connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, missionReadiness, cliReviewers = [], error,
+  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onStartCliReview, onRefreshCliReviewers, onCancel,
 }: AgentRuntimePanelProps) {
   const [argumentsText, setArgumentsText] = useState<Record<string, string>>({})
   const [argumentErrors, setArgumentErrors] = useState<Record<string, string>>({})
+  const [reviewCliId, setReviewCliId] = useState('')
+  const [reviewGoal, setReviewGoal] = useState('Revisão independente do projeto')
+  const [reviewPrompt, setReviewPrompt] = useState('')
   const available = connected && Boolean(workspace?.path) && Boolean(onCallTool)
   const missionDetails = missionStatus as { job?: { job_id?: string; status?: string; persisted?: boolean } } | undefined
   const activeJobId = missionDetails?.job?.job_id
@@ -55,7 +62,7 @@ export function AgentRuntimePanel({
   return (
     <section className="runtime-panel" aria-labelledby="runtime-title">
       <header className="runtime-header">
-        <div><p className="runtime-eyebrow">PARALLAX · AGENTES</p><h1 id="runtime-title">Projeto e missões</h1><p className="runtime-empty">Estado de missão do workspace autorizado. Execução ACP indisponível até conectar um executor isolado.</p></div>
+        <div><p className="runtime-eyebrow">PARALLAX · AGENTES</p><h1 id="runtime-title">Projeto e missões</h1><p className="runtime-empty">O runtime pode ler o workspace e o Git, atualizar a memória de agentes do projeto e consultar missões. Revisões CLI recebem somente texto e não escrevem no workspace. Execução de tarefas com acesso ao projeto continua bloqueada até conectar um executor isolado.</p></div>
         <span className={`runtime-status ${connected ? 'is-connected' : ''}`} role="status">
           <i aria-hidden="true" />{connected ? 'Conectado' : 'Desconectado'}
         </span>
@@ -64,7 +71,8 @@ export function AgentRuntimePanel({
       <div className="runtime-workspace">
         <div className="runtime-workspace-copy"><span className="runtime-label">Workspace autorizado</span>
           <strong>{workspace?.displayName || 'Indisponível'}</strong>
-          <code>{workspace?.path || 'Nenhum workspace selecionado'}</code></div>
+          <code>{workspace?.path || 'Nenhum workspace selecionado'}</code>
+          <p className="runtime-empty">A autorização não permite escrita direta nos arquivos da pasta nem compartilha automaticamente credenciais OAuth, API ou CLI. Pausar, cancelar, reservar ou liberar uma missão pede confirmação.</p></div>
         <button type="button" className="runtime-button" disabled={!connected || !onSelectWorkspace} onClick={onSelectWorkspace}>Selecionar workspace</button>
       </div>
 
@@ -110,6 +118,22 @@ export function AgentRuntimePanel({
         </>}
       </section>
 
+      <section className="runtime-missions" aria-labelledby="runtime-cli-review-title">
+        <div className="runtime-section-heading"><div><h2 id="runtime-cli-review-title">Revisão independente por CLI</h2>
+          <p className="runtime-empty">Inicia uma missão durável de revisão. A CLI recebe somente o texto fornecido; o Parallax não entrega arquivos do workspace nem acesso de escrita.</p></div>
+          <button type="button" className="runtime-button" disabled={!connected || Boolean(operation) || !onRefreshCliReviewers} onClick={onRefreshCliReviewers}>Atualizar CLIs</button></div>
+        {!cliReviewers.length ? <p className="runtime-empty">Nenhuma CLI utilizável foi detectada. Instale e valide uma CLI local para habilitar a revisão.</p> : <div className="runtime-cli-review-form">
+          <label>CLI revisora<select value={reviewCliId} onChange={(event) => setReviewCliId(event.target.value)} disabled={!available || Boolean(operation)}>
+            <option value="">Escolha uma CLI</option>{cliReviewers.map((cli) => <option key={cli.id} value={cli.id}>{cli.name}{cli.version ? ` · ${cli.version}` : ''}</option>)}
+          </select></label>
+          <label>Objetivo da missão<input value={reviewGoal} maxLength={8000} onChange={(event) => setReviewGoal(event.target.value)} disabled={!available || Boolean(operation)} /></label>
+          <label>Pedido e evidências para revisão<textarea value={reviewPrompt} maxLength={32000} rows={6} onChange={(event) => setReviewPrompt(event.target.value)} disabled={!available || Boolean(operation)} placeholder="Cole o diff, os critérios e as evidências que a CLI deve revisar." /></label>
+          <p className="runtime-empty">A execução usa a sessão local da CLI e pode consumir cota ou gerar cobrança na conta dessa CLI. O Parallax pedirá confirmação antes de enviar o texto.</p>
+          <button type="button" className="runtime-button runtime-run" disabled={!available || Boolean(operation) || !onStartCliReview || !reviewCliId || !reviewGoal.trim() || !reviewPrompt.trim()}
+            onClick={() => onStartCliReview?.({cliId: reviewCliId, goal: reviewGoal.trim(), prompt: reviewPrompt})}>Iniciar revisão CLI</button>
+        </div>}
+      </section>
+
       <div className="runtime-tools"><div className="runtime-section-heading"><h2>Ferramentas disponíveis</h2><span>{tools?.length ?? '—'}</span></div>
         {!tools?.length ? <p className="runtime-empty">{connected ? 'Nenhuma ferramenta disponível.' : 'Conecte um runtime para carregar ferramentas.'}</p> :
           <ul>{tools.map((tool) => {
@@ -119,7 +143,7 @@ export function AgentRuntimePanel({
             return <li key={tool.name} className="runtime-tool-item"><div className="runtime-tool-content"><strong>{tool.name}</strong><p>{tool.description || 'Descrição indisponível'}</p>
               <p className="runtime-schema">{schemaSummary}</p>
               <label className="runtime-args-label" htmlFor={`runtime-args-${tool.name}`}>Argumentos JSON para {tool.name}</label>
-              <textarea id={`runtime-args-${tool.name}`} aria-describedby={`runtime-schema-${tool.name} runtime-error-${tool.name}`} rows={4} maxLength={8192} spellCheck={false} value={argumentsText[tool.name] ?? '{}'} onChange={(event) => { setArgumentsText((current) => ({ ...current, [tool.name]: event.target.value })); setArgumentErrors((current) => ({ ...current, [tool.name]: '' })) }} />
+              <textarea id={`runtime-args-${tool.name}`} aria-describedby={`runtime-schema-${tool.name}${argumentErrors[tool.name] ? ` runtime-error-${tool.name}` : ''}`} rows={4} maxLength={8192} spellCheck={false} value={argumentsText[tool.name] ?? '{}'} onChange={(event) => { setArgumentsText((current) => ({ ...current, [tool.name]: event.target.value })); setArgumentErrors((current) => ({ ...current, [tool.name]: '' })) }} />
               <span id={`runtime-schema-${tool.name}`} className="runtime-visually-hidden">{schemaSummary}</span>
               {argumentErrors[tool.name] && <span id={`runtime-error-${tool.name}`} className="runtime-argument-error" role="alert">{argumentErrors[tool.name]}</span>}
               {!supported && <span className="runtime-argument-error">Execução desativada: schema não suportado.</span>}

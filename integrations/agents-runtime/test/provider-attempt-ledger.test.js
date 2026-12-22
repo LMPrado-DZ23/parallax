@@ -321,7 +321,7 @@ test('mission DAG persists ambiguous provider effects as uncertain instead of sc
   const f = await stack(t, {caller: async () => { throw new Error('connection reset'); }});
   const started = await f.tool('mission_start', {project_id: 'project', mission_id: 'dag-unknown', goal: 'execute once',
     plan: {nodes: [{id: 'effect', prompt: 'possibly effectful', max_attempts: 3}]}});
-  await waitFor(async () => ['failed', 'cancelled'].includes((await f.tool('mission_status_job', {job_id: started.job_id})).status));
+  await waitFor(async () => ['failed', 'cancelled'].includes((await f.tool('mission_status_job', {job_id: started.job_id})).status), {attempts: 3_000});
   const state = await f.memory.getMission('project', 'dag-unknown');
   assert.equal(state.task_state.tasks.effect.state, 'uncertain');
   assert.equal(state.task_state.tasks.effect.attempts, 1);

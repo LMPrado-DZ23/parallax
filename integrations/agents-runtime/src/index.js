@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {loadDotEnv} from './env.js';
 
-const SERVER_FLAGS = new Set(['--stdio', '--http']);
+const SERVER_FLAGS = new Set(['--stdio', '--http', '--read-only', '--proposal-maintenance']);
 const argv = process.argv.slice(2);
 
 // Resolve relative to the installed package, never the host's working directory.

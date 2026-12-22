@@ -113,26 +113,27 @@ function validateBaseURL(raw, name, privateHosts) {
   return raw;
 }
 
-export function providerRegistry(env = process.env) {
+export function providerRegistry(env = process.env, {fetchImpl = globalThis.fetch} = {}) {
   const privateHosts = privateHostList(env.DZ23_PRIVATE_HOSTS);
   const registry = {...cliRegistryEntries(env, C), ...apiRegistry(env, privateHosts, {...genericProviderDefs(env), ...vertexProviderDef(env)})};
   Object.defineProperty(registry, PROVIDER_ADAPTER_FOR_REGISTRY, {value: Object.freeze({
     contractVersion: 1,
     registry,
     parseTarget: target => parseTarget(target, registry),
-    call: callProvider,
-    discoverModels,
+    call: (target, messages, options = {}) => callProvider(target, messages, {...options, fetchImpl}),
+    discoverModels: (target, options = {}) => discoverModels(target, {...options, fetchImpl}),
     catalogCapabilities
   })});
   return registry;
 }
 
 function apiRegistry(env, privateHosts, extraDefs = {}) {
+  const gatewayProviders = new Set(String(env.DZ23_PROVIDER_GATEWAY_PROVIDERS || '').split(',').map(value => value.trim()).filter(Boolean));
   return Object.fromEntries(Object.entries({...defs, ...extraDefs}).map(([name, d]) => {
     const specific = envAny([d.keyName, ...(d.aliases || [])], env);
     const generic = !specific.value && d.genericAliases ? envAny(d.genericAliases, env) : {value: '', source: 'none'};
     const useGeneric = Boolean(generic.value) && genericAllowed(name, env);
-    const secret = specific.value ? specific : useGeneric ? generic : {value: '', source: 'none'};
+    const secret = specific.value ? specific : useGeneric ? generic : gatewayProviders.has(name) ? {value: 'parallax-gateway', source: 'parallax-gateway'} : {value: '', source: 'none'};
     const local = d.location === 'local';
     // A local server is configured only when the operator sets its key, endpoint or model (or names it in DZ23_ROTATION).
     const explicitLocal = local && Boolean(secret.value || providerEnv(name, 'BASE_URL', env) || providerEnv(name, 'MODEL', env));
@@ -142,12 +143,13 @@ function apiRegistry(env, privateHosts, extraDefs = {}) {
     const tier = local && baseURL && !privateEndpoint ? 'mixed' : d.tier;
     return [name, {
       name, baseURL, privateEndpoint, apiKey: local ? (secret.value || 'local') : secret.value,
-      keyName: d.keyName, credentialSource: d.credentialSource || secret.source, authMode: d.authMode || null,
+      keyName: d.keyName, credentialSource: gatewayProviders.has(name) ? 'parallax-gateway' : d.credentialSource || secret.source,
+      authMode: gatewayProviders.has(name) ? 'parallax-gateway' : d.authMode || null,
       ...(generic.value && !useGeneric ? {ignoredCredentialSource: generic.source} : {}),
       defaultModel: providerEnv(name, 'MODEL', env) || d.defaultModel,
       tier, protocol: d.protocol, location: d.location, capabilities: {...d.capabilities},
-      enabled: explicitLocal || (!local && Boolean(secret.value)) || Boolean(d.authMode && baseURL),
-      configured: explicitLocal || (!local && Boolean(secret.value)) || Boolean(d.authMode && baseURL)
+      enabled: gatewayProviders.has(name) || explicitLocal || (!local && Boolean(secret.value)) || Boolean(d.authMode && baseURL),
+      configured: gatewayProviders.has(name) || explicitLocal || (!local && Boolean(secret.value)) || Boolean(d.authMode && baseURL)
     }];
   }));
 }
@@ -177,7 +179,8 @@ async function boundedText(response, target, maxBytes) {
 }
 
 /** Fetch JSON with timeout, size bound and classified failures. Raw bodies never leave this function. */
-async function requestJson(target, url, {method = 'POST', headers = {}, body, timeoutMs = 90_000, signal, maxResponseBytes = 2 * 1024 * 1024, limits}) {
+async function requestJson(target, url, {method = 'POST', headers = {}, body, timeoutMs = 90_000, signal, maxResponseBytes = 2 * 1024 * 1024, limits,
+  fetchImpl = globalThis.fetch, dispatchContext} = {}) {
   const meta = {provider: target.name, model: target.model};
   if (signal?.aborted) throw new ProviderError({...meta, kind: 'provider_error', detail: 'request cancelled'});
   const controller = new AbortController();
@@ -190,7 +193,7 @@ async function requestJson(target, url, {method = 'POST', headers = {}, body, ti
     : signal?.aborted ? new ProviderError({...meta, kind: 'provider_error', detail: 'request cancelled'}) : new ProviderError({...meta, kind: 'provider_unavailable', detail: 'network error'});
   try {
     let response;
-    try { response = await fetch(url, {method, headers, signal: controller.signal, ...(body === undefined ? {} : {body: JSON.stringify(body)})}); } catch { throw transportError(); }
+    try { response = await fetchImpl(url, {method, headers, signal: controller.signal, ...(body === undefined ? {} : {body: JSON.stringify(body)})}, dispatchContext); } catch { throw transportError(); }
     let text;
     try { text = await boundedText(response, target, maxResponseBytes); } catch (error) { if (error instanceof ProviderError) throw error; throw transportError(); }
     if (limits) Object.assign(limits, parseRateLimits(response.headers) || {});
@@ -207,13 +210,14 @@ function noContent(target) {
 }
 
 export async function callOpenAICompatible(target, messages, {timeoutMs = 90_000, signal, temperature = 0.2, maxTokens = 4096,
-  maxResponseBytes = 2 * 1024 * 1024, getGoogleAccessToken = googleCloudAccessToken} = {}) {
+  maxResponseBytes = 2 * 1024 * 1024, getGoogleAccessToken = googleCloudAccessToken, fetchImpl = globalThis.fetch, dispatchContext} = {}) {
   const headers = {'content-type': 'application/json'};
   if (target.authMode === 'google-cloud-adc') headers.authorization = `Bearer ${await getGoogleAccessToken()}`;
   else if (target.apiKey && target.apiKey !== 'local') headers.authorization = `Bearer ${target.apiKey}`;
   const limits = {};
   const data = await requestJson(target, `${target.baseURL.replace(/\/$/, '')}/chat/completions`, {
-    headers, timeoutMs, signal, maxResponseBytes, limits, body: {model: target.model, messages, temperature, max_tokens: maxTokens}
+    headers, timeoutMs, signal, maxResponseBytes, limits, fetchImpl, dispatchContext,
+    body: {model: target.model, messages, temperature, max_tokens: maxTokens}
   });
   const content = data?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) throw noContent(target);
@@ -241,13 +245,15 @@ function anthropicMessages(messages) {
   return {system, messages: rest};
 }
 
-export async function callAnthropic(target, messages, {timeoutMs = 90_000, signal, temperature = 0.2, maxTokens = 4096, maxResponseBytes = 2 * 1024 * 1024} = {}) {
+export async function callAnthropic(target, messages, {timeoutMs = 90_000, signal, temperature = 0.2, maxTokens = 4096,
+  maxResponseBytes = 2 * 1024 * 1024, fetchImpl = globalThis.fetch, dispatchContext} = {}) {
   const {system, messages: anthropic} = anthropicMessages(messages);
   const limits = {};
   const data = await requestJson(target, `${target.baseURL.replace(/\/$/, '')}/messages`, {
     limits,
     headers: {'content-type': 'application/json', 'x-api-key': target.apiKey, 'anthropic-version': '2023-06-01'},
-    timeoutMs, signal, maxResponseBytes, body: {model: target.model, system, messages: anthropic, temperature, max_tokens: maxTokens}
+    timeoutMs, signal, maxResponseBytes, fetchImpl, dispatchContext,
+    body: {model: target.model, system, messages: anthropic, temperature, max_tokens: maxTokens}
   });
   const content = (data?.content || []).filter(part => part?.type === 'text').map(part => part.text).join('\n');
   if (!content.trim()) throw noContent(target);
@@ -284,7 +290,7 @@ export function catalogCapabilities(model = {}) {
   };
 }
 
-export async function discoverModels(target, {timeoutMs = 15_000, getGoogleAccessToken = googleCloudAccessToken} = {}) {
+export async function discoverModels(target, {timeoutMs = 15_000, getGoogleAccessToken = googleCloudAccessToken, fetchImpl = globalThis.fetch} = {}) {
   if (target.protocol === 'cli') return {ok: true, models: (await listCliModels(target.name)).map(m => ({...m, catalog_capabilities: catalogCapabilities(m)}))};
   if (!target.baseURL) return {ok: false, models: [], kind: 'configuration_error', error: 'missing_base_url'};
   // Vertex's OpenAI-compatible docs cover chat completions, not a `/models` catalog.
@@ -297,7 +303,7 @@ export async function discoverModels(target, {timeoutMs = 15_000, getGoogleAcces
     catch (error) { return {ok: false, models: [], kind: error.kind || 'configuration_error', error: error.kind || 'configuration_error'}; }
   } else if (target.apiKey && target.apiKey !== 'local') headers.authorization = `Bearer ${target.apiKey}`;
   try {
-    const data = await requestJson(target, `${target.baseURL.replace(/\/$/, '')}/models`, {method: 'GET', headers, timeoutMs});
+    const data = await requestJson(target, `${target.baseURL.replace(/\/$/, '')}/models`, {method: 'GET', headers, timeoutMs, fetchImpl});
     const list = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
     return {ok: true, models: list.slice(0, 500).map(m => ({id: m.id || m.name || String(m), owned_by: m.owned_by, catalog_capabilities: catalogCapabilities(m)}))};
   } catch (error) {

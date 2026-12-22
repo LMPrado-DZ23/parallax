@@ -2,6 +2,7 @@ import path from 'node:path';
 import pathPosix from 'node:path/posix';
 import {createAcpReadOnlyFileReader} from './acp-readonly-filesystem.js';
 import {createAcpStagedFilesystem} from './acp-staged-filesystem.js';
+import {validateAcpStagedChanges} from './acp-staged-proposal.js';
 import {ToolError} from './errors.js';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -9,7 +10,7 @@ const MAX_DURATION_MS = 30 * 60_000;
 const MAX_CLEANUP_MS = 5_000;
 const MAX_RESULT_CHARS = 256_000;
 const FORBIDDEN_CAPABILITIES = /(?:write|edit|patch|terminal|shell|exec|command|apply)/i;
-const TASK_KEYS = new Set(['missionId', 'taskId', 'jobId', 'attemptId', 'runtimeId', 'policy', 'workspace', 'prompt', 'deadline', 'budgetMs', 'capabilities']);
+const TASK_KEYS = new Set(['missionId', 'taskId', 'jobId', 'attemptId', 'runtimeId', 'policy', 'workspace', 'prompt', 'deadline', 'budgetMs', 'capabilities', 'reviewChanges']);
 
 function fail(code, message, details = {}) {
   return Object.assign(new Error(message), {code, retryAllowed: false, ...details});
@@ -38,6 +39,14 @@ function validateInput(input) {
         || capability.name !== required[index].name || capability.mode !== required[index].mode)) {
     throw fail('acp_capability_denied', `${input.policy} received an unexpected capability set`);
   }
+  if (input.reviewChanges !== undefined && input.policy !== 'READ_ONLY_REVIEW') {
+    throw fail('acp_capability_denied', 'Staged review artifacts can be provided only to a read-only reviewer');
+  }
+  const reviewChanges = input.reviewChanges === undefined ? [] : validateAcpStagedChanges(input.reviewChanges);
+  if (reviewChanges.some(change => change.baseContent === undefined)) {
+    throw fail('acp_review_artifacts_invalid', 'A staged review artifact is missing its verified baseline content');
+  }
+  return reviewChanges;
 }
 
 function advertisesForbiddenCapability(value, seen = new Set()) {
@@ -55,8 +64,34 @@ function resultText(value) {
   return value;
 }
 
-function bindRuntimeWorkspace(runtime, workspace, readTextFile, writeTextFile) {
+function readReviewArtifact(request, agentWorkspace, reviewChanges) {
+  const prefix = `${agentWorkspace}/.parallax-review`;
+  if (typeof request?.path !== 'string' || !(request.path === prefix || request.path.startsWith(`${prefix}/`))) return undefined;
+  if (pathPosix.normalize(request.path) !== request.path) throw fail('acp_workspace_denied', 'ACP review artifact path is invalid');
+  const relative = pathPosix.relative(prefix, request.path);
+  const segments = relative.split('/');
+  if (segments.length < 2 || !['baseline', 'staged'].includes(segments[0]) || segments.slice(1).some(segment =>
+    !segment || segment === '.' || segment === '..' || segment.includes('\\') || /[\0-\x1f\x7f]/.test(segment))) {
+    throw fail('acp_workspace_denied', 'ACP review artifact path is invalid');
+  }
+  if (!Number.isSafeInteger(request.line ?? 1) || (request.line ?? 1) < 0 ||
+      (request.limit !== undefined && (!Number.isSafeInteger(request.limit) || request.limit < 0 || request.limit > 10_000))) {
+    throw fail('acp_workspace_denied', 'ACP review artifact line range is invalid');
+  }
+  const filePath = segments.slice(1).join('/');
+  const change = reviewChanges.find(item => item.path === filePath);
+  const content = segments[0] === 'baseline' ? change?.baseContent : change?.content;
+  if (content === undefined) throw fail('acp_workspace_denied', 'ACP review artifact is not part of this task');
+  const lines = content.split(/\r?\n/);
+  const startLine = Math.max(request.line ?? 1, 1) - 1;
+  return lines.slice(startLine, startLine + (request.limit ?? 10_000)).join('\n');
+}
+
+function bindRuntimeWorkspace(runtime, workspace, readTextFile, writeTextFile, reviewChanges = []) {
   const agentWorkspace = runtime.agentWorkspace;
+  if (reviewChanges.length && agentWorkspace !== '/workspace') {
+    throw fail('acp_runtime_unverified', 'Read-only staged review requires the verified /workspace runtime mapping');
+  }
   if (agentWorkspace === undefined) return {cwd: workspace, readTextFile, ...(writeTextFile ? {writeTextFile} : {})};
   if (agentWorkspace !== '/workspace') {
     throw fail('acp_runtime_unverified', 'ACP runtime workspace mapping is invalid; no process was started');
@@ -80,7 +115,10 @@ function bindRuntimeWorkspace(runtime, workspace, readTextFile, writeTextFile) {
   };
   return {
     cwd: agentWorkspace,
-    readTextFile: async request => readTextFile(mapRequest(request)),
+    readTextFile: async request => {
+      const artifact = readReviewArtifact(request, agentWorkspace, reviewChanges);
+      return artifact === undefined ? readTextFile(mapRequest(request)) : artifact;
+    },
     ...(writeTextFile ? {writeTextFile: async request => writeTextFile(mapRequest(request))} : {})
   };
 }
@@ -93,12 +131,12 @@ function bindRuntimeWorkspace(runtime, workspace, readTextFile, writeTextFile) {
  */
 export async function executeAcpMissionTask(input, {cfg, signal, resolveRuntime, verifyRuntime, startIsolatedProcess,
   createReader = createAcpReadOnlyFileReader, createStagedFilesystem = createAcpStagedFilesystem, now = Date.now} = {}) {
-  validateInput(input);
+  const reviewChanges = validateInput(input);
   if (!cfg) throw new TypeError('cfg is required to authorize the native workspace reader');
   if (typeof resolveRuntime !== 'function' || typeof verifyRuntime !== 'function') {
-    throw fail('acp_runtime_unavailable', 'A trusted runtime registry and verifier are required; no process was started');
+    throw fail('acp_runtime_unavailable', 'A trusted runtime registry and verifier are required; no process was started', {effects: 'none'});
   }
-  if (typeof startIsolatedProcess !== 'function') throw fail('acp_isolation_unavailable', 'An OS-isolated ACP process launcher is required; no host process was started');
+  if (typeof startIsolatedProcess !== 'function') throw fail('acp_isolation_unavailable', 'An OS-isolated ACP process launcher is required; no host process was started', {effects: 'none'});
   if (typeof createReader !== 'function' || typeof createStagedFilesystem !== 'function' || typeof now !== 'function') throw new TypeError('executor dependencies are invalid');
   const startedAt = now();
   const effectiveDeadline = Math.min(input.deadline, startedAt + input.budgetMs);
@@ -111,6 +149,7 @@ export async function executeAcpMissionTask(input, {cfg, signal, resolveRuntime,
   let agent;
   let runtime;
   let readTextFile;
+  let reader;
   let writeTextFile;
   let stagedFilesystem;
   let launchAttempted = false;
@@ -130,11 +169,12 @@ export async function executeAcpMissionTask(input, {cfg, signal, resolveRuntime,
       readTextFile = request => stagedFilesystem.readTextFile({...request, signal: abortController.signal});
       writeTextFile = request => stagedFilesystem.writeTextFile({...request, signal: abortController.signal});
     } else {
-      readTextFile = await raceAbort(createReader({cfg, workspace: input.workspace, signal: abortController.signal}), abortController.signal);
+      reader = await raceAbort(createReader({cfg, workspace: input.workspace, signal: abortController.signal}), abortController.signal);
+      readTextFile = reader;
     }
     const configuredRuntime = await raceAbort(resolveRuntime(input.runtimeId, {signal: abortController.signal}), abortController.signal);
     if (!configuredRuntime || configuredRuntime.id !== input.runtimeId) {
-      throw fail('acp_runtime_unavailable', 'Requested ACP runtime is not present in the trusted runtime registry');
+      throw fail('acp_runtime_unavailable', 'Requested ACP runtime is not present in the trusted runtime registry', {effects: 'none'});
     }
     runtime = await raceAbort(verifyRuntime(configuredRuntime, {signal: abortController.signal}), abortController.signal);
     if (!runtime || runtime.id !== input.runtimeId || runtime.verified !== true || runtime.isolation?.filesystem !== 'read_only'
@@ -145,10 +185,10 @@ export async function executeAcpMissionTask(input, {cfg, signal, resolveRuntime,
         || !runtime.env || typeof runtime.env !== 'object' || Array.isArray(runtime.env)
         || Object.getPrototypeOf(runtime.env) !== Object.prototype
         || Object.entries(runtime.env).some(([key, value]) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== 'string' || value.includes('\0'))) {
-      throw fail('acp_runtime_unverified', 'ACP runtime identity or required OS isolation could not be verified; no process was started');
+      throw fail('acp_runtime_unverified', 'ACP runtime identity or required OS isolation could not be verified; no process was started', {effects: 'none'});
     }
     if (abortController.signal.aborted) throw fail('acp_task_cancelled', 'Task was cancelled before process launch', {effects: 'none'});
-    const agentWorkspace = bindRuntimeWorkspace(runtime, input.workspace, readTextFile, writeTextFile);
+    const agentWorkspace = bindRuntimeWorkspace(runtime, input.workspace, readTextFile, writeTextFile, reviewChanges);
     const launchTimeRemaining = effectiveDeadline - now();
     if (launchTimeRemaining < 1) throw fail('acp_task_deadline_expired', 'Task deadline expired before process launch');
     launchAttempted = true;
@@ -207,7 +247,18 @@ export async function executeAcpMissionTask(input, {cfg, signal, resolveRuntime,
       {effects: agent || launchAttempted ? 'unknown' : 'none', cancellationConfirmed: error?.cancellationConfirmed === true, cause: error}
     );
   } finally {
-    stagedFilesystem?.discard();
+    const workspaceCleanupFailures = [];
+    try { await stagedFilesystem?.discard(); }
+    catch (error) { workspaceCleanupFailures.push(error); }
+    try { await reader?.close?.(); }
+    catch (error) { workspaceCleanupFailures.push(error); }
+    if (workspaceCleanupFailures.length) {
+      taskError ??= fail('acp_workspace_cleanup_unconfirmed', 'ACP workspace cleanup could not be confirmed', {
+        effects: agent || launchAttempted ? 'unknown' : 'none', cause: workspaceCleanupFailures[0]
+      });
+      taskError.workspace_cleanup = {confirmed: false, failures: workspaceCleanupFailures.map(error =>
+        typeof error?.code === 'string' ? error.code.slice(0, 80) : 'unknown')};
+    }
     clearTimeout(timer);
     signal?.removeEventListener('abort', abortFromCaller);
   }
@@ -257,12 +308,14 @@ export async function executeAcpMissionTask(input, {cfg, signal, resolveRuntime,
 
 /** Bind trusted workspace/runtime policy to the DAG's {task, job, signal} contract. */
 export function createAcpDagExecutor({cfg, runtimeId, resolveWorkspace, budgetMs = 60_000, deadlineMs = budgetMs,
-  resolveRuntime, resolveRuntimeId, verifyRuntime, startIsolatedProcess, createReader, createStagedFilesystem, now = Date.now} = {}) {
+  resolveRuntime, resolveRuntimeId, verifyRuntime, startIsolatedProcess, createReader, createStagedFilesystem,
+  routeDecisionSha256, now = Date.now} = {}) {
   if (!cfg || typeof runtimeId !== 'string' || !ID.test(runtimeId) || typeof resolveWorkspace !== 'function'
       || !Number.isSafeInteger(budgetMs) || budgetMs < 1 || budgetMs > MAX_DURATION_MS
       || !Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > MAX_DURATION_MS
       || typeof resolveRuntime !== 'function' || (resolveRuntimeId !== undefined && typeof resolveRuntimeId !== 'function')
       || typeof verifyRuntime !== 'function'
+      || (routeDecisionSha256 !== undefined && !/^[a-f0-9]{64}$/.test(routeDecisionSha256))
       || typeof startIsolatedProcess !== 'function' || typeof now !== 'function') {
     throw new TypeError('trusted ACP DAG executor configuration is invalid');
   }
@@ -284,13 +337,32 @@ export function createAcpDagExecutor({cfg, runtimeId, resolveWorkspace, budgetMs
       const capabilities = policy === 'READ_ONLY_REVIEW'
         ? [{name: 'fs.readTextFile', mode: 'read'}]
         : [{name: 'fs.readTextFile', mode: 'read'}, {name: 'fs.writeTextFile', mode: 'write'}];
-      const result = await executeAcpMissionTask({
-        missionId: job.mission_id, taskId: task.id, jobId: job.id, attemptId: task.attempt_id,
-        runtimeId: selectedRuntimeId, policy, workspace, prompt: task.prompt,
+      const execute = (runtimeId, attemptId = task.attempt_id) => executeAcpMissionTask({
+        missionId: job.mission_id, taskId: task.id, jobId: job.id, attemptId,
+        runtimeId, policy, workspace, prompt: task.prompt,
         deadline: Date.now() + taskBudgetMs + 1000, budgetMs: taskBudgetMs,
-        capabilities
+        capabilities, ...(task.review_changes !== undefined ? {reviewChanges: task.review_changes} : {})
       }, {cfg, signal, resolveRuntime, verifyRuntime, startIsolatedProcess, createReader, createStagedFilesystem, now});
-      return {...result, provider: 'acp', model: selectedRuntimeId};
+      let result;
+      try {
+        result = await execute(selectedRuntimeId);
+      } catch (primaryError) {
+        const retryablePrelaunch = !signal?.aborted && primaryError?.effects === 'none'
+          && ['acp_runtime_unavailable','acp_runtime_unverified','acp_isolation_unavailable','acp_staging_unavailable',
+            'acp_profile_unverified','acp_profile_not_found'].includes(primaryError?.code)
+          && task.attempt === 1 && typeof resolveRuntimeId === 'function' && /^[a-f0-9]{64}$/.test(routeDecisionSha256 ?? '');
+        if (!retryablePrelaunch) throw primaryError;
+        let fallbackRuntimeId;
+        try { fallbackRuntimeId = resolveRuntimeId({job, task: {...task, attempt: 2}}); }
+        catch { throw primaryError; }
+        if (typeof fallbackRuntimeId !== 'string' || !ID.test(fallbackRuntimeId) || fallbackRuntimeId === selectedRuntimeId) throw primaryError;
+        const fallbackAttemptId = `${task.attempt_id}:fallback`;
+        result = await execute(fallbackRuntimeId, fallbackAttemptId);
+        result = {...result, route_escalation:{primary_profile_id:selectedRuntimeId,primary_failure_code:primaryError.code,
+          prior_effect_outcome:'failed_before_effect',fallback_profile_id:fallbackRuntimeId,fallback_attempt_id:fallbackAttemptId,
+          route_decision_sha256:routeDecisionSha256}};
+      }
+      return {...result, provider: 'acp', model: result.route_escalation?.fallback_profile_id ?? selectedRuntimeId};
     } catch (error) {
       if (error?.effects === 'unknown' || error?.code === 'acp_task_cancelled_or_uncertain'
           || error?.code === 'acp_task_failed_or_uncertain' || error?.code === 'acp_cleanup_unconfirmed') {

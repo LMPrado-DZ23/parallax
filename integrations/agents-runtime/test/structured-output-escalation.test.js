@@ -66,7 +66,7 @@ test('structured handling propagates an unknown provider effect without another 
 test('two invalid structured responses trigger one configured escalation within the three-dispatch task cap', async t => {
   const outputs = ['not json', '{"ok":"yes"}', '{"ok":true}'];
   const signals = [];
-  const s = await stack(t, {registry, cfg: {rotation: ['p1:m', 'p2:m', 'p3:m'], escalationTarget: 'p3:m', escalationTaskTypes: [], escalationCapabilities: {'p1:m': {general: 1}, 'p3:m': {general: 2}}},
+  const s = await stack(t, {registry, cfg: {rotation: ['p1:m', 'p2:m', 'p3:m'], escalationTarget: 'p3:m', escalationTaskTypes: [], escalationCapabilities: {'p1:m': {general: 1}, 'p3:m': {general: 2}}, delegateDeadlineMs: 60_000},
     caller: async (_target, _messages, options) => { signals.push(options.signal); return {content: outputs.shift()}; }});
 
   const result = await s.tool('delegate', {project_id: 'p', mission_id: 'structured-escalation', prompt: 'return JSON', output_schema: schema});
@@ -82,7 +82,7 @@ test('two invalid structured responses trigger one configured escalation within 
 });
 
 test('without a configured escalation target, two invalid structured responses stop without a third call', async t => {
-  const s = await stack(t, {caller: async () => ({content: 'not json'})});
+  const s = await stack(t, {cfg: {delegateDeadlineMs: 60_000}, caller: async () => ({content: 'not json'})});
 
   const result = await s.tool('delegate', {project_id: 'p', mission_id: 'structured-no-escalation', prompt: 'return JSON', output_schema: schema});
 
@@ -91,7 +91,7 @@ test('without a configured escalation target, two invalid structured responses s
 });
 
 test('a structured repair retry to the configured high-risk primary does not claim a second escalation', async t => {
-  const s = await stack(t, {registry, cfg: {rotation: ['p1:m', 'p2:m', 'p3:m'], escalationTarget: 'p3:m', escalationTaskTypes: ['security'], escalationCapabilities: {'p1:m': {general: 1, security: 1}, 'p3:m': {general: 2, security: 2}}},
+  const s = await stack(t, {registry, cfg: {rotation: ['p1:m', 'p2:m', 'p3:m'], escalationTarget: 'p3:m', escalationTaskTypes: ['security'], escalationCapabilities: {'p1:m': {general: 1, security: 1}, 'p3:m': {general: 2, security: 2}}, delegateDeadlineMs: 60_000},
     caller: async () => ({content: 'not json'})});
 
   const result = await s.tool('delegate', {project_id: 'p', mission_id: 'structured-primary-used', prompt: 'return JSON', task_type: 'security', output_schema: schema});
@@ -102,7 +102,7 @@ test('a structured repair retry to the configured high-risk primary does not cla
   assert.equal(events.filter(event => event.type === 'delegation_escalation_started').length, 1);
 });
 
-test('provider failover and structured retries share a hard three-dispatch ceiling', async t => {
+test('generic provider failover and structured retries share the dispatch ceiling without promoting on provider failure', async t => {
   const outputs = ['failure', 'not json', 'failure'];
   const s = await stack(t, {registry, cfg: {rotation: ['p1:m', 'p2:m', 'p3:m'], escalationTarget: 'p3:m', escalationTaskTypes: [], escalationCapabilities: {'p1:m': {general: 1}, 'p3:m': {general: 2}}, delegateDeadlineMs: 60_000},
     caller: async target => {
@@ -120,5 +120,5 @@ test('provider failover and structured retries share a hard three-dispatch ceili
 
   assert.equal(result.error.code, 'all_providers_failed', 'three no-effect provider failures exhaust the configured candidates before any fourth dispatch is attempted');
   assert.equal(s.calls.length, 3);
-  assert.deepEqual(s.calls.map(call => call.target), ['p1:m', 'p3:m', 'p2:m']);
+  assert.deepEqual(s.calls.map(call => call.target), ['p1:m', 'p2:m', 'p2:m']);
 });

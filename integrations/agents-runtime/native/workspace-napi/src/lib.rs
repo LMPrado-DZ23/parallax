@@ -616,7 +616,7 @@ pub fn agent_process_abi_version() -> u32 {
 
 #[napi]
 pub struct WorkspaceRoot {
-    inner: platform::SecureRoot,
+    inner: Option<platform::SecureRoot>,
 }
 
 #[napi]
@@ -630,17 +630,26 @@ impl WorkspaceRoot {
             .parse::<u64>()
             .map_err(|_| Error::from_reason("invalid workspace file identity"))?;
         Ok(Self {
-            inner: platform::SecureRoot::open(&root, expected_device, expected_inode)?,
+            inner: Some(platform::SecureRoot::open(&root, expected_device, expected_inode)?),
         })
     }
 
     #[napi]
     pub fn list(&self, relative: String, max_entries: u32) -> Result<Vec<DirectoryEntry>> {
-        self.inner.list(&relative, max_entries)
+        self.inner.as_ref()
+            .ok_or_else(|| Error::from_reason("workspace root is closed"))?
+            .list(&relative, max_entries)
     }
 
     #[napi]
     pub fn read(&self, relative: String, max_bytes: u32) -> Result<Buffer> {
-        self.inner.read(&relative, max_bytes)
+        self.inner.as_ref()
+            .ok_or_else(|| Error::from_reason("workspace root is closed"))?
+            .read(&relative, max_bytes)
+    }
+
+    #[napi]
+    pub fn close(&mut self) {
+        self.inner.take();
     }
 }

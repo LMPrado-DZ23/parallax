@@ -35,9 +35,10 @@ def test_free_classification():
 def test_fetch_models_parses_and_sorts(monkeypatch):
     calls = {}
 
-    def fake_get(url, headers=None, timeout=None):
+    def fake_get(url, headers=None, timeout=None, follow_redirects=True):
         calls['url'] = url
         calls['headers'] = headers
+        calls['follow_redirects'] = follow_redirects
         return FakeResponse(payload={'data': [
             {'id': 'zeta'}, {'id': 'alpha:free'}, {'id': 'beta'},
         ]})
@@ -46,6 +47,7 @@ def test_fetch_models_parses_and_sorts(monkeypatch):
     result = discovery.fetch_models('https://api.example.com/v1', {'Authorization': 'Bearer k'}, 'X')
 
     assert calls['url'] == 'https://api.example.com/v1/models'
+    assert calls['follow_redirects'] is False
     assert result['ok'] is True
     assert [m['id'] for m in result['models']] == ['alpha:free', 'beta', 'zeta']
     assert result['free_count'] == 1
@@ -58,6 +60,7 @@ def test_fetch_models_reports_http_error(monkeypatch):
     result = discovery.fetch_models('https://api.example.com/v1', {})
     assert result['ok'] is False
     assert '401' in result['error']
+    assert 'unauthorized' not in result['error']
 
 
 def test_fetch_models_requires_base_url():
@@ -72,7 +75,7 @@ def bridge(monkeypatch):
 
 def test_bridge_fetch_models_uses_provider_env_key(bridge, monkeypatch):
     monkeypatch.setenv('AI_BRIDGE_DISCOVERY_KEY', 'env-key')
-    monkeypatch.setattr(discovery.httpx, 'get', lambda url, headers=None, timeout=None: FakeResponse(
+    monkeypatch.setattr(discovery.httpx, 'get', lambda url, headers=None, timeout=None, **_kwargs: FakeResponse(
         payload={'data': [{'id': 'm1'}, {'id': 'm2:free'}]}))
     monkeypatch.setattr(config, 'get_provider', lambda name: {
         'name': 'Mimo', 'base_url': 'https://api.example.com/v1', 'api_key': '',
@@ -89,7 +92,7 @@ def test_bridge_fetch_models_uses_provider_env_key(bridge, monkeypatch):
 def test_bridge_fetch_models_adhoc_anthropic_uses_x_api_key(bridge, monkeypatch):
     captured = {}
 
-    def fake_get(url, headers=None, timeout=None):
+    def fake_get(url, headers=None, timeout=None, **_kwargs):
         captured['headers'] = headers
         return FakeResponse(payload={'data': [{'id': 'claude-sonnet-5'}]})
 
@@ -115,7 +118,7 @@ def test_bridge_fetch_models_codex_oauth_has_friendly_error(bridge, monkeypatch)
 def test_fetch_models_drops_empty_headers(monkeypatch):
     captured = {}
 
-    def fake_get(url, headers=None, timeout=None):
+    def fake_get(url, headers=None, timeout=None, **_kwargs):
         captured['headers'] = headers
         return FakeResponse(payload={'data': [{'id': 'm'}]})
 

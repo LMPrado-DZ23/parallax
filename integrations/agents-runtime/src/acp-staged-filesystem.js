@@ -1,7 +1,7 @@
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {ToolError} from './errors.js';
-import {nativeWorkspaceEnabled, openNativeWorkspace, resolveNativeWorkspace} from './native-workspace.js';
+import {closeNativeWorkspace, nativeWorkspaceEnabled, openNativeWorkspace, resolveNativeWorkspace} from './native-workspace.js';
 import {isProtectedName} from './workspace.js';
 import {maskSecrets} from './privacy.js';
 
@@ -33,7 +33,7 @@ function validateRelative(root, requested) {
  * `readOriginal` is a trusted, handle-relative reader; this function never writes files.
  */
 export function createAcpStagedOverlay({workspaceRoot, readOriginal, maxFileBytes,
-  maxTotalBytes = 4 * 1024 * 1024, maxFiles = 128} = {}) {
+  maxTotalBytes = 4 * 1024 * 1024, maxFiles = 128, closeWorkspace = () => {}} = {}) {
   if (typeof workspaceRoot !== 'string' || !path.isAbsolute(workspaceRoot) || typeof readOriginal !== 'function') {
     throw new TypeError('absolute workspaceRoot and trusted readOriginal callback are required');
   }
@@ -49,6 +49,7 @@ export function createAcpStagedOverlay({workspaceRoot, readOriginal, maxFileByte
   const changes = new Map();
   let cachedBaseBytes = 0;
   let discarded = false;
+  let workspaceClosed = false;
   const ensureActive = () => { if (discarded) throw denied(); };
   const resolve = requested => {
     ensureActive();
@@ -121,10 +122,15 @@ export function createAcpStagedOverlay({workspaceRoot, readOriginal, maxFileByte
       }));
     },
     discard() {
+      if (discarded) return;
       changes.clear();
       bases.clear();
       cachedBaseBytes = 0;
       discarded = true;
+      if (!workspaceClosed) {
+        workspaceClosed = true;
+        closeWorkspace();
+      }
     }
   };
 }
@@ -140,5 +146,6 @@ export async function createAcpStagedFilesystem({cfg, workspace, maxFileBytes, m
   const workspaceRoot = path.resolve(target.root, target.workspacePath);
   const fileLimit = maxFileBytes ?? cfg.workspaceMaxFileBytes ?? 256 * 1024;
   return createAcpStagedOverlay({workspaceRoot, maxFileBytes: fileLimit, maxTotalBytes, maxFiles,
-    readOriginal: async (relative, {maxBytes}) => handle.read(path.join(target.workspacePath, relative), maxBytes)});
+    readOriginal: async (relative, {maxBytes}) => handle.read(path.join(target.workspacePath, relative), maxBytes),
+    closeWorkspace: () => closeNativeWorkspace(handle)});
 }

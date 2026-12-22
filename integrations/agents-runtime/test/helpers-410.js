@@ -20,7 +20,7 @@ export async function tempDir(t, prefix = 'dz23-410-') {
 export const lastUserText = messages => String(messages.filter(m => m.role === 'user').at(-1)?.content ?? '');
 
 /** MCP stack with fake providers: returns rpc(method, params, ctx) and tool(name, args, ctx). */
-export async function stack(t, {caller, cfg = {}, registry, acpExecutor} = {}) {
+export async function stack(t, {caller, cfg = {}, registry, acpExecutor, cliExecutor} = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dz23-410-'));
   const stateDir = path.join(root, 'state');
   const activeRegistry = registry || {p1: entry('p1'), p2: entry('p2')};
@@ -43,7 +43,7 @@ export async function stack(t, {caller, cfg = {}, registry, acpExecutor} = {}) {
     maxRetries: 0, stateDir, delegateDeadlineMs: 20000, budget: {prices: explicitFreePrices}, workspaceRoots: [], workspaceMaxFileBytes: 256 * 1024, workspaceMaxEntries: 500, workspaceMaxFiles: 2000,
     workspaceMaxLineChars: 4000, workspaceMaxOutputChars: 256 * 1024, workspaceCommandTimeoutMs: 10000, responseCacheTtlMs: 0, maxMissionJobs: 2, ...cfg},
   memory, {registry: activeRegistry, caller: recording, sleep: async () => {}});
-  const processor = createRpcProcessor(createMcpHandler(router, memory, {...(acpExecutor ? {acpExecutor} : {})}));
+  const processor = createRpcProcessor(createMcpHandler(router, memory, {...(acpExecutor ? {acpExecutor} : {}), ...(cliExecutor ? {cliExecutor} : {})}));
   let id = 0;
   const rpc = async (method, params, ctx = {}) => (await processor({jsonrpc: '2.0', id: ++id, method, ...(params ? {params} : {})}, {requestId: `req-${id}`, ...ctx})).response;
   const tool = async (name, args, ctx) => {

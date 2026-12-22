@@ -18,6 +18,7 @@ import {eraseFilesystemMemory, recoverFilesystemMemoryErasures} from './memory-e
 import {assertNoErasureGuard} from './memory-erasure-guard.js';
 import {assertMissionFence} from './mission-fencing.js';
 import {withMemoryMissionAdmissionLock} from './mission-admission-lock.js';
+import {isFilesystemCaseInsensitive} from './filesystem-case-sensitivity.js';
 import {reserveFilesystemBudgetReservation, updateFilesystemBudgetReservation, listFilesystemBudgetReservations, listFilesystemSystemBudgetReservations, appendFilesystemSystemProviderAttemptEvent, listFilesystemSystemProviderAttemptEvents, appendFilesystemSystemProviderReconciliation, appendFilesystemSystemProviderTerminalReconciliation, listFilesystemSystemProviderReconciliations, prepareFilesystemSystemProviderAppliedReconciliationWrite, prepareFilesystemSystemProviderAttemptWrite, prepareFilesystemSystemProviderAttemptSettlementWrite, prepareFilesystemBudgetSettlementWrite} from './memory-budget-reservations.js'; import {reconcileFilesystemMissionTask} from './filesystem-mission-task-reconciliation.js';
 import {publicDailyUsage, dailyTotalsOnly, budgetReservations, systemProviderAttemptReceiptMetadata} from './usage-private-metadata.js';
 
@@ -116,6 +117,7 @@ export class ProjectMemory {
     this.storeType = 'filesystem';
     this.storeSchemaVersion = filesystemStoreSchemaVersion();
     this.root = root;
+    this.readOnly = options.readOnly === true;
     this.maxStoredOutputChars = options.maxStoredOutputChars || 12_000;
     this.maxAgentOutputs = options.maxAgentOutputs || 16;
     this.maxJournalBytes = options.maxJournalBytes || 1024 * 1024;
@@ -180,22 +182,7 @@ export class ProjectMemory {
    * (Linux) `Foo` and `foo` are distinct records and stay reachable. Probed once, after the state root exists.
    */
   async isCaseInsensitive() {
-    if (this.caseProbe) return this.caseProbe;
-    try { await fs.access(this.root); } catch { return false; }
-    this.caseProbe = (async () => {
-      const name = `.case-probe-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const file = path.join(this.root, name);
-      await fs.writeFile(file, '');
-      try {
-        await fs.stat(path.join(this.root, name.toUpperCase()));
-        return true;
-      } catch {
-        return false;
-      } finally {
-        await fs.rm(file, {force: true});
-      }
-    })().catch(() => true);
-    return this.caseProbe;
+    return isFilesystemCaseInsensitive(this);
   }
 
   /** Checked on every read and write, not only on creation: lookups would otherwise alias silently. */
@@ -236,7 +223,8 @@ export class ProjectMemory {
 
   async getMission(projectId, missionId) {
     await this.checkIds(projectId, missionId);
-    return withUsageTransactions(this, () => this.readLocked(this.projectDir(projectId), () => this.readRecord(this.missionFile(projectId, missionId), migrateMission)));
+    const read = () => this.readLocked(this.projectDir(projectId), () => this.readRecord(this.missionFile(projectId, missionId), migrateMission));
+    return this.readOnly ? read() : withUsageTransactions(this, read);
   }
 
   /** Read mission state while the caller already holds the project's memory lock. */

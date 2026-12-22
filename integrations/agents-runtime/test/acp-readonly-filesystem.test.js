@@ -48,7 +48,10 @@ test('ACP workspace reader pins the configured native root and reads only an aut
   const file = path.join(workspace, 'README.md');
   await fs.writeFile(file, 'alpha\nbeta\ngamma', 'utf8');
   const reader = await createAcpReadOnlyFileReader({cfg: {workspaceRoots: [workspace], workspaceMaxFileBytes: 1024}, workspace});
+  t.after(async () => { reader.close(); await fs.rm(workspace, {recursive: true, force: true}); });
   assert.equal(await reader({path: file, line: 2, limit: 1}), 'beta');
   await assert.rejects(reader({path: path.join(workspace, '.env')}), error => error.code === 'workspace_denied');
   await assert.rejects(reader({path: path.join(path.dirname(workspace), 'outside.txt')}), error => error.code === 'workspace_denied');
+  reader.close();
+  await assert.rejects(reader({path: file}), error => error.code === 'workspace_denied');
 });

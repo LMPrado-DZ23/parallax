@@ -52,6 +52,19 @@ function list(env, name) {
   return (env[name] || '').split(',').map(item => item.trim()).filter(Boolean);
 }
 
+function workspaceRoots(env) {
+  const serialized = env.DZ23_WORKSPACE_ROOTS_JSON;
+  if (serialized !== undefined) {
+    let roots;
+    try { roots = JSON.parse(serialized); } catch { throw new ConfigError('DZ23_WORKSPACE_ROOTS_JSON must contain a JSON array of workspace roots'); }
+    if (!Array.isArray(roots) || roots.length > 64 || roots.some(root => typeof root !== 'string' || !root.trim())) {
+      throw new ConfigError('DZ23_WORKSPACE_ROOTS_JSON must contain at most 64 non-empty workspace roots');
+    }
+    return roots.map(expandHome).map(value => path.resolve(value));
+  }
+  return list(env, 'DZ23_WORKSPACE_ROOTS').map(expandHome).map(value => path.resolve(value));
+}
+
 export function parseWeights(raw) {
   const weights = {...DEFAULT_COST_WEIGHTS};
   if (!raw) return weights;
@@ -165,6 +178,23 @@ export function config(env = process.env) {
       issues.push({level: 'error', variable: 'DZ23_ESCALATION_CAPABILITIES', message: 'must be JSON mapping exact provider:model targets to task_type integer ranks from 1 to 1000'});
     }
   }
+  let inferenceCapabilities = {};
+  if (env.DZ23_INFERENCE_CAPABILITIES) {
+    try {
+      const parsed = JSON.parse(env.DZ23_INFERENCE_CAPABILITIES);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length > 256) throw new Error('shape');
+      for (const [target, profile] of Object.entries(parsed)) {
+        if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}:.{1,256}$/.test(target) || !profile || typeof profile !== 'object' || Array.isArray(profile)) throw new Error('shape');
+        for (const [type, levels] of Object.entries(profile)) {
+          if (!TASK_TYPES.includes(type) || !Array.isArray(levels) || !levels.length || levels.length > 4 ||
+              levels.some(level => !Number.isInteger(level) || level < 1 || level > 4) || new Set(levels).size !== levels.length) throw new Error('shape');
+        }
+      }
+      inferenceCapabilities = parsed;
+    } catch {
+      issues.push({level: 'error', variable: 'DZ23_INFERENCE_CAPABILITIES', message: 'must map exact provider:model targets and task types to non-empty unique complexity level arrays from 1 to 4'});
+    }
+  }
   const lockStaleMs = int('DZ23_LOCK_STALE_MS', DEFAULT_LOCK_STALE_MS, 5000, 3_600_000);
   const lockTimeoutMinimumMs = lockStaleMs + LOCK_RECOVERY_GRACE_MS;
   const lockTimeoutMs = int('DZ23_LOCK_TIMEOUT_MS', defaultLockTimeoutFor(lockStaleMs), 1000, MAX_LOCK_TIMEOUT_MS);
@@ -233,7 +263,7 @@ export function config(env = process.env) {
     sandboxMaxOutputChars: int('DZ23_SANDBOX_MAX_OUTPUT_CHARS', 65_536, 1024, 1_048_576),
     sandboxMaxStagingBytes: int('DZ23_SANDBOX_MAX_STAGING_BYTES', 768 * 1024 * 1024, 64 * 1024 * 1024, 768 * 1024 * 1024),
     missionDeadlineMs: int('DZ23_MISSION_DEADLINE_MS', 3_600_000, 10_000, 24 * 3_600_000),
-    workspaceRoots: list(env, 'DZ23_WORKSPACE_ROOTS').map(expandHome).map(value => path.resolve(value)),
+    workspaceRoots: workspaceRoots(env),
     workspaceMaxFileBytes: int('DZ23_WORKSPACE_MAX_FILE_BYTES', 256 * 1024, 1024, 5 * 1024 * 1024),
     workspaceMaxEntries: int('DZ23_WORKSPACE_MAX_ENTRIES', 500, 1, 5000),
     workspaceMaxFiles: int('DZ23_WORKSPACE_MAX_FILES', 2000, 1, 20_000),
@@ -253,6 +283,7 @@ export function config(env = process.env) {
     escalationTarget,
     escalationTaskTypes: escalationTaskTypes.filter(type => TASK_TYPES.includes(type)),
     escalationCapabilities,
+    inferenceCapabilities,
     delegateDeadlineMs: int('DZ23_DELEGATE_DEADLINE_MS', 600_000, 10_000, 3_600_000),
     sharedCooldowns: bool('DZ23_SHARED_COOLDOWNS', true),
     stdioMaxInflight: int('DZ23_STDIO_MAX_INFLIGHT', 8, 1, 64),

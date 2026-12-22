@@ -18,6 +18,7 @@ const BASE_TOOL_POLICIES = {
   workspace_search: {scopes: ['workspace:read'], costClass: 'light', billable: false},
   git_readonly: {scopes: ['git:read'], costClass: 'light', billable: false},
   mission_start: {scopes: ['mission:control', 'memory:write', 'delegate:execute'], costClass: 'very_expensive', billable: true},
+  cli_mission_review_start: {scopes: ['mission:control', 'memory:write', 'cli:execute'], costClass: 'external_cli', billable: false},
   mission_status_job: {scopes: ['mission:control', 'memory:read'], costClass: 'light', billable: false},
   mission_pause: {scopes: ['mission:control', 'memory:write'], costClass: 'light', billable: false},
   mission_resume: {scopes: ['mission:control', 'memory:write', 'delegate:execute'], costClass: 'very_expensive', billable: true},

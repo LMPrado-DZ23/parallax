@@ -58,10 +58,37 @@ function runMcp(f, overrides = {}) {
   return inventory.structuredContent.items;
 }
 
+function javascriptFiles(directory) {
+  return fs.readdirSync(directory, {withFileTypes: true}).flatMap(entry => {
+    const fullPath = path.join(directory, entry.name);
+    return entry.isDirectory() ? javascriptFiles(fullPath) : entry.isFile() && entry.name.endsWith('.js') ? [fullPath] : [];
+  });
+}
+
 test('installation loads the package .env from an unrelated working directory', t => {
   const f = fixture(t);
   const inventory = runMcp(f);
   assert.equal(inventory.find(p => p.provider === 'custom').base_url, 'http://127.0.0.1:17771/v1');
+  assert.ok(fs.existsSync(path.join(f.state,'projects','installation-test','project.json')));
+});
+
+test('stdio MCP starts under Node with no direct Electron dependency/import and optional CLIs disabled', t => {
+  const f = fixture(t);
+  const manifest = JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8'));
+  const runtimeDependencies = {...manifest.dependencies, ...manifest.optionalDependencies};
+  assert.equal(Object.keys(runtimeDependencies).some(name => name === 'electron' || name.startsWith('electron/')), false);
+  const electronImport = /(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)['"]electron(?:\/[^'"]*)?['"]/;
+  for (const file of javascriptFiles(path.join(source, 'src'))) {
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), electronImport, `${path.relative(source, file)} must not import Electron`);
+  }
+  const emptyPath = path.join(path.dirname(f.root), 'empty-cli-path');
+  fs.mkdirSync(emptyPath);
+  const inventory = runMcp(f, {PATH: emptyPath, Path: emptyPath, HOME: f.root, USERPROFILE: f.root,
+    APPDATA: f.root, LOCALAPPDATA: f.root, DZ23_ACCOUNT_PROVIDERS: 'auto', DZ23_STATE_DIR: f.state});
+  assert.ok(inventory.some(provider => provider.provider === 'custom'));
+  const cliProviders = inventory.filter(provider => provider.base_url.startsWith('cli://'));
+  assert.ok(cliProviders.length > 0, 'CLI adapters remain discoverable as optional capabilities');
+  assert.ok(cliProviders.every(provider => provider.enabled === false), 'an empty isolated PATH leaves every optional CLI unavailable');
   assert.ok(fs.existsSync(path.join(f.state,'projects','installation-test','project.json')));
 });
 

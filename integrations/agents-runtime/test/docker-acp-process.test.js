@@ -6,6 +6,7 @@ import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createDockerAcpDagExecutor, createDockerAcpProcessAdapter} from '../src/docker-acp-process.js';
+import {CLI_ADAPTER_ATTESTATION} from '../src/acp-profile-registry.js';
 
 const workspace = process.platform === 'win32' ? 'C:\\work\\repo' : '/work/repo';
 const localEndpoint = process.platform === 'win32' ? 'npipe:////./pipe/docker_engine' : 'unix:///var/run/docker.sock';
@@ -138,6 +139,23 @@ test('rejects incomplete, unverified, unpinned, nonempty-env, or unknown runtime
     assert.throws(() => createDockerAcpProcessAdapter({profile: {...profile, ...patch}, workspace,
       resolveContext: async () => ({name: 'local', endpoint: localEndpoint}), remove: async () => {}, startAcpProcess: async () => ({})}),
     error => error.code === 'docker_acp_profile_untrusted');
+  }
+});
+
+test('preserves a valid declared CLI binding and rejects malformed or unsupported bindings', () => {
+  const cliAdapter = {catalogId:'codex-cli', version:'0.99.0', binaryPath:'/usr/local/bin/codex', binarySha256:'d'.repeat(64), attestation:CLI_ADAPTER_ATTESTATION};
+  assert.doesNotThrow(() => createDockerAcpProcessAdapter({profile:{...profile, executable:cliAdapter.binaryPath,
+    executableSha256:cliAdapter.binarySha256, cliAdapter}, workspace}));
+  assert.throws(() => createDockerAcpProcessAdapter({profile:{...profile, cliAdapter}, workspace}), {code:'docker_acp_profile_untrusted'});
+  for (const invalid of [
+    {...cliAdapter, catalogId:'github-cli'},
+    {...cliAdapter, catalogId:'not-in-catalog'},
+    {...cliAdapter, version:'Bearer token.value'},
+    {...cliAdapter, attestation:'vendor-authenticated'},
+    {...cliAdapter, unexpected:true},
+  ]) {
+    assert.throws(() => createDockerAcpProcessAdapter({profile:{...profile, cliAdapter:invalid}, workspace}),
+      {code:'docker_acp_profile_untrusted'});
   }
 });
 

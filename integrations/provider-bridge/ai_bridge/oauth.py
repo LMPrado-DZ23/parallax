@@ -11,13 +11,15 @@ A provider can authenticate in two ways:
 
 Providers opt in with::
 
-    {"name": "Codex", "base_url": "...", "auth": {"kind": "oauth", "source": "codex"}}
+    {"name": "Codex", "base_url": "...", "auth": {"kind": "oauth", "source": "codex", "credential_mode": "parallax"}}
 
 ``resolve()`` returns everything a route needs to talk to the upstream:
 headers (with a valid bearer token), base URL and wire protocol
-(``chat``, ``responses`` or ``anthropic``). Tokens are cached in memory and
-written back to the CLI store after a refresh, so the CLI and the bridge stay
-in sync and the user keeps a single session.
+(``chat``, ``responses`` or ``anthropic``). Tokens created by Parallax and
+refreshed tokens are stored in the Parallax OS keyring. Reading an existing
+CLI session requires explicit ``cli-consented`` mode. Writing rotated tokens
+back to supported CLI stores is a separate, opt-in consent and is disabled by
+default.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ import base64
 import json
 import logging
 import os
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -109,16 +112,90 @@ def _jwt_exp(token: str) -> float:
         return 0.0
 
 
-def _atomic_write(path: Path, data: dict):
+def _file_identity(path: Path) -> tuple[int, int, int, int, int]:
+    info = path.stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _read_existing_cli_file(path: Path) -> tuple[Path, bytes, tuple[int, int, int, int, int]]:
+    try:
+        target = path.resolve(strict=True)
+        identity_before = _file_identity(target)
+        content = target.read_bytes()
+        identity = _file_identity(target)
+    except OSError:
+        raise ValueError('CLI credential file cannot be safely read; refresh write-back refused') from None
+    if identity_before != identity:
+        raise ValueError('CLI credential file changed while being read; refresh write-back refused')
+    return target, content, identity
+
+
+def _atomic_replace_text(path: Path, text: str, *, expected_content: bytes | None = None,
+                         expected_identity: tuple[int, int, int, int, int] | None = None):
+    path = path.resolve(strict=False)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + '.ai-bridge.tmp')
-    tmp.write_text(json.dumps(data, indent=2), 'utf-8')
-    if path.exists():
+    try:
+        existing_mode = path.stat().st_mode
+    except FileNotFoundError:
+        existing_mode = None
+    if expected_identity is not None:
         try:
-            os.chmod(tmp, path.stat().st_mode)
+            if _file_identity(path) != expected_identity or path.read_bytes() != expected_content:
+                raise ValueError('CLI credential file changed during refresh; write-back refused')
         except OSError:
-            pass
-    tmp.replace(path)
+            raise ValueError('CLI credential file changed during refresh; write-back refused') from None
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f'.{path.name}.', suffix='.ai-bridge.tmp', dir=path.parent)
+    temporary_path = Path(temporary_name)
+    replaced = False
+    try:
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if existing_mode is not None:
+            os.chmod(temporary_path, existing_mode)
+        if expected_identity is not None:
+            try:
+                if _file_identity(path) != expected_identity or path.read_bytes() != expected_content:
+                    raise ValueError('CLI credential file changed during refresh; write-back refused')
+            except OSError:
+                raise ValueError('CLI credential file changed during refresh; write-back refused') from None
+        os.replace(temporary_path, path)
+        replaced = True
+    finally:
+        if not replaced:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+            try:
+                temporary_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _atomic_write(path: Path, data: dict, *, expected_content: bytes | None = None,
+                  expected_identity: tuple[int, int, int, int, int] | None = None):
+    _atomic_replace_text(path, json.dumps(data, indent=2), expected_content=expected_content,
+                         expected_identity=expected_identity)
+
+
+def _load_existing_cli_document(path: Path) -> tuple[dict, Path, bytes, tuple[int, int, int, int, int]]:
+    """Load an existing CLI credential document before opted-in write-back.
+
+    Refresh write-back must never turn a missing, unreadable, malformed, or
+    unrelated credential file into a new document. The usable rotated token is
+    already stored in Parallax's keyring before this operation is attempted.
+    """
+    try:
+        target, original_content, identity = _read_existing_cli_file(path)
+        data = json.loads(original_content.decode('utf-8'))
+    except (OSError, UnicodeError, ValueError):
+        raise ValueError('CLI credential file cannot be safely read; refresh write-back refused') from None
+    if not isinstance(data, dict):
+        raise TypeError('CLI credential file has an unsupported structure; refresh write-back refused')
+    return data, target, original_content, identity
 
 
 def _home(*parts: str) -> Path:
@@ -129,6 +206,8 @@ def _home(*parts: str) -> Path:
 
 class OAuthSource:
     """Common behaviour for providers authenticated with OAuth."""
+
+    supports_cli_refresh_writeback = False
 
     name = ''
     label = ''
@@ -214,6 +293,7 @@ class CodexSource(OAuthSource):
     """Session written by ``codex login`` (ChatGPT account)."""
 
     name = 'codex'
+    supports_cli_refresh_writeback = True
     label = 'Codex / ChatGPT'
     default_base_url = 'https://chatgpt.com/backend-api/codex'
     default_protocol = 'responses'
@@ -250,12 +330,13 @@ class CodexSource(OAuthSource):
         )
 
     def save(self, token: Token) -> None:
-        path = self.credentials_path()
-        try:
-            data = json.loads(path.read_text('utf-8')) if path.is_file() else {}
-        except (OSError, ValueError):
-            data = {}
-        tokens = data.get('tokens') or {}
+        data, path, original_content, identity = _load_existing_cli_document(self.credentials_path())
+        if str(data.get('auth_mode', '')).lower() != 'chatgpt':
+            raise ValueError('CLI credential file is not a supported Codex account session; refresh write-back refused')
+        tokens = data.get('tokens')
+        if (not isinstance(tokens, dict) or not isinstance(tokens.get('access_token'), str)
+                or not tokens['access_token']):
+            raise ValueError('CLI credential file has no supported Codex token document; refresh write-back refused')
         tokens.update({
             'access_token': token.access_token,
             'refresh_token': token.refresh_token,
@@ -266,7 +347,7 @@ class CodexSource(OAuthSource):
         data['tokens'] = tokens
         data.setdefault('auth_mode', 'chatgpt')
         data['last_refresh'] = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
-        _atomic_write(path, data)
+        _atomic_write(path, data, expected_content=original_content, expected_identity=identity)
 
     def headers(self, token: Token) -> dict:
         headers = {
@@ -283,6 +364,7 @@ class ClaudeSource(OAuthSource):
     """Session written by Claude Code (Anthropic OAuth)."""
 
     name = 'claude'
+    supports_cli_refresh_writeback = True
     label = 'Claude Code (Anthropic)'
     default_base_url = 'https://api.anthropic.com/v1'
     default_protocol = 'anthropic'
@@ -320,21 +402,23 @@ class ClaudeSource(OAuthSource):
         )
 
     def save(self, token: Token) -> None:
-        path = self.credentials_path()
-        try:
-            data = json.loads(path.read_text('utf-8')) if path.is_file() else {}
-        except (OSError, ValueError):
-            data = {}
-        oauth = data.get('claudeAiOauth')
-        if not isinstance(oauth, dict):
-            oauth = {}
-            data['claudeAiOauth'] = oauth
+        data, path, original_content, identity = _load_existing_cli_document(self.credentials_path())
+        if 'claudeAiOauth' not in data:
+            # Some supported Claude CLI versions keep OAuth fields at the root.
+            oauth = data
+        else:
+            oauth = data['claudeAiOauth']
+            if not isinstance(oauth, dict):
+                raise ValueError('CLI credential file has an unsupported Claude token structure; refresh write-back refused')
+        if not any(isinstance(oauth.get(key), str) and oauth[key]
+                   for key in ('accessToken', 'access_token')):
+            raise ValueError('CLI credential file has no supported Claude token document; refresh write-back refused')
         oauth['accessToken'] = token.access_token
         if token.refresh_token:
             oauth['refreshToken'] = token.refresh_token
         if token.expires_at:
             oauth['expiresAt'] = int(token.expires_at * 1000)
-        _atomic_write(path, data)
+        _atomic_write(path, data, expected_content=original_content, expected_identity=identity)
 
     def headers(self, token: Token) -> dict:
         return {
@@ -349,6 +433,7 @@ class GeminiSource(OAuthSource):
     """Session written by gemini-cli (Google OAuth)."""
 
     name = 'gemini'
+    supports_cli_refresh_writeback = True
     label = 'Gemini CLI (Google)'
     default_base_url = 'https://generativelanguage.googleapis.com/v1beta/openai'
     default_protocol = 'chat'
@@ -388,17 +473,15 @@ class GeminiSource(OAuthSource):
         )
 
     def save(self, token: Token) -> None:
-        path = self.credentials_path()
-        try:
-            data = json.loads(path.read_text('utf-8')) if path.is_file() else {}
-        except (OSError, ValueError):
-            data = {}
+        data, path, original_content, identity = _load_existing_cli_document(self.credentials_path())
+        if not isinstance(data.get('access_token'), str) or not data['access_token']:
+            raise ValueError('CLI credential file has no supported Gemini token document; refresh write-back refused')
         data['access_token'] = token.access_token
         if token.refresh_token:
             data['refresh_token'] = token.refresh_token
         if token.expires_at:
             data['expiry_date'] = int(token.expires_at * 1000)
-        _atomic_write(path, data)
+        _atomic_write(path, data, expected_content=original_content, expected_identity=identity)
 
     def default_client_id(self) -> str:
         return os.environ.get('AI_BRIDGE_GEMINI_CLIENT_ID', '') or self.client_id
@@ -533,6 +616,7 @@ class CloudflareSource(OAuthSource):
     """
 
     name = 'cloudflare'
+    supports_cli_refresh_writeback = True
     label = 'Cloudflare Wrangler (Workers AI)'
     default_base_url = ''
     default_protocol = 'chat'
@@ -585,18 +669,24 @@ class CloudflareSource(OAuthSource):
         )
 
     def save(self, token: Token) -> None:
-        data = self._read()
+        if tomllib is None:
+            raise ValueError('TOML support is unavailable; refresh write-back refused')
+        try:
+            path, original_content, identity = _read_existing_cli_file(self.credentials_path())
+            data = tomllib.loads(original_content.decode('utf-8'))
+        except (OSError, UnicodeError, ValueError):
+            raise ValueError('CLI credential file cannot be safely read; refresh write-back refused') from None
+        if (not isinstance(data, dict) or not isinstance(data.get('oauth_token'), str)
+                or not data['oauth_token']):
+            raise ValueError('CLI credential file has no supported Wrangler token document; refresh write-back refused')
         data['oauth_token'] = token.access_token
         if token.refresh_token:
             data['refresh_token'] = token.refresh_token
         if token.expires_at:
             data['expiration_time'] = datetime.fromtimestamp(
                 token.expires_at, timezone.utc).isoformat().replace('+00:00', 'Z')
-        path = self.credentials_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + '.ai-bridge.tmp')
-        tmp.write_text(_toml_flat_dump(data), 'utf-8')
-        tmp.replace(path)
+        _atomic_replace_text(path, _toml_flat_dump(data), expected_content=original_content,
+                             expected_identity=identity)
 
 
 class CopilotSource(OAuthSource):
@@ -655,6 +745,23 @@ SOURCES = {source.name: source for source in (CodexSource(), ClaudeSource(), Gem
                                              CloudflareSource(), CopilotSource())}
 _CACHE: dict[str, Token] = {}
 _LOCK = threading.RLock()
+_PROVIDER_LOCKS: dict[str, object] = {}
+_WRITEBACK_FAILED: set[str] = set()
+
+
+def _provider_lock(provider_name: str):
+    """Serialize refresh and consent changes for one provider, not all providers."""
+    with _LOCK:
+        lock = _PROVIDER_LOCKS.get(provider_name)
+        if lock is None:
+            lock = threading.RLock()
+            _PROVIDER_LOCKS[provider_name] = lock
+        return lock
+
+
+def provider_guard(provider_name: str):
+    """Internal cross-module guard for provider mutations and token use."""
+    return _provider_lock(provider_name)
 
 
 # ─── PKCE (login próprio, quando não existe sessão da CLI) ─────────────────────
@@ -713,8 +820,8 @@ def authorize_url(source: OAuthSource, redirect_uri: str, state: str,
 
 def exchange_code(source: OAuthSource, *, code: str, verifier: str, redirect_uri: str,
                   client_id: str = '', client_secret: str = '', token_url: str = '',
-                  persist: bool = True) -> Token:
-    """Trade the authorization code for tokens and persist them like the CLI does."""
+                  persist: bool = False) -> Token:
+    """Trade the authorization code; persistence is opt-in for callers."""
     url = token_url or source.token_url
     cid = client_id or source.default_client_id()
     secret = client_secret or source.default_client_secret()
@@ -779,22 +886,160 @@ def is_oauth(provider: dict) -> bool:
 
 
 def invalidate(provider_name: str) -> None:
-    with _LOCK:
-        _CACHE.pop(provider_name, None)
+    with _provider_lock(provider_name):
+        with _LOCK:
+            _CACHE.pop(provider_name, None)
+            _WRITEBACK_FAILED.discard(provider_name)
+
+
+def _keyring_token_key(provider_name: str) -> str:
+    return f'oauth-session::{provider_name}'
+
+
+def _credential_hint(source: OAuthSource, mode: str) -> str:
+    if mode == 'cli-consented':
+        return source.login_hint
+    return 'Conecte esta conta pelo botão Entrar no Parallax.'
+
+
+def _read_keyring_token(provider_name: str) -> Optional[Token]:
+    from . import config as cfg
+    raw = cfg._get_key(_keyring_token_key(provider_name))
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        access = data.get('access_token')
+        if not isinstance(access, str) or not access:
+            return None
+        return Token(access_token=access,
+                     refresh_token=str(data.get('refresh_token') or ''),
+                     expires_at=float(data.get('expires_at') or 0),
+                     account_id=str(data.get('account_id') or ''),
+                     id_token=str(data.get('id_token') or ''),
+                     extra=data.get('extra') if isinstance(data.get('extra'), dict) else {})
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
+
+
+def store_provider_token(provider_name: str, token: Token) -> None:
+    """Persist an OAuth token only in Parallax's OS keyring and verify it."""
+    from . import config as cfg
+    with _provider_lock(provider_name):
+        key = _keyring_token_key(provider_name)
+        raw = json.dumps({'access_token': token.access_token,
+                          'refresh_token': token.refresh_token,
+                          'expires_at': token.expires_at,
+                          'account_id': token.account_id,
+                          'id_token': token.id_token,
+                          'extra': token.extra}, separators=(',', ':'))
+        cfg._set_key(key, raw)
+        stored = cfg._get_key(key)
+        if stored != raw:
+            raise RuntimeError('O armazenamento seguro do sistema não confirmou a sessão OAuth do Parallax.')
+
+
+def delete_provider_token(provider_name: str) -> None:
+    from . import config as cfg
+    with _provider_lock(provider_name):
+        key = _keyring_token_key(provider_name)
+        cfg._delete_key(key)
+        if cfg._get_key(key):
+            raise RuntimeError('O sistema não confirmou a revogação local da sessão OAuth do Parallax.')
+        with _LOCK:
+            _CACHE.pop(provider_name, None)
+
+
+def set_credential_mode(provider: dict, mode: str) -> None:
+    """Set OAuth source mode after an explicit user action."""
+    if mode not in {'parallax', 'cli-consented'}:
+        raise ValueError('unsupported OAuth credential mode')
+    if not is_oauth(provider):
+        raise ValueError('OAuth provider required')
+    from . import config as cfg
+    name = str(provider.get('name', ''))
+    with _provider_lock(name):
+        provider = cfg.get_provider(name) or provider
+        auth = dict(provider.get('auth') or {})
+        current_mode = str(auth.get('credential_mode') or 'parallax')
+        stored_token = ''
+        if current_mode != mode:
+            # Switching credential origins invalidates any cached/copied token.
+            stored_token = cfg._get_key(_keyring_token_key(name))
+            delete_provider_token(name)
+            auth['cli_refresh_writeback'] = False
+        if mode != 'cli-consented':
+            auth['cli_refresh_writeback'] = False
+        auth['credential_mode'] = mode
+        try:
+            cfg.set_oauth_auth(name, auth)
+        except Exception:
+            if stored_token:
+                key = _keyring_token_key(name)
+                cfg._set_key(key, stored_token)
+                if cfg._get_key(key) != stored_token:
+                    raise RuntimeError('A alteração falhou e o keyring não confirmou a restauração da sessão OAuth anterior.')
+            with _LOCK:
+                _CACHE.pop(name, None)
+            raise
+        with _LOCK:
+            _CACHE.pop(name, None)
+            _WRITEBACK_FAILED.discard(name)
+
+
+def set_cli_refresh_writeback(provider: dict, enabled: bool) -> None:
+    """Explicitly opt in/out of writing rotated tokens to a CLI credential store."""
+    if type(enabled) is not bool:
+        raise ValueError('CLI refresh write-back consent must be a boolean')
+    if not is_oauth(provider):
+        raise ValueError('OAuth provider required')
+    name = str(provider.get('name', ''))
+    from . import config as cfg
+    with _provider_lock(name):
+        provider = cfg.get_provider(name) or provider
+        auth = dict(provider.get('auth') or {})
+        mode = str(auth.get('credential_mode') or 'parallax')
+        if enabled:
+            if mode != 'cli-consented':
+                raise ValueError('CLI session read consent is required before refresh write-back')
+            source = get_source(str(auth.get('source', '')))
+            if not source.supports_cli_refresh_writeback:
+                raise ValueError('This CLI credential store does not support refresh write-back')
+        auth['cli_refresh_writeback'] = enabled
+        cfg.set_oauth_auth(name, auth)
+        with _LOCK:
+            _WRITEBACK_FAILED.discard(name)
+            _CACHE.pop(name, None)
 
 
 def _load_or_refresh(provider: dict, *, force: bool = False) -> Token:
+    name = str(provider.get('name', ''))
+    with _provider_lock(name):
+        return _load_or_refresh_locked(provider, force=force)
+
+
+def _load_or_refresh_locked(provider: dict, *, force: bool = False) -> Token:
+    from . import config as cfg
+    configured = cfg.get_provider(str(provider.get('name', '')))
+    if configured is not None:
+        provider = configured
     auth = provider.get('auth') or {}
     source = get_source(str(auth.get('source', '')))
     name = str(provider.get('name', ''))
+
+    mode = str(auth.get('credential_mode') or 'parallax')
+    if mode not in {'parallax', 'cli-consented'}:
+        raise MissingCredentials(name, source.name, 'Escolha explicitamente uma origem OAuth.')
 
     with _LOCK:
         token = None if force else _CACHE.get(name)
 
     if token is None:
-        token = source.load()
+        token = _read_keyring_token(name)
+        if token is None and mode == 'cli-consented':
+            token = source.load()
         if token is None:
-            raise MissingCredentials(name, source.name, source.login_hint)
+            raise MissingCredentials(name, source.name, _credential_hint(source, mode))
 
     if not token.access_token or token.expired() or force:
         refreshed = source.refresh(
@@ -805,10 +1050,23 @@ def _load_or_refresh(provider: dict, *, force: bool = False) -> Token:
         )
         if refreshed is None:
             raise MissingCredentials(name, source.name, source.login_hint)
-        try:
-            source.save(refreshed)
-        except OSError as exc:  # token válido em memória mesmo sem escrever no disco
-            log.warning('%s: não foi possível gravar o token renovado: %s', source.name, exc)
+        # Keep rotated refresh tokens private to Parallax. Never write them to
+        # the CLI's credential file unless the user enabled separate write-back
+        # consent for this provider.
+        store_provider_token(name, refreshed)
+        if (mode == 'cli-consented'
+                and auth.get('cli_refresh_writeback') is True
+                and source.supports_cli_refresh_writeback):
+            try:
+                source.save(refreshed)
+            except Exception as exc:  # the Parallax keyring already owns the usable rotated token
+                with _LOCK:
+                    _WRITEBACK_FAILED.add(name)
+                log.warning('%s: falha ao sincronizar a sessão CLI renovada (%s)',
+                            source.name, type(exc).__name__)
+            else:
+                with _LOCK:
+                    _WRITEBACK_FAILED.discard(name)
         token = refreshed
 
     with _LOCK:
@@ -893,19 +1151,33 @@ def status(provider: dict) -> dict:
         source = get_source(source_name)
     except ValueError as exc:
         return {'kind': 'oauth', 'source': source_name, 'connected': False, 'error': str(exc)}
+    mode = str(auth.get('credential_mode') or 'parallax')
+    writeback_supported = source.supports_cli_refresh_writeback
+    writeback_enabled = bool(mode == 'cli-consented' and auth.get('cli_refresh_writeback') is True)
+    with _LOCK:
+        writeback_failed = str(provider.get('name', '')) in _WRITEBACK_FAILED
     token = None
     try:
         with _LOCK:
             token = _CACHE.get(str(provider.get('name', '')))
-        token = token or source.load()
+        token = token or _read_keyring_token(str(provider.get('name', '')))
+        if token is None and mode == 'cli-consented':
+            token = source.load()
     except OSError:
         token = None
     if token is None:
         return {'kind': 'oauth', 'source': source_name, 'connected': False,
-                'hint': source.login_hint}
+                'credential_mode': mode, 'hint': _credential_hint(source, mode),
+                'cli_refresh_writeback_supported': writeback_supported,
+                'cli_refresh_writeback': writeback_enabled,
+                'cli_refresh_writeback_failed': writeback_failed}
     return {
         'kind': 'oauth',
         'source': source_name,
+        'credential_mode': mode,
+        'cli_refresh_writeback_supported': writeback_supported,
+        'cli_refresh_writeback': writeback_enabled,
+        'cli_refresh_writeback_failed': writeback_failed,
         'connected': True,
         'expires_at': token.expires_at,
         'expired': token.expired(0),

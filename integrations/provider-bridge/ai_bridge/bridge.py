@@ -1062,7 +1062,7 @@ class Bridge:
             item['model_count'] = len(item['models'])
         return {'ok': True, 'providers': found}
 
-    def import_dsh_providers(self, names: list = None) -> dict:
+    def import_dsh_providers(self, names: list = None, discover_models: bool = True) -> dict:
         """Cria provedores no AI Bridge a partir do perfil do DeepSeek Harness.
 
         Usa ``apiKeyEnv`` como ``env_key`` (a chave continua só no ambiente).
@@ -1083,15 +1083,17 @@ class Bridge:
                 continue
             cfg.add_provider(item['name'], item['base_url'], '', item['models'],
                              env_key=item['env_key'] or None)
-            # Depois de criado, tenta buscar a lista real no endpoint do provedor.
-            try:
-                fetched = self.fetch_models(item['name'])
-            except Exception:  # noqa: BLE001 - import não pode falhar por rede
-                fetched = {'ok': False}
-            if fetched.get('ok') and fetched.get('models'):
-                cfg.add_provider(item['name'], item['base_url'], '', fetched['models'],
-                                 env_key=item['env_key'] or None)
-                auto[item['name']] = fetched['total']
+            # O desktop Parallax importa somente a configuração. A busca de
+            # modelos é uma ação separada e explícita do usuário.
+            if discover_models:
+                try:
+                    fetched = self.fetch_models(item['name'])
+                except Exception:  # noqa: BLE001 - import não pode falhar por rede
+                    fetched = {'ok': False}
+                if fetched.get('ok') and fetched.get('models'):
+                    cfg.add_provider(item['name'], item['base_url'], '', fetched['models'],
+                                     env_key=item['env_key'] or None)
+                    auto[item['name']] = fetched['total']
             imported.append(item['name'])
         self._sync_connected_targets()
         return {'ok': True, 'imported': imported, 'skipped': skipped, 'auto_models': auto}

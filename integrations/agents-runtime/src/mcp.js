@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import crypto from 'node:crypto';
 import {
   SERVER_NAME, SERVER_VERSION, SERVER_DESCRIPTION, SUPPORTED_PROTOCOL_VERSIONS, LEGACY_PROTOCOL_VERSIONS, LATEST_LEGACY_PROTOCOL_VERSION,
@@ -12,6 +10,7 @@ import {nullLogger} from './logger.js';
 import {readWorkspace, searchWorkspace, gitReadonly, resolveWorkspace} from './workspace.js';
 import {attachProjectContext} from './context-attachment.js';
 import {missionStart, missionStartReplay, missionStatus, missionPause, missionResume, missionCancel, missionProject, missionJobsForScope, assertMissionJobLease} from './mission-manager.js';
+import {cancelLocalMissionControl, validateLocalMissionControl} from './mission-local-control.js';
 import {claimMission, releaseMission, exportHandoff, assertLease, activeLeasesForScope, clearExpiredLeasesForScope, withMissionLeaseGuard} from './coordination.js';
 import {scrubAutomaticMemoryBackupsUnlocked} from './memory-erasure-backups.js';
 import {withMemoryBackupLock} from './memory-backup-lock.js';
@@ -24,7 +23,12 @@ import {patchValidate} from './sandbox.js';
 import {patchValidationRunners, patchValidationSnapshot} from './sandbox-approval.js';
 import {decideSystemProviderReconciliation, reconcileSystemProviderAttempt} from './budget-operations.js';
 import {missionTaskReconciliationRunners} from './mission-task-reconciliation.js';
+import {discardMissionStagedProposals, readMissionStagedProposals} from './acp-staged-proposal.js';
 import {withDelegationRoot} from './delegation-depth.js';
+import {projectReadOnlyMissionStatus} from './read-only-mission-projection.js';
+import {checkpointSummary} from './checkpoint-summary.js';
+import {cliDiscoverySummary} from './cli-providers.js';
+import {authorizeMissionJob, authorizeWorkspace} from './mcp-authorization.js';
 const DATE_VERSION = /^\d{4}-\d{2}-\d{2}$/;
 const JSON_ONLY = '\n\nReturn ONLY JSON matching the requested schema, without markdown or commentary.';
 /** Legacy initialize negotiates only revisions that define the handshake. */
@@ -52,8 +56,8 @@ function withCacheHints(method, result, ctx) {
   const version = ctx?.protocolVersion || ctx?.session?.protocolVersion;
   if (!version || !CACHE_HINT_VERSIONS.has(version)) return result;
   return result && typeof result === 'object' ? {...result, ...CACHE_HINTS[method]} : result;
+// Compact JSON: indentation roughly doubled every result that callers pay to read.
 }
-
 // Compact JSON: indentation roughly doubled every result that callers pay to read.
 function successResult(value) {
   return {
@@ -61,14 +65,12 @@ function successResult(value) {
     structuredContent: isPlainObject(value) ? value : {items: value}
   };
 }
-
 const PREVIEW_CHARS = 400;
 const EXCERPT_CHARS = 600;
 const shorten = (text, max) => {
   const value = String(text ?? '');
   return value.length > max ? `${value.slice(0, max)}…` : value;
 };
-
 /** Mission state without full agent outputs, which can reach hundreds of kilobytes. */
 export function compactMission(state) {
   if (!state) return state;
@@ -76,7 +78,6 @@ export function compactMission(state) {
   return {...state, agent_outputs: outputs,
     ...(state.last_output !== undefined ? {last_output: shorten(state.last_output, PREVIEW_CHARS), last_output_chars: String(state.last_output ?? '').length} : {})};
 }
-
 /** Swarm result for the calling harness: the integration answer in full, each worker as a short excerpt with its cost data. */
 export function summarizeSwarm(result) {
   return {...result, workers: result.workers.map(worker => (worker.ok
@@ -87,7 +88,6 @@ export function summarizeSwarm(result) {
       ...(worker.budget_denials ? {budget_denials: worker.budget_denials} : {}), ...(worker.memory_warnings ? {memory_warnings: worker.memory_warnings} : {})}
     : worker))};
 }
-
 /**
  * Runs a billable call with transport cancellation combined with the DZ23_DELEGATE_DEADLINE_MS deadline.
  * AbortSignal.timeout does not keep the event loop alive, so a call waiting only on the deadline could be
@@ -111,59 +111,23 @@ export function toolErrorPayload(error, ctx = {}) {
     ...(error.details !== undefined ? {details: error.details} : {})
   }};
 }
-
 function errorResult(error, ctx) {
   const payload = toolErrorPayload(error, ctx);
   return {content: [{type: 'text', text: JSON.stringify(payload)}], structuredContent: payload, isError: true};
 }
-
 function argumentErrorsAsToolResult(mode, ctx) {
   if (mode === 'tool_result') return true;
   if (mode === 'jsonrpc') return false;
   const version = ctx.session?.protocolVersion || ctx.protocolVersion;
   return VALIDATION_AS_TOOL_ERROR_VERSIONS.has(version);
 }
-
 function authorize(ctx, policy) {
   if (!ctx.scopes) return;
-  const missing = policy.scopes.filter(scope => !ctx.scopes.has(scope));
-  if (missing.length) throw new ForbiddenError(policy.scopes);
+  const missing = policy.scopes.filter(scope => !ctx.scopes.has(scope)); if (missing.length) throw new ForbiddenError(policy.scopes);
 }
-const PROJECT_TOOLS = new Set(['project_init', 'mission_status', 'memory_checkpoint', 'delegate', 'consensus', 'swarm_run', 'mission_start', 'mission_claim', 'mission_release', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_open', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_dlq_redrive', 'handoff_export', 'memory_erase_preview', 'memory_erase_confirm', 'budget_reservations_list']);
-function authorizeProject(ctx, projectId) {
-  if (ctx.projectIds && (!projectId || !ctx.projectIds.has(projectId))) throw new ForbiddenError(['project:access']);
-}
-async function authorizeWorkspace(cfg, ctx, requested) {
-  // A token that is bounded by either project IDs or filesystem roots must
-  // satisfy the workspace boundary. Root-only tokens are valid on loopback.
-  if (!ctx.projectIds && !ctx.workspaceRoots) return requested;
-  if (!ctx.workspaceRoots?.length) throw new ForbiddenError(['workspace:root']);
-  let base;
-  try { base = await resolveWorkspace(cfg, requested); } catch { throw new ForbiddenError(['workspace:root']); }
-  const allowed = await Promise.all(ctx.workspaceRoots.map(root => fs.realpath(path.resolve(root)).catch(() => null)));
-  const equal = root => process.platform === 'win32' ? root?.toLowerCase() === base.root.toLowerCase() : root === base.root;
-  if (!allowed.some(equal)) throw new ForbiddenError(['workspace:root']);
-  // Pass the canonical target on to the read. Re-resolving the caller's
-  // original symlink/junction would permit it to be swapped after this check.
-  return base.real;
-}
-function authorizeMissionJob(ctx, jobId) {
-  if (!ctx.projectIds) return;
-  const projectId = missionProject(jobId);
-  if (!projectId || !ctx.projectIds.has(projectId)) throw new ToolError('job_not_found', 'Mission job was not found in this process');
-}
-
-const SUMMARY_LISTS = ['acceptance_criteria', 'decisions', 'invariants', 'completed_tasks', 'active_tasks', 'blocked_tasks', 'next_tasks', 'known_failures', 'files_read', 'files_changed', 'artifacts'];
-/** Checkpoint acknowledgement without echoing the whole (possibly large) mission state. */
-function checkpointSummary(snapshot) {
-  const counts = Object.fromEntries(SUMMARY_LISTS.map(key => [key, Array.isArray(snapshot[key]) ? snapshot[key].length : 0]));
-  const tests = Object.fromEntries(['passed', 'failed', 'pending'].map(key => [key, snapshot.tests?.[key]?.length || 0]));
-  return {project_id: snapshot.project_id, mission_id: snapshot.mission_id, sequence: snapshot.sequence, status: snapshot.status,
-    next_action: snapshot.next_action || '', checkpoint_at: snapshot.checkpoint_at, goal_set: Boolean(snapshot.goal), counts, tests,
-    ...(snapshot.truncated_lists ? {truncated_lists: snapshot.truncated_lists} : {})};
-}
-
-function toolRunner(router, memory, {acpExecutor} = {}) { const missionDeps = {router, memory, ...(acpExecutor ? {acpExecutor} : {})};
+const PROJECT_TOOLS = new Set(['project_init', 'mission_status', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'mission_cancel_local', 'memory_checkpoint', 'delegate', 'consensus', 'swarm_run', 'mission_start', 'cli_mission_review_start', 'mission_claim', 'mission_release', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_open', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_dlq_redrive', 'handoff_export', 'memory_erase_preview', 'memory_erase_confirm', 'budget_reservations_list']);
+function authorizeProject(ctx, projectId) { if (ctx.projectIds && (!projectId || !ctx.projectIds.has(projectId))) throw new ForbiddenError(['project:access']); }
+function toolRunner(router, memory, {acpExecutor, cliExecutor, readOnly = false, localMissionControl} = {}) { const missionDeps = {router, memory, ...(acpExecutor ? {acpExecutor} : {}), ...(cliExecutor ? {cliExecutor} : {})};
   const erasureChallenges = new Map();
   const withRequest = (args, ctx) => ({...args, request_id: ctx.requestId});
   const billable = (call, args, ctx) => withCallSignal(ctx.signal, router?.cfg?.delegateDeadlineMs,
@@ -190,11 +154,16 @@ function toolRunner(router, memory, {acpExecutor} = {}) { const missionDeps = {r
     verify_model: (args, ctx) => router.verifyModel(withRequest(args, ctx)),
     project_init: ({project_id, ...fields}) => memory.initProject(project_id, fields),
     mission_status: async ({project_id, mission_id, events_limit, include_outputs}) => {
-      const journal = await memory.readJournal(project_id, mission_id, events_limit);
       const state = await memory.getMission(project_id, mission_id);
+      if (readOnly) return projectReadOnlyMissionStatus(state);
+      const journal = await memory.readJournal(project_id, mission_id, events_limit);
       return {state: include_outputs ? state : compactMission(state), recent_events: journal.events,
         journal_integrity: {invalid_lines: journal.invalid_lines, last_seq: journal.last_seq}};
     },
+    mission_staged_proposals: ({project_id, mission_id}) => readMissionStagedProposals(memory, project_id, mission_id),
+    mission_staged_proposals_discard: ({project_id, mission_id, expected_digest}, ctx) =>
+      discardMissionStagedProposals(memory, {projectId: project_id, missionId: mission_id,
+        expectedDigest: expected_digest, actor: ctx.identity}),
     memory_checkpoint: async ({project_id, mission_id, merge, lease_token, ...fields}) => {
       await assertLease(router.cfg, {project_id, mission_id, lease_token}, memory);
       return checkpointSummary(await memory.recordCheckpoint(project_id, mission_id, fields, {merge, fence_token: lease_token}));
@@ -247,6 +216,20 @@ function toolRunner(router, memory, {acpExecutor} = {}) { const missionDeps = {r
         return missionStart(missionDeps, {...args, fence_token: lease_token || crypto.randomUUID(), external_fence: Boolean(lease_token)});
       });
     },
+    cli_mission_review_start: async ({lease_token, project_id, mission_id, goal, prompt, cli_id, acceptance_criteria, idempotency_key}) => {
+      if (typeof cliExecutor !== 'function') throw new ToolError('cli_executor_unavailable', 'No trusted local CLI reviewer is available');
+      const args = {project_id, mission_id, goal, acceptance_criteria: acceptance_criteria || [],
+        ...(idempotency_key ? {idempotency_key} : {}),
+        plan: {nodes: [{id: 'cli-review', title: 'Independent CLI review', role: 'reviewer', task_type: 'review',
+          executor: 'cli', cli_id, prompt, max_attempts: 1}]}};
+      return withMissionStartGuard(memory, project_id, async () => {
+        await assertNoErasureGuard(memory, project_id, mission_id);
+        const replay = await missionStartReplay(memory, args);
+        if (replay) return replay;
+        await assertLease(router.cfg, {project_id, mission_id, lease_token}, memory);
+        return missionStart(missionDeps, {...args, fence_token: lease_token || crypto.randomUUID(), external_fence: Boolean(lease_token)});
+      });
+    },
     mission_status_job: async (args, ctx) => {
       if (!ctx.projectIds) return missionStatus(memory, args);
       const activeProjectId = missionProject(args.job_id);
@@ -279,6 +262,7 @@ function toolRunner(router, memory, {acpExecutor} = {}) { const missionDeps = {r
           return fn();
         })});
     },
+    mission_cancel_local: (args, ctx) => cancelLocalMissionControl(memory,localMissionControl,args,ctx),
     mission_claim: args => claimMission(router.cfg, args, memory),
     mission_release: args => releaseMission(router.cfg, args, memory),
     ...missionTaskReconciliationRunners(memory, {startMission: async ({lease_token, ...args}) => (await assertLease(router.cfg, {project_id: args.project_id, mission_id: args.mission_id, lease_token}, memory), withMissionStartGuard(memory, args.project_id, async () => {await assertNoErasureGuard(memory, args.project_id, args.mission_id); return missionStart(missionDeps, {...args, fence_token: lease_token || crypto.randomUUID(), external_fence: Boolean(lease_token)});}))}),
@@ -382,22 +366,33 @@ function toolRunner(router, memory, {acpExecutor} = {}) { const missionDeps = {r
     playbook_get: args => playbook(args),
     routing_explain: args => explainRouting(router, args),
     cost_estimate: args => estimateCost(router, args),
-    account_status: args => accountStatus(router, args)
+    account_status: args => accountStatus(router, args),
+    cli_inventory: () => ({discovered: cliDiscoverySummary()})
   };
 }
-
 /**
  * MCP method handler shared by stdio and HTTP. Returns the JSON-RPC `result`,
  * `null` for notifications, or throws RpcError / ForbiddenError / RateLimitError.
  */
 export function createMcpHandler(router, memory, options = {}) {
-  if (options.acpExecutor !== undefined && typeof options.acpExecutor !== 'function') throw new TypeError('acpExecutor must be supplied by trusted server composition'); const tools = buildTools(toolLimits(options.limits || router?.cfg || {})).filter(tool => toolEnabled(tool.name, router?.cfg || {}));
+  if (options.acpExecutor !== undefined && typeof options.acpExecutor !== 'function') throw new TypeError('acpExecutor must be supplied by trusted server composition');
+  if (options.cliExecutor !== undefined && typeof options.cliExecutor !== 'function') throw new TypeError('cliExecutor must be supplied by trusted server composition');
+  if (options.readOnly !== undefined && typeof options.readOnly !== 'boolean') throw new TypeError('readOnly must be a boolean');
+  const localMissionControl = validateLocalMissionControl(options.localMissionControl);
+  if (options.toolAllowlist !== undefined && (!(options.toolAllowlist instanceof Set)
+      || [...options.toolAllowlist].some(name => !['mission_staged_proposals', 'mission_staged_proposals_discard'].includes(name)))) {
+    throw new TypeError('toolAllowlist may contain only staged proposal maintenance tools');
+  }
+  const tools = buildTools(toolLimits(options.limits || router?.cfg || {})).filter(tool => toolEnabled(tool.name, router?.cfg || {}))
+    .filter(tool => tool.name !== 'cli_mission_review_start' || typeof options.cliExecutor === 'function')
+    .filter(tool => tool.name !== 'mission_cancel_local' || Boolean(localMissionControl))
+    .filter(tool => !options.readOnly || ['mission_list', 'mission_status', 'mission_staged_proposals', 'budget_reservations_list', 'workspace_search', 'cli_inventory'].includes(tool.name))
+    .filter(tool => !options.toolAllowlist || options.toolAllowlist.has(tool.name));
   const byName = new Map(tools.map(tool => [tool.name, tool]));
-  const runners = toolRunner(router, memory, options);
+  const runners = toolRunner(router, memory, {...options,localMissionControl});
   const argumentErrorMode = options.argumentErrors || router?.cfg?.toolArgumentErrors || 'auto';
   const logger = options.logger || nullLogger;
   const metrics = options.metrics || null;
-
   function parseArguments(tool, rawArgs) {
     try {
       if (rawArgs !== undefined && !isPlainObject(rawArgs)) throw new ValidationError('arguments', 'must be an object');
@@ -407,7 +402,6 @@ export function createMcpHandler(router, memory, options = {}) {
       throw new RpcError(RPC_ERRORS.INVALID_PARAMS, 'Invalid tool arguments', {field: error.field, reason: error.reason});
     }
   }
-
   function listTools(ctx = {}) {
     if (!ctx.scopes) return tools;
     return tools.filter(tool => (TOOL_POLICIES[tool.name]?.scopes || []).every(scope => ctx.scopes.has(scope)));
@@ -465,6 +459,9 @@ export function createMcpHandler(router, memory, options = {}) {
   }
   async function handler(msg, ctx = {}) {
     const method = msg?.method;
+    if (options.readOnly && !['server/discover', 'initialize', 'notifications/initialized', 'ping', 'tools/list', 'tools/call'].includes(method)) {
+      throw new RpcError(RPC_ERRORS.METHOD_NOT_FOUND, 'Method not found', {method: safeText(method, 64)});
+    }
     if (method === 'server/discover') {
       if (ctx.protocolVersion !== '2026-07-28') throw new RpcError(RPC_ERRORS.INVALID_REQUEST, 'server/discover requires modern per-request metadata');
       return {resultType: 'complete', supportedVersions: [...SUPPORTED_PROTOCOL_VERSIONS],

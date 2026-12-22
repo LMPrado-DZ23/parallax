@@ -4,6 +4,7 @@ import {
   Columns3,
   Bot,
   Ellipsis,
+  ListChecks,
   MessageSquare,
   PanelLeftClose,
   Pencil,
@@ -103,13 +104,13 @@ function SessionItem({ session, active, visible }: { session: Session; active: b
         )}
         <span className="min-w-0 flex-1 truncate">{session.title}</span>
         {running && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent" />}
-        <span className="flex shrink-0 -space-x-1 group-hover:hidden">
+        <span className="flex shrink-0 -space-x-1 group-hover:hidden group-focus-within:hidden">
           {session.participants.slice(0, 3).map((p) => (
             <span key={p.id} className="size-2 rounded-full ring-1 ring-sidebar" style={{ backgroundColor: p.color }} />
           ))}
         </span>
       </button>
-      <div className={cn('hidden shrink-0 items-center pr-1 group-hover:flex', menu && 'flex')}>
+      <div className={cn('hidden shrink-0 items-center pr-1 group-hover:flex group-focus-within:flex', menu && 'flex')}>
         {features.splitView && !visible && (
           <IconButton label="Abrir ao lado da conversa atual" className="size-7" onClick={() => openSession(session.id, 'split')}>
             <Columns2 className="size-3.5" />
@@ -144,7 +145,12 @@ function SessionItem({ session, active, visible }: { session: Session; active: b
   )
 }
 
-export function Sidebar({ onOpenAgents, agentsActive = false }: { onOpenAgents?: () => void; agentsActive?: boolean }) {
+export function Sidebar({ onOpenAgents, agentsActive = false, onOpenMissions, missionsActive = false }: {
+  onOpenAgents?: () => void
+  agentsActive?: boolean
+  onOpenMissions?: () => void
+  missionsActive?: boolean
+}) {
   const open = useStore((s) => s.sidebarOpen)
   const sessions = useStore((s) => s.sessions)
   const panes = useStore((s) => s.panes)
@@ -201,6 +207,7 @@ export function Sidebar({ onOpenAgents, agentsActive = false }: { onOpenAgents?:
           <NavButton icon={<Columns3 className="size-4" />} label="Comparar modelos" onClick={() => setNewCompareOpen(true)} />
         )}
         {onOpenAgents && <NavButton icon={<Bot className="size-4" />} label="Agentes" active={agentsActive} onClick={onOpenAgents} />}
+        {onOpenMissions && <NavButton icon={<ListChecks className="size-4" />} label="Missões do projeto" active={missionsActive} onClick={onOpenMissions} />}
       </nav>
 
       <div className="px-2 pt-3">
@@ -244,7 +251,7 @@ export function Sidebar({ onOpenAgents, agentsActive = false }: { onOpenAgents?:
           className="mt-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-muted hover:bg-hover"
         >
           <span className={cn('size-1.5 rounded-full', readyCount ? 'bg-ok' : 'bg-warn')} />
-          {readyCount ? `${readyCount} provedor${readyCount > 1 ? 'es' : ''} conectado${readyCount > 1 ? 's' : ''}` : 'Nenhuma chave de API ainda: adicione uma'}
+          {readyCount ? `${readyCount} provedor${readyCount > 1 ? 'es' : ''} habilitado${readyCount > 1 ? 's' : ''}` : 'Nenhum provedor pronto. Configure em Configurações → Provedores.'}
         </button>
       </div>
     </aside>

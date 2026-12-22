@@ -5,13 +5,13 @@ O AI Bridge aceita dois tipos de credencial por provedor:
 | `auth.kind` | Onde fica o segredo | Quando usar |
 |---|---|---|
 | `api_key` (padrão) | keyring do SO | qualquer API OpenAI-compatible com chave |
-| `oauth` | sessão já gravada por um CLI, ou o próprio AI Bridge | assinaturas/planos que só autenticam por OAuth |
+| `oauth` | keyring isolado do Parallax; sessão de CLI somente após autorização explícita | contas OAuth compatíveis com o adaptador do provedor |
 
 ```json
 {
   "name": "Codex",
   "base_url": "",
-  "auth": { "kind": "oauth", "source": "codex" },
+  "auth": { "kind": "oauth", "source": "codex", "credential_mode": "parallax" },
   "models": [{ "id": "gpt-6-luna", "label": "GPT-6 Luna" }]
 }
 ```
@@ -20,25 +20,33 @@ O AI Bridge aceita dois tipos de credencial por provedor:
 (`responses` para Codex, `anthropic` para Claude, `chat` para o resto) e pode ser
 forçado no provedor (`"protocol": "responses"`).
 
-## Como o token é obtido (nesta ordem)
+## Origem da credencial OAuth
 
-1. **Sessão da CLI** — a fonte lê o arquivo que o CLI já gravou. Se o access token
-   expirou, renova com o mesmo endpoint/client_id que a CLI usa e **grava de volta**,
-   então CLI e bridge continuam com uma sessão só.
-2. **Login próprio do AI Bridge** — se não existe sessão, a UI abre o navegador
-   (`oauth_login.begin`), que sobe um **callback local na URL registrada do client** e troca o
-   `code` por tokens (PKCE S256), gravando no mesmo arquivo que a CLI usa:
+1. **OAuth próprio do Parallax (padrão)** — a UI abre o navegador
+   (`oauth_login.begin`), usa callback local na URL registrada do client e troca o
+   `code` por tokens (PKCE S256). O token é guardado no keyring do Parallax; nunca
+   é gravado no arquivo de autenticação da CLI:
    - Codex: `http://localhost:1455/auth/callback` (a mesma do `codex login`)
    - Claude: `http://localhost:54545/callback`
    - Gemini: `http://localhost:8085/oauth2callback`
    - qualquer outra: porta livre em `127.0.0.1` ou `auth.redirect_uri` do provedor
    Depois de abrir o navegador, a UI faz *polling* de `oauth_status` a cada 2 s e atualiza
    sozinha quando o callback chega. O único passo humano é escolher a conta na página do provedor.
-3. **Erro acionável** — sem sessão e sem login feito, o proxy responde `401` com a
+2. **Sessão existente de CLI (opcional e explícita)** — o botão “Autorizar leitura da sessão CLI”
+   habilita o Parallax a ler o arquivo local daquela fonte. Sem essa ação, o Parallax não consulta
+   o arquivo. Por padrão, um token renovado fica no keyring do Parallax e não é escrito de volta
+   na CLI. Para Codex, Claude, Gemini e Wrangler, um segundo comando, “Autorizar gravação de tokens
+   renovados na CLI”, permite sincronizar tokens rotacionados ao arquivo daquela CLI. Essa opção
+   começa desativada, exige consentimento separado por perfil, e pode ser revogada sem desativar
+   a leitura. A revogação aguarda a renovação já iniciada terminar e impede gravações posteriores;
+   ela não apaga nem restaura automaticamente tokens que já tenham sido gravados no arquivo CLI.
+   O estado expõe falha de sincronização sem mostrar tokens. “Revogar acesso à sessão
+   CLI” desativa as duas permissões e elimina o token derivado guardado no keyring do Parallax.
+3. **Erro acionável** — sem sessão autorizada e sem login próprio concluído, o proxy responde `401` com a
    instrução exata (`codex login`, `claude`, `gemini`, `gh auth login`…).
 
-Nada de token vai para `~/.ai-bridge/config.json`, log ou UI: `oauth.status()` devolve
-apenas `connected`, `source`, `expires_at` e `account_id`.
+Tokens OAuth não vão para `config.json`, logs ou renderer. O estado exposto inclui
+somente `connected`, `source`, `credential_mode`, `expires_at` e `account_id`.
 
 ## Fontes incluídas
 
@@ -62,7 +70,7 @@ Variáveis de override: `CODEX_HOME`, `AI_BRIDGE_CLAUDE_CREDENTIALS`,
 |---|---|---|
 | Cursor / Windsurf | ❌ | não expõem API pública de inferência para terceiros; a sessão OAuth só serve ao editor |
 | Amazon Q Developer | ❌ | API proprietária do Q + AWS SSO device flow (SigV4); exige adaptador dedicado |
-| Cloudflare Wrangler | ✅ | lê/renova o `default.toml` e regrava o token; `base_url` precisa do `account_id` |
+| Cloudflare Wrangler | ✅ | somente após opt-in lê o `default.toml`; tokens renovados ficam no keyring do Parallax; `base_url` precisa do `account_id` |
 | Firebase / Gemini Code Assist | ⏳ | mesmo OAuth do Google; dá para apontar via `gcloud` (ADC) quando o endpoint de inferência for OpenAI-compatible |
 | GitHub Copilot | ⚠️ | funciona com o token do `gh`, mas o uso fora do editor é sensível nos termos do GitHub; valide antes de usar em produção |
 
@@ -80,7 +88,7 @@ class MinhaCliSource(OAuthSource):
     scope = 'inference'
     def credentials_path(self): return _home('.minhacli', 'tokens.json')
     def load(self): ...      # devolve Token(access_token=..., refresh_token=..., expires_at=...)
-    def save(self, token): ...  # grava no mesmo arquivo do CLI
+    def save(self, token): ...  # legado da fonte; o fluxo Parallax não grava de volta na CLI
 ```
 
 Se o CLI só grava `access_token` sem refresh, o token vale até expirar — nesse caso
@@ -92,7 +100,7 @@ Se o CLI só grava `access_token` sem refresh, o token vale até expirar — nes
 from ai_bridge import oauth_login, config
 provider = config.get_provider('Codex')
 begun = oauth_login.begin(provider, 'http://127.0.0.1:38771/oauth/callback')
-# abra begun['url'] no navegador; o callback em /oauth/callback finaliza e grava os tokens
+# abra begun['url']; o callback local valida o estado e grava o token no keyring do Parallax
 ```
 
 Na UI isso é o botão **“Entrar com …”** (`get_oauth_login_url` do bridge).

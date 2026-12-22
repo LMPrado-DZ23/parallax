@@ -15,13 +15,15 @@ function minimalEnv(home) {
   return env;
 }
 
-export async function runSandboxProcess(cfg, {command, work, home, timeoutMs}) {
+export async function runSandboxProcess(cfg, {command, work, home, timeoutMs, signal, spawnProcess = spawn, terminateProcessTree = killProcessTree, platform = process.platform}) {
   if (!Array.isArray(cfg.sandboxCommands) || !cfg.sandboxCommands.includes(command)) {
     throw new ToolError('command_not_allowed', 'command must match one server-configured sandbox command exactly');
   }
+  if (signal?.aborted) return {exit_code: null, timed_out: false, output_limit_exceeded: false, termination_failed: false,
+    spawn_error: null, duration_ms: 0, stdout: '', stderr: '', cancel_requested: true, cancelled: true};
   const env = minimalEnv(home);
   let child;
-  if (process.platform === 'win32') {
+  if (platform === 'win32') {
     const addonPath = process.env.DZ23_WINDOWS_JOB_ADDON_PATH ?? resolveNativeWorkspaceAddonPath();
     const shell = env.ComSpec || env.COMSPEC;
     if (!addonPath || !shell || !path.isAbsolute(shell)) {
@@ -41,7 +43,7 @@ export async function runSandboxProcess(cfg, {command, work, home, timeoutMs}) {
       throw new ToolError('sandbox_setup_failed', 'Windows process sandbox could not start with the configured Job Object addon');
     }
   } else {
-    child = spawn(command, {cwd: work, shell: true, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: true});
+    child = spawnProcess(command, {cwd: work, shell: true, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: true});
   }
 
   const max = cfg.sandboxMaxOutputChars || 65_536;
@@ -50,6 +52,7 @@ export async function runSandboxProcess(cfg, {command, work, home, timeoutMs}) {
   let timedOut = false;
   let outputLimitExceeded = false;
   let terminationFailed = false;
+  let cancelRequested = false;
   let spawnError;
   let terminationPromise = null;
   let settled = false;
@@ -63,23 +66,28 @@ export async function runSandboxProcess(cfg, {command, work, home, timeoutMs}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       resolve({exit_code: code, timed_out: timedOut, output_limit_exceeded: outputLimitExceeded,
-        termination_failed: terminationFailed, spawn_error: spawnError, duration_ms: Date.now() - started,
+        termination_failed: terminationFailed, cancel_requested: cancelRequested, cancelled: cancelRequested && !terminationFailed,
+        spawn_error: spawnError, duration_ms: Date.now() - started,
         stdout: tail(stdout, max), stderr: tail(stderr, max)});
     };
     const stop = () => {
       if (!terminationPromise) {
-        terminationPromise = Promise.resolve().then(() => killProcessTree(child)).then(success => {
+        terminationPromise = Promise.resolve().then(() => terminateProcessTree(child)).then(success => {
           terminationFailed = !success;
-          if (timedOut || outputLimitExceeded || spawnError) finish(child.exitCode ?? null);
+          if (timedOut || outputLimitExceeded || spawnError || cancelRequested) finish(child.exitCode ?? null);
         }, () => {
           terminationFailed = true;
-          if (timedOut || outputLimitExceeded || spawnError) finish(child.exitCode ?? null);
+          if (timedOut || outputLimitExceeded || spawnError || cancelRequested) finish(child.exitCode ?? null);
         });
       }
       return terminationPromise;
     };
+    const onAbort = () => { cancelRequested = true; void stop(); };
     const timer = setTimeout(() => { timedOut = true; void stop(); }, timeoutMs);
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, {once: true});
     const capture = (stream, chunk) => {
       outputBytes += Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk));
       if (stream === 'stdout') stdout = keep(stdout, chunk);
@@ -98,10 +106,9 @@ export async function runSandboxProcess(cfg, {command, work, home, timeoutMs}) {
       if (child.pid || typeof child.cancelStartupAndWait === 'function') void stop();
       else finish(null);
     });
-    child.on('exit', () => { void stop(); });
     child.on('close', code => {
-      if (!terminationPromise) void stop();
-      Promise.resolve(terminationPromise).then(() => finish(code), () => finish(code));
+      if (terminationPromise) Promise.resolve(terminationPromise).then(() => finish(code), () => finish(code));
+      else finish(code);
     });
   });
 }

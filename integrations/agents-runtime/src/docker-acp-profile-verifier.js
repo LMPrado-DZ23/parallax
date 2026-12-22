@@ -6,6 +6,7 @@ import {constants as fsConstants} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createDockerAcpProcessAdapter} from './docker-acp-process.js';
+import {isValidCliAdapter} from './acp-profile-registry.js';
 import {dockerEndpointIsLocal} from './sandbox.js';
 
 const execFile = promisify(nodeExecFile);
@@ -52,6 +53,9 @@ export function createDockerAcpProfileVerifier({runDocker, io = {lstat, open, re
           || typeof profile.dockerEndpoint !== 'string' || !dockerEndpointIsLocal(profile.dockerEndpoint)
           || !(profile.dockerEndpoint.startsWith('unix://') || profile.dockerEndpoint.startsWith('npipe://'))
           || typeof profile.image !== 'string' || !(digestOf(profile.image) || IMAGE_ID.test(profile.image))) return false;
+      if (profile.cliAdapter !== undefined && !isValidCliAdapter(profile.cliAdapter)) return false;
+      if (profile.cliAdapter && (profile.cliAdapter.binaryPath !== profile.executable
+          || profile.cliAdapter.binarySha256.toLowerCase() !== profile.executableSha256.toLowerCase())) return false;
       // Constructor validates all fields using the production adapter contract; its launcher is not invoked.
       createDockerAcpProcessAdapter({profile, workspace: platform === 'win32' ? 'C:\\dz23-profile-check' : '/dz23-profile-check', hostPlatform: platform});
       const docker = await io.lstat(profile.command);
@@ -83,7 +87,8 @@ export function createDockerAcpProfileVerifier({runDocker, io = {lstat, open, re
         {timeout: timeoutMs, windowsHide: true, shell: false, env: safeEnv, maxBuffer: 4096});
       const entry = await io.lstat(copied);
       if (!entry.isFile() || entry.isSymbolicLink() || entry.size < 1) return false;
-      return await hashFile(copied) === profile.executableSha256.toLowerCase();
+      if (await hashFile(copied) !== profile.executableSha256.toLowerCase()) return false;
+      return true;
     } catch (cause) {
       primaryError = cause;
       return false;

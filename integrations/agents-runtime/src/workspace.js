@@ -6,7 +6,7 @@ import {StringDecoder} from 'node:string_decoder';
 import {ToolError} from './errors.js';
 import {killProcessTree} from './process-tree.js';
 import {maskSecrets} from './privacy.js';
-import {nativeEntries, nativeWorkspaceEnabled, openNativeWorkspace, resolveNativeWorkspace} from './native-workspace.js';
+import {closeNativeWorkspace, nativeEntries, nativeWorkspaceEnabled, openNativeWorkspace, resolveNativeWorkspace} from './native-workspace.js';
 
 // Names that usually hold credentials or private keys. Checked on every path segment.
 const PROTECTED = new RegExp([
@@ -117,6 +117,8 @@ export async function readWorkspace(cfg, {workspace, path: relative = '.'} = {})
         if (/size limit/i.test(error.message)) throw new ToolError('workspace_limit', 'file size limit exceeded', {max_bytes: cfg.workspaceMaxFileBytes});
         throw new ToolError('workspace_denied', 'workspace path could not be securely read');
       }
+    } finally {
+      closeNativeWorkspace(handle);
     }
   }
   const target = await resolveChild(cfg, workspace, relative);
@@ -185,29 +187,29 @@ export async function searchWorkspace(cfg, {workspace, query, regex = false, max
   const nativeMode = nativeWorkspaceEnabled();
   const target = nativeMode ? await resolveNativeWorkspace(cfg, workspace) : await resolveWorkspace(cfg, workspace);
   if (nativeMode && isProtectedPath(target.nativePath)) throw new ToolError('workspace_denied', 'path is protected');
-  const matcher = regex ? regexMatcher(query) : null;
+  let nativeHandle;
+  let matcher;
   const needle = query.toLowerCase();
   const results = [];
   const budget = {remaining: cfg.workspaceMaxFiles};
   let scanned = 0;
   try {
+    nativeHandle = nativeMode ? openNativeWorkspace(target.root, target.rootIdentity) : null;
+    matcher = regex ? regexMatcher(query) : null;
     const iterator = nativeMode
-      ? nativeFiles(target, budget, 100_000)
+      ? nativeFiles(target, budget, 100_000, nativeHandle)
       : files(target.real, budget, target.real);
     for await (const file of iterator) {
       if (results.length >= max_results) break;
       let text;
       try {
         if (nativeMode) {
-          const handle = openNativeWorkspace(target.root, target.rootIdentity);
-          text = handle.read(file, cfg.workspaceMaxFileBytes).toString('utf8');
+          text = nativeHandle.read(file, cfg.workspaceMaxFileBytes).toString('utf8');
         } else ({text} = await readAuthorizedFile(file, target.real, cfg.workspaceMaxFileBytes));
       }
       catch (error) {
         if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue;
-        if (nativeMode && /size limit/i.test(error.message)) {
-          throw new ToolError('workspace_limit', 'file size limit exceeded', {max_bytes: cfg.workspaceMaxFileBytes});
-        }
+        if (/size limit|hard-linked/i.test(String(error?.message || '')) || error.code === 'workspace_limit') continue;
         if (nativeMode) throw new ToolError('workspace_denied', 'workspace file could not be securely read');
         throw error;
       }
@@ -218,13 +220,13 @@ export async function searchWorkspace(cfg, {workspace, query, regex = false, max
       for (const i of hits) results.push({path: nativeMode ? file : path.relative(target.root, file), line: i + 1, text: maskSecrets(lines[i].slice(0, cfg.workspaceMaxLineChars))});
     }
   } finally {
-    await matcher?.close();
+    try { await matcher?.close(); }
+    finally { closeNativeWorkspace(nativeHandle); }
   }
   return {workspace: target.root, query, results, files_scanned: scanned, ...(budget.remaining <= 0 ? {file_limit_reached: true} : {})};
 }
 
-async function* nativeFiles(target, budget, maxEntries) {
-  const handle = openNativeWorkspace(target.root, target.rootIdentity);
+async function* nativeFiles(target, budget, maxEntries, handle) {
   const pending = [target.nativePath];
   while (pending.length && budget.remaining > 0) {
     const relative = pending.pop();
@@ -242,7 +244,8 @@ async function* nativeFiles(target, budget, maxEntries) {
   }
 }
 
-export function runGit(cfg, cwd, args) {
+export function runGit(cfg, cwd, args, {signal, spawnProcess = spawn, killTree = killProcessTree} = {}) {
+  if (signal?.aborted) return Promise.resolve({code:null,stdout:'',stderr:'',timed_out:false,output_limit_exceeded:false,termination_failed:false,cancel_requested:true,cancelled:true});
   // Only what git needs to run; provider keys and tokens in this process never reach the child.
   const env = {GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C'};
   for (const name of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'TEMP', 'TMP']) if (process.env[name]) env[name] = process.env[name];
@@ -257,6 +260,7 @@ export function runGit(cfg, cwd, args) {
         const spawnJobProcess = await createWindowsJobProcessSpawnerFromAddonPath({
           maxStdoutBytes: maxBytes, maxStderrBytes: maxBytes, startTimeoutMs: 5_000
         }, process.env.DZ23_WINDOWS_JOB_ADDON_PATH);
+        if(signal?.aborted) return {code:null,stdout:'',stderr:'',timed_out:false,output_limit_exceeded:false,termination_failed:false,cancel_requested:true,cancelled:true};
         child = spawnJobProcess(await resolveWindowsGitExecutable(env), [...hardened, ...args], {
           cwd, env, shell: false, windowsHide: true, detached: false, stdio: ['pipe', 'pipe', 'pipe']
         });
@@ -265,7 +269,7 @@ export function runGit(cfg, cwd, args) {
         throw new ToolError('git_containment_unavailable', 'Git could not start with the configured Windows Job Object addon');
       }
     } else {
-      child = spawn('git', [...hardened, ...args], {cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32'});
+      child = spawnProcess('git', [...hardened, ...args], {cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32'});
     }
     return new Promise((resolve, reject) => {
     child.once('exit', () => { child.__dz23ExitAtMs ||= Date.now(); });
@@ -280,11 +284,13 @@ export function runGit(cfg, cwd, args) {
     let outputLimitExceeded = false;
     let terminationPromise = null;
     let terminationFailed = false;
+    let cancelRequested = false;
     let settled = false;
     const finish = code => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort',onAbort);
       const appendTail = (current, tailText) => {
         const remaining = max - totalChars;
         if (tailText.length > remaining) outputLimitExceeded = true;
@@ -295,16 +301,17 @@ export function runGit(cfg, cwd, args) {
       stdout = appendTail(stdout, stdoutDecoder.end());
       stderr = appendTail(stderr, stderrDecoder.end());
       resolve({code, stdout, stderr, timed_out: timedOut,
-        output_limit_exceeded: outputLimitExceeded, termination_failed: terminationFailed});
+        output_limit_exceeded: outputLimitExceeded, termination_failed: terminationFailed,
+        cancel_requested:cancelRequested,cancelled:cancelRequested&&!terminationFailed});
     };
     const stop = () => {
       if (!terminationPromise) {
-        terminationPromise = Promise.resolve().then(() => killProcessTree(child)).then(success => {
+        terminationPromise = Promise.resolve().then(() => killTree(child)).then(success => {
           terminationFailed = !success;
-          if (timedOut || outputLimitExceeded) finish(child.exitCode ?? null);
+          if (timedOut || outputLimitExceeded || cancelRequested) finish(child.exitCode ?? null);
         }, () => {
           terminationFailed = true;
-          if (timedOut || outputLimitExceeded) finish(child.exitCode ?? null);
+          if (timedOut || outputLimitExceeded || cancelRequested) finish(child.exitCode ?? null);
         });
       }
       return terminationPromise;
@@ -322,6 +329,9 @@ export function runGit(cfg, cwd, args) {
       return current + text;
     };
     const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
+    const onAbort=()=>{cancelRequested=true;stop();};
+    if(signal?.aborted) onAbort();
+    else signal?.addEventListener('abort',onAbort,{once:true});
     child.stdout.on('data', d => { stdout = collect(stdout, stdoutDecoder, d); });
     child.stderr.on('data', d => { stderr = collect(stderr, stderrDecoder, d); });
     child.on('error', error => {
@@ -352,17 +362,25 @@ export function gitCommandComplete(result) {
 }
 
 /** Resolves a workspace inside the allowed roots whose repository starts inside the root and cannot run programs. */
-export async function safeRepository(cfg, workspace) {
+export async function safeRepository(cfg, workspace, {signal} = {}) {
   if (nativeWorkspaceEnabled()) throw new ToolError('workspace_backend_unsupported', 'git and patch operations are unavailable with the native workspace backend');
   const target = await resolveWorkspace(cfg, workspace);
-  const top = await runGit(cfg, target.real, ['rev-parse', '--show-toplevel']);
-  if (!gitCommandComplete(top)) throw new ToolError('git_not_repository', 'workspace is not inside a Git repository or its metadata could not be read completely');
+  const top = await runGit(cfg, target.real, ['rev-parse', '--show-toplevel'], {signal});
+  if(signal?.aborted)return {...target,toplevel:'',cancelled:true,termination_failed:top.termination_failed===true};
+  if (!gitCommandComplete(top)) {
+    const error=new ToolError('git_not_repository', 'workspace is not inside a Git repository or its metadata could not be read completely');
+    error.termination_failed=top.termination_failed===true;
+    throw error;
+  }
   const toplevel = await fs.realpath(path.resolve(top.stdout.trim())).catch(() => '');
   if (!toplevel || !within(toplevel, target.root)) throw new ToolError('git_repository_outside_root', 'the git repository starts outside the configured workspace root');
   // Repository-local configuration is untrusted: refuse settings that make git run programs.
-  const local = await runGit(cfg, target.real, ['config', '--local', '--includes', '--name-only', '--list']);
+  const local = await runGit(cfg, target.real, ['config', '--local', '--includes', '--name-only', '--list'], {signal});
+  if(signal?.aborted)return {...target,toplevel:'',cancelled:true,termination_failed:local.termination_failed===true};
   if (!gitCommandComplete(local)) {
-    throw new ToolError('git_config_inspection_failed', 'could not safely inspect repository Git configuration');
+    const error=new ToolError('git_config_inspection_failed', 'could not safely inspect repository Git configuration');
+    error.termination_failed=local.termination_failed===true;
+    throw error;
   }
   const risky = local.stdout.split(/\r?\n/).filter(name => RISKY_GIT_CONFIG.test(name.trim()));
   if (risky.length) throw new ToolError('git_config_unsafe', 'repository configuration can execute programs; refusing to run git', {keys: [...new Set(risky)].slice(0, 20)});

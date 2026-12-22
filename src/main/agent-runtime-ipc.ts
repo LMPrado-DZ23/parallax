@@ -17,6 +17,7 @@ type Dependencies = {
   grantId: string
   acquire(): void
   release(): void
+  confirmMissionControl(action: 'pause' | 'cancel', workspace: AgentRuntimeWorkspace, jobId: string): Promise<boolean>
   getMissionReadiness(): AgentRuntimeMissionReadiness
 }
 
@@ -89,9 +90,15 @@ export function registerAgentRuntimeMissionIpc(register: Register, deps: Depende
     }))
 
   register('agent-runtime:mission-control', (_event, action: unknown, jobId: unknown) => withRuntime(deps,
-    'Selecione um workspace antes de controlar uma execução.', async (host) => {
+    'Selecione um workspace antes de controlar uma execução.', async (host, workspace) => {
       if (action !== 'pause' && action !== 'cancel') throw new Error('Ação de missão não autorizada.')
       if (typeof jobId !== 'string' || !/^job-[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId)) throw new Error('ID de execução inválido.')
+      const confirmed = await deps.confirmMissionControl(action, workspace, jobId)
+      if (!confirmed) return { ok: true, value: {
+        job_id: jobId,
+        status: 'owner_declined',
+        ...(action === 'pause' ? { pause_requested: false } : {}),
+      } }
       const result = await host.executeTool(action === 'pause' ? 'mission_pause' : 'mission_cancel', { job_id: jobId }, deps.grantId)
       return callResult(result, 'Não foi possível controlar a execução.')
     }))

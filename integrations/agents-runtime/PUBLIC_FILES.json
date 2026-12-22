@@ -172,7 +172,7 @@
     },
     {
       "path": "docs/G00_CROSS_BATCH_INVENTORY_AUDIT.md",
-      "sha256": "7ebfcac9f684a3f0655c09bb31ddfccbe0ccfd6d0a18e4ea9d0eb4bb7de4431b"
+      "sha256": "9e0a228270b03850e48d3c27b103e1ef2e0f840efb76023d7671edf8ff093c3e"
     },
     {
       "path": "docs/G00_DATA_DESTINATIONS_DRAFT.md",
@@ -240,7 +240,7 @@
     },
     {
       "path": "docs/G00_PARENT_DECOMPOSITION_DRAFT.md",
-      "sha256": "d2ddf007add206e98362aa565589b119c7be7aabcf40457108522f4dabafb07c"
+      "sha256": "89b8fd976a163ee4bd76ee87565251b8fdedebf16bfb3e79154d604f1205f4f5"
     },
     {
       "path": "docs/G00_PLAN_SECTION_SOURCE_LEDGER_DRAFT.md",
@@ -536,7 +536,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "77c374c48e4f8ac81a93ce8176d2181ec1c1b76d7f4ab4ef68283cb6e6bdb3e9"
+      "sha256": "0a1c6ff45dedf2f4b9cd56551f9a32f892d601dcb4ca79261fa38ef52a70d768"
     },
     {
       "path": "PUBLICAR_COM_HARNESS.txt",
@@ -568,7 +568,7 @@
     },
     {
       "path": "scripts/check.mjs",
-      "sha256": "12b01f47e7e86546fe4ea2615617c16611d4da78dd561ca3ae0666ebf2f720fa"
+      "sha256": "5fb30b25aebb50d078fd68d287135b9e32fc7d87a7f605c99ead698f03deb572"
     },
     {
       "path": "scripts/docker-healthcheck.mjs",
@@ -635,6 +635,10 @@
       "sha256": "5d98822d2abe13850a34575545a40a2185f7446543a758cbcac90449bbd4e535"
     },
     {
+      "path": "scripts/verify-g00-v32-v41-crosswalk.mjs",
+      "sha256": "72e7f40fe58126e7faf96348a83d0dcc0802e705101e20a72388f709e2c5cd8e"
+    },
+    {
       "path": "scripts/verify-release-tag.mjs",
       "sha256": "bffdc3c3892894b6e098635d7f9b3af97cd6826606015bad1327f9bb328a8f56"
     },
@@ -660,7 +664,7 @@
     },
     {
       "path": "src/acp-profile-registry.js",
-      "sha256": "e190982f11ae8f380ed4d42d2716f0b997a42cbbb32042a51ced3d9119af9db2"
+      "sha256": "bcc379c5bf9a95e7c8eeee9b670100fae89a7fa61015b9d8ba4ad3fff6cab154"
     },
     {
       "path": "src/acp-readonly-filesystem.js",
@@ -796,11 +800,11 @@
     },
     {
       "path": "src/docker-acp-process.js",
-      "sha256": "cd4968a34da5bc357b43b7c068ea317ac752be39ea03df832b6025e761551d0c"
+      "sha256": "c649f625fc4369f35e0f5d100c066bb77d5891cd7bf90bde9cff41c76e1c03bf"
     },
     {
       "path": "src/docker-acp-profile-verifier.js",
-      "sha256": "17be08c5226b3099eea97249c5f3cfa0f204ef1d2431f2d0131ad38273996fea"
+      "sha256": "f93d6fc0489392ba08440b154fd63c752d4e37fbf3d6cd30907738de84d2f83b"
     },
     {
       "path": "src/endpoints.js",
@@ -868,7 +872,7 @@
     },
     {
       "path": "src/mcp.js",
-      "sha256": "23e1bac768f1f489cde7f70bcd514f78a8e6a5a1d5a54e5ed1b98016aa2a2f0d"
+      "sha256": "157a6b795bf2e2fdac37b33811df527bbb63767b6afbe3c84aa33b354a20e0f6"
     },
     {
       "path": "src/memory-backup-lock.js",
@@ -948,11 +952,11 @@
     },
     {
       "path": "src/mission-dag.d.ts",
-      "sha256": "704e693bb5561e2fb16d184c9409943e82fce3913db48c7fcfaf85cf1c78ac97"
+      "sha256": "a01bddff5b8a02c067c2241accec3e5221cf7645ffa5652c9c10bd102ced4162"
     },
     {
       "path": "src/mission-dag.js",
-      "sha256": "fa7f49721fa2b09c5ae5f8682e7fee12f00022aceb1f50c1d59bbcd7520fe952"
+      "sha256": "b135fc63f83b64b98002fb03a97b992fdc94d7af7b05a095a9209d79febd34ce"
     },
     {
       "path": "src/mission-dlq-redrive.js",
@@ -976,7 +980,7 @@
     },
     {
       "path": "src/mission-manager.js",
-      "sha256": "1f8318f29d5d6d6b5b8cb063bb4a5cc7e76ea3caeecf7ba761c1861219f4038e"
+      "sha256": "e6275009c4b6b9c6aa5d9b9f7bc827567422611d2de74abcdb043c79d9b98eba"
     },
     {
       "path": "src/mission-recovery.js",
@@ -1096,15 +1100,15 @@
     },
     {
       "path": "src/sandbox-approval.js",
-      "sha256": "50cf55cd0fcb4e42d37839afa4e435d5b889c579feaeeb5ee9810788a71cfb3f"
+      "sha256": "245325784ddfaa0b0875b868fd082e58031ef56257eb1e72917ba32c3d53105b"
     },
     {
       "path": "src/sandbox-process.js",
-      "sha256": "3c996ffe55667f1957629c18954ccf8ae35cf8df4ea05d86abb1234ba39054f0"
+      "sha256": "ab7e48dca303bd655e051d4ab2aba1f51a5f96fa1fdc6710906009aad4612b76"
     },
     {
       "path": "src/sandbox.js",
-      "sha256": "d5ffdb80d823d388dd75ebba3c6c98955a3c71063307a4e3dcf24c52db074fc2"
+      "sha256": "29bec56f0c49ad703380b6ebaa40111dbcf72edb8487d2bd8842750569d9696e"
     },
     {
       "path": "src/schema.js",
@@ -1112,7 +1116,7 @@
     },
     {
       "path": "src/server.js",
-      "sha256": "c9a45d8f22189e5b05ee3e09ec95f08de957d94ca4e77b510c8c48a7b9af16d7"
+      "sha256": "4362615c7a965fbad7eb2adff7f961cc9256c729cd75615c214251a9c98e229a"
     },
     {
       "path": "src/sqlite-budget-reservations.js",
@@ -1188,11 +1192,11 @@
     },
     {
       "path": "src/tool-policy.js",
-      "sha256": "3cf1f528edfc3c1e1e23c2657014c61238488594e9f7d891ee9805ff5d37f1ce"
+      "sha256": "4e288b21f9aaa0d5c9453c6759ea19bbac47919b835fe38867ec14abb6c02c16"
     },
     {
       "path": "src/tools.js",
-      "sha256": "7312fd13aa57f56b05381bd88bc8707bd59a925d62cd448f5f4ad74fcdd94b58"
+      "sha256": "d844867ca85d7b962e0056b0c8ca570ecba406baa9d0456c2dd40636253b2c21"
     },
     {
       "path": "src/usage-private-metadata.js",
@@ -1216,7 +1220,7 @@
     },
     {
       "path": "src/workspace.js",
-      "sha256": "d2be43f3912eddff4058e1cffca4f73726c14b9621bb1c8ef4da029c777d9ba1"
+      "sha256": "7904303d056e9317551f541a0ed460fc78772ee26e9635f814ac5070285693aa"
     },
     {
       "path": "SUPPORT.md",
@@ -1284,7 +1288,7 @@
     },
     {
       "path": "test/acp-profile-registry.test.js",
-      "sha256": "4f91851e6dfe9fadac22409b369d666c04d373b2d9a056942db6cc96e7858617"
+      "sha256": "53bc6eb9756245e1ee68d9cd8293f02497bac55f534e7cb39cc6d158a40a6b7d"
     },
     {
       "path": "test/acp-readonly-filesystem.test.js",
@@ -1304,7 +1308,7 @@
     },
     {
       "path": "test/advanced.test.js",
-      "sha256": "304f3a5ebfd2b6d42abe19035d1d39967943b09f780940de34ada8db7da32544"
+      "sha256": "9fca34527196a03569503973225ef2e7ac5b2ecef66786c260877f2210751536"
     },
     {
       "path": "test/adversarial-boundaries.test.js",
@@ -1316,7 +1320,7 @@
     },
     {
       "path": "test/audit-410-missions.test.js",
-      "sha256": "aa191b15882c4b62f2958b6982edfda0ce7af376dda79b138a7b498423d95f14"
+      "sha256": "0fe9eaa27e196f38630efd76dc2612c130daa05cdf0dc6adf8c8b0a594b2c546"
     },
     {
       "path": "test/audit-410-tools.test.js",
@@ -1328,7 +1332,7 @@
     },
     {
       "path": "test/audit-round2.test.js",
-      "sha256": "ffbc9b9403e1f616f05425addf3690b32f824b7a481c27870700117753cef32f"
+      "sha256": "a22baa6d683eb8e272d1607053a4e78e5a25c90a4a6b9fffadee6c414c11d92c"
     },
     {
       "path": "test/audit-round3.test.js",
@@ -1368,7 +1372,7 @@
     },
     {
       "path": "test/cli-discovery.test.js",
-      "sha256": "40a58f8e9006c71aa691286b678921e44bd97d2bc08033a3cb9ed17d45570bf8"
+      "sha256": "6b66545a79b30594ff71c74ba79acf23eef315f095a3043c7d30f4c366383a77"
     },
     {
       "path": "test/cli-egress-proxy.test.js",
@@ -1376,7 +1380,7 @@
     },
     {
       "path": "test/cli-process.test.js",
-      "sha256": "756677f478b88246400f1fba49b42145f607ed8fe81bbcb60a0184162ce88dae"
+      "sha256": "bd8a8db4039a2d8f483e599eee27136f66a3a6288c5b521400b16a76e39c31ef"
     },
     {
       "path": "test/cli-windows-launch.test.js",
@@ -1384,7 +1388,7 @@
     },
     {
       "path": "test/cli.test.js",
-      "sha256": "1c473e03ea5a6e84463988958857ce2df317bad98f6c074656b2af6e037701c4"
+      "sha256": "e0cfff5a26579ba5817b22e61a9fd5ac5ee630de485c176cf5e7ecb72171ee3a"
     },
     {
       "path": "test/coordination.test.js",
@@ -1392,7 +1396,7 @@
     },
     {
       "path": "test/dashboard-sandbox-420.test.js",
-      "sha256": "f01e75a4d879599eab8cd7a717b992b66a39e72359ba556d5151bc71c80955f7"
+      "sha256": "a14002f00df32a098209e164e4bccd1011e864e117f873f58495713ba6370080"
     },
     {
       "path": "test/delegation-depth.test.js",
@@ -1408,11 +1412,11 @@
     },
     {
       "path": "test/docker-acp-process.test.js",
-      "sha256": "538bd60d2a34fd2766453d36b7aaaa5e0bac36c13ddff3b8762422ca68932878"
+      "sha256": "41804979897acb1e45c720419d8068efad2adead178bb46c36af56a9b88ff449"
     },
     {
       "path": "test/docker-acp-profile-verifier.test.js",
-      "sha256": "d9811aafa20e260ffa66bff1f5a403fa14905f2e3c1819ade81043d5a380a06c"
+      "sha256": "910989798d8eeb838b95402722b1aa60fa0f838c932fa2bc729d3132c3560c64"
     },
     {
       "path": "test/g00-atomization-parity.test.js",
@@ -1425,6 +1429,10 @@
     {
       "path": "test/g00-v32-master-index.test.js",
       "sha256": "ec91ed17d3286ec8b9932b3aff4e6d43fd699a07278c132041264aa1c2bb07bc"
+    },
+    {
+      "path": "test/g00-v32-v41-crosswalk.test.js",
+      "sha256": "f241c4c9a4a461f23c0aadc36e0f344ad581524c15894c967b1c0f3265313abc"
     },
     {
       "path": "test/gemini-routing-policy.test.js",
@@ -1452,7 +1460,7 @@
     },
     {
       "path": "test/helpers-410.js",
-      "sha256": "a41c237b4a43e17619e35f44e8c92d07f09902d514f3fff43659e6979985ee70"
+      "sha256": "f8143698368306ca94e5afc4ec3d66d1aaca5111e8fd9fb30b8abd1f706ef07e"
     },
     {
       "path": "test/http-security.test.js",
@@ -1520,7 +1528,7 @@
     },
     {
       "path": "test/mission-acp-dispatch.test.js",
-      "sha256": "5e75d60ff668a90ed2861b7bbc2e7ac694682e6c2ca8b905572ec507f59535b2"
+      "sha256": "fb94ea07f5f2f02da8f9c62c30544fe9dde3422ac8686fbe6a70b251761b9ce2"
     },
     {
       "path": "test/mission-dlq-redrive.test.js",
@@ -1532,11 +1540,11 @@
     },
     {
       "path": "test/mission-manager-acp-executor.test.js",
-      "sha256": "6241433aaa33c8040ec762960090d0d5020c4c1e93c0140dfacf4529ebdbf543"
+      "sha256": "f4bd6962aac8aff52a8c230a20a749a5124f7c650541c1c49b4947fd57e80aab"
     },
     {
       "path": "test/mission-task-reconciliation.test.js",
-      "sha256": "b647d6f2a3cce12c5af276ede96a2f46f23ab800d5d74229673db04c8daee260"
+      "sha256": "f5c662b49e235d2a44aeee50947f0eecf4dc1c73fdc5d914b7ff82401bb5f724"
     },
     {
       "path": "test/observability.test.js",
@@ -1552,11 +1560,11 @@
     },
     {
       "path": "test/provider-attempt-ledger.test.js",
-      "sha256": "04d124a89cadf5637737166e295d6ca2ca73486af245e799d25b1942c31807c3"
+      "sha256": "405ae5a056e7b8bc4a114ee0353c9fefecadee39389cd7f2413ef6ce9fba425e"
     },
     {
       "path": "test/provider-errors.test.js",
-      "sha256": "1ae3ea60e2a68bfdaba2c0f380b16de29022b48060472a989a1769b59b5a1a1f"
+      "sha256": "caf765506fb869206a4c0683cbdf1014073823edd3b3b482bc3f0c8c6c8e8244"
     },
     {
       "path": "test/providers.test.js",
@@ -1572,11 +1580,11 @@
     },
     {
       "path": "test/roadmap-420.test.js",
-      "sha256": "7bfeffa03b1fb61016b054666bb2d66e9eb13735633552d272fea3d2a1f3f42c"
+      "sha256": "53c07520485a1064e81d9f24c4e290a3fe50ad91e7fd9c52e8cd84e365bfcfba"
     },
     {
       "path": "test/router.test.js",
-      "sha256": "9a06fb9795b214c8a0fe14c60abc6218b9b14feb1769971551f910a46217c0ae"
+      "sha256": "40465f97949d904edf5781c16120571628eb0a6e077266c72ffbebc3201c3c34"
     },
     {
       "path": "test/routing.test.js",
@@ -1616,7 +1624,7 @@
     },
     {
       "path": "test/structured-output-escalation.test.js",
-      "sha256": "32597a9f8cc4d74bd14ea4e232cdd5475fcdd421c7c8e6e7a983dd10be8bfcfd"
+      "sha256": "636f3392cfc160a06dc4e980e00974c2d6555ba11bbb579c4784748cb4d21967"
     },
     {
       "path": "test/system-provider-attempts.test.js",
@@ -1660,7 +1668,7 @@
     },
     {
       "path": "test/workspace.test.js",
-      "sha256": "95e4c9e528bfd97cf6861d69e3eefa1da4b2874c795e94fa65ad579f51e4138b"
+      "sha256": "7181b92d517c671e0fcd6e36321f10c81191c0ed673bb78d1545fd54ac3dbb1b"
     }
   ]
 }

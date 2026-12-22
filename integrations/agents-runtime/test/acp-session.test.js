@@ -1,14 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import path from 'node:path';
 import {PassThrough} from 'node:stream';
+import {SERVER_VERSION} from '../src/constants.js';
 import {AcpJsonlPeer} from '../src/acp-jsonl-peer.js';
 import {AcpSession} from '../src/acp-session.js';
+import {createAcpStagedOverlay} from '../src/acp-staged-filesystem.js';
+
+test('runtime client version stays aligned with the package version', async () => {
+  const runtimePackage = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(SERVER_VERSION, runtimePackage.version);
+});
 
 function setup(options = {}) {
   const readable = new PassThrough();
   const writable = new PassThrough();
   const peer = new AcpJsonlPeer({readable, writable, requestTimeoutMs: 500, ...options});
-  const session = new AcpSession({peer});
+  const session = new AcpSession({peer, ...options});
   const messages = [];
   let buffer = '';
   writable.setEncoding('utf8');
@@ -30,14 +39,184 @@ function respond(readable, request, result) {
 
 async function settleMicrotasks() { await new Promise(resolve => setImmediate(resolve)); }
 
-test('ACP v1 session negotiates only v1 with no client filesystem or terminal capabilities', async t => {
+const modelConfig = currentValue => [{id: 'model', name: 'Model', category: 'model', type: 'select', currentValue,
+  options: [{value: 'fast', name: 'Fast'}, {value: 'strong', name: 'Strong'}]}];
+
+test('ACP model options are read from the session and exact advertised selection is confirmed by the agent', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1, agentCapabilities: {sessionCapabilities: {options: {}}}});
+  await initialized;
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'model-session', configOptions: modelConfig('fast')});
+  await created;
+  assert.deepEqual(s.session.modelOptions, [{configId: 'model', currentValue: 'fast', options: [
+    {value: 'fast', name: 'Fast'}, {value: 'strong', name: 'Strong'}
+  ]}]);
+
+  await assert.rejects(s.session.setModel('not-advertised'), {code: 'acp_model_not_advertised'});
+  assert.equal(s.messages.length, 2, 'unadvertised model must not reach the ACP agent');
+
+  const selection = s.session.setModel('strong');
+  await settleMicrotasks();
+  const request = s.messages[2];
+  assert.deepEqual(request, {jsonrpc: '2.0', id: 3, method: 'session/set_config_option', params: {
+    sessionId: 'model-session', configId: 'model', value: 'strong'
+  }});
+  respond(s.readable, request, {configOptions: modelConfig('strong')});
+  assert.deepEqual(await selection, {configId: 'model', model: 'strong', options: [{configId: 'model', currentValue: 'strong', options: [
+    {value: 'fast', name: 'Fast'}, {value: 'strong', name: 'Strong'}
+  ]}]});
+});
+
+test('ACP session options query is capability-gated and does not create a session', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1, agentCapabilities: {sessionCapabilities: {options: {}}}});
+  await initialized;
+  const options = s.session.getSessionOptions({cwd: process.cwd()});
+  await settleMicrotasks();
+  assert.deepEqual(s.messages[1], {jsonrpc: '2.0', id: 2, method: 'session/options', params: {cwd: process.cwd()}});
+  respond(s.readable, s.messages[1], {configOptions: modelConfig('fast')});
+  assert.deepEqual(await options, [{configId: 'model', currentValue: 'fast', options: [
+    {value: 'fast', name: 'Fast'}, {value: 'strong', name: 'Strong'}
+  ]}]);
+  assert.equal(s.session.state, 'initialized');
+  assert.equal(s.session.sessionId, undefined);
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  assert.equal(s.messages[2].method, 'session/new');
+  respond(s.readable, s.messages[2], {sessionId: 'after-options-session', configOptions: modelConfig('fast')});
+  await created;
+});
+
+test('ACP session options are not queried unless the agent advertises the capability', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1, agentCapabilities: {sessionCapabilities: {}}});
+  await initialized;
+  await assert.rejects(s.session.getSessionOptions({cwd: process.cwd()}), {code: 'acp_session_options_unavailable'});
+  assert.equal(s.messages.length, 1, 'unadvertised session/options must never reach the agent');
+  assert.equal(s.session.state, 'initialized');
+});
+
+test('ACP model selection fails closed when the agent does not confirm the requested value', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1});
+  await initialized;
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'model-session', configOptions: modelConfig('fast')});
+  await created;
+  const selection = s.session.setModel('strong');
+  await settleMicrotasks();
+  respond(s.readable, s.messages[2], {configOptions: modelConfig('fast')});
+  await assert.rejects(selection, {code: 'acp_model_selection_not_applied'});
+  assert.equal(s.session.state, 'ready');
+  assert.equal(s.session.modelOptions[0].currentValue, 'fast');
+});
+
+test('ACP model selection becomes uncertain when the agent omits the required state receipt', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1});
+  await initialized;
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'model-session', configOptions: modelConfig('fast')});
+  await created;
+  const selection = s.session.setModel('strong');
+  await settleMicrotasks();
+  respond(s.readable, s.messages[2], {});
+  await assert.rejects(selection, {code: 'acp_protocol_error'});
+  assert.equal(s.session.state, 'uncertain');
+  await assert.rejects(s.session.prompt('must not run with an uncertain model'), {code: 'acp_session_state'});
+});
+
+test('ACP config option updates refresh the reported current model', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1});
+  await initialized;
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'model-session', configOptions: modelConfig('fast')});
+  await created;
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', method: 'session/update', params: {sessionId: 'model-session',
+    update: {sessionUpdate: 'config_option_update', configOptions: modelConfig('strong')}}})}\n`);
+  await settleMicrotasks();
+  assert.equal(s.session.modelOptions[0].currentValue, 'strong');
+});
+
+test('ACP grouped model selectors preserve allowed values across their advertised groups', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1});
+  await initialized;
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'grouped-model-session', configOptions: [{id: 'reasoning-model',
+    name: 'Model', category: 'model', type: 'select', currentValue: 'fast', options: [
+      {group: 'recommended', name: 'Recommended', options: [{value: 'fast', name: 'Fast'}]},
+      {group: 'advanced', name: 'Advanced', options: [{value: 'strong', name: 'Strong'}]},
+    ]}]});
+  await created;
+  assert.deepEqual(s.session.modelOptions, [{configId: 'reasoning-model', currentValue: 'fast', options: [
+    {value: 'fast', name: 'Fast'}, {value: 'strong', name: 'Strong'}
+  ]}]);
+  const selection = s.session.setModel('strong');
+  await settleMicrotasks();
+  respond(s.readable, s.messages[2], {configOptions: [{id: 'reasoning-model', name: 'Model', category: 'model',
+    type: 'select', currentValue: 'strong', options: [{group: 'all', name: 'All', options: [
+      {value: 'fast', name: 'Fast'}, {value: 'strong', name: 'Strong'}
+    ]}]}]});
+  assert.equal((await selection).model, 'strong');
+});
+
+test('malformed ACP model option update clears stale choices and makes the session uncertain', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1});
+  await initialized;
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'invalid-model-update-session', configOptions: modelConfig('fast')});
+  await created;
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', method: 'session/update', params: {sessionId: 'invalid-model-update-session',
+    update: {sessionUpdate: 'config_option_update', configOptions: [{id: 'model', category: 'model', type: 'select',
+      currentValue: 'unlisted', options: [{value: 'fast', name: 'Fast'}]}]}}})}\n`);
+  await settleMicrotasks();
+  assert.deepEqual(s.session.modelOptions, []);
+  assert.equal(s.session.state, 'uncertain');
+  await assert.rejects(s.session.prompt('must not run after invalid model update'), {code: 'acp_session_state'});
+});
+
+test('ACP v1 session identifies Parallax and negotiates only v1 without filesystem or terminal capabilities', async t => {
   const s = setup();
   t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
   const initialized = s.session.initialize();
   await settleMicrotasks();
   assert.deepEqual(s.messages[0], {
     jsonrpc: '2.0', id: 1, method: 'initialize',
-    params: {protocolVersion: 1, clientInfo: {name: 'DZ23 Subagents', version: '4.4.1'}, clientCapabilities: {}}
+    params: {protocolVersion: 1, clientInfo: {name: 'Parallax', version: SERVER_VERSION}, clientCapabilities: {}}
   });
   respond(s.readable, s.messages[0], {protocolVersion: 1, agentCapabilities: {loadSession: false}, authMethods: []});
   assert.deepEqual(await initialized, {protocolVersion: 1, agentCapabilities: {loadSession: false}, authMethods: [], agentInfo: null});
@@ -102,6 +281,192 @@ test('ACP read-only file capability is advertised only when a reader is configur
     {sessionId: 'read-only-session', path: process.cwd() + '/README.md', line: 0, limit: 0},
     {sessionId: 'read-only-session', path: process.cwd() + '/README.md'}
   ]);
+});
+
+test('ACP staged write capability is advertised only for an explicitly configured broker and only during a prompt', async t => {
+  const calls = [];
+  const s = setup({writeTextFile: async request => { calls.push(request); return true; }});
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  assert.deepEqual(s.messages[0].params.clientCapabilities, {fs: {writeTextFile: true}});
+  respond(s.readable, s.messages[0], {protocolVersion: 1});
+  await initialized;
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'staged-session'});
+  await created;
+
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', id: 40, method: 'fs/write_text_file', params: {
+    sessionId: 'staged-session', path: `${process.cwd()}/file.txt`, content: 'outside prompt'
+  }})}\n`);
+  await settleMicrotasks();
+  assert.deepEqual(s.messages[2], {jsonrpc: '2.0', id: 40, error: {code: -32601, message: 'Client capability is unavailable'}});
+  assert.deepEqual(calls, []);
+
+  const prompt = s.session.prompt('Write only to the broker');
+  await settleMicrotasks();
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', id: 41, method: 'fs/write_text_file', params: {
+    sessionId: 'staged-session', path: `${process.cwd()}/file.txt`, content: 'staged proposal'
+  }})}\n`);
+  await settleMicrotasks();
+  assert.deepEqual(s.messages.find(message => message.id === 41), {jsonrpc: '2.0', id: 41, result: {}});
+  const promptRequest = s.messages.find(message => message.method === 'session/prompt');
+  respond(s.readable, promptRequest, {stopReason: 'end_turn'});
+  await prompt;
+  assert.deepEqual(calls, [{sessionId: 'staged-session', path: `${process.cwd()}/file.txt`, content: 'staged proposal'}]);
+});
+
+test('ACP staged write rejects foreign sessions and oversized content before broker access', async t => {
+  let calls = 0;
+  const s = setup({writeTextFile: async () => { calls++; }});
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1});
+  await initialized;
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'owned-staged-session'});
+  await created;
+  const prompt = s.session.prompt('Reject invalid writes');
+  await settleMicrotasks();
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', id: 42, method: 'fs/write_text_file', params: {
+    sessionId: 'other-session', path: `${process.cwd()}/file.txt`, content: 'denied'
+  }})}\n`);
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', id: 43, method: 'fs/write_text_file', params: {
+    sessionId: 'owned-staged-session', path: `${process.cwd()}/file.txt`, content: 'x'.repeat(256 * 1024 + 1)
+  }})}\n`);
+  await settleMicrotasks();
+  assert.deepEqual(s.messages.slice(3).sort((a, b) => a.id - b.id), [
+    {jsonrpc: '2.0', id: 42, error: {code: -32602, message: 'Invalid client capability request'}},
+    {jsonrpc: '2.0', id: 43, error: {code: -32602, message: 'Invalid client capability request'}}
+  ]);
+  respond(s.readable, s.messages[2], {stopReason: 'end_turn'});
+  await prompt;
+  assert.equal(calls, 0);
+});
+
+test('ACP writes are serialized and the in-memory staging broker rejects paths outside its workspace', async t => {
+  const root = path.resolve(process.cwd(), 'acp-session-authorized-workspace');
+  const overlay = createAcpStagedOverlay({workspaceRoot: root, maxFileBytes: 256 * 1024,
+    readOriginal: async () => Buffer.from('before')});
+  let releaseFirst;
+  const firstWrite = new Promise(resolve => { releaseFirst = resolve; });
+  const started = [];
+  const accepted = [];
+  const s = setup({writeTextFile: async request => {
+    started.push(request.content);
+    if (request.content === 'first') await firstWrite;
+    const result = await overlay.writeTextFile(request);
+    accepted.push(request.content);
+    return result;
+  }});
+  t.after(async () => {
+    releaseFirst();
+    await overlay.discard();
+    s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy();
+  });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1});
+  await initialized;
+  const created = s.session.newSession({cwd: root});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'serialized-session'});
+  await created;
+  const prompt = s.session.prompt('Submit ordered staged edits');
+  await settleMicrotasks();
+  const target = path.join(root, 'src', 'file.txt');
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', id: 50, method: 'fs/write_text_file', params: {
+    sessionId: 'serialized-session', path: target, content: 'first'
+  }})}\n`);
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', id: 51, method: 'fs/write_text_file', params: {
+    sessionId: 'serialized-session', path: target, content: 'second'
+  }})}\n`);
+  await settleMicrotasks();
+  assert.deepEqual(started, ['first'], 'the second broker operation must wait for the first');
+  releaseFirst();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, ['first', 'second']);
+  assert.deepEqual(accepted, ['first', 'second']);
+  assert.equal(overlay.listChanges()[0].content, 'second');
+
+  const outside = path.resolve(root, '..', 'outside.txt');
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', id: 52, method: 'fs/write_text_file', params: {
+    sessionId: 'serialized-session', path: outside, content: 'must be denied'
+  }})}\n`);
+  await settleMicrotasks();
+  assert.deepEqual(s.messages.find(message => message.id === 52), {
+    jsonrpc: '2.0', id: 52, error: {code: -32001, message: 'Client capability request denied'}
+  });
+  assert.deepEqual(started, ['first', 'second', 'must be denied']);
+  assert.deepEqual(accepted, ['first', 'second']);
+  const promptRequest = s.messages.find(message => message.method === 'session/prompt');
+  respond(s.readable, promptRequest, {stopReason: 'end_turn'});
+  await prompt;
+});
+
+test('ACP prompt completion waits for an in-flight staged write to settle', async t => {
+  let releaseWrite;
+  let writeStarted;
+  const started = new Promise(resolve => { writeStarted = resolve; });
+  const pendingWrite = new Promise(resolve => { releaseWrite = resolve; });
+  const s = setup({writeTextFile: async () => { writeStarted(); await pendingWrite; }});
+  t.after(() => { releaseWrite(); s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1});
+  await initialized;
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'pending-write-session'});
+  await created;
+  let promptSettled = false;
+  const prompt = s.session.prompt('Write before finishing').finally(() => { promptSettled = true; });
+  await settleMicrotasks();
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', id: 60, method: 'fs/write_text_file', params: {
+    sessionId: 'pending-write-session', path: `${process.cwd()}/file.txt`, content: 'pending'
+  }})}\n`);
+  await started;
+  const promptRequest = s.messages.find(message => message.method === 'session/prompt');
+  respond(s.readable, promptRequest, {stopReason: 'end_turn'});
+  await settleMicrotasks();
+  assert.equal(promptSettled, false);
+  releaseWrite();
+  await prompt;
+  assert.equal(promptSettled, true);
+  assert.deepEqual(s.messages.find(message => message.id === 60), {jsonrpc: '2.0', id: 60, result: {}});
+});
+
+test('ACP close reports unconfirmed cleanup when an in-flight staged write ignores the bounded wait', async t => {
+  let releaseWrite;
+  let writeStarted;
+  const started = new Promise(resolve => { writeStarted = resolve; });
+  const pendingWrite = new Promise(resolve => { releaseWrite = resolve; });
+  const s = setup({writeTextFile: async () => { writeStarted(); await pendingWrite; }});
+  t.after(() => { releaseWrite(); s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1});
+  await initialized;
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'uncertain-write-session'});
+  await created;
+  const prompt = s.session.prompt('Stage a change that stalls');
+  await settleMicrotasks();
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', id: 70, method: 'fs/write_text_file', params: {
+    sessionId: 'uncertain-write-session', path: `${process.cwd()}/file.txt`, content: 'pending'
+  }})}\n`);
+  await started;
+  const promptRequest = s.messages.find(message => message.method === 'session/prompt');
+  respond(s.readable, promptRequest, {stopReason: 'end_turn'});
+  await settleMicrotasks();
+  const closed = await s.session.close({cancelTimeoutMs: 20});
+  assert.equal(closed.writesSettled, false);
+  releaseWrite();
+  await assert.rejects(prompt);
 });
 
 test('ACP read-only file request rejects a foreign session and sanitizes reader errors', async t => {
@@ -425,7 +790,7 @@ test('ACP session close is idempotent when called reentrantly from its close eve
   s.session.once('close', () => { reentered = s.session.close(); });
   const first = s.session.close();
   assert.equal(reentered, first);
-  assert.deepEqual(await first, {cancelConfirmed: null});
+  assert.deepEqual(await first, {cancelConfirmed: null, writesSettled: true});
 });
 
 test('ACP session close still starts cleanup when a close listener throws', async t => {
@@ -434,7 +799,8 @@ test('ACP session close still starts cleanup when a close listener throws', asyn
   s.session.once('close', () => { throw new Error('listener failure'); });
   await assert.rejects(s.session.close(), error => error.code === 'acp_close_listener_error'
     && error.cause?.message === 'listener failure'
-    && error.closeResult?.cancelConfirmed === null);
+    && error.closeResult?.cancelConfirmed === null
+    && error.closeResult?.writesSettled === true);
   assert.equal(s.session.state, 'closed');
 });
 

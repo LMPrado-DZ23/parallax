@@ -9,7 +9,10 @@ import {providerRegistry, parseTarget} from '../src/providers.js';
 import {eligibleTargets} from '../src/targets.js';
 import {accountCliToolPolicy, CLI_SPECS, callCli, clearCliStatusCache, cliAccountStatus, retryAfterFromText, selectedAccountProviders} from '../src/cli-providers.js';
 import {resolveNativeWorkspaceAddonPath} from '../src/native-workspace.js';
+import {cliProcessContainmentAvailable} from '../src/cli-process.js';
 import {ConfigError} from '../src/errors.js';
+
+const nativeProcessContainmentMissing = process.platform === 'win32' && !(await cliProcessContainmentAvailable());
 
 // Fake CLIs are small node scripts selected through DZ23_CLI_<NAME>_PATH. They record what the server gave them
 // (arguments, working folder, whether credentials leaked into the environment) in a JSON file next to the script.
@@ -180,7 +183,7 @@ test('Gemini account diagnostics report policy and API-key configuration without
   }
 });
 
-test('Gemini CLI is blocked for account OAuth and uses only an isolated API-key environment', async () => {
+test('Gemini CLI is blocked for account OAuth and uses only an isolated API-key environment', {skip: nativeProcessContainmentMissing ? 'Windows Job Object addon is unavailable' : false}, async () => {
   const dir = await tmp();
   const gemini = await fakeCli(dir, 'gemini', `console.log(JSON.stringify({response: 'gemini response'}));`);
   const qwen = await fakeCli(dir, 'qwen', `console.log(JSON.stringify({response: 'qwen response'}));`);
@@ -274,7 +277,7 @@ test('OmniRoute is an account gateway enabled only by its key or explicit settin
   await fs.rm(dir, {recursive: true, force: true});
 });
 
-test('a subscription CLI answers through the router at zero cost, without tools, MCP servers or API keys', async () => {
+test('a subscription CLI answers through the router at zero cost, without tools, MCP servers or API keys', {skip: nativeProcessContainmentMissing ? 'Windows Job Object addon is unavailable' : false}, async () => {
   const dir = await tmp();
   const claude = await fakeCli(dir, 'claude', `
 if (args[0] === 'auth') { console.log(JSON.stringify({loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max'})); process.exit(0); }
@@ -303,7 +306,7 @@ console.log(JSON.stringify({type: 'result', is_error: false, result: 'pong from 
   await fs.rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
 });
 
-test('a CLI logged in with an API key or without a subscription is refused before any prompt is sent', async () => {
+test('a CLI logged in with an API key or without a subscription is refused before any prompt is sent', {skip: nativeProcessContainmentMissing ? 'Windows Job Object addon is unavailable' : false}, async () => {
   const dir = await tmp();
   const claude = await fakeCli(dir, 'claude', `
 if (args[0] === 'auth') { console.log(JSON.stringify({loggedIn: true, authMethod: 'api_key', subscriptionType: null})); process.exit(0); }
@@ -312,14 +315,15 @@ console.log(JSON.stringify({result: 'should never run'}));`);
     const status = await cliAccountStatus('claude-code');
     assert.equal(status.logged_in, false);
     assert.equal(status.method, 'api_key_or_no_subscription');
-    await assert.rejects(callCli({name: 'claude-code', model: 'sonnet'}, [{role: 'user', content: 'hi'}]),
-      error => error.kind === 'authentication_failed' && /claude auth login --claudeai/.test(error.detail || error.message));
+    await assert.rejects(callCli({name: 'claude-code', model: 'sonnet'}, [{role: 'user', content: 'hi'}]), error => nativeProcessContainmentMissing
+      ? error.kind === 'configuration_error' && /windows_process_containment_unavailable/.test(error.detail || error.message)
+      : error.kind === 'authentication_failed' && /claude auth login --claudeai/.test(error.detail || error.message));
     assert.equal((await claude.calls()).filter(call => call.args[0] === '-p').length, 0);
   });
   await fs.rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
 });
 
-test('Codex answers from its output file, and a usage limit cools the target down until the reset time', async () => {
+test('Codex answers from its output file, and a usage limit cools the target down until the reset time', {skip: nativeProcessContainmentMissing ? 'Windows Job Object addon is unavailable' : false}, async () => {
   const dir = await tmp();
   const reset = new Date(Date.now() + 2 * 24 * 3600_000);
   const month = reset.toLocaleString('en-US', {month: 'short'});
@@ -341,7 +345,7 @@ fs.writeFileSync(args[args.indexOf('-o') + 1], 'codex says ' + stdin.trim());`);
   await fs.rm(dir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
 });
 
-test('a flag-shaped model id never reaches the CLI argv', async () => {
+test('a flag-shaped model id never reaches the CLI argv', {skip: nativeProcessContainmentMissing ? 'Windows Job Object addon is unavailable' : false}, async () => {
   const dir = await tmp();
   const codex = await fakeCli(dir, 'codex', `
 if (args[0] === 'login') { console.error('Logged in using ChatGPT'); process.exit(0); }

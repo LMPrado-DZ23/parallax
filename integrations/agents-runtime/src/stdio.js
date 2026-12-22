@@ -24,6 +24,7 @@ export function startStdio({processMessage, maxFrameBytes, logger, maxInflight =
   let buffer = '';
   let bufferBytes = 0;
   let discarding = false;
+  let stopped = false;
 
   const write = message => output.write(`${JSON.stringify(message)}\n`);
   const oversized = () => {
@@ -34,6 +35,7 @@ export function startStdio({processMessage, maxFrameBytes, logger, maxInflight =
   const release = () => { const next = waiting.shift(); if (next) next(); else active--; };
 
   const handleLine = async line => {
+    if (stopped) return;
     const message = parseJson(line);
     const notification = isPlainObject(message) && !Object.hasOwn(message, 'id');
     if (notification && message.method === 'notifications/cancelled') {
@@ -80,7 +82,8 @@ export function startStdio({processMessage, maxFrameBytes, logger, maxInflight =
   const idle = async () => { while (pending.size) await Promise.allSettled([...pending]); };
 
   input.setEncoding('utf8');
-  input.on('data', chunk => {
+  const onData = chunk => {
+    if (stopped) return;
     let text = chunk;
     while (text.length) {
       const end = text.indexOf('\n');
@@ -108,10 +111,19 @@ export function startStdio({processMessage, maxFrameBytes, logger, maxInflight =
       text = text.slice(end + 1);
       if (line) enqueue(line);
     }
-  });
+  };
+  input.on('data', onData);
   // End of input still lets pending requests finish and answer (pipes close stdin right after writing requests).
   const finished = new Promise(resolve => input.on('end', () => idle().then(resolve)));
   /** Shutdown: abort every in-flight and queued request so paid work stops and usage is settled as cancelled. */
   const abortAll = () => { for (const controller of controllers.values()) controller.abort(); };
-  return {session, finished, idle, abortAll, bufferedBytes: () => bufferBytes, inflight: () => active};
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    input.off('data', onData);
+    // Drain/discard later bytes so the stream can still emit `end` for finished().
+    input.resume?.();
+    abortAll();
+  };
+  return {session, finished, idle, abortAll, stop, bufferedBytes: () => bufferBytes, inflight: () => active};
 }

@@ -1,0 +1,79 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { CliAgentEvent, CliAgentTurn } from '../shared/bridge'
+import type { CliAgents } from './cli-agents'
+import { createCliMissionExecutor } from './cli-mission-executor'
+
+type CliStream = CliAgents['stream']
+
+const input = {
+  task: { id: 'review-1', role: 'reviewer', cli_id: 'codex', prompt: 'Review the supplied diff.' },
+  job: { id: 'job-1', project_id: 'project-1', mission_id: 'mission-1', goal: 'Review a change.' },
+}
+
+describe('createCliMissionExecutor', () => {
+  it('runs an explicit reviewer CLI with only bounded text context and returns its completed output', async () => {
+    const stream = vi.fn<CliStream>(async (_id, _cliId, turn, emit) => {
+      expect(turn.seat).toBe('Parallax independent reviewer (codex)')
+      expect(turn.messages[0].content).toContain('Review request and supplied evidence:\nReview the supplied diff.')
+      emit({ type: 'delta', text: 'No issue found.' })
+      emit({ type: 'done' })
+    })
+    const cancel = vi.fn()
+    const whenClean = vi.fn(async () => undefined)
+    const run = createCliMissionExecutor({ stream, cancel, whenClean } as never)
+
+    await expect(run({ ...input, signal: new AbortController().signal })).resolves.toMatchObject({
+      status: 'completed', content: 'No issue found.', provider: 'cli', model: 'codex',
+    })
+    expect(stream).toHaveBeenCalledOnce()
+    expect(stream.mock.calls[0][1]).toBe('codex')
+    expect(cancel).not.toHaveBeenCalled()
+    expect(whenClean).toHaveBeenCalledOnce()
+  })
+
+  it('rejects executor roles, malformed CLI IDs, and oversized task input before launching', async () => {
+    const stream = vi.fn()
+    const run = createCliMissionExecutor({ stream, cancel: vi.fn(), whenClean: vi.fn() } as never)
+
+    await expect(run({ ...input, task: { ...input.task, role: 'worker' }, signal: new AbortController().signal })).rejects.toMatchObject({ code: 'cli_mission_invalid' })
+    await expect(run({ ...input, task: { ...input.task, cli_id: '--unsafe' }, signal: new AbortController().signal })).rejects.toMatchObject({ code: 'cli_mission_invalid' })
+    await expect(run({ ...input, task: { ...input.task, prompt: 'x'.repeat(64_001) }, signal: new AbortController().signal })).rejects.toMatchObject({ code: 'cli_mission_invalid' })
+    expect(stream).not.toHaveBeenCalled()
+  })
+
+  it('fails closed on CLI errors and incomplete output without calling another executor', async () => {
+    const errorRun = createCliMissionExecutor({
+      stream: async (_id: string, _cliId: string, _turn: CliAgentTurn, emit: (event: CliAgentEvent) => void) => emit({ type: 'error', message: 'quota exceeded' }),
+      cancel: vi.fn(), whenClean: async () => undefined,
+    } as never)
+    await expect(errorRun({ ...input, signal: new AbortController().signal })).rejects.toMatchObject({ code: 'cli_execution_failed' })
+
+    const incompleteRun = createCliMissionExecutor({
+      stream: async (_id: string, _cliId: string, _turn: CliAgentTurn, emit: (event: CliAgentEvent) => void) => emit({ type: 'delta', text: 'partial only' }),
+      cancel: vi.fn(), whenClean: async () => undefined,
+    } as never)
+    await expect(incompleteRun({ ...input, signal: new AbortController().signal })).rejects.toMatchObject({ code: 'cli_invalid_result' })
+  })
+
+  it('propagates cancellation to the CLI and waits for its cleanup before settling', async () => {
+    let emit: ((event: CliAgentEvent) => void) | undefined
+    let resolveStream: (() => void) | undefined
+    const cancel = vi.fn(() => {
+      emit?.({ type: 'error', message: 'cancelled' })
+      resolveStream?.()
+    })
+    const whenClean = vi.fn(async () => undefined)
+    const run = createCliMissionExecutor({
+      stream: (_id: string, _cliId: string, _turn: CliAgentTurn, onEvent: (event: CliAgentEvent) => void) => new Promise<void>(resolve => { emit = onEvent; resolveStream = resolve }),
+      cancel, whenClean,
+    } as never)
+    const controller = new AbortController()
+    const pending = run({ ...input, signal: controller.signal })
+    await Promise.resolve()
+    controller.abort()
+
+    await expect(pending).rejects.toMatchObject({ code: 'cli_cancelled' })
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(whenClean).toHaveBeenCalledOnce()
+  })
+})

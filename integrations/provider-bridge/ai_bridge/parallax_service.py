@@ -5,6 +5,7 @@ CLI configuration remain outside this initial read/configuration-only contract.
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
 import sys
@@ -12,6 +13,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from . import config as cfg
+from . import eventlog
 from . import oauth
 
 MAX_REQUEST_BYTES = 1_048_576
@@ -67,6 +69,21 @@ def _state() -> dict[str, Any]:
     }
 
 
+def _validate_provider_endpoint(base_url: str, api_key: str) -> tuple[str, str]:
+    base_url, api_key = base_url.strip(), api_key.strip()
+    if not base_url or len(base_url) > 2048 or len(api_key) > 16_384:
+        raise ValueError('provider URL or API key exceeds the supported size')
+    try:
+        parsed = urlparse(base_url)
+        parsed.port  # validate malformed and out-of-range ports
+    except ValueError as exc:
+        raise ValueError('provider base URL is invalid') from exc
+    if (parsed.scheme not in ('http', 'https') or not parsed.hostname
+            or parsed.username or parsed.password or parsed.fragment):
+        raise ValueError('provider base URL must be HTTP(S) without embedded credentials or fragments')
+    return base_url, api_key
+
+
 def dispatch(method: str, args: list[Any]) -> Any:
     """Allow only local read/configuration methods; never dynamic getattr dispatch."""
     if method == 'ping':
@@ -77,6 +94,23 @@ def dispatch(method: str, args: list[Any]) -> Any:
         if args:
             raise ValueError('state accepts no arguments')
         return _state()
+    if method == 'get_logs':
+        if len(args) > 1 or (args and (isinstance(args[0], bool) or not isinstance(args[0], int))):
+            raise ValueError('get_logs accepts one integer limit')
+        limit = args[0] if args else 100
+        if not 1 <= limit <= 200:
+            raise ValueError('get_logs limit must be between 1 and 200')
+        events = eventlog.read_recent(limit)
+        # Do not reveal the sidecar's filesystem path to the renderer.
+        return {'ok': True, 'events': events, 'count': len(events)}
+    if method == 'get_metrics':
+        if args:
+            raise ValueError('get_metrics accepts no arguments')
+        from . import proxy as provider_proxy
+        metrics = provider_proxy.get_metrics()
+        metrics['port'] = provider_proxy.get_port()
+        metrics['running'] = provider_proxy.is_running()
+        return metrics
     if method == 'desktop_targets':
         if args:
             raise ValueError('desktop_targets accepts no arguments')
@@ -106,11 +140,64 @@ def dispatch(method: str, args: list[Any]) -> Any:
         if result.get('ok') is not True:
             return {'ok': False, 'error': 'Não foi possível restaurar a configuração original do aplicativo.'}
         return {'ok': True}
+    if method == 'desktop_target_activate':
+        if (len(args) != 2 or not isinstance(args[0], str) or args[0] not in DESKTOP_TARGET_IDS
+                or not isinstance(args[1], str) or args[1] not in {'bridge', 'original'}):
+            raise ValueError('desktop target activation arguments are not allowed')
+        from . import bridge
+        target_state = bridge._target_state(args[0])
+        if target_state.get('installed') is not True:
+            return {'ok': False, 'error': 'O aplicativo de destino não foi detectado como instalado.'}
+        from .bridge import Bridge
+        return Bridge().activate_target(args[0], args[1])
     if method == 'catalog':
         if args:
             raise ValueError('catalog accepts no arguments')
         from .bridge import Bridge
-        return Bridge().get_catalog()
+        result = Bridge().get_catalog()
+        result['catalog'] = [dict(entry) for entry in result.get('catalog', [])]
+        for entry in result['catalog']:
+            if entry.get('kind') != 'oauth' or not entry.get('source'):
+                continue
+            source = oauth.get_source(str(entry['source']))
+            entry['base_url'] = str(entry.get('base_url') or source.default_base_url or '')
+            entry['protocol'] = str(entry.get('protocol') or source.default_protocol or 'chat')
+        return result
+    if method == 'get_settings':
+        if args:
+            raise ValueError('get_settings accepts no arguments')
+        from . import proxy
+        return {'ok': True, 'settings': cfg.get_settings(), 'port': proxy.get_port(),
+                'running': proxy.is_running()}
+    if method == 'set_setting':
+        if (len(args) != 2 or not isinstance(args[0], str)
+                or args[0] not in {'close_to_tray', 'start_with_windows'}
+                or not isinstance(args[1], bool)):
+            raise ValueError('set_setting requires an allowed preference and boolean value')
+        settings = cfg.update_settings(**{args[0]: args[1]})
+        return {'ok': True, 'settings': settings}
+    if method == 'dsh_providers':
+        if args:
+            raise ValueError('dsh_providers accepts no arguments')
+        from .bridge import Bridge
+        result = Bridge().get_dsh_providers()
+        if not result.get('ok'):
+            return {'ok': False, 'error': 'Não foi possível ler perfis do DeepSeek Harness.'}
+        # Never expose filesystem paths or environment values to the renderer.
+        visible = ({'name', 'display', 'base_url', 'env_key', 'models',
+                    'env_available', 'already', 'model_count'})
+        return {'ok': True, 'providers': [
+            {key: value for key, value in item.items() if key in visible}
+            for item in result.get('providers', [])
+        ]}
+    if method == 'import_dsh_providers':
+        if len(args) != 1 or not isinstance(args[0], list) or not 1 <= len(args[0]) <= 50:
+            raise ValueError('import_dsh_providers requires a non-empty list of provider names')
+        names = args[0]
+        if any(not isinstance(name, str) or not name or len(name) > 100 for name in names) or len(set(names)) != len(names):
+            raise ValueError('DSH provider names are invalid')
+        from .bridge import Bridge
+        return Bridge().import_dsh_providers(names, discover_models=False)
     if method == 'presets':
         if args:
             raise ValueError('presets accepts no arguments')
@@ -121,12 +208,144 @@ def dispatch(method: str, args: list[Any]) -> Any:
             raise ValueError('provider_detail requires a provider name')
         from .bridge import Bridge
         return Bridge().get_provider_detail(args[0])
+    if method == 'update_provider':
+        if len(args) != 2 or not isinstance(args[0], str) or not isinstance(args[1], dict):
+            raise ValueError('update_provider requires a provider name and update object')
+        name, data = args
+        if not name or len(name) > 100:
+            raise ValueError('provider name is invalid')
+        allowed = {'name', 'base_url', 'api_key', 'models_raw', 'protocol', 'env_key', 'cookie'}
+        if set(data) - allowed or not {'base_url', 'api_key', 'models_raw', 'protocol'}.issubset(data):
+            raise ValueError('provider update contains unsupported or missing fields')
+        if any(not isinstance(value, str) for value in data.values()):
+            raise ValueError('provider update fields must be strings')
+        if data['protocol'] not in {'chat', 'responses', 'anthropic'}:
+            raise ValueError('provider protocol is not supported')
+        if any(len(data[field]) > limit for field, limit in {
+            'name': 100, 'base_url': 2048, 'api_key': 16_384, 'models_raw': 32_768,
+            'protocol': 32, 'env_key': 256, 'cookie': 32_768,
+        }.items() if field in data):
+            raise ValueError('provider update field exceeds the supported size')
+        new_name = data.get('name', name).strip()
+        if not new_name:
+            raise ValueError('provider name is required')
+
+        existing = cfg.get_provider(name)
+        if not existing:
+            return {'ok': False, 'error': 'Provedor não encontrado.'}
+        if any(provider['name'].casefold() == new_name.casefold() and provider['name'] != name
+               for provider in cfg.get_providers()):
+            return {'ok': False, 'error': 'Já existe um perfil com esse nome.'}
+        auth = existing.get('auth') or {'kind': 'api_key'}
+        auth_kind = str(auth.get('kind', 'api_key')).lower()
+        if auth_kind not in {'api_key', 'oauth', 'cookie'}:
+            return {'ok': False, 'error': 'Método de autenticação deste perfil não pode ser editado aqui.'}
+
+        models = []
+        for line in data['models_raw'].splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            model_id, separator, label = line.partition('|')
+            model_id = model_id.strip()
+            label = label.strip() if separator else model_id
+            if (not model_id or len(model_id) > 300 or not re.fullmatch(r'[A-Za-z0-9._:/-]+', model_id)
+                    or not label or len(label) > 300):
+                raise ValueError('model id or label is invalid')
+            models.append({'id': model_id, 'label': label})
+        if not models:
+            raise ValueError('at least one model is required')
+
+        base_url = data['base_url'].strip().rstrip('/')
+        if base_url:
+            _validate_provider_endpoint(base_url, '')
+        elif auth_kind != 'oauth':
+            raise ValueError('provider base URL is required')
+        previous_key = cfg.get_api_key(name)
+        previous_cookie = cfg.get_cookie(name)
+        api_key = data['api_key'].strip() or previous_key
+        cookie = data.get('cookie', '').strip() or previous_cookie
+        env_key = data.get('env_key', existing.get('env_key', '')).strip()
+        if auth_kind == 'api_key' and not api_key and not env_key:
+            raise ValueError('API key is unavailable; enter a replacement key to save this profile')
+        if auth_kind == 'cookie' and not cookie:
+            raise ValueError('session cookie is unavailable; enter one to save this profile')
+
+        previous_config = cfg.load()
+        if new_name != name and auth_kind == 'api_key' and cfg.get_api_key(new_name):
+            raise ValueError('The destination profile name already has a keyring credential.')
+        if new_name != name and auth_kind == 'cookie' and cfg.get_cookie(new_name):
+            raise ValueError('The destination profile name already has a keyring cookie.')
+        try:
+            credential_name = new_name
+            if auth_kind == 'api_key' and api_key and (new_name != name or data['api_key'].strip()):
+                cfg._set_key(credential_name, api_key)
+                if cfg.get_api_key(credential_name) != api_key:
+                    raise RuntimeError('The operating-system keyring did not confirm the profile credential update.')
+            elif auth_kind == 'cookie' and cookie and (new_name != name or data.get('cookie', '').strip()):
+                cfg._set_key(cfg._cookie_key(credential_name), cookie)
+                if cfg.get_cookie(credential_name) != cookie:
+                    raise RuntimeError('The operating-system keyring did not confirm the session cookie update.')
+
+            updated_config = copy.deepcopy(previous_config)
+            raw_providers = updated_config.get('providers', [])
+            raw_provider = next((provider for provider in raw_providers if provider.get('name') == name), None)
+            if not raw_provider:
+                raise RuntimeError('The source profile disappeared during the update.')
+            updated_provider = dict(raw_provider)
+            updated_provider.update({'name': new_name, 'base_url': base_url, 'models': models})
+            updated_provider.pop('api_key', None)
+            updated_provider.pop('cookie', None)
+            updated_provider['protocol'] = data['protocol'].strip()
+            if env_key:
+                updated_provider['env_key'] = env_key
+            else:
+                updated_provider.pop('env_key', None)
+            raw_providers[raw_providers.index(raw_provider)] = updated_provider
+            previous_active = updated_config.get('active_model', '')
+            if isinstance(previous_active, str) and previous_active.startswith(f'{name}/'):
+                updated_config['active_model'] = f'{new_name}/{previous_active[len(name) + 1:]}'
+            updated_config['providers'] = raw_providers
+            cfg.save(updated_config)
+
+            if new_name != name and auth_kind == 'api_key' and previous_key:
+                cfg._delete_key(name)
+                if cfg.get_api_key(name):
+                    raise RuntimeError('The old API credential could not be removed after renaming the profile.')
+            elif new_name != name and auth_kind == 'cookie' and previous_cookie:
+                cfg._delete_key(cfg._cookie_key(name))
+                if cfg.get_cookie(name):
+                    raise RuntimeError('The old session cookie could not be removed after renaming the profile.')
+        except Exception:
+            try:
+                cfg.save(previous_config)
+                if auth_kind == 'api_key':
+                    if previous_key:
+                        cfg._set_key(name, previous_key)
+                    if new_name != name:
+                        cfg._delete_key(new_name)
+                    elif not previous_key and data['api_key'].strip():
+                        cfg._delete_key(name)
+                elif auth_kind == 'cookie':
+                    if previous_cookie:
+                        cfg._set_key(cfg._cookie_key(name), previous_cookie)
+                    if new_name != name:
+                        cfg._delete_key(cfg._cookie_key(new_name))
+                    elif not previous_cookie and data.get('cookie', '').strip():
+                        cfg._delete_key(cfg._cookie_key(name))
+            except Exception:
+                pass
+            raise
+
+        from .bridge import Bridge
+        Bridge()._sync_connected_targets()
+        return {'ok': True, 'name': new_name}
     if method == 'add_provider':
         if len(args) != 1 or not isinstance(args[0], dict):
             raise ValueError('add_provider requires a provider object')
         data = args[0]
         required = {'name', 'base_url', 'api_key', 'models_raw'}
-        if set(data) - (required | {'auth', 'protocol', 'env_key'}):
+        if set(data) - (required | {'auth', 'protocol', 'env_key', 'cookie'}):
             raise ValueError('provider object contains unsupported fields')
         if not required.issubset(data):
             raise ValueError('provider object is incomplete')
@@ -134,19 +353,50 @@ def dispatch(method: str, args: list[Any]) -> Any:
         base_url = data['base_url'].strip()
         api_key = data['api_key'].strip()
         auth = data.get('auth') or {'kind': 'api_key'}
-        parsed = urlparse(base_url)
+        if not isinstance(auth, dict) or set(auth) - {'kind', 'source'}:
+            raise ValueError('provider auth mode must be an object')
+        auth_kind = str(auth.get('kind', 'api_key')).lower()
+        cookie = data.get('cookie', '')
+        if not isinstance(cookie, str) or len(cookie) > 32_768:
+            raise ValueError('session cookie exceeds the supported size')
+        cookie = cookie.strip()
         if not name or len(name) > 100:
             raise ValueError('provider name must contain 1–100 characters')
         if any(provider['name'].casefold() == name.casefold() for provider in cfg.get_providers()):
             raise ValueError('provider name already exists')
-        if parsed.scheme not in ('http', 'https') or not parsed.netloc:
-            raise ValueError('provider base URL must use HTTP or HTTPS')
-        if not api_key or len(api_key) > 16_384:
-            raise ValueError('an API key is required for this integration mode')
+        oauth_source = None
+        if auth_kind == 'api_key':
+            if not api_key or len(api_key) > 16_384:
+                raise ValueError('an API key is required for this integration mode')
+            if cookie:
+                raise ValueError('cookie credentials are not accepted for API-key profiles')
+        elif auth_kind == 'cookie':
+            if not cookie or api_key:
+                raise ValueError('a session cookie is required for this integration mode')
+        elif auth_kind == 'oauth':
+            if api_key or cookie:
+                raise ValueError('OAuth profiles do not accept copied API-key or cookie credentials')
+            source_name = auth.get('source')
+            if not isinstance(source_name, str) or not source_name:
+                raise ValueError('an OAuth source is required')
+            oauth_source = oauth.get_source(source_name)
+            if not base_url and not oauth_source.default_base_url:
+                raise ValueError(f'{oauth_source.label}: a provider base URL is required')
+        else:
+            raise ValueError('only explicit API-key, cookie or supported OAuth profiles are enabled')
+        if not base_url and (oauth_source is None or not oauth_source.default_base_url):
+            raise ValueError('provider base URL is required')
+        if base_url:
+            try:
+                parsed = urlparse(base_url)
+                parsed.port
+            except ValueError as exc:
+                raise ValueError('provider base URL is invalid') from exc
+            if (parsed.scheme not in ('http', 'https') or not parsed.netloc
+                    or parsed.username or parsed.password or parsed.fragment):
+                raise ValueError('provider base URL must use HTTP or HTTPS without credentials or fragments')
         if data.get('env_key'):
             raise ValueError('environment-key providers are not enabled in the isolated service')
-        if str(auth.get('kind', 'api_key')).lower() != 'api_key':
-            raise ValueError('only explicit API-key profiles are enabled in this integration mode')
         models = []
         for line in data['models_raw'].splitlines():
             line = line.strip()
@@ -162,8 +412,15 @@ def dispatch(method: str, args: list[Any]) -> Any:
             models.append({'id': model_id, 'label': label})
         if not models:
             raise ValueError('at least one model is required')
-        cfg.add_provider(name, base_url, api_key, models, protocol=data.get('protocol') or 'chat')
-        if cfg.get_api_key(name) != api_key:
+        cfg.add_provider(
+            name, base_url, api_key if auth_kind == 'api_key' else '', models,
+            auth=({'kind': 'oauth', 'source': oauth_source.name, 'credential_mode': 'parallax'}
+                  if oauth_source else {'kind': auth_kind}), protocol=data.get('protocol') or (oauth_source.default_protocol if oauth_source else 'chat'),
+            cookie=cookie if auth_kind == 'cookie' else None,
+        )
+        stored_credential = cfg.get_api_key(name) if auth_kind == 'api_key' else cfg.get_cookie(name) if auth_kind == 'cookie' else ''
+        expected_credential = api_key if auth_kind == 'api_key' else cookie if auth_kind == 'cookie' else ''
+        if stored_credential != expected_credential:
             cfg.remove_provider(name)
             raise RuntimeError('The operating-system keyring did not confirm storage; the new profile was rolled back.')
         return {'ok': True}
@@ -188,13 +445,80 @@ def dispatch(method: str, args: list[Any]) -> Any:
             label = (label.strip() if separator else model_id)
             if model_id and re.fullmatch(r'[A-Za-z0-9._:/-]+', model_id):
                 models.append({'id': model_id, 'label': label or model_id})
-        cfg.add_provider(name, base_url, '', models, auth={'kind': 'oauth', 'source': source.name}, protocol=str(entry.get('protocol') or source.default_protocol))
+        cfg.add_provider(name, base_url, '', models,
+                         auth={'kind': 'oauth', 'source': source.name, 'credential_mode': 'parallax'},
+                         protocol=str(entry.get('protocol') or source.default_protocol))
         return {'ok': True, 'name': name}
+    if method == 'fetch_models':
+        if (len(args) not in {2, 4} or not all(isinstance(value, str) for value in args[:2])
+                or (len(args) == 4 and (not isinstance(args[2], str) or args[2] not in {'api_key', 'cookie'}
+                                        or not isinstance(args[3], str)))):
+            raise ValueError('fetch_models requires a base URL, credential, and optional auth mode/profile')
+        from .bridge import Bridge
+        base_url, credential = args[:2]
+        auth_kind = args[2] if len(args) == 4 else 'api_key'
+        provider_name = args[3] if len(args) == 4 else ''
+        if auth_kind == 'cookie':
+            base_url, _ = _validate_provider_endpoint(base_url, '')
+            if len(credential) > 32_768 or len(provider_name) > 100:
+                raise ValueError('cookie discovery input exceeds the supported size')
+            if provider_name and not credential:
+                provider = cfg.get_provider(provider_name)
+                if not provider or str((provider.get('auth') or {}).get('kind', '')).lower() != 'cookie':
+                    raise ValueError('cookie provider was not found')
+                return Bridge().fetch_models(provider_name, '', '', '', {'kind': 'cookie'})
+            if not credential:
+                raise ValueError('a session cookie is required to search models')
+            return Bridge().fetch_models('', base_url, credential, '', {'kind': 'cookie'})
+        base_url, api_key = _validate_provider_endpoint(base_url, credential)
+        return Bridge().fetch_models('', base_url, api_key, '', {'kind': 'api_key'})
+    if method == 'test_provider':
+        if (len(args) not in {2, 4} or not all(isinstance(value, str) for value in args[:2])
+                or (len(args) == 4 and (not isinstance(args[2], str) or args[2] not in {'api_key', 'cookie'}
+                                        or not isinstance(args[3], str)))):
+            raise ValueError('test_provider requires a base URL, credential, and optional auth mode/profile')
+        from .bridge import Bridge
+        base_url, credential = args[:2]
+        auth_kind = args[2] if len(args) == 4 else 'api_key'
+        provider_name = args[3] if len(args) == 4 else ''
+        if auth_kind == 'cookie':
+            base_url, _ = _validate_provider_endpoint(base_url, '')
+            if len(credential) > 32_768 or len(provider_name) > 100:
+                raise ValueError('cookie test input exceeds the supported size')
+            if provider_name and not credential:
+                provider = cfg.get_provider(provider_name)
+                if not provider or str((provider.get('auth') or {}).get('kind', '')).lower() != 'cookie':
+                    return {'ok': False, 'error': 'Cookie provider was not found.'}
+                result = Bridge().fetch_models(provider_name, '', '', '', {'kind': 'cookie'})
+            elif credential:
+                result = Bridge().fetch_models('', base_url, credential, '', {'kind': 'cookie'})
+            else:
+                return {'ok': False, 'error': 'Enter a session cookie to test the endpoint.'}
+            if not result.get('ok'):
+                return result
+            return {
+                'ok': True,
+                'cookie': True,
+                'models_count': result.get('total', len(result.get('models') or [])),
+                'message': 'Cookie accepted by the model-list endpoint; no inference was sent.',
+            }
+        base_url, api_key = _validate_provider_endpoint(base_url, credential)
+        if not api_key:
+            return {'ok': False, 'error': 'Informe uma chave API para testar o endpoint.'}
+        result = Bridge().fetch_models('', base_url, api_key, '', {'kind': 'api_key'})
+        if not result.get('ok'):
+            return result
+        return {
+            'ok': True,
+            'models_count': result.get('total', len(result.get('models') or [])),
+            'message': 'Conexão confirmada pelo endpoint de modelos; nenhuma inferência foi enviada.',
+        }
     if method == 'remove_provider':
         if len(args) != 1 or not isinstance(args[0], str):
             raise ValueError('remove_provider requires a provider name')
         from . import oauth_login
         oauth_login.cancel_provider(args[0])
+        oauth.delete_provider_token(args[0])
         cfg.remove_provider(args[0])
         return {'ok': True}
     if method == 'set_active_model':
@@ -209,6 +533,48 @@ def dispatch(method: str, args: list[Any]) -> Any:
         if not provider:
             return {'ok': False, 'error': 'Provedor não encontrado'}
         return {'ok': True, 'auth': oauth.status(provider)}
+    if method == 'oauth_set_credential_mode':
+        if len(args) != 2 or not isinstance(args[0], str) or not args[0] or len(args[0]) > 100:
+            raise ValueError('oauth_set_credential_mode requires provider name and mode')
+        if args[1] not in {'parallax', 'cli-consented'}:
+            raise ValueError('unsupported OAuth credential mode')
+        provider = cfg.get_provider(args[0])
+        if not provider or not oauth.is_oauth(provider):
+            return {'ok': False, 'error': 'Provedor OAuth não encontrado'}
+        oauth.set_credential_mode(provider, args[1])
+        return {'ok': True, 'auth': oauth.status(cfg.get_provider(args[0]))}
+    if method == 'oauth_set_cli_refresh_writeback':
+        if (len(args) != 2 or not isinstance(args[0], str) or not args[0]
+                or len(args[0]) > 100 or type(args[1]) is not bool):
+            raise ValueError('oauth_set_cli_refresh_writeback requires provider name and boolean consent')
+        provider = cfg.get_provider(args[0])
+        if not provider or not oauth.is_oauth(provider):
+            return {'ok': False, 'error': 'Provedor OAuth não encontrado'}
+        oauth.set_cli_refresh_writeback(provider, args[1])
+        return {'ok': True, 'auth': oauth.status(cfg.get_provider(args[0]))}
+    if method == 'oauth_refresh':
+        if len(args) != 1 or not isinstance(args[0], str) or not args[0] or len(args[0]) > 100:
+            raise ValueError('oauth_refresh requires a provider name')
+        provider = cfg.get_provider(args[0])
+        if not provider or not oauth.is_oauth(provider):
+            return {'ok': False, 'error': 'Provedor OAuth não encontrado'}
+        source_name = str((provider.get('auth') or {}).get('source', ''))
+        try:
+            resolved = oauth.resolve(provider, force_refresh=True)
+        except oauth.MissingCredentials:
+            return {'ok': True, 'needs_login': True, 'source': source_name}
+        except Exception:
+            # Provider exceptions may contain remote response details. Keep the
+            # local control channel free of token or upstream diagnostic data.
+            return {'ok': False, 'error': 'Não foi possível renovar a sessão OAuth.'}
+        return {
+            'ok': True,
+            'renewed': True,
+            'source': resolved.source,
+            'protocol': resolved.protocol,
+            'account_id': resolved.account_id,
+            'message': 'Sessão renovada.',
+        }
     if method == 'oauth_begin':
         if len(args) != 1 or not isinstance(args[0], str):
             raise ValueError('oauth_begin requires a provider name')

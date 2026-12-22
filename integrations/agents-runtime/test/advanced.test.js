@@ -7,7 +7,7 @@ import {ProjectMemory} from '../src/memory.js';
 import {Router} from '../src/core.js';
 import {providerRegistry} from '../src/providers.js';
 
-test('swarm can run more workers than providers using bounded provider slots', { timeout: 60_000 }, async t => {
+test('swarm can run more workers than providers using bounded provider slots', { timeout: 180_000 }, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dz23-adv-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   // This test measures limiter overlap, not durability: fsync on a loaded machine made setup exceed the watchdog.
@@ -41,7 +41,7 @@ test('swarm can run more workers than providers using bounded provider slots', {
     await Promise.race([
       Promise.all([started.promise, submitted.promise]),
       work.then(() => { throw new Error('Swarm ended before three worker calls overlapped'); }),
-      new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error('Expected three concurrent calls to one target')), 30_000); })
+      new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error('Expected three concurrent calls to one target')), 120_000); })
     ]);
     assert.equal(active, 3, 'three provider slots must be occupied simultaneously');
     assert.equal(completed, 0);

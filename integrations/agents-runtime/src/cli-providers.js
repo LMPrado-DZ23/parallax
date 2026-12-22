@@ -7,8 +7,10 @@ import {ProviderError} from './provider-errors.js';
 import {killProcessTree} from './process-tree.js';
 import {cliProcessContainmentAvailable, spawnCliProcess} from './cli-process.js';
 import {retryAfterFromText} from './cli-utils.js';
+import {CLI_DISCOVERY_CATALOG} from './cli-discovery-catalog.js';
 
 export {retryAfterFromText} from './cli-utils.js';
+export {CLI_DISCOVERY_CATALOG};
 // Account providers: official AI CLIs the user logged into with an account or subscription. The server runs them
 // headless in an empty temporary folder and removes API-key variables to avoid accidental per-token billing.
 // Tool/MCP isolation is provider-specific; this temporary folder is not an OS security sandbox. A CLI is used only
@@ -17,56 +19,11 @@ const HOME = os.homedir();
 const APPDATA = process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming');
 const LOCALAPPDATA = process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local');
 const exe = name => (process.platform === 'win32' ? `${name}.exe` : name);
-const npmBin = (...parts) => path.join(APPDATA, 'npm', 'node_modules', ...parts);
+const homeFor = env => env.HOME || env.USERPROFILE || HOME;
+const appDataFor = env => env.APPDATA || path.join(homeFor(env), 'AppData', 'Roaming');
+const localAppDataFor = env => env.LOCALAPPDATA || path.join(homeFor(env), 'AppData', 'Local');
+const npmBin = (env, ...parts) => path.join(appDataFor(env), 'npm', 'node_modules', ...parts);
 const STATUS_TTL_MS = 5 * 60 * 1000;
-// Discovery catalog only: finding an executable never enables or executes it. A task adapter and its policy
-// must be explicitly implemented and verified before a discovered CLI can receive work.
-export const CLI_DISCOVERY_CATALOG = Object.freeze([
-  {id: 'claude-code', aliases: ['claude'], label: 'Claude Code', category: 'official'},
-  {id: 'codex-cli', aliases: ['codex'], label: 'OpenAI Codex CLI', category: 'official'},
-  {id: 'antigravity', aliases: ['agy'], label: 'Google Antigravity CLI', category: 'official'},
-  {id: 'gemini-cli', aliases: ['gemini'], label: 'Gemini CLI', category: 'official'},
-  {id: 'copilot-cli', aliases: ['copilot'], label: 'GitHub Copilot CLI', category: 'official'},
-  {id: 'github-cli', aliases: ['gh'], label: 'GitHub CLI (not Copilot agent capability)', category: 'utility'},
-  {id: 'kiro', aliases: ['kiro', 'kiro-cli'], label: 'Kiro CLI', category: 'official'},
-  {id: 'mistral-vibe', aliases: ['vibe'], label: 'Mistral Vibe CLI', category: 'official'},
-  {id: 'qwen-code', aliases: ['qwen'], label: 'Qwen Code', category: 'official'},
-  {id: 'kimi-code', aliases: ['kimi'], label: 'Kimi Code', category: 'official'},
-  {id: 'grok-build', aliases: ['grok'], label: 'Grok Build CLI', category: 'official'},
-  {id: 'opencode', aliases: ['opencode'], label: 'OpenCode', category: 'multi-provider'},
-  {id: 'aider', aliases: ['aider'], label: 'Aider', category: 'multi-provider'},
-  {id: 'goose', aliases: ['goose'], label: 'Goose', category: 'multi-provider'},
-  {id: 'cline', aliases: ['cline'], label: 'Cline CLI', category: 'multi-provider'},
-  {id: 'kilo', aliases: ['kilo'], label: 'Kilo CLI', category: 'multi-provider'},
-  {id: 'continue', aliases: ['cn'], label: 'Continue CLI', category: 'multi-provider'},
-  {id: 'crush', aliases: ['crush'], label: 'Crush', category: 'multi-provider'},
-  {id: 'pi', aliases: ['pi'], label: 'Pi', category: 'multi-provider'},
-  {id: 'openhands', aliases: ['openhands'], label: 'OpenHands', category: 'multi-provider'},
-  {id: 'hermes', aliases: ['hermes'], label: 'Hermes Agent', category: 'multi-provider'},
-  {id: 'amp', aliases: ['amp'], label: 'Amp', category: 'multi-provider'},
-  {id: 'deepseek-harness', aliases: ['deepseek'], label: 'DeepSeek Harness', category: 'multi-provider'},
-  {id: 'cursor-agent', aliases: ['cursor-agent'], label: 'Cursor Agent', category: 'official'},
-  {id: 'cursor-editor', aliases: ['cursor'], label: 'Cursor editor launcher (agent capability unverified)', category: 'utility'},
-  {id: 'roo-code', aliases: ['roo', 'roo-code'], label: 'Roo Code', category: 'official'},
-  {id: 'openbot', aliases: ['openbot'], label: 'OpenBot', category: 'multi-provider'},
-  {id: 'quest', aliases: ['quest'], label: 'Quest', category: 'multi-provider'},
-  {id: 'qoder', aliases: ['qoder'], label: 'Qoder', category: 'official'},
-  {id: 'windsurf', aliases: ['windsurf'], label: 'Windsurf', category: 'official'},
-  {id: 'augment-code', aliases: ['auggie'], label: 'Augment Code', category: 'official'},
-  {id: 'factory-droid', aliases: ['droid'], label: 'Factory Droid', category: 'official'},
-  {id: 'plandex', aliases: ['plandex'], label: 'Plandex', category: 'multi-provider'},
-  {id: 'sourcegraph-cody', aliases: ['cody'], label: 'Sourcegraph Cody', category: 'official'},
-  {id: 'qodo', aliases: ['qodo'], label: 'Qodo', category: 'official'},
-  {id: 'ollama', aliases: ['ollama'], label: 'Ollama', category: 'local-runtime'},
-  {id: 'llama-cpp', aliases: ['llama-cli', 'llama-server'], label: 'llama.cpp', category: 'local-runtime'},
-  {id: 'lm-studio', aliases: ['lms'], label: 'LM Studio CLI', category: 'local-runtime'},
-  {id: 'llm', aliases: ['llm'], label: 'LLM CLI', category: 'utility'},
-  {id: 'shell-gpt', aliases: ['sgpt'], label: 'ShellGPT', category: 'utility'},
-  {id: 'fabric', aliases: ['fabric'], label: 'Fabric', category: 'utility'},
-  {id: 'mods', aliases: ['mods'], label: 'Mods', category: 'utility'},
-  {id: 'amux', aliases: ['amux'], label: 'amux', category: 'orchestration'}
-]);
-
 function locateCommand(name, env = process.env) {
   const dirs = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
   const extensions = process.platform === 'win32'
@@ -90,6 +47,22 @@ function locateCommand(name, env = process.env) {
 export function discoverCliExecutables(env = process.env) {
   return CLI_DISCOVERY_CATALOG.map(entry => {
     const matches = entry.aliases.map(alias => ({alias, path: locateCommand(alias, env)})).filter(item => item.path);
+    const spec = CLI_SPECS[entry.id];
+    if (spec?.locate) {
+      let candidate;
+      try { candidate = spec.locate(env); } catch { candidate = null; }
+      if (typeof candidate === 'string' && candidate && !candidate.includes('\0')) {
+        const resolved = path.isAbsolute(candidate) ? path.normalize(candidate) : locateCommand(candidate, env) || path.resolve(candidate);
+        try {
+          const stat = fs.statSync(resolved);
+          const script = /\.(?:m?js|cjs)$/i.test(resolved);
+          if (stat.isFile() && (process.platform === 'win32' || script || fs.accessSync(resolved, fs.constants.X_OK) === undefined)
+              && !matches.some(match => path.resolve(match.path) === path.resolve(resolved))) {
+            matches.push({alias:entry.aliases[0],path:resolved});
+          }
+        } catch { /* only report an existing launchable file */ }
+      }
+    }
     return {...entry, installed: matches.length > 0, matches, text_response_adapter: Object.hasOwn(CLI_SPECS, entry.id), agent_task_adapter: false};
   });
 }
@@ -97,15 +70,15 @@ export function discoverCliExecutables(env = process.env) {
 // server's own settings, and anything that looks like a credential. The CLI keeps its own login files in the user profile.
 const API_KEY_ENV = /^(?:ANTHROPIC_|OPENAI_|GOOGLE_GENAI|GOOGLE_API|VERTEX|DASHSCOPE_|OPENROUTER_|DZ23_|CLAUDECODE|CLAUDE_CODE_|AWS_|AZURE_)|API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE_KEY/i;
 
-function onPath(name) {
-  const dirs = String(process.env.PATH || process.env.Path || '').split(path.delimiter);
+function onPath(name, env = process.env) {
+  const dirs = String(env.PATH || env.Path || '').split(path.delimiter);
   const names = process.platform === 'win32' ? [`${name}.exe`, `${name}.cmd`] : [name];
   for (const dir of dirs) for (const candidate of names) { const full = path.join(dir, candidate); if (dir && fs.existsSync(full)) return full; }
   return null;
 }
 
-function newestCodex() {
-  const root = path.join(LOCALAPPDATA, 'OpenAI', 'Codex', 'bin');
+function newestCodex(env = process.env) {
+  const root = path.join(localAppDataFor(env), 'OpenAI', 'Codex', 'bin');
   try {
     return fs.readdirSync(root).map(dir => path.join(root, dir, exe('codex'))).filter(fs.existsSync).map(file => ({file, at: fs.statSync(file).mtimeMs})).sort((a, b) => b.at - a.at)[0]?.file || null;
   } catch { return null; }
@@ -134,7 +107,7 @@ export const CLI_SPECS = Object.freeze({
   'claude-code': {
     label: 'Claude Code', tier: 'account', defaultModel: 'sonnet', models: ['sonnet', 'opus', 'haiku'], verified: true,
     login: 'claude auth login --claudeai',
-    locate: env => env.DZ23_CLI_CLAUDE_CODE_PATH || [path.join(HOME, '.local', 'bin', exe('claude'))].find(fs.existsSync) || onPath('claude'),
+    locate: env => env.DZ23_CLI_CLAUDE_CODE_PATH || [path.join(homeFor(env), '.local', 'bin', exe('claude'))].find(fs.existsSync) || onPath('claude', env),
     args: (model, messages) => ['-p', '--output-format', 'json', '--model', model, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
       '--setting-sources', 'project', '--no-session-persistence', '--system-prompt', systemOf(messages) || 'You are a helpful assistant.'],
     stdin: messages => userOf(messages),
@@ -154,7 +127,7 @@ export const CLI_SPECS = Object.freeze({
   'codex-cli': {
     label: 'OpenAI Codex', tier: 'account', defaultModel: 'default', models: ['default'], verified: true,
     login: 'codex login',
-    locate: env => env.DZ23_CLI_CODEX_PATH || newestCodex() || onPath('codex'),
+    locate: env => env.DZ23_CLI_CODEX_PATH || newestCodex(env) || onPath('codex', env),
     args: (model, messages, ctx) => ['exec', '--ignore-user-config', '--skip-git-repo-check', '--ephemeral', '-s', 'read-only', '--color', 'never', '-C', ctx.cwd,
       '-o', ctx.outFile, ...(model && model !== 'default' ? ['-m', model] : []), '-'],
     stdin: messages => flatten(messages),
@@ -172,7 +145,7 @@ export const CLI_SPECS = Object.freeze({
     policyBlocked: true,
     policyBlockReason: 'third_party_oauth_policy_unresolved',
     login: 'configure GEMINI_API_KEY for Gemini Developer API authentication',
-    locate: env => env.DZ23_CLI_GEMINI_PATH || [npmBin('@google', 'gemini-cli', 'bundle', 'gemini.js')].find(fs.existsSync) || onPath('gemini'),
+    locate: env => env.DZ23_CLI_GEMINI_PATH || [npmBin(env, '@google', 'gemini-cli', 'bundle', 'gemini.js')].find(fs.existsSync) || onPath('gemini', env),
     args: model => ['--approval-mode', 'plan', '-o', 'json', ...(model && model !== 'default' ? ['-m', model] : []), '-p', ' '],
     stdin: messages => flatten(messages),
     parse: out => ({content: jsonField(out, ['response']).text, usage: null}),
@@ -181,7 +154,7 @@ export const CLI_SPECS = Object.freeze({
   'qwen-code': {
     label: 'Qwen Code', tier: 'account', defaultModel: 'default', models: ['default'], verified: false,
     login: 'qwen  (choose Qwen OAuth)',
-    locate: env => env.DZ23_CLI_QWEN_CODE_PATH || [npmBin('@qwen-code', 'qwen-code', 'cli-entry.js')].find(fs.existsSync) || onPath('qwen'),
+    locate: env => env.DZ23_CLI_QWEN_CODE_PATH || [npmBin(env, '@qwen-code', 'qwen-code', 'cli-entry.js')].find(fs.existsSync) || onPath('qwen', env),
     args: model => ['--safe-mode', '--max-tool-calls', '0', '-o', 'json', '--auth-type', 'qwen-oauth', ...(model && model !== 'default' ? ['-m', model] : [])],
     stdin: messages => flatten(messages),
     parse: out => { const {text} = jsonField(out, ['response', 'result']); return {content: text ?? (out.trim() || null), usage: null}; },
@@ -195,7 +168,7 @@ export const CLI_SPECS = Object.freeze({
     policyBlocked: true,
     policyBlockReason: 'tool_isolation_unverified',
     login: 'copilot  (then /login)',
-    locate: env => env.DZ23_CLI_COPILOT_PATH || [npmBin('@github', 'copilot', 'npm-loader.js')].find(fs.existsSync) || onPath('copilot'),
+    locate: env => env.DZ23_CLI_COPILOT_PATH || [npmBin(env, '@github', 'copilot', 'npm-loader.js')].find(fs.existsSync) || onPath('copilot', env),
     args: model => ['-s', '--no-color', '--stream', 'off', ...(model && model !== 'default' ? ['--model', model] : [])],
     stdin: messages => flatten(messages),
     parse: out => ({content: out.trim() || null, usage: null}),
@@ -211,7 +184,7 @@ export const CLI_SPECS = Object.freeze({
     policyBlocked: true,
     policyBlockReason: 'tool_isolation_unverified',
     login: 'opencode auth login',
-    locate: env => env.DZ23_CLI_OPENCODE_PATH || onPath('opencode'),
+    locate: env => env.DZ23_CLI_OPENCODE_PATH || onPath('opencode', env),
     args: (model, messages) => ['run', '--pure', ...(model && model !== 'default' ? ['-m', model] : []), flatten(messages)],
     stdin: () => null,
     parse: out => ({content: out.trim() || null, usage: null}),
@@ -226,7 +199,7 @@ export const CLI_SPECS = Object.freeze({
     policyBlocked: true,
     policyBlockReason: 'tool_isolation_unverified',
     login: 'cursor-agent login',
-    locate: env => env.DZ23_CLI_CURSOR_AGENT_PATH || onPath('cursor-agent'),
+    locate: env => env.DZ23_CLI_CURSOR_AGENT_PATH || onPath('cursor-agent', env),
     args: (model, messages) => ['-p', '--output-format', 'text', ...(model && model !== 'default' ? ['--model', model] : []), flatten(messages)],
     stdin: () => null,
     parse: out => ({content: out.trim() || null, usage: null}),
@@ -387,10 +360,27 @@ export async function cliAccountStatus(name, env = process.env, {refresh = false
 
 export function clearCliStatusCache() { statusCache.clear(); }
 /** MCP-safe discovery projection: keep executable identity but do not disclose absolute local paths. */
-export function cliDiscoverySummary(env = process.env) {
-  return discoverCliExecutables(env).map(({id, aliases, label, category, installed, matches, text_response_adapter, agent_task_adapter}) => ({id, aliases, label, category, installed,
+export function cliDiscoverySummary(env = process.env, desktopScan = null) {
+  const seats = Array.isArray(desktopScan) ? new Map(desktopScan.map(item => [item.id, item])) : null;
+  return discoverCliExecutables(env).map(({id, desktop_id = null, version_source, aliases, label, category, installed, matches, text_response_adapter, agent_task_adapter}) => {
+    const seat = desktop_id ? seats?.get(desktop_id) : null;
+    const versionState = !desktop_id || version_source === 'unavailable' ? 'not_applicable' : !installed ? 'not_detected' : !seats ? 'not_checked'
+      : !seat ? 'not_checked' : typeof seat.version === 'string' && /^\d+\.\d+(?:\.\d+)?(?:[-.][0-9A-Za-z]+)?$/.test(seat.version)
+        ? 'reported' : 'not_reported';
+    const version = versionState === 'reported' ? seat.version : null;
+    return {id, desktop_id, version, version_state: versionState, aliases, label, category, installed,
     matches: matches.map(({alias, path: executable}) => ({alias, executable: path.basename(executable)})), text_response_adapter, agent_task_adapter,
-    capability: text_response_adapter ? 'text_response_only' : 'discovery_only', status: 'agent_execution_unsupported_until_adapter_and_policy_verified'}));
+    capability: text_response_adapter ? 'text_response_only' : 'discovery_only',
+    authentication_state: 'not_checked',
+    task_adapter_state: agent_task_adapter ? 'available' : 'unavailable',
+    verification_state: 'not_run',
+    next_check: !installed ? 'install_cli_then_refresh' : versionState === 'not_checked'
+      ? 'desktop_cli_version_scan_required' : versionState === 'not_reported'
+        ? 'check_cli_version_output' : text_response_adapter
+      ? 'text_response_only_task_adapter_unavailable' : 'task_adapter_and_policy_verification_required',
+    status: !installed ? 'cli_not_detected' : text_response_adapter
+      ? 'text_response_adapter_only' : 'cli_detected_task_execution_unavailable'};
+  });
 }
 export function accountCliToolPolicy(name, env = process.env) {
   if (CLI_SPECS[name]?.policyBlocked && !(name === 'gemini-cli' && String(env.GEMINI_API_KEY || '').trim())) return {blocked: true, reason: CLI_SPECS[name].policyBlockReason};

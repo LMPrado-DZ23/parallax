@@ -34,6 +34,160 @@ def test_state_and_catalog_use_local_config_without_returning_credentials():
     assert not cfg.CONFIG_FILE.exists()
 
 
+def test_catalog_exposes_every_oauth_cli_source_with_effective_endpoint_defaults():
+    original_urls = {item['id']: item.get('base_url', '') for item in bridge_mod.CATALOG if item.get('kind') == 'oauth'}
+
+    result = service.dispatch('catalog', [])
+    oauth_entries = [item for item in result['catalog'] if item.get('kind') == 'oauth']
+
+    assert {item['source'] for item in oauth_entries} == {
+        'codex', 'claude', 'gemini', 'huggingface', 'cloudflare', 'copilot', 'gcloud',
+    }
+    by_source = {item['source']: item for item in oauth_entries}
+    assert by_source['huggingface']['base_url'] == oauth.get_source('huggingface').default_base_url
+    assert by_source['copilot']['base_url'] == oauth.get_source('copilot').default_base_url
+    assert by_source['cloudflare']['base_url'] == ''
+    assert all(item['protocol'] == oauth.get_source(item['source']).default_protocol for item in oauth_entries)
+    assert {item['id']: item.get('base_url', '') for item in bridge_mod.CATALOG if item.get('kind') == 'oauth'} == original_urls
+
+
+def test_dsh_preview_sanitizes_paths_and_import_is_explicit_and_offline(monkeypatch):
+    captured = []
+    monkeypatch.setattr(bridge_mod.Bridge, 'get_dsh_providers', lambda _self: {
+        'ok': True, 'providers': [{
+            'name': 'local', 'display': 'Local', 'base_url': 'http://127.0.0.1:11434/v1',
+            'env_key': 'LOCAL_TOKEN', 'env_available': True, 'already': False,
+            'model_count': 1, 'models': [{'id': 'model-a', 'label': 'Model A'}],
+            'source_file': 'C:/private/cordis.patch.yml', 'secret': 'must-not-escape',
+        }],
+    })
+    monkeypatch.setattr(bridge_mod.Bridge, 'import_dsh_providers',
+                        lambda _self, names, discover_models=True: captured.append((names, discover_models)) or {
+                            'ok': True, 'imported': names, 'skipped': [], 'auto_models': {},
+                        })
+
+    preview = service.dispatch('dsh_providers', [])
+    assert preview['providers'][0]['name'] == 'local'
+    assert 'source_file' not in str(preview)
+    assert 'must-not-escape' not in str(preview)
+    assert service.dispatch('import_dsh_providers', [['local']])['imported'] == ['local']
+    assert captured == [(['local'], False)]
+    with pytest.raises(ValueError, match='non-empty list'):
+        service.dispatch('import_dsh_providers', [[]])
+    with pytest.raises(ValueError, match='accepts no arguments'):
+        service.dispatch('dsh_providers', ['unexpected'])
+
+
+def test_desktop_settings_allowlist_persists_only_booleans():
+    initial = service.dispatch('get_settings', [])
+    assert initial['ok'] is True
+    assert initial['settings']['close_to_tray'] is False
+    assert initial['settings']['start_with_windows'] is False
+    assert 'autostart' not in initial  # OS login-item state belongs to Electron main.
+
+    saved = service.dispatch('set_setting', ['close_to_tray', True])
+    assert saved['ok'] is True
+    assert service.dispatch('get_settings', [])['settings']['close_to_tray'] is True
+    with pytest.raises(ValueError, match='allowed preference'):
+        service.dispatch('set_setting', ['start_minimized', True])
+    with pytest.raises(ValueError, match='allowed preference'):
+        service.dispatch('set_setting', ['close_to_tray', 'true'])
+    with pytest.raises(ValueError, match='accepts no arguments'):
+        service.dispatch('get_settings', [True])
+
+
+def test_get_logs_returns_sanitized_bounded_events_without_filesystem_path(monkeypatch):
+    events = [{'ts': 1, 'path': '/v1/models', 'method': 'GET', 'status': 200, 'ms': 4.2}]
+    monkeypatch.setattr(eventlog, 'read_recent', lambda limit: events if limit == 25 else [])
+
+    result = service.dispatch('get_logs', [25])
+
+    assert result == {'ok': True, 'events': events, 'count': 1}
+    assert 'dir' not in result
+    with pytest.raises(ValueError, match='between 1 and 200'):
+        service.dispatch('get_logs', [201])
+    with pytest.raises(ValueError, match='integer limit'):
+        service.dispatch('get_logs', [True])
+
+
+def test_get_metrics_is_read_only_and_returns_proxy_snapshot(monkeypatch):
+    snapshot = {'ok': True, 'requests': 2, 'errors': 1, 'events': []}
+    monkeypatch.setattr(proxy, 'get_metrics', lambda: dict(snapshot))
+    monkeypatch.setattr(proxy, 'get_port', lambda: 4567)
+    monkeypatch.setattr(proxy, 'is_running', lambda: True)
+
+    result = service.dispatch('get_metrics', [])
+
+    assert result == {**snapshot, 'port': 4567, 'running': True}
+    with pytest.raises(ValueError, match='accepts no arguments'):
+        service.dispatch('get_metrics', ['unexpected'])
+
+
+def test_fetch_models_is_allowlisted_validates_endpoint_and_forwards_api_key(monkeypatch):
+    captured = []
+    monkeypatch.setattr(bridge_mod.Bridge, 'fetch_models', lambda _self, *args: captured.extend(args) or {
+        'ok': True, 'models': [{'id': 'model-a', 'label': 'Model A', 'free': False}], 'total': 1, 'free_count': 0,
+    })
+
+    result = service.dispatch('fetch_models', ['https://api.example.test/v1', 'synthetic-api-key'])
+
+    assert result['ok'] is True
+    assert captured == ['', 'https://api.example.test/v1', 'synthetic-api-key', '', {'kind': 'api_key'}]
+    for endpoint in ('ftp://api.example.test/v1', 'https://user:secret@api.example.test/v1',
+                     'https://api.example.test/v1#fragment', 'https://api.example.test:99999/v1'):
+        with pytest.raises(ValueError, match='provider base URL'):
+            service.dispatch('fetch_models', [endpoint, 'synthetic-api-key'])
+
+
+def test_test_provider_uses_only_model_listing_and_returns_no_secret(monkeypatch):
+    calls = []
+    monkeypatch.setattr(bridge_mod.Bridge, 'fetch_models', lambda _self, *args: calls.append(args) or {
+        'ok': True,
+        'models': [{'id': 'model-a', 'label': 'Model A', 'free': False}],
+        'total': 1,
+        'free_count': 0,
+    })
+
+    result = service.dispatch('test_provider', ['https://api.example.test/v1', 'synthetic-api-key'])
+
+    assert result == {
+        'ok': True,
+        'models_count': 1,
+        'message': 'Conexão confirmada pelo endpoint de modelos; nenhuma inferência foi enviada.',
+    }
+    assert calls == [('', 'https://api.example.test/v1', 'synthetic-api-key', '', {'kind': 'api_key'})]
+    assert 'synthetic-api-key' not in str(result)
+    assert service.dispatch('test_provider', ['https://api.example.test/v1', ''])['ok'] is False
+
+
+def test_cookie_model_discovery_and_connection_probe_use_cookie_auth_without_inference(monkeypatch):
+    calls = []
+    monkeypatch.setattr(bridge_mod.Bridge, 'fetch_models', lambda _self, *args: calls.append(args) or {
+        'ok': True,
+        'models': [{'id': 'cookie-model', 'label': 'Cookie model'}],
+        'total': 1,
+        'free_count': 0,
+    })
+    cookie = 'session-cookie-fixture-only'
+    base_url = 'https://cookie.example.test/v1'
+
+    found = service.dispatch('fetch_models', [base_url, cookie, 'cookie', ''])
+    checked = service.dispatch('test_provider', [base_url, cookie, 'cookie', ''])
+
+    assert found['models'][0]['id'] == 'cookie-model'
+    assert checked == {
+        'ok': True,
+        'cookie': True,
+        'models_count': 1,
+        'message': 'Cookie accepted by the model-list endpoint; no inference was sent.',
+    }
+    assert calls == [
+        ('', base_url, cookie, '', {'kind': 'cookie'}),
+        ('', base_url, cookie, '', {'kind': 'cookie'}),
+    ]
+    assert cookie not in str(found) and cookie not in str(checked)
+
+
 def test_desktop_target_status_is_read_only_and_whitelisted(monkeypatch):
     calls = []
 
@@ -91,6 +245,30 @@ def test_desktop_target_disconnect_is_allowlisted(monkeypatch):
     assert called == ['claude_desktop']
 
 
+def test_desktop_target_activate_delegates_allowlisted_modes_without_live_provider(monkeypatch):
+    calls = []
+    monkeypatch.setattr(bridge_mod, '_target_state', lambda _target: {'installed': True})
+    monkeypatch.setattr(bridge_mod.Bridge, 'activate_target', lambda _self, target, mode: calls.append((target, mode)) or {
+        'ok': True, 'mode': mode, 'launched': True, 'restarted': False, 'message': 'synthetic local result',
+    })
+    assert service.dispatch('desktop_target_activate', ['codex', 'bridge'])['ok'] is True
+    assert service.dispatch('desktop_target_activate', ['claude_desktop', 'original'])['mode'] == 'original'
+    assert calls == [('codex', 'bridge'), ('claude_desktop', 'original')]
+    monkeypatch.setattr(bridge_mod.Bridge, 'activate_target', lambda _self, _target, _mode: {
+        'ok': False, 'error': 'synthetic preflight failure',
+    })
+    assert service.dispatch('desktop_target_activate', ['codex', 'bridge']) == {
+        'ok': False, 'error': 'synthetic preflight failure',
+    }
+    with pytest.raises(ValueError, match='not allowed'):
+        service.dispatch('desktop_target_activate', ['arbitrary', 'bridge'])
+    with pytest.raises(ValueError, match='not allowed'):
+        service.dispatch('desktop_target_activate', ['codex', ['bridge']])
+    monkeypatch.setattr(bridge_mod, '_target_state', lambda _target: {'installed': False})
+    assert service.dispatch('desktop_target_activate', ['codex', 'original'])['ok'] is False
+    assert calls == [('codex', 'bridge'), ('claude_desktop', 'original')]
+
+
 def test_add_provider_saves_api_key_only_to_isolated_keyring(monkeypatch):
     stored = {}
     monkeypatch.setattr(cfg, '_set_key', lambda name, key: stored.__setitem__(name, key))
@@ -111,19 +289,198 @@ def test_add_provider_saves_api_key_only_to_isolated_keyring(monkeypatch):
     assert state['providers'][0]['auth_type'] == 'api_key'
 
 
-def test_add_provider_rejects_oauth_and_rolls_back_keyring_failure(monkeypatch):
-    data = {
-        'name': 'LocalTest', 'base_url': 'https://api.example.test/v1', 'api_key': 'synthetic-test-key',
-        'models_raw': 'fake-model', 'auth': {'kind': 'oauth'},
-    }
-    with pytest.raises(ValueError, match='only explicit API-key'):
-        service.dispatch('add_provider', [data])
+def test_add_provider_preserves_cookie_session_auth_in_isolated_keyring(monkeypatch):
+    stored = {}
+    monkeypatch.setattr(cfg, '_set_key', lambda name, value: stored.__setitem__(name, value))
+    monkeypatch.setattr(cfg, '_get_key', lambda name: stored.get(name, ''))
+    monkeypatch.setattr(cfg, '_delete_key', lambda name: stored.pop(name, None))
+    cookie = 'session-cookie-fixture-only'
 
+    result = service.dispatch('add_provider', [{
+        'name': 'CookieProfile',
+        'base_url': 'https://cookie.example.test/v1',
+        'api_key': '',
+        'cookie': cookie,
+        'models_raw': 'cookie-model|Cookie model',
+        'auth': {'kind': 'cookie'},
+        'protocol': 'chat',
+    }])
+
+    assert result == {'ok': True}
+    assert stored == {cfg._cookie_key('CookieProfile'): cookie}
+    assert cookie not in cfg.CONFIG_FILE.read_text('utf-8')
+    state = service.dispatch('state', [])
+    assert state['providers'][0]['auth_type'] == 'cookie'
+    assert state['providers'][0]['auth']['has_cookie'] is True
+
+
+@pytest.mark.parametrize('cookie, auth', [('', {'kind': 'cookie'}), ('secret', {'kind': 'unsupported'})])
+def test_add_provider_rejects_missing_cookie_or_unsupported_auth_without_persisting(monkeypatch, cookie, auth):
+    stored = {}
+    monkeypatch.setattr(cfg, '_set_key', lambda name, value: stored.__setitem__(name, value))
+    monkeypatch.setattr(cfg, '_get_key', lambda name: stored.get(name, ''))
+    monkeypatch.setattr(cfg, '_delete_key', lambda name: stored.pop(name, None))
+    with pytest.raises(ValueError):
+        service.dispatch('add_provider', [{
+            'name': 'CookieProfile', 'base_url': 'https://cookie.example.test/v1',
+            'api_key': '', 'cookie': cookie, 'models_raw': 'cookie-model', 'auth': auth,
+        }])
+    assert stored == {}
+
+
+def test_update_provider_edits_profile_without_returning_or_replacing_saved_secret(monkeypatch):
+    stored = {}
+    monkeypatch.setattr(cfg, '_set_key', lambda name, key: stored.__setitem__(name, key))
+    monkeypatch.setattr(cfg, '_get_key', lambda name: stored.get(name, ''))
+    monkeypatch.setattr(cfg, '_delete_key', lambda name: stored.pop(name, None))
+    cfg.add_provider('LocalTest', 'https://old.example.test/v1', 'original-secret', [{'id': 'old', 'label': 'Old'}])
+
+    result = service.dispatch('update_provider', ['LocalTest', {
+        'base_url': 'https://new.example.test/v1', 'api_key': '',
+        'models_raw': 'new-model|New model', 'protocol': 'responses',
+    }])
+
+    assert result == {'ok': True, 'name': 'LocalTest'}
+    assert stored == {'LocalTest': 'original-secret'}
+    assert cfg.get_provider('LocalTest')['base_url'] == 'https://new.example.test/v1'
+    assert cfg.get_provider('LocalTest')['models'] == [{'id': 'new-model', 'label': 'New model'}]
+    assert cfg.get_provider('LocalTest')['protocol'] == 'responses'
+    assert 'original-secret' not in str(service.dispatch('provider_detail', ['LocalTest']))
+    assert 'original-secret' not in cfg.CONFIG_FILE.read_text('utf-8')
+
+
+def test_update_provider_rejects_invalid_input_and_rolls_back_keyring_failure(monkeypatch):
+    stored = {'LocalTest': 'original-secret'}
+
+    def set_key(name, key):
+        if key != 'replacement-secret':
+            stored[name] = key
+
+    monkeypatch.setattr(cfg, '_set_key', set_key)
+    monkeypatch.setattr(cfg, '_get_key', lambda name: stored.get(name, ''))
+    monkeypatch.setattr(cfg, '_delete_key', lambda name: stored.pop(name, None))
+    cfg.add_provider('LocalTest', 'https://old.example.test/v1', 'original-secret', [{'id': 'old', 'label': 'Old'}])
+
+    with pytest.raises(RuntimeError, match='keyring'):
+        service.dispatch('update_provider', ['LocalTest', {
+            'base_url': 'https://new.example.test/v1', 'api_key': 'replacement-secret',
+            'models_raw': 'new-model', 'protocol': 'chat',
+        }])
+    assert cfg.get_provider('LocalTest')['base_url'] == 'https://old.example.test/v1'
+    assert cfg.get_api_key('LocalTest') == 'original-secret'
+    with pytest.raises(ValueError, match='unsupported or missing'):
+        service.dispatch('update_provider', ['LocalTest', {
+            'base_url': 'https://x.test', 'api_key': '', 'models_raw': 'm', 'protocol': 'chat', 'auth': {'kind': 'oauth'},
+        }])
+    assert service.dispatch('update_provider', ['Missing', {
+        'base_url': 'https://x.test', 'api_key': '', 'models_raw': 'm', 'protocol': 'chat',
+    }])['ok'] is False
+
+
+def test_update_provider_preserves_oauth_identity_and_profile_credentials():
+    cfg.add_provider('Codex', 'https://oauth.example.test/v1', '', [{'id': 'old', 'label': 'Old'}],
+                     auth={'kind': 'oauth', 'source': 'codex'}, protocol='responses')
+
+    result = service.dispatch('update_provider', ['Codex', {
+        'base_url': 'https://oauth.example.test/v2', 'api_key': '',
+        'models_raw': 'new-model', 'protocol': 'responses',
+    }])
+
+    assert result['ok'] is True
+    provider = cfg.get_provider('Codex')
+    assert provider['auth'] == {'kind': 'oauth', 'source': 'codex'}
+    assert provider['base_url'] == 'https://oauth.example.test/v2'
+    assert cfg.get_api_key('Codex') == ''
+
+
+def test_update_provider_preserves_cookie_auth_and_stored_cookie(monkeypatch):
+    stored = {}
+    monkeypatch.setattr(cfg, '_set_key', lambda name, value: stored.__setitem__(name, value))
+    monkeypatch.setattr(cfg, '_get_key', lambda name: stored.get(name, ''))
+    monkeypatch.setattr(cfg, '_delete_key', lambda name: stored.pop(name, None))
+    cfg.add_provider('CookieProfile', 'https://cookie.example.test/v1', '', [{'id': 'old', 'label': 'Old'}],
+                     auth={'kind': 'cookie'}, cookie='stored-session-cookie')
+    result = service.dispatch('update_provider', ['CookieProfile', {
+        'base_url': 'https://cookie.example.test/v2', 'api_key': '', 'cookie': '',
+        'models_raw': 'new-model', 'protocol': 'chat',
+    }])
+    assert result == {'ok': True, 'name': 'CookieProfile'}
+    assert cfg.get_provider('CookieProfile')['auth'] == {'kind': 'cookie'}
+    assert cfg.get_cookie('CookieProfile') == 'stored-session-cookie'
+
+
+def test_update_provider_renames_profile_and_moves_key_without_exposing_it(monkeypatch):
+    stored = {}
+    monkeypatch.setattr(cfg, '_set_key', lambda name, value: stored.__setitem__(name, value))
+    monkeypatch.setattr(cfg, '_get_key', lambda name: stored.get(name, ''))
+    monkeypatch.setattr(cfg, '_delete_key', lambda name: stored.pop(name, None))
+    cfg.add_provider('OldName', 'https://old.example.test/v1', 'rename-secret', [{'id': 'model', 'label': 'Model'}])
+    cfg.set_active_model('OldName/model')
+
+    result = service.dispatch('update_provider', ['OldName', {
+        'name': 'NewName', 'base_url': 'https://new.example.test/v1', 'api_key': '',
+        'models_raw': 'model|Model', 'protocol': 'chat',
+    }])
+
+    assert result == {'ok': True, 'name': 'NewName'}
+    assert cfg.get_provider('OldName') is None
+    assert cfg.get_api_key('OldName') == ''
+    assert cfg.get_api_key('NewName') == 'rename-secret'
+    assert cfg.get_active_model() == 'NewName/model'
+    assert 'rename-secret' not in str(service.dispatch('provider_detail', ['NewName']))
+
+
+def test_update_provider_rename_rolls_back_when_destination_keyring_fails(monkeypatch):
+    stored = {'OldName': 'rename-secret'}
+
+    def set_key(name, value):
+        if name == 'OldName' or value != 'rename-secret':
+            stored[name] = value
+
+    monkeypatch.setattr(cfg, '_set_key', set_key)
+    monkeypatch.setattr(cfg, '_get_key', lambda name: stored.get(name, ''))
+    monkeypatch.setattr(cfg, '_delete_key', lambda name: stored.pop(name, None))
+    cfg.add_provider('OldName', 'https://old.example.test/v1', 'rename-secret', [{'id': 'model', 'label': 'Model'}])
+    before = cfg.load()
+
+    with pytest.raises(RuntimeError, match='keyring'):
+        service.dispatch('update_provider', ['OldName', {
+            'name': 'NewName', 'base_url': 'https://new.example.test/v1', 'api_key': '',
+            'models_raw': 'model|Model', 'protocol': 'chat',
+        }])
+
+    assert cfg.load() == before
+    assert cfg.get_api_key('OldName') == 'rename-secret'
+    assert cfg.get_api_key('NewName') == ''
+
+
+def test_add_provider_supports_explicit_oauth_source_without_copying_credentials(monkeypatch):
+    stored = {}
+    monkeypatch.setattr(cfg, '_set_key', lambda name, value: stored.__setitem__(name, value))
+    monkeypatch.setattr(cfg, '_get_key', lambda name: stored.get(name, ''))
+    monkeypatch.setattr(cfg, '_delete_key', lambda name: stored.pop(name, None))
+    data = {
+        'name': 'Cloudflare OAuth', 'base_url': 'https://api.cloudflare.test/accounts/demo/ai/v1', 'api_key': '',
+        'models_raw': 'model-a|Model A', 'auth': {'kind': 'oauth', 'source': 'cloudflare'},
+    }
+    result = service.dispatch('add_provider', [data])
+    assert result == {'ok': True}
+    provider = cfg.get_provider('Cloudflare OAuth')
+    assert provider['auth'] == {'kind': 'oauth', 'source': 'cloudflare', 'credential_mode': 'parallax'}
+    assert cfg.get_api_key('Cloudflare OAuth') == ''
+    assert cfg.get_cookie('Cloudflare OAuth') == ''
+    assert stored == {}
+
+    with pytest.raises(ValueError, match='Fonte OAuth desconhecida'):
+        service.dispatch('add_provider', [{**data, 'name': 'Unknown OAuth', 'auth': {'kind': 'oauth', 'source': 'unknown'}}])
+
+    api_data = {**data, 'name': 'LocalTest', 'base_url': 'https://api.example.test/v1', 'api_key': 'synthetic-test-key',
+                'models_raw': 'fake-model', 'auth': {'kind': 'api_key'}}
     monkeypatch.setattr(cfg, '_set_key', lambda _name, _key: None)
     monkeypatch.setattr(cfg, '_get_key', lambda _name: '')
     with pytest.raises(RuntimeError, match='rolled back'):
-        service.dispatch('add_provider', [{**data, 'auth': {'kind': 'api_key'}}])
-    assert cfg.get_providers() == []
+        service.dispatch('add_provider', [api_data])
+    assert [provider['name'] for provider in cfg.get_providers()] == ['Cloudflare OAuth']
 
 
 def test_oauth_profiles_are_local_and_list_their_models():
@@ -133,8 +490,109 @@ def test_oauth_profiles_are_local_and_list_their_models():
     assert any(model['value'] == 'Gemini CLI/gemini-2.5-pro' for model in state['models'])
     assert state['providers'][0]['auth_type'] == 'oauth'
     assert state['providers'][0]['auth']['connected'] is False
+    assert state['providers'][0]['auth']['credential_mode'] == 'parallax'
     assert cfg.CONFIG_FILE.exists()
     assert 'access_token' not in cfg.CONFIG_FILE.read_text('utf-8')
+
+
+def test_existing_cli_session_requires_explicit_opt_in_and_can_be_revoked(monkeypatch):
+    service.dispatch('add_oauth_provider', ['codex'])
+    source = oauth.SOURCES['codex']
+    reads = []
+    monkeypatch.setattr(source, 'load', lambda: reads.append(True) or None)
+
+    before = service.dispatch('oauth_status', ['Codex / ChatGPT'])
+    assert before['auth']['credential_mode'] == 'parallax'
+    assert reads == []
+
+    allowed = service.dispatch('oauth_set_credential_mode', ['Codex / ChatGPT', 'cli-consented'])
+    assert allowed['ok'] is True
+    assert allowed['auth']['credential_mode'] == 'cli-consented'
+    assert reads == [True]
+
+    revoked = service.dispatch('oauth_set_credential_mode', ['Codex / ChatGPT', 'parallax'])
+    assert revoked['ok'] is True
+    assert revoked['auth']['credential_mode'] == 'parallax'
+    assert reads == [True]
+
+
+def test_cli_refresh_writeback_is_a_separate_reversible_consent(monkeypatch):
+    service.dispatch('add_oauth_provider', ['codex'])
+    monkeypatch.setattr(oauth.SOURCES['codex'], 'load', lambda: None)
+
+    with pytest.raises(ValueError, match='read consent'):
+        service.dispatch('oauth_set_cli_refresh_writeback', ['Codex / ChatGPT', True])
+
+    service.dispatch('oauth_set_credential_mode', ['Codex / ChatGPT', 'cli-consented'])
+    enabled = service.dispatch('oauth_set_cli_refresh_writeback', ['Codex / ChatGPT', True])
+    assert enabled['ok'] is True
+    assert enabled['auth']['cli_refresh_writeback_supported'] is True
+    assert enabled['auth']['cli_refresh_writeback'] is True
+    assert 'access_token' not in json.dumps(enabled)
+
+    revoked = service.dispatch('oauth_set_cli_refresh_writeback', ['Codex / ChatGPT', False])
+    assert revoked['ok'] is True
+    assert revoked['auth']['cli_refresh_writeback'] is False
+
+    service.dispatch('oauth_set_cli_refresh_writeback', ['Codex / ChatGPT', True])
+    service.dispatch('oauth_set_credential_mode', ['Codex / ChatGPT', 'parallax'])
+    status = service.dispatch('oauth_status', ['Codex / ChatGPT'])
+    assert status['auth']['credential_mode'] == 'parallax'
+    assert status['auth']['cli_refresh_writeback'] is False
+
+
+def test_revoking_cli_consent_deletes_derived_token_from_keyring(monkeypatch):
+    vault = {}
+    monkeypatch.setattr(cfg, '_set_key', lambda key, value: vault.__setitem__(key, value))
+    monkeypatch.setattr(cfg, '_get_key', lambda key: vault.get(key, ''))
+    monkeypatch.setattr(cfg, '_delete_key', lambda key: vault.pop(key, None))
+    monkeypatch.setattr(oauth.SOURCES['codex'], 'load', lambda: None)
+    service.dispatch('add_oauth_provider', ['codex'])
+    service.dispatch('oauth_set_credential_mode', ['Codex / ChatGPT', 'cli-consented'])
+    oauth.store_provider_token('Codex / ChatGPT', oauth.Token(access_token='synthetic-derived-token'))
+    assert 'oauth-session::Codex / ChatGPT' in vault
+
+    result = service.dispatch('oauth_set_credential_mode', ['Codex / ChatGPT', 'parallax'])
+
+    assert result['ok'] is True
+    assert result['auth']['credential_mode'] == 'parallax'
+    assert 'oauth-session::Codex / ChatGPT' not in vault
+    assert result['auth']['connected'] is False
+
+
+def test_oauth_mode_change_restores_previous_token_if_config_commit_fails(monkeypatch):
+    vault = {}
+    monkeypatch.setattr(cfg, '_set_key', lambda key, value: vault.__setitem__(key, value))
+    monkeypatch.setattr(cfg, '_get_key', lambda key: vault.get(key, ''))
+    monkeypatch.setattr(cfg, '_delete_key', lambda key: vault.pop(key, None))
+    service.dispatch('add_oauth_provider', ['codex'])
+    token = oauth.Token(access_token='synthetic-parallax-token', refresh_token='synthetic-refresh')
+    oauth.store_provider_token('Codex / ChatGPT', token)
+    original_save = cfg.save
+    monkeypatch.setattr(cfg, 'save', lambda _data: (_ for _ in ()).throw(OSError('synthetic config failure')))
+
+    with pytest.raises(OSError, match='synthetic config failure'):
+        service.dispatch('oauth_set_credential_mode', ['Codex / ChatGPT', 'cli-consented'])
+
+    monkeypatch.setattr(cfg, 'save', original_save)
+    assert cfg.get_provider('Codex / ChatGPT')['auth']['credential_mode'] == 'parallax'
+    assert oauth._read_keyring_token('Codex / ChatGPT') == token
+
+
+def test_oauth_credential_mode_rejects_unknown_provider_or_mode():
+    assert service.dispatch('oauth_set_credential_mode', ['missing', 'cli-consented']) == {
+        'ok': False, 'error': 'Provedor OAuth não encontrado',
+    }
+    with pytest.raises(ValueError, match='unsupported OAuth credential mode'):
+        service.dispatch('oauth_set_credential_mode', ['Codex / ChatGPT', 'automatic'])
+
+
+def test_oauth_cli_refresh_writeback_rejects_bad_arguments():
+    assert service.dispatch('oauth_set_cli_refresh_writeback', ['missing', True]) == {
+        'ok': False, 'error': 'Provedor OAuth não encontrado',
+    }
+    with pytest.raises(ValueError, match='boolean consent'):
+        service.dispatch('oauth_set_cli_refresh_writeback', ['Codex / ChatGPT', 'true'])
 
 
 def test_oauth_begin_and_cancel_use_allowlisted_provider(monkeypatch):
@@ -152,6 +610,47 @@ def test_oauth_begin_and_cancel_use_allowlisted_provider(monkeypatch):
     assert calls == ['test-state']
     with pytest.raises(ValueError, match='perfil'):
         service.dispatch('add_oauth_provider', ['cloudflare'])
+
+
+def test_oauth_refresh_returns_only_non_secret_session_state(monkeypatch):
+    service.dispatch('add_oauth_provider', ['codex'])
+    calls = []
+    monkeypatch.setattr(oauth, 'resolve', lambda provider, *, force_refresh=False: (
+        calls.append((provider['name'], force_refresh)) or oauth.ResolvedAuth(
+            headers={'Authorization': 'Bearer synthetic-secret-token'},
+            base_url='https://chatgpt.com/backend-api/codex', protocol='responses',
+            source='codex', account_id='account-fixture')))
+
+    result = service.dispatch('oauth_refresh', ['Codex / ChatGPT'])
+
+    assert result == {
+        'ok': True, 'renewed': True, 'source': 'codex', 'protocol': 'responses',
+        'account_id': 'account-fixture', 'message': 'Sessão renovada.',
+    }
+    assert calls == [('Codex / ChatGPT', True)]
+    assert 'synthetic-secret-token' not in json.dumps(result)
+
+
+def test_oauth_refresh_requests_browser_login_when_credentials_are_missing(monkeypatch):
+    service.dispatch('add_oauth_provider', ['codex'])
+    monkeypatch.setattr(oauth, 'resolve', lambda *_args, **_kwargs:
+                        (_ for _ in ()).throw(oauth.MissingCredentials('Codex', 'codex', 'login required')))
+
+    result = service.dispatch('oauth_refresh', ['Codex / ChatGPT'])
+
+    assert result == {'ok': True, 'needs_login': True, 'source': 'codex'}
+    assert 'login required' not in json.dumps(result)
+
+
+def test_oauth_refresh_rejects_non_oauth_profiles_and_invalid_arguments(monkeypatch):
+    monkeypatch.setattr(cfg, 'get_provider', lambda _name: {
+        'name': 'API', 'auth': {'kind': 'api_key'}, 'api_key': 'not-returned',
+    })
+    assert service.dispatch('oauth_refresh', ['API']) == {
+        'ok': False, 'error': 'Provedor OAuth não encontrado',
+    }
+    with pytest.raises(ValueError, match='provider name'):
+        service.dispatch('oauth_refresh', [])
 
 
 def test_oauth_login_never_binds_a_non_loopback_callback():
@@ -241,6 +740,23 @@ def test_oauth_completion_rejects_expired_pending_state(monkeypatch):
     assert state not in oauth_login._PENDING
 
 
+def test_oauth_browser_login_stores_in_parallax_keyring_without_mutating_cli_file(monkeypatch):
+    service.dispatch('add_oauth_provider', ['codex'])
+    state = 'parallax-keyring-login-state'
+    with oauth_login._LOCK:
+        oauth_login._PENDING[state] = oauth_login.PendingLogin('Codex / ChatGPT', 'codex', 'verifier',
+                                                               'http://localhost:1234/callback', time.time())
+    token = oauth.Token(access_token='synthetic-access-token', refresh_token='synthetic-refresh-token')
+    stored = []
+    monkeypatch.setattr(oauth, 'exchange_code', lambda *_args, **_kwargs: token)
+    monkeypatch.setattr(oauth, 'store_provider_token', lambda name, value: stored.append((name, value)))
+    monkeypatch.setattr(oauth.SOURCES['codex'], 'save', lambda *_args: pytest.fail('CLI credential file must not be changed'))
+
+    assert oauth_login.complete(state, 'synthetic-code') == token
+    assert stored == [('Codex / ChatGPT', token)]
+    assert cfg.get_provider('Codex / ChatGPT')['auth']['credential_mode'] == 'parallax'
+
+
 def test_oauth_provider_removal_cancels_pending_callback():
     service.dispatch('add_oauth_provider', ['codex'])
     state = 'pending-removal-state'
@@ -263,7 +779,7 @@ def test_oauth_cancellation_during_exchange_prevents_token_persistence(monkeypat
     saved = []
     errors = []
     source = oauth.SOURCES['codex']
-    monkeypatch.setattr(source, 'save', lambda token: saved.append(token))
+    monkeypatch.setattr(oauth, 'store_provider_token', lambda _name, token: saved.append(token))
 
     def fake_exchange(*_args, **_kwargs):
         exchange_started.set()
@@ -303,7 +819,7 @@ def test_oauth_cancel_is_serialized_with_credential_commit(monkeypatch):
         assert allow_save.wait(timeout=3)
         saved.append(token)
 
-    monkeypatch.setattr(source, 'save', fake_save)
+    monkeypatch.setattr(oauth, 'store_provider_token', lambda _name, token: fake_save(token))
     monkeypatch.setattr(oauth, 'exchange_code', lambda *_args, **_kwargs:
                         oauth.Token(access_token='synthetic-access-token'))
     worker = Thread(target=lambda: _capture_oauth_error(state, errors))
@@ -372,7 +888,7 @@ def _capture_oauth_error(state, errors):
 
 
 def test_dispatch_does_not_expose_dynamic_or_external_operations():
-    for method in ('__class__', 'test_provider', 'fetch_models', 'connect_target', 'get_oauth_login_url'):
+    for method in ('__class__', 'connect_target', 'get_oauth_login_url'):
         with pytest.raises(ValueError, match='unsupported'):
             service.dispatch(method, [])
 

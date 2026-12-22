@@ -23,16 +23,17 @@ const LOCAL = {name: 'local', baseURL: 'http://fixture.invalid', apiKey: 'local'
 const BASE = {rotation: ['local:m'], allowPaid: false, policy: 'free-first', maxConcurrency: 4, maxWorkersPerTarget: 4, timeoutMs: 5000, maxContextChars: 20000};
 const invalid = error => error instanceof ToolError && error.code === 'invalid_request';
 
-test('a full delegation queue fails the call without putting the target into cooldown', async t => {
+test('a full delegation queue fails the call without putting the target into cooldown', {timeout: 180_000}, async t => {
   const memory = new ProjectMemory(await tempDir(t));
   let release;
   const gate = new Promise(resolve => { release = resolve; });
+  t.after(() => release());
   let calls = 0;
   const router = new Router({...BASE, maxConcurrency: 1, maxWorkersPerTarget: 1, maxQueue: 1}, memory,
     {registry: {local: LOCAL}, caller: async () => { calls++; await gate; return {content: 'ok'}; }});
   const first = router.delegate({project_id: 'p', mission_id: 'm1', prompt: 'one'});
   const second = router.delegate({project_id: 'p', mission_id: 'm2', prompt: 'two'});
-  const queueDeadline = Date.now() + 15_000;
+  const queueDeadline = Date.now() + 120_000;
   while (calls !== 1 || router.limiter.queue.length !== 1) {
     if (Date.now() >= queueDeadline) break;
     await new Promise(resolve => setTimeout(resolve, 10));

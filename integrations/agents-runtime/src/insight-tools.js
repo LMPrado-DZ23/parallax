@@ -3,13 +3,14 @@ import {targetKey, targetReport, effectiveTier} from './targets.js';
 import {taskTypeOf} from './routing-stats.js';
 import {getPrompt, listPrompts} from './mcp-resources.js';
 import {CLI_SPECS, cliAccountStatus, cliDiscoverySummary, selectedAccountProviders} from './cli-providers.js';
+import {classifyComplexity, estimateRoutingInputTokens, selectLeastCostCandidate} from './routing-complexity.js';
 export {listProjectBudgetReservations, listSystemBudgetReservations} from './budget-operations.js';
 
 const CHARS_PER_TOKEN = 4;
 const CONTEXT_OVERHEAD_TOKENS = 1500;
 
 /** How the router would order targets for a task right now, and why each configured target is or is not used. */
-export async function explainRouting(router, {task_type, role = 'worker', target = 'auto'} = {}) {
+export async function explainRouting(router, {task_type, role = 'worker', target = 'auto', complexity_signals, prompt, goal} = {}) {
   await router.stats?.load();
   const taskType = taskTypeOf(role, task_type);
   const order = router.availableTargets(taskType).map(targetKey);
@@ -25,8 +26,25 @@ export async function explainRouting(router, {task_type, role = 'worker', target
       ...(stats ? {observed: {calls: stats.calls, successes: stats.successes, failures: stats.failures, latency_ms: stats.latency_ms ?? null}} : {}),
       score: router.stats?.score(item.target, taskType) ?? null, quota: router.stats?.quota(item.target) ?? null};
   });
+  let complexity_route = null;
+  if (complexity_signals !== undefined) {
+    const complexity = classifyComplexity(complexity_signals);
+    const configured = router.cfg.inferenceCapabilities || {};
+    const candidates = router.availableTargets(taskType).map(candidate => {
+      const complexityLevels = configured[targetKey(candidate)]?.[taskType];
+      const cost = router.budget.estimateCost(candidate, estimateRoutingInputTokens(prompt || goal || ''), router.cfg.maxOutputTokens || 4096);
+      const local = candidate.location === 'local';
+      const source = router.budget.costSource(candidate, cost);
+      return {id: targetKey(candidate), kind: 'inference', capabilities: complexityLevels ? [taskType] : [], complexityLevels: complexityLevels || [], protocols: ['inference'],
+        authenticated: local || router.verificationOf(candidate.name, candidate.model)?.inference_verified === true, authorized: true, available: true,
+        costUsdPerDispatch: cost, costSource: cost === null ? 'unknown' : source === 'configured_price' ? 'provider_price_table' : source === 'local' ? 'local_execution' : source};
+    });
+    const result = selectLeastCostCandidate({request: {kind: 'inference', capability: taskType, complexityLevel: complexity.level,
+      protocol: 'inference', maxCostUsdPerDispatch: router.cfg.budget?.callCostUsd ?? 0}, candidates});
+    complexity_route = {dry_run: true, complexity, selected: result.selected?.id || null, exclusions: result.exclusions};
+  }
   return {task_type: taskType, policy: router.cfg.policy || 'free-first', adaptive: router.cfg.adaptiveRouting !== false && (router.cfg.policy || 'free-first') === 'free-first',
-    order, targets, ...(requested ? {requested} : {}),
+    order, targets, ...(requested ? {requested} : {}), ...(complexity_route ? {complexity_route} : {}),
     note: 'Order is by cost tier first; inside a tier, targets with more observed successes and lower latency for this task type go first. Paid targets stay blocked unless DZ23_ALLOW_PAID=true.'};
 }
 
@@ -54,10 +72,14 @@ export async function estimateCost(router, {tool = 'delegate', prompt = '', prom
 }
 
 /** Account providers: installed CLI auth/key state and the OmniRoute gateway; never exposes credential values. */
+export function accountStatusEntry(account, selected) {
+  return {...account, verified_adapter: account.verified_text_response_adapter === true, selected: selected.has(account.provider)};
+}
+
 export async function accountStatus(router, {refresh = false} = {}) {
   const selected = selectedAccountProviders(process.env);
   const accounts = (await Promise.all(Object.keys(CLI_SPECS).map(name => cliAccountStatus(name, process.env, {refresh}))))
-    .map(account => ({...account, selected: selected.has(account.provider)}));
+    .map(account => accountStatusEntry(account, selected));
   const gateway = router.registry.omniroute;
   const discovered = cliDiscoverySummary();
   return {accounts, discovered, selection: process.env.DZ23_ACCOUNT_PROVIDERS || 'off', gateways: gateway ? [{provider: 'omniroute', configured: gateway.enabled, base_url: gateway.baseURL, tier: gateway.tier}] : [],

@@ -7,8 +7,6 @@ import {ToolError} from './errors.js';
 // Native addons are always loaded by absolute path, so the Electron executable
 // is a stable CommonJS base even when this module is bundled into Parallax.
 const require = createRequire(process.execPath);
-const roots = new Map();
-
 export function resolveNativeWorkspaceAddonPath() {
   const configured = process.env.DZ23_WORKSPACE_NATIVE_ADDON;
   if (configured !== undefined) return path.isAbsolute(configured) ? configured : null;
@@ -30,35 +28,28 @@ export function nativeWorkspaceEnabled() {
 }
 
 export function openNativeWorkspace(root, identity) {
-  const cacheKey = `${root}\0${identity.device}:${identity.inode}`;
-  let handle = roots.get(cacheKey);
-  if (!handle) {
-    const addonPath = resolveNativeWorkspaceAddonPath();
-    if (!addonPath || !path.isAbsolute(addonPath)) {
-      throw new ToolError('workspace_backend_unavailable', 'native workspace backend is not installed or configured');
-    }
-    let WorkspaceRoot;
-    let workspaceAbiVersion;
-    try {
-      ({WorkspaceRoot, workspaceAbiVersion} = require(addonPath));
-    } catch {
-      throw new ToolError('workspace_backend_unavailable', 'native workspace backend could not be loaded');
-    }
-    let compatible = false;
-    try {
-      compatible = typeof WorkspaceRoot === 'function' && typeof workspaceAbiVersion === 'function' && workspaceAbiVersion() === 2;
-    } catch {}
-    if (!compatible) {
-      throw new ToolError('workspace_backend_unavailable', 'native workspace backend has an incompatible interface');
-    }
-    try {
-      handle = new WorkspaceRoot(root, identity.device, identity.inode);
-    } catch {
-      throw new ToolError('workspace_denied', 'workspace root could not be securely opened');
-    }
-    roots.set(cacheKey, handle);
+  const addonPath = resolveNativeWorkspaceAddonPath();
+  if (!addonPath || !path.isAbsolute(addonPath)) {
+    throw new ToolError('workspace_backend_unavailable', 'native workspace backend is not installed or configured');
   }
+  let WorkspaceRoot;
+  let workspaceAbiVersion;
+  try {
+    ({WorkspaceRoot, workspaceAbiVersion} = require(addonPath));
+  } catch {
+    throw new ToolError('workspace_backend_unavailable', 'native workspace backend could not be loaded');
+  }
+  let compatible = false;
+  try { compatible = typeof WorkspaceRoot === 'function' && typeof workspaceAbiVersion === 'function' && workspaceAbiVersion() === 2; } catch {}
+  if (!compatible) throw new ToolError('workspace_backend_unavailable', 'native workspace backend has an incompatible interface');
+  let handle;
+  try { handle = new WorkspaceRoot(root, identity.device, identity.inode); }
+  catch { throw new ToolError('workspace_denied', 'workspace root could not be securely opened'); }
   return handle;
+}
+
+export function closeNativeWorkspace(handle) {
+  if (handle && typeof handle.close === 'function') handle.close();
 }
 
 export async function resolveNativeWorkspace(cfg, workspace, relative = '.') {

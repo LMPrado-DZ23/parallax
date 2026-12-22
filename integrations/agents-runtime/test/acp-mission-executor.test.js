@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import path from 'node:path';
 import {createAcpDagExecutor, executeAcpMissionTask} from '../src/acp-mission-executor.js';
@@ -21,6 +22,7 @@ function depsProfile() {
 }
 
 function pathJoin(...parts) { return path.join(...parts); }
+const sha = value => createHash('sha256').update(value).digest('hex');
 
 function fixtureAgent({stopReason = 'end_turn', text = 'fixture review', capabilities = {}, failPrompt, cleanup = {sessionCancellationConfirmed: null, processTreeTerminationConfirmed: true}} = {}) {
   const session = new EventEmitter();
@@ -84,6 +86,47 @@ test('maps container ACP workspace paths through the host read-only broker', asy
   assert.equal(brokerRequest.line, 2);
 });
 
+test('read-only ACP auditor can inspect immutable baseline and staged review artifacts through virtual paths', async () => {
+  const agent = fixtureAgent();
+  const calls = {workspaceReads: []};
+  const baseContent = 'before one\nbefore two\n';
+  const content = 'after one\nafter two\n';
+  const reviewChanges = [{path: 'src/review.js', baseContent, content, baseSha256: sha(baseContent), stagedSha256: sha(content)}];
+  const deps = dependencies(agent, calls);
+  deps.resolveRuntime = async id => id === 'fixture-acp' ? {...depsProfile(), agentWorkspace: '/workspace'} : null;
+  deps.createReader = async () => async request => { calls.workspaceReads.push(request); return 'original workspace'; };
+  agent.prompt = async (_prompt, {signal} = {}) => {
+    calls.baseline = await calls.launch.readTextFile({path: '/workspace/.parallax-review/baseline/src/review.js'});
+    calls.staged = await calls.launch.readTextFile({path: '/workspace/.parallax-review/staged/src/review.js', line: 2, limit: 1});
+    calls.normal = await calls.launch.readTextFile({path: '/workspace/src/other.js'});
+    await assert.rejects(calls.launch.readTextFile({path: '/workspace/.parallax-review/staged/../other.js'}), {code: 'acp_workspace_denied'});
+    await assert.rejects(calls.launch.readTextFile({path: '/workspace/.parallax-review/staged/src/not-in-review.js'}), {code: 'acp_workspace_denied'});
+    agent.session.emit('update', {sessionUpdate: 'agent_message_chunk', content: {type: 'text', text: 'reviewed the diff'}});
+    assert.equal(signal?.aborted, false);
+    return {stopReason: 'end_turn'};
+  };
+  const result = await executeAcpMissionTask(task({reviewChanges}), deps);
+  assert.equal(result.status, 'completed');
+  assert.equal(calls.baseline, baseContent);
+  assert.equal(calls.staged, 'after two');
+  assert.equal(calls.normal, 'original workspace');
+  assert.equal(calls.workspaceReads.length, 1);
+  assert.equal(calls.workspaceReads[0].path, pathJoin(task().workspace, 'src', 'other.js'));
+  assert.equal(calls.launch.writeTextFile, undefined, 'reviewer receives no write capability');
+});
+
+test('review artifacts require read-only policy and verified baseline hashes', async () => {
+  const baseContent = 'before';
+  const content = 'after';
+  const reviewChanges = [{path: 'src/review.js', baseContent, content, baseSha256: sha(baseContent), stagedSha256: sha(content)}];
+  await assert.rejects(executeAcpMissionTask(task({policy: 'STAGED_EXECUTION', capabilities: [
+    {name: 'fs.readTextFile', mode: 'read'}, {name: 'fs.writeTextFile', mode: 'write'}], reviewChanges}), dependencies(fixtureAgent())),
+    {code: 'acp_capability_denied'});
+  const noBaseline = [{path: 'src/review.js', content, baseSha256: sha(baseContent), stagedSha256: sha(content)}];
+  await assert.rejects(executeAcpMissionTask(task({reviewChanges: noBaseline}), dependencies(fixtureAgent())),
+    {code: 'acp_review_artifacts_invalid'});
+});
+
 test('staged ACP execution exposes only the in-memory broker and returns proposals before discarding it', async () => {
   const agent = fixtureAgent();
   const calls = {};
@@ -109,6 +152,35 @@ test('staged ACP execution exposes only the in-memory broker and returns proposa
   assert.equal(calls.writeRequest.path, path.join(process.cwd(), 'src', 'index.js'));
   assert.equal(discarded, true);
   assert.equal(agent.calls.close, 1);
+});
+
+test('synchronous or asynchronous staged filesystem discard failure prevents successful return', async () => {
+  for (const discard of [
+    () => { throw new Error('sync discard failed'); },
+    async () => { throw new Error('async discard failed'); },
+  ]) {
+    const agent = fixtureAgent();
+    const deps = dependencies(agent);
+    deps.createStagedFilesystem = async () => ({
+      readTextFile: async () => 'original', writeTextFile: async () => true,
+      listChanges: () => [], discard
+    });
+    await assert.rejects(executeAcpMissionTask(task({policy: 'STAGED_EXECUTION', capabilities: [
+      {name: 'fs.readTextFile', mode: 'read'}, {name: 'fs.writeTextFile', mode: 'write'}
+    ]}), deps), error => error.code === 'acp_workspace_cleanup_unconfirmed');
+  }
+});
+
+test('asynchronous read-only reader close failure prevents successful return and is recorded', async () => {
+  const agent = fixtureAgent();
+  const deps = dependencies(agent);
+  deps.createReader = async () => {
+    const reader = async () => 'read-only';
+    reader.close = async () => { throw new Error('reader close failed'); };
+    return reader;
+  };
+  await assert.rejects(executeAcpMissionTask(task(), deps), error => error.code === 'acp_workspace_cleanup_unconfirmed'
+    && error.workspace_cleanup?.confirmed === false && error.workspace_cleanup.failures.includes('unknown'));
 });
 
 test('container ACP broker mapping rejects paths outside the guest workspace', async () => {
@@ -330,6 +402,69 @@ test('DAG executor adapter maps completed output and uncertain ACP errors to the
   assert.equal(result.content, 'fixture review');
   assert.equal(result.provider, 'acp');
 
+  const baseContent = 'before\n';
+  const content = 'after\n';
+  const reviewChanges = [{path: 'src/review.js', baseContent, content,
+    baseSha256: sha(baseContent), stagedSha256: sha(content)}];
+  const reviewAgent = fixtureAgent();
+  const reviewCalls = {};
+  const reviewDependencies = dependencies(reviewAgent, reviewCalls);
+  reviewDependencies.resolveRuntime = async id => id === 'fixture-acp'
+    ? {...depsProfile(), agentWorkspace: '/workspace'} : null;
+  reviewDependencies.startIsolatedProcess = async options => {
+    reviewCalls.launch = options;
+    reviewCalls.baseline = await options.readTextFile({path: '/workspace/.parallax-review/baseline/src/review.js'});
+    reviewCalls.staged = await options.readTextFile({path: '/workspace/.parallax-review/staged/src/review.js'});
+    return reviewAgent;
+  };
+  const reviewContext = {...context, task: {...context.task, prompt: 'Audit only.', review_changes: reviewChanges}};
+  await createAcpDagExecutor({...reviewDependencies, runtimeId: 'fixture-acp',
+    resolveWorkspace: () => process.cwd()})(reviewContext);
+  assert.equal(reviewCalls.baseline, baseContent);
+  assert.equal(reviewCalls.staged, content);
+  assert.equal(reviewCalls.launch.writeTextFile, undefined);
+  assert.equal(reviewAgent.calls.prompt, 1);
+
   const uncertainAgent = fixtureAgent({failPrompt: Object.assign(new Error('timed out'), {code: 'ETIMEDOUT'})});
   await assert.rejects(makeExecutor(uncertainAgent)(context), error => error.code === 'provider_effect_unknown');
+});
+
+test('ACP adapter escalates once only after a verified no-effect prelaunch failure', async () => {
+  const launches=[];
+  const agent=fixtureAgent();
+  const executor=createAcpDagExecutor({...dependencies(agent),runtimeId:'primary-v1',
+    resolveWorkspace:()=>process.cwd(),
+    routeDecisionSha256:'f'.repeat(64),
+    resolveRuntimeId:({task})=>task.attempt===2?'fallback-v1':'primary-v1',
+    resolveRuntime:async id=>({...depsProfile(),id,agentWorkspace:'/workspace'}),
+    verifyRuntime:async runtime=>{
+      if(runtime.id==='primary-v1') throw Object.assign(new Error('runtime fingerprint unavailable'),
+        {code:'acp_runtime_unverified',effects:'none',retryAllowed:false});
+      return {...runtime,verified:true};
+    },
+    createStagedFilesystem:async()=>({readTextFile:async()=>'',writeTextFile:async()=>true,listChanges:()=>[],discard:async()=>true}),
+    startIsolatedProcess:async options=>{launches.push(options.runtime.id);return agent;}});
+  const result=await executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute'},
+    job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'},signal:new AbortController().signal});
+  assert.deepEqual(launches,['fallback-v1']);
+  assert.deepEqual(result.route_escalation,{primary_profile_id:'primary-v1',primary_failure_code:'acp_runtime_unverified',
+    prior_effect_outcome:'failed_before_effect',fallback_profile_id:'fallback-v1',fallback_attempt_id:'attempt-1:fallback',
+    route_decision_sha256:'f'.repeat(64)});
+  assert.equal(result.model,'fallback-v1');
+  assert.equal(result.correlation.attemptId,'attempt-1:fallback');
+});
+
+test('ACP adapter never escalates after launch or an uncertain agent result', async () => {
+  const uncertain=fixtureAgent({failPrompt:Object.assign(new Error('timed out'),{code:'ETIMEDOUT'})});
+  const selectedAttempts=[];
+  const executor=createAcpDagExecutor({...dependencies(uncertain),runtimeId:'primary-v1',resolveWorkspace:()=>process.cwd(),
+    routeDecisionSha256:'e'.repeat(64),
+    resolveRuntimeId:({task})=>{selectedAttempts.push(task.attempt);return task.attempt===2?'fallback-v1':'primary-v1';},
+    resolveRuntime:async id=>({...depsProfile(),id}),
+    createStagedFilesystem:async()=>({readTextFile:async()=>'',writeTextFile:async()=>true,listChanges:()=>[],discard:async()=>true})});
+  await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute'},
+    job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'},signal:new AbortController().signal}),
+    error=>error.code==='provider_effect_unknown');
+  assert.deepEqual(selectedAttempts,[1]);
+  assert.equal(uncertain.calls.prompt,1);
 });

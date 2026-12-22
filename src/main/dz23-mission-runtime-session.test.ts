@@ -1,0 +1,371 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, parse, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import { Dz23MissionRuntimeSession } from './dz23-mission-runtime-session'
+import type { Dz23MissionRuntimeSessionOptions } from './dz23-mission-runtime-session'
+import { validateDz23AcpMissionStartRequest } from './dz23-acp-mission-request'
+
+const sessions: Dz23MissionRuntimeSession[] = []
+const dirs: string[] = []
+async function setup(projectId = 'session-test', options: Partial<Dz23MissionRuntimeSessionOptions> = {}) {
+  const stateDir = await mkdtemp(resolve(tmpdir(), 'dz23-session-test-')); dirs.push(stateDir)
+  const session = new Dz23MissionRuntimeSession({projectId, stateDir, runtimeRoot: resolve(process.cwd(), 'integrations/agents-runtime'), timeoutMs: 15_000, ...options})
+  sessions.push(session); return session
+}
+afterEach(async () => { for (const s of sessions.splice(0)) await s.close(); for (const d of dirs.splice(0)) await rm(d,{recursive:true,force:true}) })
+
+describe('Dz23MissionRuntimeSession', () => {
+  it('persists optional repository and branch through the bundled project_init runtime path', async () => {
+    const projectId = `project-init-${'a'.repeat(32)}`
+    const repository = 'https://example.invalid/parallax.git'
+    const branch = 'feature/project-metadata'
+    const session = await setup(projectId)
+
+    await (session as unknown as { ensureStarted: () => Promise<void> }).ensureStarted()
+    await (session as unknown as { call: (name: string, args: Record<string, unknown>) => Promise<unknown> })
+      .call('project_init', { project_id: projectId, repository, branch })
+
+    const persisted = JSON.parse(await readFile(resolve(dirs[dirs.length - 1], 'projects', projectId, 'project.json'), 'utf8'))
+    expect(persisted).toMatchObject({ project_id: projectId, repository, branch })
+  })
+
+  it('discards staged proposals only for its bound project and a valid reviewed digest', async () => {
+    const s = await setup()
+    vi.spyOn(s as unknown as {ensureStarted: () => Promise<void>}, 'ensureStarted').mockResolvedValue()
+    const call = vi.spyOn(s as unknown as {call: (name: string, args: Record<string, unknown>) => Promise<unknown>}, 'call')
+      .mockResolvedValue({discarded: true, replayed: false, proposal_digest: 'a'.repeat(64), files: ['src/a.ts']})
+    await expect(s.discardStagedProposals('mission-discard', 'a'.repeat(64))).resolves.toEqual({discarded: true,
+      replayed: false, proposal_digest: 'a'.repeat(64), files: ['src/a.ts']})
+    expect(call).toHaveBeenCalledWith('mission_staged_proposals_discard', {project_id: 'session-test',
+      mission_id: 'mission-discard', expected_digest: 'a'.repeat(64)})
+    await expect(s.discardStagedProposals('../outside', 'a'.repeat(64))).rejects.toThrow(/invalid staged proposal discard request/)
+    await expect(s.discardStagedProposals('mission-discard', 'wrong')).rejects.toThrow(/invalid staged proposal discard request/)
+    expect(call).toHaveBeenCalledTimes(1)
+  })
+
+  it('exports only a bounded handoff bound to its project and requested mission', async () => {
+    const s = await setup()
+    vi.spyOn(s as unknown as {ensureStarted: () => Promise<void>}, 'ensureStarted').mockResolvedValue()
+    const call = vi.spyOn(s as unknown as {call: (name: string, args: Record<string, unknown>) => Promise<unknown>}, 'call')
+      .mockResolvedValue({project_id:'session-test',mission_id:'handoff-1',markdown:'# Mission handoff\n'})
+    await expect(s.exportHandoff('handoff-1')).resolves.toEqual({project_id:'session-test',mission_id:'handoff-1',markdown:'# Mission handoff\n'})
+    expect(call).toHaveBeenCalledWith('handoff_export',{project_id:'session-test',mission_id:'handoff-1'})
+    await expect(s.exportHandoff('../other')).rejects.toThrow(/invalid mission handoff/)
+    call.mockResolvedValueOnce({project_id:'different-project',mission_id:'handoff-1',markdown:'# wrong scope'})
+    await expect(s.exportHandoff('handoff-1')).rejects.toThrow(/out-of-scope/)
+  })
+
+  it('requires synchronous trusted authorization before spawning', async () => {
+    const s = await setup()
+    const mission = {project_id:'session-test',goal:'x',plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}}
+    await expect(s.startMission(mission, undefined as never)).rejects.toThrow()
+    await expect(s.startMission(mission, () => false)).rejects.toThrow(/authorized/)
+  })
+  it('admits the app-built offline ACP executor and independent read-only reviewer plan without a provider gateway', async () => {
+    const projectId=`parallax-${'c'.repeat(32)}`
+    const workspace=resolve(tmpdir(),'parallax-acp-workspace')
+    const acpMission={projectId,profiles:[{id:`parallax-acp-${'1'.repeat(32)}`},{id:`parallax-acp-${'2'.repeat(32)}`}],
+      taskProfiles:{execute:`parallax-acp-${'1'.repeat(32)}`,review:`parallax-acp-${'2'.repeat(32)}`}}
+    const session=await setup(projectId,{workspaceRoots:[workspace],acpMission})
+    vi.spyOn(session as unknown as {ensureStarted:()=>Promise<void>},'ensureStarted').mockResolvedValue()
+    const call=vi.spyOn(session as unknown as {call:(name:string,args:Record<string,unknown>)=>Promise<unknown>},'call')
+      .mockImplementation(async name=>name==='mission_start'
+        ? {project_id:projectId,mission_id:'offline-acp',job_id:`job-${'e'.repeat(36)}`,lease_token:'offline-acp-lease-token',status:'queued'}
+        : {project_id:projectId,mission_id:'offline-acp',job_id:`job-${'e'.repeat(36)}`,status:'cancelled'})
+    const prepared=validateDz23AcpMissionStartRequest({project_id:projectId,goal:'Make a staged local change',executor_profile_id:acpMission.taskProfiles.execute,
+      reviewer_profile_id:acpMission.taskProfiles.review},'offline-acp')
+    await expect(session.startMission(prepared.mission,()=>true)).resolves.toMatchObject({project_id:projectId,mission_id:'offline-acp',status:'queued'})
+    expect(call).toHaveBeenCalledWith('mission_start',expect.objectContaining({plan:{nodes:[
+      expect.objectContaining({executor:'acp',acp_policy:'STAGED_EXECUTION'}),
+      expect.objectContaining({executor:'acp',acp_policy:'READ_ONLY_REVIEW',depends_on:['execute']}),
+    ]}}))
+    await expect(session.close()).resolves.toMatchObject({cleanupConfirmed:true})
+  })
+  it('uses a private bound capability to cancel a persisted replay without exposing a stale lease', async () => {
+    const missionId='local-control-mission'
+    const session=await setup('session-test',{localMissionControlMissionId:missionId})
+    vi.spyOn(session as unknown as {ensureStarted:()=>Promise<void>},'ensureStarted').mockResolvedValue()
+    let cancelled=false
+    const call=vi.spyOn(session as unknown as {call:(name:string,args:Record<string,unknown>)=>Promise<unknown>},'call')
+      .mockImplementation(async(name)=>name==='mission_start'
+        ? {project_id:'session-test',mission_id:missionId,job_id:`job-${'9'.repeat(36)}`,persisted:true,status:'queued'}
+        : name==='mission_status_job'
+          ? {project_id:'session-test',mission_id:missionId,job_id:`job-${'9'.repeat(36)}`,status:cancelled?'cancelled':'queued'}
+          : (cancelled=true,{project_id:'session-test',mission_id:missionId,job_id:`job-${'9'.repeat(36)}`,status:'cancelled'}))
+    const result=await session.startMission({project_id:'session-test',mission_id:missionId,goal:'local cancel',plan:{nodes:[{id:'review',role:'reviewer',prompt:'review',executor:'acp'}]}},()=>true)
+    await expect(session.cancel(result.job_id)).resolves.toMatchObject({status:'cancelled'})
+    expect(call).toHaveBeenCalledWith('mission_cancel_local',expect.objectContaining({project_id:'session-test',mission_id:missionId,
+      owner_capability:expect.stringMatching(/^[a-f0-9]{64}$/)}))
+  })
+  it('pauses only its live project-bound job and does not expose the runtime lease token', async () => {
+    const s=await setup()
+    vi.spyOn(s as unknown as {ensureStarted:()=>Promise<void>},'ensureStarted').mockResolvedValue()
+    const jobId=`job-${'7'.repeat(36)}`
+    let statusReads=0
+    const call=vi.spyOn(s as unknown as {call:(name:string,args:Record<string,unknown>)=>Promise<unknown>},'call')
+      .mockImplementation(async(name)=>name==='mission_start'
+        ? {project_id:'session-test',mission_id:'pause-live',job_id:jobId,lease_token:'private-live-lease-token',status:'queued'}
+        : name==='mission_status_job'
+          ? {project_id:'session-test',mission_id:'pause-live',job_id:jobId,status:statusReads++===0?'running':'completed'}
+          : {job_id:jobId,status:'running',pause_requested:true})
+    await s.startMission({project_id:'session-test',mission_id:'pause-live',goal:'pause this exact job',plan:{nodes:[{id:'review',role:'reviewer',prompt:'review',executor:'acp'}]}},()=>true)
+    await expect(s.pause(jobId)).resolves.toEqual({job_id:jobId,status:'running',pause_requested:true})
+    expect(call).toHaveBeenCalledWith('mission_pause',{job_id:jobId})
+    await expect(s.pause(`job-${'8'.repeat(36)}`)).rejects.toThrow(/not owned/)
+  })
+  it('resumes a paused in-session job as a new internally fenced job without forwarding its lease token', async () => {
+    const s=await setup()
+    vi.spyOn(s as unknown as {ensureStarted:()=>Promise<void>},'ensureStarted').mockResolvedValue()
+    const oldJob=`job-${'5'.repeat(36)}`,newJob=`job-${'6'.repeat(36)}`
+    let oldStatusReads=0
+    const call=vi.spyOn(s as unknown as {call:(name:string,args:Record<string,unknown>)=>Promise<unknown>},'call')
+      .mockImplementation(async(name,args)=>name==='mission_start'
+        ? {project_id:'session-test',mission_id:'resume-live',job_id:oldJob,lease_token:'private-live-lease-token',status:'queued'}
+        : name==='mission_status_job'
+          ? {project_id:'session-test',mission_id:'resume-live',job_id:args.job_id,
+              status:args.job_id===oldJob?(oldStatusReads++===0?'running':'paused'):'completed'}
+          : name==='mission_pause'
+            ? {job_id:oldJob,status:'running',pause_requested:true}
+            : {project_id:'session-test',mission_id:'resume-live',job_id:newJob,lease_token:'new-private-lease-token',status:'queued'})
+    await s.startMission({project_id:'session-test',mission_id:'resume-live',goal:'pause then resume',plan:{nodes:[{id:'review',role:'reviewer',prompt:'review',executor:'acp'}]}},()=>true)
+    await s.pause(oldJob)
+    await expect(s.resume(oldJob)).resolves.toEqual({project_id:'session-test',mission_id:'resume-live',job_id:newJob,status:'queued'})
+    expect(call).toHaveBeenCalledWith('mission_resume',{job_id:oldJob})
+    await expect(s.status(newJob)).resolves.toMatchObject({status:'completed'})
+  })
+  it('preserves a confirmed paused job when the app closes its runtime session', async () => {
+    const s=await setup()
+    vi.spyOn(s as unknown as {ensureStarted:()=>Promise<void>},'ensureStarted').mockResolvedValue()
+    const jobId=`job-${'2'.repeat(36)}`
+    let reads=0
+    const call=vi.spyOn(s as unknown as {call:(name:string,args:Record<string,unknown>)=>Promise<unknown>},'call')
+      .mockImplementation(async(name)=>name==='mission_start'
+        ? {project_id:'session-test',mission_id:'pause-shutdown',job_id:jobId,lease_token:'private-live-lease-token',status:'queued'}
+        : name==='mission_status_job'
+          ? {project_id:'session-test',mission_id:'pause-shutdown',job_id:jobId,status:reads++===0?'running':'paused'}
+          : {job_id:jobId,status:'running',pause_requested:true})
+    await s.startMission({project_id:'session-test',mission_id:'pause-shutdown',goal:'preserve pause',plan:{nodes:[{id:'review',role:'reviewer',prompt:'review',executor:'acp'}]}},()=>true)
+    await s.pause(jobId)
+    await expect(s.close()).resolves.toEqual({cleanupConfirmed:true,unresolvedMissionIds:[]})
+    expect(call.mock.calls.some(([name])=>name==='mission_cancel' || name==='mission_cancel_local')).toBe(false)
+  })
+  it('refuses to resume a persisted replay that was not attached through the recovery binding', async () => {
+    const s=await setup('session-test',{localMissionControlMissionId:'resume-replayed'})
+    vi.spyOn(s as unknown as {ensureStarted:()=>Promise<void>},'ensureStarted').mockResolvedValue()
+    const call=vi.spyOn(s as unknown as {call:(name:string,args:Record<string,unknown>)=>Promise<unknown>},'call')
+      .mockResolvedValue({project_id:'session-test',mission_id:'resume-replayed',job_id:`job-${'4'.repeat(36)}`,persisted:true,status:'paused'})
+    const started=await s.startMission({project_id:'session-test',mission_id:'resume-replayed',goal:'replayed job',plan:{nodes:[{id:'review',role:'reviewer',prompt:'review',executor:'acp'}]}},()=>true)
+    await expect(s.resume(started.job_id)).rejects.toThrow(/explicitly recovered project-bound/)
+    expect(call.mock.calls.some(([name])=>name==='mission_resume')).toBe(false)
+  })
+  it('resumes an exactly recovered paused project job without forwarding an old lease token', async () => {
+    const missionId='resume-recovered'
+    const s=await setup('session-test',{localMissionControlMissionId:missionId})
+    vi.spyOn(s as unknown as {ensureStarted:()=>Promise<void>},'ensureStarted').mockResolvedValue()
+    const oldJob=`job-${'3'.repeat(36)}`,newJob=`job-${'9'.repeat(36)}`
+    const call=vi.spyOn(s as unknown as {call:(name:string,args:Record<string,unknown>)=>Promise<unknown>},'call')
+      .mockImplementation(async(name)=>name==='mission_start'
+        ? {project_id:'session-test',mission_id:missionId,job_id:oldJob,lease_token:'',persisted:true,status:'paused'}
+        : name==='mission_status_job'
+          ? {project_id:'session-test',mission_id:missionId,job_id:oldJob,status:'paused'}
+          : {project_id:'session-test',mission_id:missionId,job_id:newJob,lease_token:'fresh-private-lease-token',status:'queued'})
+    await s.startMission({project_id:'session-test',mission_id:missionId,goal:'resume exact recovered job',plan:{nodes:[{id:'review',role:'reviewer',prompt:'review',executor:'acp'}]}},()=>true)
+    const jobs=(s as unknown as {jobs:Map<string,{recoveredLocally?:boolean}>}).jobs
+    jobs.get(oldJob)!.recoveredLocally=true
+    await expect(s.resume(oldJob)).resolves.toEqual({project_id:'session-test',mission_id:missionId,job_id:newJob,status:'queued'})
+    expect(call).toHaveBeenCalledWith('mission_resume',{job_id:oldJob})
+  })
+  it('rejects provider-router missions before starting the runtime', async () => {
+    const s = await setup()
+    await expect(s.startMission({project_id:'session-test',goal:'route via provider',plan:{nodes:[{id:'a',prompt:'work'}]}},() => true))
+      .rejects.toThrow(/ACP-only plan/)
+  })
+  it('rejects an ACP execution role before connecting because the current ACP contract is review-only', async () => {
+    const s = await setup()
+    const ensureStarted = vi.spyOn(s as unknown as {ensureStarted: () => Promise<void>}, 'ensureStarted')
+    await expect(s.startMission({project_id:'session-test',goal:'implement a change',plan:{nodes:[
+      {id:'implement',role:'backend',prompt:'write code',executor:'acp'},
+    ]}},() => true)).rejects.toThrow(/mission plan node outside DZ23 schema/)
+    expect(ensureStarted).not.toHaveBeenCalled()
+  })
+  it('accepts a provider executor and independent reviewer only when gateway, prices, and exact targets agree', async () => {
+    const projectId = 'parallax-0123456789abcdef0123456789abcdef'
+    const gateway = {url:'http://127.0.0.1:49152/v1/request',token:'e'.repeat(64),routes:[
+      {providerId:'openai',origin:'https://api.openai.com',baseURL:'https://api.openai.com/v1',paths:{GET:[],POST:['/v1/chat/completions']},models:['gpt-executor'],auth:{providerId:'openai',header:'authorization',prefix:'Bearer ',source:'key' as const}},
+      {providerId:'anthropic',origin:'https://api.anthropic.com',baseURL:'https://api.anthropic.com/v1',paths:{GET:[],POST:['/v1/messages']},models:['claude-reviewer'],auth:{providerId:'anthropic',header:'x-api-key',source:'key' as const}},
+    ]}
+    const missionBudget = {targets:[
+      {providerId:'openai',model:'gpt-executor',inputPricePerMillionUsd:2,outputPricePerMillionUsd:8},
+      {providerId:'anthropic',model:'claude-reviewer',inputPricePerMillionUsd:3,outputPricePerMillionUsd:15},
+    ],dailyLimitUsd:0.1,callLimitUsd:0.05}
+    const s = await setup(projectId,{providerGateway:gateway,missionBudget})
+    vi.spyOn(s as unknown as {ensureStarted: () => Promise<void>}, 'ensureStarted').mockResolvedValue()
+    const call = vi.spyOn(s as unknown as {call: (name: string, args: Record<string, unknown>) => Promise<unknown>}, 'call')
+      .mockImplementation(async (name, _args) => name === 'mission_start'
+        ? {project_id:projectId,mission_id:'two-model-review',job_id:`job-${'d'.repeat(36)}`,lease_token:'lease-token-long-enough',status:'queued'}
+        : {project_id:projectId,mission_id:'two-model-review',job_id:`job-${'d'.repeat(36)}`,status:'completed'})
+    const mission = {project_id:projectId,mission_id:'two-model-review',goal:'execute then independently review',plan:{nodes:[
+      {id:'execute',role:'worker',prompt:'make the requested change',target:'openai:gpt-executor'},
+      {id:'review',role:'reviewer',task_type:'review',prompt:'audit the executor output',target:'anthropic:claude-reviewer',depends_on:['execute']},
+    ]}}
+    await expect(s.startMission(mission,() => true)).resolves.toMatchObject({project_id:projectId,mission_id:'two-model-review',status:'queued'})
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(call.mock.calls[0]?.[1]).toMatchObject({plan:{nodes:[
+      {id:'execute',target:'openai:gpt-executor'}, {id:'review',target:'anthropic:claude-reviewer'},
+    ]}})
+    await s.status(`job-${'d'.repeat(36)}`)
+    await expect(s.close()).resolves.toMatchObject({cleanupConfirmed:true})
+  })
+  it('rejects a provider mission before dispatch when executor and reviewer targets are the same', async () => {
+    const projectId = 'parallax-0123456789abcdef0123456789abcdef'
+    const route = {providerId:'openai',origin:'https://api.openai.com',baseURL:'https://api.openai.com/v1',paths:{GET:[],POST:['/v1/chat/completions']},models:['gpt-same','gpt-other'],auth:{providerId:'openai',header:'authorization',prefix:'Bearer ',source:'key' as const}}
+    const gateway = {url:'http://127.0.0.1:49152/v1/request',token:'f'.repeat(64),routes:[route]}
+    const missionBudget = {targets:[
+      {providerId:'openai',model:'gpt-same',inputPricePerMillionUsd:2,outputPricePerMillionUsd:8},
+      {providerId:'openai',model:'gpt-other',inputPricePerMillionUsd:2,outputPricePerMillionUsd:8},
+    ],dailyLimitUsd:0.1,callLimitUsd:0.05}
+    const s = await setup(projectId,{providerGateway:gateway,missionBudget})
+    const call = vi.spyOn(s as unknown as {call: (name: string, args: Record<string, unknown>) => Promise<unknown>}, 'call')
+    const mission = {project_id:projectId,mission_id:'same-target-review',goal:'must use independent reviewer',plan:{nodes:[
+      {id:'execute',role:'worker',prompt:'execute',target:'openai:gpt-same'},
+      {id:'other-work',role:'worker',prompt:'another task',target:'openai:gpt-other'},
+      {id:'review',role:'reviewer',prompt:'review',target:'openai:gpt-same',depends_on:['execute']},
+    ]}}
+    await expect(s.startMission(mission,() => true)).rejects.toThrow(/two distinct models|different provider:model/i)
+    expect(call).not.toHaveBeenCalled()
+  })
+  it('blocks duplicate starts and reports the mission for reconciliation when the start receipt is uncertain', async () => {
+    const s = await setup()
+    // This case stubs the runtime RPC below; keep the unit test independent of a real child-process startup.
+    vi.spyOn(s as unknown as {ensureStarted: () => Promise<void>}, 'ensureStarted').mockResolvedValue()
+    const call = vi.spyOn(s as unknown as {call: (name: string, args: Record<string, unknown>) => Promise<unknown>}, 'call')
+      .mockRejectedValue(new Error('simulated response timeout'))
+    const mission = {project_id:'session-test',mission_id:'ambiguous-start',goal:'test uncertain start',plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}}
+    await expect(s.startMission(mission, () => true)).rejects.toMatchObject({code:'mission_start_outcome_unknown',missionId:'ambiguous-start'})
+    const callArgs = call.mock.calls[0]?.[1]
+    expect(callArgs?.idempotency_key).toMatch(/^parallax-[a-f0-9]{64}$/)
+    const keyHash = createHash('sha256').update(String(callArgs?.idempotency_key)).digest('hex')
+    await expect(s.startMission({...mission,goal:'must not dispatch twice'}, () => true)).rejects.toThrow(/session is closed/)
+    expect(call).toHaveBeenCalledTimes(1)
+    const stateDir = (s as unknown as {options:{stateDir:string}}).options.stateDir
+    const runtimeMemoryModule: string = '../../integrations/agents-runtime/src/memory.js'
+    const {ProjectMemory} = await import(runtimeMemoryModule)
+    const memory = new ProjectMemory(stateDir)
+    await memory.recordCheckpoint('session-test','ambiguous-start',{goal:'fixture for exact receipt reconciliation'})
+    await memory.updateMission('session-test','ambiguous-start',{job_state:{schema:1,job_id:`job-${'f'.repeat(36)}`,state:'running',
+      idempotency:{schema:1,key_sha256:keyHash,request_sha256:'e'.repeat(64)}}})
+    await expect(s.reconcileStart('ambiguous-start')).resolves.toEqual({missionId:'ambiguous-start',outcome:'admitted',
+      evidence:'exact_idempotency_receipt',jobs:[{job_id:`job-${'f'.repeat(36)}`,status:'running'}]})
+    call.mockResolvedValueOnce({project_id:'session-test',mission_id:'ambiguous-start',job_id:`job-${'f'.repeat(36)}`,status:'running'})
+      .mockResolvedValueOnce({project_id:'session-test',mission_id:'ambiguous-start',job_id:`job-${'f'.repeat(36)}`,status:'cancelled'})
+    await expect(s.cancel(`job-${'f'.repeat(36)}`)).resolves.toMatchObject({status:'cancelled'})
+    expect(call.mock.calls.at(-1)?.[0]).toBe('mission_cancel')
+    call.mockResolvedValue({project_id:'session-test',mission_id:'ambiguous-start',job_id:`job-${'f'.repeat(36)}`,status:'completed'})
+    await expect(s.status(`job-${'f'.repeat(36)}`)).resolves.toMatchObject({status:'completed'})
+    await expect(s.startMission({...mission,goal:'still must not dispatch twice'}, () => true)).rejects.toThrow(/session is closed/)
+    expect(call.mock.calls.filter(([name]) => name === 'mission_start')).toHaveLength(1)
+    await expect(s.close()).resolves.toEqual({cleanupConfirmed:true,unresolvedMissionIds:[]})
+  })
+  it.each([
+    {job_id:'', lease_token:'lease-token-long-enough', status:'queued'},
+    {job_id:`job-${'a'.repeat(36)}`, lease_token:'', status:'queued'},
+    {job_id:`job-${'a'.repeat(36)}`, lease_token:'lease-token-long-enough', status:'unknown'},
+  ])('fails closed for malformed mission_start receipt %#', async receipt => {
+    const s = await setup()
+    vi.spyOn(s as unknown as {ensureStarted: () => Promise<void>}, 'ensureStarted').mockResolvedValue()
+    vi.spyOn(s as unknown as {call: (name: string, args: Record<string, unknown>) => Promise<unknown>}, 'call')
+      .mockResolvedValue({project_id:'session-test',mission_id:'bad-receipt',...receipt})
+    await expect(s.startMission({project_id:'session-test',mission_id:'bad-receipt',goal:'malformed receipt',
+      plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}}, () => true))
+      .rejects.toMatchObject({code:'mission_start_outcome_unknown',missionId:'bad-receipt'})
+  })
+  it.each(['retry_wait', 'superseded'])('accepts persisted idempotent receipt status %s', async status => {
+    const s = await setup()
+    vi.spyOn(s as unknown as {ensureStarted: () => Promise<void>}, 'ensureStarted').mockResolvedValue()
+    const call = vi.spyOn(s as unknown as {call: (name: string, args: Record<string, unknown>) => Promise<unknown>}, 'call')
+      .mockResolvedValueOnce({project_id:'session-test',mission_id:'replayed-receipt',job_id:`job-${'c'.repeat(36)}`,
+        status, persisted:true})
+      .mockResolvedValue({project_id:'session-test',mission_id:'replayed-receipt',status:'completed'})
+    await expect(s.startMission({project_id:'session-test',mission_id:'replayed-receipt',goal:'persisted receipt',
+      plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}}, () => true)).resolves.toMatchObject({status})
+    await s.close()
+    expect(call.mock.calls.some(([name]) => name === 'mission_cancel')).toBe(false)
+  })
+  it('reports known nonterminal mission IDs when close cannot verify cleanup', async () => {
+    const s = await setup()
+    vi.spyOn(s as unknown as {ensureStarted: () => Promise<void>}, 'ensureStarted').mockResolvedValue()
+    const call = vi.spyOn(s as unknown as {call: (name: string, args: Record<string, unknown>) => Promise<unknown>}, 'call')
+      .mockResolvedValue({project_id:'session-test',mission_id:'cleanup-unverified',job_id:`job-${'b'.repeat(36)}`,
+        lease_token:'lease-token-long-enough',status:'queued'})
+    await s.startMission({project_id:'session-test',mission_id:'cleanup-unverified',goal:'cleanup evidence',
+      plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}}, () => true)
+    call.mockRejectedValue(new Error('status unavailable'))
+    await expect(s.close()).resolves.toEqual({cleanupConfirmed:false,unresolvedMissionIds:['cleanup-unverified']})
+  })
+  it('rejects cross-project arguments before connecting', async () => {
+    const s = await setup()
+    await expect(s.startMission({project_id:'other',goal:'x'}, () => true)).rejects.toThrow(/project scope/)
+  })
+  it('binds runtime workspace tools to the explicitly registered project root', async () => {
+    const tempRoot = await mkdtemp(resolve(tmpdir(), 'dz23-session-workspace-')); dirs.push(tempRoot)
+    const workspace = resolve(tempRoot, 'registered-project')
+    const outside = resolve(tempRoot, 'other-project')
+    await mkdir(workspace, {recursive: true})
+    await mkdir(outside, {recursive: true})
+    await writeFile(resolve(workspace, 'allowed.txt'), 'parallax-root-marker', 'utf8')
+    await writeFile(resolve(outside, 'forbidden.txt'), 'parallax-root-marker', 'utf8')
+    const s = await setup('session-workspace', {workspaceRoots: [workspace]})
+    const internal = s as unknown as {ensureStarted(): Promise<void>; call(name: string, args: Record<string, unknown>): Promise<unknown>}
+    await internal.ensureStarted()
+    const result = await internal.call('workspace_search', {workspace, query: 'parallax-root-marker', max_results: 10}) as {results?: Array<{path: string}>}
+    expect(result.results?.map((entry) => entry.path)).toContain('allowed.txt')
+    await expect(internal.call('workspace_search', {workspace: outside, query: 'parallax-root-marker', max_results: 10}))
+      .rejects.toMatchObject({code: 'workspace_denied'})
+  })
+  it('rejects a workspace root outside the non-root absolute path contract during composition', async () => {
+    const stateDir = await mkdtemp(resolve(tmpdir(), 'dz23-session-invalid-workspace-')); dirs.push(stateDir)
+    expect(() => new Dz23MissionRuntimeSession({projectId: 'session-invalid-root', stateDir,
+      workspaceRoots: [parse(stateDir).root], runtimeRoot: resolve(process.cwd(), 'integrations/agents-runtime')})).toThrow(/non-root/)
+  })
+  it('bounds a stalled runtime handshake and cleans its child before returning', async () => {
+    const tempRoot = await mkdtemp(resolve(tmpdir(), 'dz23-session-hang-')); dirs.push(tempRoot)
+    const runtimeRoot = resolve(tempRoot, 'runtime')
+    await mkdir(resolve(runtimeRoot, 'src'), {recursive: true})
+    await writeFile(resolve(runtimeRoot, 'src/index.js'), 'process.stdin.resume()\n', 'utf8')
+    const session = new Dz23MissionRuntimeSession({projectId:'session-test',stateDir:resolve(tempRoot,'state'),runtimeRoot,
+      env:{PARALLAX_DZ23_NODE:process.execPath,PATH:dirname(process.execPath)},timeoutMs:250})
+    sessions.push(session)
+    await expect(session.startMission({project_id:'session-test',goal:'hang',plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}},()=>true)).rejects.toThrow(/handshake timed out/)
+    await expect(session.startMission({project_id:'session-test',goal:'retry must not spawn',plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}},()=>true)).rejects.toThrow(/session is closed/)
+  })
+  it('keeps one runtime, fails closed for ACP without executor and hides lease token', async () => {
+    const s = await setup()
+    const started = await s.startMission({project_id:'session-test',mission_id:'closed-fail',goal:'closed fail test',plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}}, () => true)
+    expect(started).not.toHaveProperty('lease_token')
+    let state = await s.status(started.job_id)
+    for (let attempt = 0; attempt < 20 && !['failed','completed','awaiting_acceptance'].includes(String(state.status)); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      state = await s.status(started.job_id)
+    }
+    expect(state).not.toHaveProperty('lease_token')
+    expect(state.project_id).toBe('session-test')
+    expect(state.mission_id).toBe('closed-fail')
+    expect(['failed','completed','awaiting_acceptance']).toContain(state.status)
+  })
+  // The assertion covers the session's full 30 s process-cleanup bound under CI load.
+  it('keeps cancellation scoped to its owned terminal job and confirms runtime cleanup', async () => {
+    const s = await setup('session-test', {timeoutMs: 30_000})
+    const started = await s.startMission({project_id:'session-test',mission_id:'cancel-me',goal:'cancel test',plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}}, () => true)
+    let state = await s.status(started.job_id)
+    for (let attempt = 0; attempt < 40 && !['completed','awaiting_acceptance','failed','failed_safe','cancelled','deadline_exceeded'].includes(String(state.status)); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      state = await s.status(started.job_id)
+    }
+    expect(['completed','awaiting_acceptance','failed','failed_safe','cancelled','deadline_exceeded']).toContain(state.status)
+    expect(await s.cancel(started.job_id)).not.toHaveProperty('lease_token')
+    const result = await s.close()
+    expect(result.cleanupConfirmed).toBe(true)
+  }, 40_000)
+})

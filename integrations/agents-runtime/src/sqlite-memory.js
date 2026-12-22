@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {DEFAULT_LOCK_STALE_MS, defaultLockTimeoutFor, withDirLock} from './locks.js';
+import {initializeReadOnlySQLiteMemory, cleanupReadOnlySQLiteSnapshot, probeCaseInsensitive} from './sqlite-memory-readonly.js';
 import {assertNoErasureGuardAt} from './memory-erasure-guard.js';
 import {assertMissionFence} from './mission-fencing.js';
 import {newProject, newMission, migrateProject, migrateMission} from './memory-schema.js';
@@ -16,6 +17,7 @@ import {inspectSQLiteIntegrity, repairSQLiteIntegrity} from './sqlite-memory-int
 import {backupSQLiteDatabase, restoreSQLiteDatabase} from './sqlite-memory-backup.js';
 import {runSQLiteReadTransaction, runSQLiteTransaction} from './sqlite-memory-transactions.js';
 import {migrateSQLiteDatabase} from './sqlite-memory-migration.js';
+import {enableWal} from './sqlite-wal.js';
 import {reserveSQLiteBudgetReservation, updateSQLiteBudgetReservation, listSQLiteBudgetReservations, listSQLiteSystemBudgetReservations, findSQLiteBudgetReservationDay, assertSQLiteBudgetReservationMatch} from './sqlite-budget-reservations.js';
 import {exportSQLiteMemory} from './sqlite-memory-snapshot.js';
 import {importSQLiteMemory} from './sqlite-memory-snapshot-import.js';
@@ -45,21 +47,6 @@ function receiptState(value, usageId, recordHash) {
   return {duplicate: false, receipts, order};
 }
 
-function enableWal(db, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  const delay = new Int32Array(new SharedArrayBuffer(4));
-  while (true) {
-    try {
-      const mode = db.prepare('PRAGMA journal_mode = WAL').get()?.journal_mode;
-      if (mode === 'wal') return;
-      if (Date.now() >= deadline) throw new Error(`SQLite WAL is required; database reports journal_mode=${mode}`);
-    } catch (error) {
-      if (![5, 6].includes(error.errcode) || Date.now() >= deadline) throw error;
-    }
-    Atomics.wait(delay, 0, 0, Math.min(25, Math.max(1, deadline - Date.now())));
-  }
-}
-
 function checkId(value) {
   if (typeof value !== 'string' || !ID.test(value) || RESERVED_ID.test(value)) {
     throw new ToolError('invalid_request', 'Invalid memory identifier: use 1-120 letters, digits, dots, underscores or hyphens; start with a letter or digit, do not end with a dot and do not use a Windows device name');
@@ -69,7 +56,7 @@ function checkId(value) {
 
 /** Local SQLite prototype. WAL databases must live on a local filesystem. */
 export class SQLiteMemory {
-  constructor(file, {busyTimeoutMs = 5000, caseInsensitive, maxJournalBytes = 1024 * 1024, maxStoredOutputChars = 12_000, maxAgentOutputs = 16, maxCheckpoints = 8, maxStateBytes = 4 * 1024 * 1024, maxListItems = DEFAULT_MAX_LIST_ITEMS, lockTimeoutMs, lockStaleMs = DEFAULT_LOCK_STALE_MS} = {}) {
+  constructor(file, {busyTimeoutMs = 5000, caseInsensitive, readOnly = false, readOnlySnapshot = false, maxJournalBytes = 1024 * 1024, maxStoredOutputChars = 12_000, maxAgentOutputs = 16, maxCheckpoints = 8, maxStateBytes = 4 * 1024 * 1024, maxListItems = DEFAULT_MAX_LIST_ITEMS, lockTimeoutMs, lockStaleMs = DEFAULT_LOCK_STALE_MS} = {}) {
     this.storeApiVersion = MEMORY_STORE_API_VERSION;
     this.maintenanceApiVersion = MEMORY_STORE_MAINTENANCE_API_VERSION;
     this.budgetApiVersion = MEMORY_STORE_BUDGET_API_VERSION;
@@ -77,10 +64,12 @@ export class SQLiteMemory {
     this.storeSchemaVersion = 8;
     this.file = path.resolve(file);
     this.root = path.dirname(this.file);
+    this.readOnly = readOnly === true;
+    if (this.readOnly && !readOnlySnapshot) throw new TypeError('Read-only SQLite memory must be opened from a verified temporary snapshot');
     this.lockTimeoutMs = lockTimeoutMs ?? defaultLockTimeoutFor(lockStaleMs);
     this.lockStaleMs = lockStaleMs;
     this.transactionActive = false;
-    this.caseInsensitive = caseInsensitive ?? this.probeCaseInsensitive(path.dirname(path.resolve(file)));
+    this.caseInsensitive = caseInsensitive ?? (this.readOnly ? process.platform === 'win32' || process.platform === 'darwin' : probeCaseInsensitive(path.dirname(path.resolve(file))));
     if (!Number.isInteger(busyTimeoutMs) || busyTimeoutMs < 0 || busyTimeoutMs > 60_000) throw new TypeError('busyTimeoutMs must be an integer from 0 to 60000');
     if (!Number.isInteger(maxJournalBytes) || maxJournalBytes < 1) throw new TypeError('maxJournalBytes must be a positive integer');
     this.maxJournalBytes = maxJournalBytes;
@@ -89,30 +78,21 @@ export class SQLiteMemory {
     this.maxCheckpoints = maxCheckpoints || 8;
     this.maxStateBytes = maxStateBytes || 4 * 1024 * 1024;
     this.maxListItems = maxListItems || DEFAULT_MAX_LIST_ITEMS;
-    this.db = new DatabaseSync(file);
+    this.db = new DatabaseSync(file, {readOnly: this.readOnly});
     try {
       this.db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
-      this.db.exec('PRAGMA foreign_keys = ON');
-      enableWal(this.db, busyTimeoutMs);
-      this.db.exec('PRAGMA synchronous = FULL');
+      if (!this.readOnly) {
+        this.db.exec('PRAGMA foreign_keys = ON');
+        enableWal(this.db, busyTimeoutMs);
+        this.db.exec('PRAGMA synchronous = FULL');
+      }
       if (this.db.prepare('PRAGMA foreign_keys').get()?.foreign_keys !== 1) throw new Error('SQLite foreign key enforcement is required');
-      this.migrate();
+      if (this.readOnly) {
+        initializeReadOnlySQLiteMemory(this.db, this.storeSchemaVersion);
+      } else this.migrate();
     } catch (error) {
       try { this.db.close(); } catch { /* preserve the initialization failure */ }
       throw error;
-    }
-  }
-
-  probeCaseInsensitive(dir) {
-    const name = `.dz23-case-probe-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
-    const file = path.join(dir, name);
-    try {
-      fs.writeFileSync(file, '');
-      return fs.existsSync(path.join(dir, name.toUpperCase()));
-    } catch {
-      return true;
-    } finally {
-      try { fs.rmSync(file, {force: true}); } catch { /* do not mask database startup */ }
     }
   }
 
@@ -493,6 +473,9 @@ export class SQLiteMemory {
     const rows = this.db.prepare('SELECT data FROM usage_records WHERE project_id = ? AND mission_id = ? ORDER BY sequence').all(projectId, missionId);
     return rows.map(row => JSON.parse(row.data)).slice(-limit);
   }
-  close() { this.db.close(); }
+  close() {
+    try { this.db.close(); }
+    finally { cleanupReadOnlySQLiteSnapshot(this); }
+  }
   async recoverErasures() { return []; }
 }

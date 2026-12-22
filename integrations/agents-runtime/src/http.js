@@ -106,7 +106,7 @@ export function startHttp(cfg, router, memory, mcpHandler, deps = {}) {
   if (!['0.0.0.0', '::'].includes(cfg.host)) allowedHosts.add(cfg.host);
   const allowedOrigins = new Set(cfg.allowedOrigins || []);
   const processMessage = createRpcProcessor(mcpHandler, {logger});
-  const state = {inflight: 0, closing: false, closed: null};
+  const state = {inflight: 0, closing: false, closed: null, handlers: new Set()};
 
   function send(res, status, object, extra = {}) {
     const text = JSON.stringify(object);
@@ -275,13 +275,15 @@ export function startHttp(cfg, router, memory, mcpHandler, deps = {}) {
   const server = http.createServer({connectionsCheckingInterval: Math.min(limits.headersTimeoutMs, 2000)}, (req, res) => {
     req.socket[FIRST_REQUEST] = true;
     const ctx = {transport: 'http', requestId: acceptRequestId(req.headers['x-request-id']), identity: 'unauthenticated'};
-    handle(req, res, ctx).catch(error => {
+    const task = handle(req, res, ctx).catch(error => {
       if (res.headersSent) return res.destroy();
       if (!error.httpStatus) logger?.error('http_request_failed', {error_name: error.name});
       const code = error.httpStatus ? error.message : 'request_failed';
       fail(res, error.httpStatus || 500, code, BODY_ERRORS[code] || 'Request failed', ctx, undefined, error.httpStatus ? {connection: 'close'} : {});
       if (error.httpStatus) res.once('finish', () => req.destroy());
     });
+    state.handlers.add(task);
+    task.finally(() => state.handlers.delete(task));
   });
   server.maxConnections = limits.maxConnections;
   server.headersTimeout = limits.headersTimeoutMs;
@@ -296,19 +298,40 @@ export function startHttp(cfg, router, memory, mcpHandler, deps = {}) {
   });
   server.keepAliveTimeout = 5000;
 
-  /** Stop accepting work, let in-flight requests finish, force-close after the grace period. */
+  /** Stop accepting work and confirm handlers have settled before storage may close. */
   server.shutdown = (graceMs = cfg.shutdownGraceMs ?? 10_000) => {
     if (state.closed) return state.closed;
     state.closing = true;
-    state.closed = new Promise(resolve => {
-      const force = setTimeout(() => server.closeAllConnections(), graceMs);
-      force.unref();
-      server.close(() => { clearTimeout(force); resolve(); });
+    state.closed = (async () => {
+      const acceptClosed = new Promise(resolve => {
+        let finished = false;
+        const finish = confirmed => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(force);
+          resolve(confirmed);
+        };
+        const force = setTimeout(() => {
+          server.closeAllConnections();
+          // close()'s callback is expected after connections drain, but never make shutdown
+          // depend on a callback that the server or an active socket may fail to deliver.
+          finish(false);
+        }, Math.max(0, graceMs));
+        server.close(() => finish(true));
+      });
       server.closeIdleConnections();
-    });
+      const acceptConfirmed = await acceptClosed;
+      const handlers = Promise.allSettled([...state.handlers]).then(() => true);
+      let timer;
+      const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(false), Math.max(0, graceMs)); });
+      const handlersSettled = await Promise.race([handlers, deadline]);
+      clearTimeout(timer);
+      return {settled: acceptConfirmed && handlersSettled, accept_closed: acceptConfirmed, pending_count: handlersSettled ? 0 : state.handlers.size};
+    })();
     return state.closed;
   };
   server.inflight = () => state.inflight;
+  server.waitForHandlers = () => Promise.allSettled([...state.handlers]);
 
   return new Promise((resolve, reject) => {
     const onError = error => { server.off('listening', onListening); reject(error); };

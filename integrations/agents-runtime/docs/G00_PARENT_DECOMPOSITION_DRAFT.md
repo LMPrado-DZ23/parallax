@@ -65,3 +65,7 @@ A decomposição acima ainda não enumera cada child ID de forma individual. Por
 EVIDENCE: Plan V3.1 §3–§5 (G/U source clauses) e GOAL V3.1 §5–§7 (record/evidence rules), comparados às linhas pai da matriz atual; revisão independente read-only -> todos os 36 IDs pai presentes, compostos; G00 não congelado.
 
 A reconciliação G00/U15/U17 também está organizada em [G00_GOAL_U15_U17_CROSSWALK_DRAFT.md](./G00_GOAL_U15_U17_CROSSWALK_DRAFT.md). Ela mapeia GOAL §§5/6/8/9/10 às obrigações Plan U15/U17, com status `PARTIAL`/`NOT_VERIFIED`; não aceita candidatos nem congela o denominador.
+
+### Errata de acompanhamento — 2026-12-22
+
+O roll-up `0/54`, `23/54 parcial`, `31/54 pendente` acima é histórico e conta linhas-pai de um draft anterior, não requisitos atômicos nem progresso do projeto. A checagem atual da matriz V4.1 encontrou 132 IDs, 0 `VERIFIED` e 0 vínculos atômicos; a conclusão oficial permanece `NOT_VERIFIED` até G00 aprovar o denominador. Ver [G00_PROGRESS_RECHECK_2026-12-22.md](../../../docs/migration/evidence/G00_PROGRESS_RECHECK_2026-12-22.md).

@@ -8,3 +8,4 @@ export { TOOL_POLICIES, toolEnabled } from '../../integrations/agents-runtime/sr
 export { parseProviderTarget } from '../../integrations/agents-runtime/src/provider-target.js'
 export { ProviderError, toProviderError } from '../../integrations/agents-runtime/src/provider-errors.js'
 export { assertProviderAdapter } from '../../integrations/agents-runtime/src/provider-port.js'
+export { cliDiscoverySummary } from '../../integrations/agents-runtime/src/cli-providers.js'

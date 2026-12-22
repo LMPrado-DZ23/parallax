@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { AgentRuntimePanel, type RuntimeMission, type RuntimeMissionReadiness, type RuntimeOperation, type RuntimeTool, type RuntimeWorkspace } from './components/AgentRuntimePanel'
+import { AgentRuntimePanel, type RuntimeCli, type RuntimeMission, type RuntimeMissionReadiness, type RuntimeOperation, type RuntimeTool, type RuntimeWorkspace } from './components/AgentRuntimePanel'
 import { ChatGPTWelcome } from './components/ChatGPTWelcome'
 import { CompareDialog } from './components/CompareDialog'
+import { Dz23Missions } from './components/Dz23Missions'
 import { NewCompareDialog } from './components/NewCompareDialog'
 import { SettingsDialog } from './components/settings/SettingsDialog'
 import { Sidebar, suggestGroupModels } from './components/Sidebar'
@@ -71,10 +72,11 @@ function useCliRescan(hydrated: boolean) {
 
 export default function App() {
   const hydrated = useStore((s) => s.hydrated)
-  const [view, setView] = useState<'chat' | 'agents'>('chat')
+  const [view, setView] = useState<'chat' | 'agents' | 'missions'>('chat')
   const [runtimeConnected, setRuntimeConnected] = useState(false)
   const [runtimeWorkspace, setRuntimeWorkspace] = useState<RuntimeWorkspace | null>(null)
   const [runtimeTools, setRuntimeTools] = useState<RuntimeTool[]>([])
+  const [runtimeCliReviewers, setRuntimeCliReviewers] = useState<RuntimeCli[]>([])
   const [runtimeMissions, setRuntimeMissions] = useState<RuntimeMission[]>([])
   const [selectedMissionId, setSelectedMissionId] = useState<string | null>(null)
   const [missionStatus, setMissionStatus] = useState<unknown>()
@@ -233,6 +235,13 @@ export default function App() {
       setRuntimeWorkspace(workspace)
       setMissionReadiness(null)
       setRuntimeTools(await api.tools())
+      try {
+        const cliList = await window.parallax?.cliAgents?.scan()
+        setRuntimeCliReviewers((cliList ?? []).filter((cli) => cli.usable).map((cli) => ({id: cli.id, name: cli.name, version: cli.version, usable: cli.usable, reason: cli.reason})))
+      } catch {
+        setRuntimeCliReviewers([])
+        setRuntimeError('Workspace autorizado; não foi possível descobrir CLIs locais. Atualize a lista de CLIs e tente novamente.')
+      }
       const readiness = await api.missionReadiness()
       if (generation === runtimeGeneration.current && readiness.projectId === workspace.projectId) setMissionReadiness(readiness)
       setRuntimeMissions([])
@@ -264,6 +273,61 @@ export default function App() {
     } finally {
       setRuntimeOperation(null)
     }
+  }
+
+  const startCliReview = async ({cliId, goal, prompt}: {cliId: string; goal: string; prompt: string}) => {
+    const api = window.parallax?.agentRuntime
+    const workspace = runtimeWorkspace
+    if (!api || !workspace || runtimeOperation) return
+    const missionId = `cli-review-${crypto.randomUUID()}`
+    setRuntimeOperation({id: missionId, label: 'Aguardando autorização para revisão CLI'})
+    setRuntimeError(null)
+    setRuntimeResult(undefined)
+    try {
+      const result = await api.callTool('cli_mission_review_start', {
+        project_id: workspace.projectId,
+        mission_id: missionId,
+        goal,
+        prompt,
+        cli_id: cliId,
+        acceptance_criteria: ['A CLI deve revisar somente as evidências fornecidas e informar achados verificáveis.'],
+      })
+      if (!result.ok) throw new Error(result.error.message)
+      setRuntimeResult(result.value)
+      const job = result.value as {job_id?: unknown; status?: unknown}
+      if (job.status === 'owner_declined') return
+      if (job.job_id && typeof job.job_id === 'string') {
+        setSelectedMissionId(missionId)
+        const mission = await api.missionStatus(missionId)
+        if (mission.ok) {
+          const detail = mission.value as {state?: {loop_state?: {job_id?: unknown}; job_state?: {job_id?: unknown}}}
+          const jobId = detail.state?.loop_state?.job_id ?? detail.state?.job_state?.job_id ?? job.job_id
+          const status = typeof jobId === 'string' ? await api.missionJobStatus(missionId, jobId) : undefined
+          setMissionStatus({mission: mission.value, ...(status?.ok ? {job: status.value} : {})})
+        }
+        const missions = await api.missions()
+        if (missions.ok) {
+          const value = missions.value as {missions?: unknown}
+          setRuntimeMissions(Array.isArray(value.missions) ? value.missions as RuntimeMission[] : [])
+        }
+      }
+    } catch (error) {
+      setRuntimeError(error instanceof Error ? error.message : 'Não foi possível iniciar a revisão CLI.')
+    } finally {
+      setRuntimeOperation(null)
+    }
+  }
+
+  const refreshCliReviewers = async () => {
+    const cliApi=window.parallax?.cliAgents
+    if(!cliApi||runtimeOperation) return
+    setRuntimeOperation({id:'cli-scan',label:'Atualizando CLIs locais'})
+    try {
+      const cliList=await cliApi.scan(true)
+      setRuntimeCliReviewers(cliList.filter(cli=>cli.usable).map(cli=>({id:cli.id,name:cli.name,version:cli.version,usable:cli.usable,reason:cli.reason})))
+    } catch(error) {
+      setRuntimeError(error instanceof Error?error.message:'Não foi possível atualizar as CLIs locais.')
+    } finally {setRuntimeOperation(null)}
   }
 
   const checkMissionReadiness = async () => {
@@ -304,8 +368,9 @@ export default function App() {
 
   return (
     <div className="flex h-full">
-      <Sidebar onOpenAgents={() => setView('agents')} agentsActive={view === 'agents'} />
-      {view === 'agents' ? (
+      <Sidebar onOpenAgents={() => setView('agents')} agentsActive={view === 'agents'}
+        onOpenMissions={() => setView('missions')} missionsActive={view === 'missions'} />
+      {view === 'missions' ? <main className="min-w-0 flex-1 overflow-auto bg-app"><Dz23Missions /></main> : view === 'agents' ? (
         <main className="min-w-0 flex-1 overflow-auto bg-app">
           <AgentRuntimePanel
             connected={runtimeConnected}
@@ -315,6 +380,7 @@ export default function App() {
             selectedMissionId={selectedMissionId}
             missionStatus={missionStatus}
             missionReadiness={missionReadiness}
+            cliReviewers={runtimeCliReviewers}
             operation={runtimeOperation}
             result={runtimeResult}
             error={runtimeError}
@@ -325,6 +391,8 @@ export default function App() {
             onPauseMission={(jobId) => void controlMission('pause', jobId)}
             onCancelMission={(jobId) => void controlMission('cancel', jobId)}
             onCheckMissionReadiness={() => void checkMissionReadiness()}
+            onStartCliReview={(input) => void startCliReview(input)}
+            onRefreshCliReviewers={() => void refreshCliReviewers()}
           />
         </main>
       ) : <Workspace />}

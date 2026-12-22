@@ -11,13 +11,25 @@ export type ProviderBridgeMethod =
   | 'ping'
   | 'state'
   | 'catalog'
+  | 'get_settings'
+  | 'set_setting'
+  | 'dsh_providers'
+  | 'import_dsh_providers'
   | 'presets'
   | 'provider_detail'
+  | 'update_provider'
   | 'add_provider'
   | 'add_oauth_provider'
   | 'remove_provider'
   | 'set_active_model'
   | 'oauth_status'
+  | 'oauth_set_credential_mode'
+  | 'oauth_set_cli_refresh_writeback'
+  | 'oauth_refresh'
+  | 'get_logs'
+  | 'get_metrics'
+  | 'fetch_models'
+  | 'test_provider'
   | 'oauth_begin'
   | 'oauth_cancel'
   | 'start_proxy'
@@ -25,6 +37,7 @@ export type ProviderBridgeMethod =
   | 'desktop_targets'
   | 'desktop_target_connect'
   | 'desktop_target_disconnect'
+  | 'desktop_target_activate'
 
 export type DesktopTargetId = 'claude_code' | 'claude_desktop' | 'codex'
 
@@ -196,6 +209,10 @@ export function createProviderBridgeHost(options: Options) {
     return call('desktop_target_disconnect', target)
   }
 
+  async function activateDesktopTarget(target: DesktopTargetId, mode: 'bridge' | 'original'): Promise<unknown> {
+    return call('desktop_target_activate', target, mode)
+  }
+
   async function completeChat(request: ChatRequest): Promise<{ content: string; usage?: unknown }> {
     if (!request || typeof request.providerName !== 'string' || request.providerName.length > 100 ||
         typeof request.modelId !== 'string' || request.modelId.length > 300 ||
@@ -297,6 +314,7 @@ export function createProviderBridgeHost(options: Options) {
     desktopTargets,
     connectDesktopTarget,
     disconnectDesktopTarget,
+    activateDesktopTarget,
     beginOAuth,
     cancelOAuth,
     proxyCredential: () => `Bearer ${localToken}`,

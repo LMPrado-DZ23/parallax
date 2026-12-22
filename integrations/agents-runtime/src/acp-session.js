@@ -1,5 +1,6 @@
 import {EventEmitter} from 'node:events';
 import path from 'node:path';
+import {SERVER_VERSION} from './constants.js';
 
 const DEFAULT_CANCEL_CLOSE_WAIT_MS = 1000;
 
@@ -17,27 +18,68 @@ function stateError(state, operation) {
 
 function sessionError(code, message) { return Object.assign(new Error(message), {code}); }
 
+function readModelOptions(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 64) throw sessionError('acp_protocol_error', 'ACP configOptions is invalid or exceeds its limit');
+  const ids = new Set();
+  const models = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) || typeof item.id !== 'string' || !item.id.trim()
+        || item.id.length > 128 || ids.has(item.id)) throw sessionError('acp_protocol_error', 'ACP config option identifier is invalid or duplicated');
+    ids.add(item.id);
+    if (item.category !== 'model' && item.id !== 'model') continue;
+    if (item.type !== 'select' || typeof item.currentValue !== 'string' || !Array.isArray(item.options) || item.options.length > 256) {
+      throw sessionError('acp_protocol_error', 'ACP model config option is invalid');
+    }
+    const grouped = item.options.some(option => option && typeof option === 'object' && Array.isArray(option.options));
+    if (grouped && item.options.some(option => !option || typeof option !== 'object' || !Array.isArray(option.options)
+        || typeof option.group !== 'string' || typeof option.name !== 'string')) {
+      throw sessionError('acp_protocol_error', 'ACP model option groups are invalid or mixed with flat values');
+    }
+    const flatOptions = grouped ? item.options.flatMap(group => group.options) : item.options;
+    if (flatOptions.length > 256) throw sessionError('acp_protocol_error', 'ACP model option value limit exceeded');
+    const values = new Set();
+    const options = flatOptions.map(option => {
+      if (!option || typeof option !== 'object' || Array.isArray(option) || typeof option.value !== 'string'
+          || !option.value.trim() || option.value.length > 256 || typeof option.name !== 'string' || option.name.length > 256
+          || values.has(option.value)) throw sessionError('acp_protocol_error', 'ACP model config option value is invalid or duplicated');
+      values.add(option.value);
+      return {value: option.value, name: option.name,
+        ...(typeof option.description === 'string' ? {description: option.description.slice(0, 1024)} : {})};
+    });
+    if (!values.has(item.currentValue)) throw sessionError('acp_protocol_error', 'ACP current model is not advertised');
+    models.push({configId: item.id, currentValue: item.currentValue, options});
+  }
+  return models;
+}
+
 /** ACP v1 lifecycle for a peer supplied by the caller. It grants no client tools. */
 export class AcpSession extends EventEmitter {
   #peer;
   #state = 'new';
   #sessionId;
   #agentCapabilities;
+  #modelOptions = [];
   #readTextFile;
+  #writeTextFile;
+  #writeQueue = Promise.resolve();
+  #pendingWrites = new Set();
   #notificationHandler;
   #operations = new Set();
   #activePrompt;
   #closePromise;
 
-  constructor({peer, readTextFile} = {}) {
+  constructor({peer, readTextFile, writeTextFile} = {}) {
     super();
     if (!peer || typeof peer.request !== 'function' || typeof peer.notify !== 'function' || typeof peer.on !== 'function') {
       throw new TypeError('an ACP JSON-RPC peer is required');
     }
     if (readTextFile !== undefined && typeof readTextFile !== 'function') throw new TypeError('readTextFile must be a function');
+    if (writeTextFile !== undefined && typeof writeTextFile !== 'function') throw new TypeError('writeTextFile must be a function');
     if (typeof peer.setRequestHandler !== 'function') throw new TypeError('peer must support client request handlers');
     this.#peer = peer;
     this.#readTextFile = readTextFile;
+    this.#writeTextFile = writeTextFile;
     peer.setRequestHandler((method, params) => this.#handleClientRequest(method, params));
     this.#notificationHandler = notification => {
       if (notification.method !== 'session/update') {
@@ -50,6 +92,16 @@ export class AcpSession extends EventEmitter {
         this.emit('protocolError', sessionError('acp_protocol_error', 'invalid ACP session/update notification'));
         return;
       }
+      if (this.#sessionId && params.sessionId === this.#sessionId && params.update.sessionUpdate === 'config_option_update') {
+        try {
+          this.#modelOptions = readModelOptions(params.update.configOptions);
+          this.emit('modelOptions', this.modelOptions);
+        } catch (error) {
+          this.#modelOptions = [];
+          this.#state = 'uncertain';
+          this.emit('protocolError', error);
+        }
+      }
       if (this.#sessionId && params.sessionId === this.#sessionId) this.emit('update', params.update);
     };
     peer.on('notification', this.#notificationHandler);
@@ -59,6 +111,7 @@ export class AcpSession extends EventEmitter {
   get state() { return this.#state; }
   get sessionId() { return this.#sessionId; }
   get agentCapabilities() { return this.#agentCapabilities ? structuredClone(this.#agentCapabilities) : null; }
+  get modelOptions() { return structuredClone(this.#modelOptions); }
 
   #beginOperation(externalSignal) {
     if (this.#state === 'closed') throw stateError(this.#state, 'start an operation');
@@ -76,7 +129,7 @@ export class AcpSession extends EventEmitter {
     this.#operations.delete(operation);
   }
 
-  async initialize({clientInfo = {name: 'DZ23 Subagents', version: '4.4.1'}, timeoutMs} = {}) {
+  async initialize({clientInfo = {name: 'Parallax', version: SERVER_VERSION}, timeoutMs} = {}) {
     if (this.#state !== 'new') throw stateError(this.#state, 'initialize');
     if (!clientInfo || typeof clientInfo.name !== 'string' || !clientInfo.name.trim()
         || typeof clientInfo.version !== 'string' || !clientInfo.version.trim()) {
@@ -88,7 +141,9 @@ export class AcpSession extends EventEmitter {
       const result = await this.#peer.request('initialize', {
         protocolVersion: 1,
         clientInfo: {name: clientInfo.name, version: clientInfo.version},
-        clientCapabilities: this.#readTextFile ? {fs: {readTextFile: true}} : {}
+        clientCapabilities: this.#readTextFile || this.#writeTextFile
+          ? {fs: {...(this.#readTextFile ? {readTextFile: true} : {}), ...(this.#writeTextFile ? {writeTextFile: true} : {})}}
+          : {}
       }, {signal: operation.controller.signal, ...(timeoutMs === undefined ? {} : {timeoutMs})});
       if (this.#state === 'closed') throw sessionError('acp_session_closed', 'ACP session was closed during initialize');
       if (!result || typeof result !== 'object' || result.protocolVersion !== 1
@@ -108,6 +163,33 @@ export class AcpSession extends EventEmitter {
     }
   }
 
+  /** Query model choices before session/new only when the agent advertises ACP session options. */
+  async getSessionOptions({cwd, timeoutMs} = {}) {
+    if (this.#state !== 'initialized') throw stateError(this.#state, 'query session options');
+    if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new TypeError('cwd must be an absolute path');
+    const capability = this.#agentCapabilities?.sessionCapabilities?.options;
+    if (!capability || typeof capability !== 'object' || Array.isArray(capability)) {
+      throw sessionError('acp_session_options_unavailable', 'ACP agent did not advertise session/options support');
+    }
+    this.#state = 'reading_options';
+    const operation = this.#beginOperation();
+    try {
+      const result = await this.#peer.request('session/options', {cwd},
+        {signal: operation.controller.signal, ...(timeoutMs === undefined ? {} : {timeoutMs})});
+      if (this.#state === 'closed') throw sessionError('acp_session_closed', 'ACP session was closed during session/options');
+      const models = readModelOptions(result?.configOptions);
+      this.#state = 'initialized';
+      return models;
+    } catch (error) {
+      if (this.#state !== 'closed') {
+        this.#state = error.code === 'acp_remote_error' && this.#peer.closed !== true ? 'initialized' : 'uncertain';
+      }
+      throw error;
+    } finally {
+      this.#finishOperation(operation);
+    }
+  }
+
   async newSession({cwd, timeoutMs} = {}) {
     if (this.#state !== 'initialized') throw stateError(this.#state, 'create a session');
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new TypeError('cwd must be an absolute path');
@@ -120,8 +202,10 @@ export class AcpSession extends EventEmitter {
       if (!result || typeof result.sessionId !== 'string' || !result.sessionId.trim()) {
         throw sessionError('acp_protocol_error', 'ACP session/new returned no valid sessionId');
       }
+      this.#modelOptions = readModelOptions(result.configOptions);
       this.#sessionId = result.sessionId;
       this.#state = 'ready';
+      this.emit('modelOptions', this.modelOptions);
       return this.#sessionId;
     } catch (error) {
       if (this.#state === 'closed') {
@@ -139,6 +223,47 @@ export class AcpSession extends EventEmitter {
         throw sessionError('acp_session_uncertain', 'ACP session/new may have succeeded remotely; do not retry without reconciliation');
       }
       this.#state = 'failed';
+      throw error;
+    } finally {
+      this.#finishOperation(operation);
+    }
+  }
+
+  /** Apply only an exact model value advertised by this ACP session. */
+  async setModel(value, {configId, timeoutMs} = {}) {
+    if (this.#state !== 'ready') throw stateError(this.#state, 'change the model');
+    if (typeof value !== 'string' || !value.trim() || value.length > 256) throw new TypeError('model value must be a bounded non-empty string');
+    const option = configId === undefined
+      ? (this.#modelOptions.length === 1 ? this.#modelOptions[0] : undefined)
+      : this.#modelOptions.find(item => item.configId === configId);
+    if (!option || !option.options.some(item => item.value === value)) {
+      throw sessionError('acp_model_not_advertised', 'Requested ACP model is not in the current session options');
+    }
+    const operation = this.#beginOperation();
+    this.#state = 'configuring_model';
+    try {
+      const result = await this.#peer.request('session/set_config_option', {
+        sessionId: this.#sessionId, configId: option.configId, value
+      }, {signal: operation.controller.signal, ...(timeoutMs === undefined ? {} : {timeoutMs})});
+      if (this.#state === 'closed') throw sessionError('acp_session_closed', 'ACP session was closed during model selection');
+      if (!Array.isArray(result?.configOptions)) throw sessionError('acp_protocol_error', 'ACP model selection response omitted configOptions');
+      const next = readModelOptions(result?.configOptions);
+      const applied = next.find(item => item.configId === option.configId);
+      if (!applied) throw sessionError('acp_protocol_error', 'ACP model selection response omitted the selected model option');
+      if (applied.currentValue !== value) {
+        this.#modelOptions = next;
+        this.#state = 'ready';
+        throw sessionError('acp_model_selection_not_applied', 'ACP agent did not confirm the requested model selection');
+      }
+      this.#modelOptions = next;
+      this.#state = 'ready';
+      this.emit('modelOptions', this.modelOptions);
+      return {configId: applied.configId, model: applied.currentValue, options: this.modelOptions};
+    } catch (error) {
+      if (this.#state !== 'closed') {
+        this.#state = (error.code === 'acp_remote_error' || error.code === 'acp_model_selection_not_applied')
+          && this.#peer.closed !== true ? 'ready' : 'uncertain';
+      }
       throw error;
     } finally {
       this.#finishOperation(operation);
@@ -180,6 +305,15 @@ export class AcpSession extends EventEmitter {
       if (this.#state === 'closed') {
         if (result.stopReason === 'cancelled') activePrompt.cancellationConfirmed = true;
         throw sessionError('acp_session_closed', 'ACP session was closed during prompt');
+      }
+      this.#state = 'finishing_prompt';
+      const writeResults = this.#pendingWrites.size ? await Promise.allSettled([...this.#pendingWrites]) : [];
+      if (this.#state === 'closed') {
+        if (result.stopReason === 'cancelled') activePrompt.cancellationConfirmed = true;
+        throw sessionError('acp_session_closed', 'ACP session was closed during staged writes');
+      }
+      if (result.stopReason !== 'cancelled' && writeResults.some(item => item.status === 'rejected')) {
+        throw sessionError('acp_write_failed', 'An ACP staged file write failed before the prompt completed');
       }
       if (cancellationRequested && result.stopReason !== 'cancelled') {
         const sent = await settleWithin(cancelSent, DEFAULT_CANCEL_CLOSE_WAIT_MS);
@@ -246,8 +380,10 @@ export class AcpSession extends EventEmitter {
         const settled = await settleWithin(activePrompt.finished, cancelTimeoutMs);
         cancelConfirmed = settled === true && activePrompt.cancellationConfirmed === true;
       }
+      const writes = [...this.#pendingWrites];
+      const writesSettled = writes.length === 0 || await settleWithin(Promise.allSettled(writes), cancelTimeoutMs) === true;
       for (const operation of this.#operations) operation.controller.abort();
-      return {cancelConfirmed};
+      return {cancelConfirmed, writesSettled};
     })();
     let listenerError;
     try { this.emit('close'); } catch (error) { listenerError = error; }
@@ -277,6 +413,29 @@ export class AcpSession extends EventEmitter {
         throw sessionError('acp_cancel_unconfirmed', 'ACP cancellation delivery is uncertain; permission was not granted');
       }
       return {handled: true, result: {outcome: {outcome: 'cancelled'}}};
+    }
+    if (method === 'fs/write_text_file' && this.#writeTextFile) {
+      if (!params || typeof params !== 'object' || Array.isArray(params)
+          || typeof params.sessionId !== 'string' || !params.sessionId || params.sessionId !== this.#sessionId
+          || typeof params.path !== 'string' || params.path.includes('\0') || !path.isAbsolute(params.path)
+          || typeof params.content !== 'string' || Buffer.byteLength(params.content, 'utf8') > 256 * 1024) {
+        throw sessionError('acp_invalid_params', 'invalid ACP filesystem write request');
+      }
+      if (this.#state !== 'prompting' || !this.#activePrompt) return undefined;
+      const sessionId = this.#sessionId;
+      const write = this.#writeQueue.then(async () => {
+        if (this.#state !== 'prompting' || !this.#activePrompt || this.#sessionId !== sessionId) {
+          throw sessionError('acp_session_state', 'ACP staged write arrived after its prompt ended');
+        }
+        await this.#writeTextFile({sessionId, path: params.path, content: params.content});
+      });
+      this.#writeQueue = write.catch(() => undefined);
+      let tracked;
+      tracked = write.finally(() => this.#pendingWrites.delete(tracked));
+      this.#pendingWrites.add(tracked);
+      await tracked;
+      if (this.#state === 'closed') throw sessionError('acp_session_closed', 'ACP session closed during filesystem write');
+      return {handled: true, result: {}};
     }
     if (method !== 'fs/read_text_file' || !this.#readTextFile) return undefined;
     if (!params || typeof params !== 'object' || Array.isArray(params)

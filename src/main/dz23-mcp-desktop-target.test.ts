@@ -1,0 +1,89 @@
+import {describe,expect,it} from 'vitest'
+import {createDz23McpDesktopTarget} from './dz23-mcp-desktop-target'
+
+const requestId='8ac2a930-9b4a-4e74-994b-300f376982eb'
+
+function controller(overrides:Partial<Parameters<typeof createDz23McpDesktopTarget>[0]>={}) {
+  const calls:string[]=[]
+  let state={installed:true,connected:false}
+  const value=createDz23McpDesktopTarget({
+    getState:async()=>({...state}),
+    connect:async()=>{calls.push('connect');state={...state,connected:true};return {ok:true,port:4321}},
+    disconnect:async()=>{calls.push('disconnect');state={...state,connected:false};return {ok:true}},
+    confirm:async(action,target)=>{calls.push(`confirm:${action}:${target}`);return true},
+    ...overrides,
+  })
+  return {value,calls,setState:(next:typeof state)=>{state=next}}
+}
+
+describe('MCP desktop destination action consent controller',()=>{
+  it('requires owner confirmation and returns only bounded status fields',async()=>{
+    const {value,calls}=controller()
+    const input={request_id:requestId,target_id:'codex' as const,action:'connect' as const}
+    await expect(value.execute(input)).resolves.toEqual({status:'connected',...input})
+    expect(calls).toEqual(['confirm:connect:codex','connect'])
+  })
+
+  it('does not connect when native confirmation is declined',async()=>{
+    const {value,calls}=controller({confirm:async()=>false})
+    await expect(value.execute({request_id:requestId,target_id:'codex',action:'connect'})).resolves.toMatchObject({status:'cancelled'})
+    expect(calls).toEqual([])
+  })
+
+  it('requires owner confirmation before restoring a connected destination',async()=>{
+    const {value,calls}=controller({getState:async()=>({installed:true,connected:true})})
+    const input={request_id:requestId,target_id:'claude_desktop' as const,action:'disconnect' as const}
+    await expect(value.execute(input)).resolves.toEqual({status:'disconnected',...input})
+    expect(calls).toEqual(['confirm:disconnect:claude_desktop','disconnect'])
+  })
+
+  it('checks installation and rechecks state after confirmation before changing a profile',async()=>{
+    const notInstalled=controller({getState:async()=>({installed:false,connected:false})})
+    await expect(notInstalled.value.execute({request_id:requestId,target_id:'codex',action:'connect'})).resolves.toMatchObject({status:'not_installed'})
+    expect(notInstalled.calls).toEqual([])
+    let reads=0
+    const changedDuringPrompt=controller({getState:async()=>({installed:true,connected:++reads>1})})
+    await expect(changedDuringPrompt.value.execute({request_id:requestId,target_id:'codex',action:'connect'})).resolves.toMatchObject({status:'already_connected'})
+    expect(changedDuringPrompt.calls).toEqual(['confirm:connect:codex'])
+  })
+
+  it('does not change a destination when the request is cancelled while owner confirmation is open',async()=>{
+    let release!:(approved:boolean)=>void
+    let entered!:()=>void
+    const reached=new Promise<void>(resolve=>{entered=resolve})
+    const confirmation=new Promise<boolean>(resolve=>{release=resolve})
+    const {value,calls}=controller({confirm:async()=>{entered();return confirmation}})
+    const abort=new AbortController()
+    const pending=value.execute({request_id:requestId,target_id:'codex',action:'connect'},{signal:abort.signal})
+    await reached
+    abort.abort()
+    release(true)
+    await expect(pending).rejects.toMatchObject({name:'AbortError'})
+    expect(calls).not.toContain('connect')
+  })
+
+  it('serializes actions by destination and makes request retries idempotent',async()=>{
+    let release!:(approved:boolean)=>void
+    let entered!:()=>void
+    const reached=new Promise<void>(resolve=>{entered=resolve})
+    const approval=new Promise<boolean>(resolve=>{release=resolve})
+    const {value,calls}=controller({confirm:async()=>{entered();return approval}})
+    const firstInput={request_id:requestId,target_id:'codex' as const,action:'connect' as const}
+    const first=value.execute(firstInput)
+    await reached
+    const retry=value.execute(firstInput)
+    const competing=await value.execute({request_id:'8ac2a930-9b4a-4e74-994b-300f376982ec',target_id:'codex',action:'disconnect'})
+    expect(competing.status).toBe('busy')
+    release(true)
+    const [one,two]=await Promise.all([first,retry])
+    expect(one).toEqual(two)
+    expect(calls.filter(call=>call==='connect')).toHaveLength(1)
+  })
+
+  it('rejects request-id rebinding and invalid targets',async()=>{
+    const {value}=controller()
+    await value.execute({request_id:requestId,target_id:'codex',action:'connect'})
+    await expect(value.execute({request_id:requestId,target_id:'claude_code',action:'connect'})).rejects.toThrow('already bound')
+    await expect(value.execute({request_id:'invalid',target_id:'codex',action:'connect'})).rejects.toThrow('invalid desktop target action')
+  })
+})

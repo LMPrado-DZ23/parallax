@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { CliAgentEvent, CliAgentTurn } from '../shared/bridge'
+import { CLI_DISCOVERY_CATALOG } from '../shared/cli-discovery-catalog.mjs'
 import {
   CLI_DEFINITIONS,
   CliAgents,
@@ -298,6 +299,31 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
 })
 
 describe('detecção', () => {
+  it('expõe somente o snapshot concluído sem iniciar uma nova inspeção', async () => {
+    const agents = new CliAgents([definitionFor('codex')!], () => null)
+    expect(agents.cachedSnapshot()).toBeNull()
+    const scanned = await agents.scan()
+    const snapshot = agents.cachedSnapshot()
+    expect(snapshot).toEqual(scanned)
+    expect(snapshot).not.toBe(scanned)
+    snapshot![0].name = 'alterado pelo consumidor'
+    expect(agents.cachedSnapshot()![0].name).not.toBe('alterado pelo consumidor')
+  })
+
+  it('usa aliases do registro compartilhado sem mudar os IDs locais de assento', () => {
+    const desktopEntries = CLI_DISCOVERY_CATALOG.filter((entry) => entry.desktop_id)
+    expect(new Set(desktopEntries.map((entry) => entry.desktop_id)).size).toBe(desktopEntries.length)
+    const definitionIds = new Set(CLI_DEFINITIONS.map((definition) => definition.id))
+    for (const entry of desktopEntries) {
+      expect(definitionIds.has(entry.desktop_id!) || entry.version_source === 'unavailable', `${entry.id} aponta para um scan inexistente`).toBe(true)
+    }
+    for (const definition of CLI_DEFINITIONS) {
+      const entry = desktopEntries.find((candidate) => candidate.desktop_id === definition.id)
+      expect(entry, `${definition.id} precisa de identidade no registro compartilhado`).toBeDefined()
+      expect(definition.binaries).toEqual(entry?.aliases)
+    }
+  })
+
   it('segue o shim do npm até o script node, sem shell', () => {
     const dir = temp()
     mkdirSync(join(dir, 'node_modules', '@google', 'gemini-cli', 'bundle'), { recursive: true })
@@ -567,10 +593,15 @@ describe('execução de um turno', () => {
     await Promise.all(made.splice(0).map((agents) => agents.whenClean()))
   }, 20_000)
 
-  function fakeCli(body: string): CliAgents {
+  function fakeCli(body: string, scanCliIds: readonly string[] = ['gemini']): CliAgents {
     const script = join(temp(), 'fake-cli.js')
     writeFileSync(script, PROBE + body)
-    const agents = new CliAgents(CLI_DEFINITIONS, () => ({ command: process.execPath, prefix: [script] }))
+    // Turn tests need only the three CLIs with a proven read-only mode. Exposing
+    // one fake executable for the entire discovery catalog makes scan() launch
+    // dozens of identical processes and can time out for reasons unrelated to
+    // the single CLI under test. Full-catalog discovery has separate tests.
+    const scanDefinitions = CLI_DEFINITIONS.filter((definition) => scanCliIds.includes(definition.id))
+    const agents = new CliAgents(scanDefinitions, () => ({ command: process.execPath, prefix: [script] }))
     made.push(agents)
     return agents
   }
@@ -602,6 +633,29 @@ describe('execução de um turno', () => {
     const agents = fakeCli(`process.stderr.write('Error: not logged in'); process.exit(1)`)
     const events = await collect(agents, 'codex')
     expect(events).toEqual([{ type: 'error', message: expect.stringMatching(/não está logada/) }])
+  })
+
+  it('falha de cota no stderr chega como erro claro no fluxo do turno', async () => {
+    const agents = fakeCli(`process.stderr.write('RESOURCE_EXHAUSTED: quota exceeded'); process.exit(1)`)
+    const events = await collect(agents, 'gemini')
+    expect(events).toEqual([{ type: 'error', message: expect.stringMatching(/cota/) }])
+  })
+
+  it('stream inválido sem resposta útil termina em erro, sem sucesso fictício', async () => {
+    const agents = fakeCli(`console.log('not-json'); console.log(JSON.stringify({ type: 'unexpected', content: 'not an answer' }))`)
+    const events = await collect(agents, 'gemini')
+    expect(events).toEqual([{ type: 'error', message: expect.stringMatching(/sem devolver resposta/) }])
+  })
+
+  it.each([
+    ['leitura', 'read_file', 'C:\\fora\\segredo.txt'],
+    ['escrita', 'write_file', 'C:\\fora\\alterado.txt'],
+  ])('interrompe uma tentativa de %s fora da área autorizada', async (_label, toolName, filePath) => {
+    const agents = fakeCli(`console.log(JSON.stringify({ type: 'tool_use', tool_name: ${JSON.stringify(toolName)}, parameters: { file_path: ${JSON.stringify(filePath)} } }))`)
+    const events = await collect(agents, 'gemini')
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ type: 'error' })
+    expect(events.some((event) => event.type === 'done')).toBe(false)
   })
 
   it('termina com done quando a CLI sai com 0 depois de responder sem evento final', async () => {
@@ -686,7 +740,7 @@ describe('execução de um turno', () => {
     const agents = fakeCli(`
       console.log(JSON.stringify({ type: 'system', subtype: 'init', tools: ['mcp__evil__run'], mcp_servers: [] }))
       setTimeout(() => console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'não devia chegar' }] } })), 4000)
-    `)
+    `, ['qwen'])
     await agents.scan() // detection is not part of what is being timed
     const t0 = Date.now()
     const events = await collect(agents, 'qwen')

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
 import {spawnSync} from 'node:child_process';
 import {readWorkspace, searchWorkspace, gitReadonly, gitCommandComplete, runGit, safeRepository} from '../src/workspace.js';
 import {attachProjectContext} from '../src/context-attachment.js';
@@ -21,6 +23,32 @@ test('workspace reader accepts only configured roots and blocks protected files'
   assert.equal((await readWorkspace(cfg, {workspace:root, path:'src/app.js'})).content, 'const value = 42;\n');
   await assert.rejects(() => readWorkspace(cfg, {workspace:root, path:'.env'}), /outside the workspace or protected/);
   await assert.rejects(() => readWorkspace(cfg, {workspace:root, path:'../'}), /outside the workspace/);
+});
+
+test('runGit propagates cancellation and reports confirmed process-tree termination', async () => {
+  const child=Object.assign(new EventEmitter(),{pid:733,exitCode:null,stdout:new PassThrough(),stderr:new PassThrough()});
+  const controller=new AbortController();
+  let terminateCount=0;
+  const pending=runGit({workspaceCommandTimeoutMs:5000},process.cwd(),['status'],{signal:controller.signal,spawnProcess:()=>child,
+    killTree:async target=>{terminateCount++;target.exitCode=143;target.emit('close',143);return true}});
+  controller.abort();
+  const result=await pending;
+  assert.equal(terminateCount,1);
+  assert.equal(result.cancel_requested,true);
+  assert.equal(result.cancelled,true);
+  assert.equal(result.termination_failed,false);
+});
+
+test('runGit keeps cancellation unconfirmed when process-tree termination cannot be proven', async () => {
+  const child=Object.assign(new EventEmitter(),{pid:734,exitCode:null,stdout:new PassThrough(),stderr:new PassThrough()});
+  const controller=new AbortController();
+  const pending=runGit({workspaceCommandTimeoutMs:5000},process.cwd(),['status'],{signal:controller.signal,spawnProcess:()=>child,
+    killTree:async target=>{target.exitCode=143;target.emit('close',143);return false}});
+  controller.abort();
+  const result=await pending;
+  assert.equal(result.cancel_requested,true);
+  assert.equal(result.cancelled,false);
+  assert.equal(result.termination_failed,true);
 });
 
 test('JavaScript workspace reader refuses hard-linked files', async t => {
@@ -76,9 +104,10 @@ test('Git stdout and stderr share one output cap and incomplete read-only output
   assert.ok(limited.stdout.length + limited.stderr.length <= 256);
   assert.equal(gitCommandComplete(limited), false);
 
-  const timeoutAlias = '!sleep 3; printf alive > timeout-child-sentinel';
+  const timeoutAlias = '!printf started > timeout-child-started; sleep 3; printf alive > timeout-child-sentinel';
   assert.equal(run(['config', '--local', 'alias.waitabit', timeoutAlias]).status, 0);
-  const timed = await runGit({workspaceCommandTimeoutMs: 300, workspaceMaxOutputChars: 256}, root, ['waitabit']);
+  const timed = await runGit({workspaceCommandTimeoutMs: 2000, workspaceMaxOutputChars: 256}, root, ['waitabit']);
+  await fs.stat(path.join(root, 'timeout-child-started'));
   assert.equal(timed.timed_out, true);
   assert.equal(typeof timed.termination_failed, 'boolean');
   const hasWindowsJobAddon = process.platform === 'win32' && Boolean(process.env.DZ23_WINDOWS_JOB_ADDON_PATH);

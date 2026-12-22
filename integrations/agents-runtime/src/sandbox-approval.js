@@ -32,7 +32,8 @@ export async function patchValidationSnapshot(cfg, workspace) {
 
 export function patchValidationRunners({router, memory, authorizeWorkspace, resolveWorkspace, snapshotWorkspace, appendAudit, patchValidate}) {
   return {
-    patch_validate_approve: async ({workspace, patch, command, timeout_ms, executor_identity}, ctx) => {
+    patch_validate_approve: async ({workspace, patch, command, timeout_ms: requestedTimeout, executor_identity}, ctx) => {
+      const timeout_ms = effectiveTimeout(router.cfg, requestedTimeout);
       if (!router.cfg?.sandboxCommands?.includes(command)) throw new ToolError('command_not_allowed', 'command must match one entry of DZ23_SANDBOX_COMMANDS exactly');
       const canonicalWorkspace = await authorizeWorkspace(router.cfg, ctx, workspace);
       const {real} = await resolveWorkspace(router.cfg, canonicalWorkspace);
@@ -52,7 +53,8 @@ export function patchValidationRunners({router, memory, authorizeWorkspace, reso
         throw error;
       }
     },
-    patch_validate: async ({workspace, patch, command, timeout_ms, approval_token}, ctx) => {
+    patch_validate: async ({workspace, patch, command, timeout_ms: requestedTimeout, approval_token}, ctx) => {
+      const timeout_ms = effectiveTimeout(router.cfg, requestedTimeout);
       const canonicalWorkspace = await authorizeWorkspace(router.cfg, ctx, workspace);
       const {real} = await resolveWorkspace(router.cfg, canonicalWorkspace);
       let workspace_snapshot;
@@ -70,9 +72,14 @@ export function patchValidationRunners({router, memory, authorizeWorkspace, reso
         throw error;
       }
       await appendAudit(router.cfg?.stateDir, {event: 'sandbox.patch_validate_approval', action: 'consume', ...approval, outcome: 'consumed'});
-      return patchValidate(router.cfg, {workspace: real, patch, command, timeout_ms, expectedSnapshot: workspace_snapshot});
+      return patchValidate(router.cfg, {workspace: real, patch, command, timeout_ms, expectedSnapshot: workspace_snapshot, signal: ctx.signal});
     }
   };
+}
+
+function effectiveTimeout(cfg, requested) {
+  const configured = cfg?.sandboxTimeoutMs || 300_000;
+  return Math.min(requested ?? configured, configured);
 }
 
 function requireActor(ctx, scope) {

@@ -9,12 +9,13 @@ import {killProcessTree} from './process-tree.js';
 import {dockerAcpLauncherArgs} from './docker-acp-launcher.js';
 import {startAcpProcess as defaultStartAcpProcess} from './acp-process.js';
 import {createAcpDagExecutor} from './acp-mission-executor.js';
+import {isValidCliAdapter} from './acp-profile-registry.js';
 
 const SAFE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 const IMAGE = /^(?:(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::[0-9]{1,5})?\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[a-f0-9]{64}$/;
 const LOCAL_IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
 const PROFILE_KEYS = new Set(['id', 'version', 'executableSha256', 'dockerSha256', 'command', 'args', 'env', 'isolation', 'verified',
-  'image', 'executable', 'agentWorkspace', 'dockerEndpoint']);
+  'image', 'executable', 'agentWorkspace', 'dockerEndpoint', 'cliAdapter']);
 const MINIMAL_HOST_ENV = /^(SYSTEMROOT|SYSTEMDRIVE|WINDIR|TEMP|TMP|TMPDIR)$/i;
 const DOCKER_CONTEXT_ENV = /^(SYSTEMROOT|SYSTEMDRIVE|WINDIR|TEMP|TMP|TMPDIR|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|DOCKER_CONFIG|DOCKER_CONTEXT)$/i;
 const MAX_DOCKER_CLIENT_BYTES = 256 * 1024 * 1024;
@@ -137,6 +138,9 @@ function validateProfile(profile) {
       || typeof profile.executable !== 'string' || !profile.executable.startsWith('/') || profile.executable.includes('\0')
       || profile.executable === '/' || profile.executable.endsWith('/') || profile.executable.includes('//')
       || profile.executable.split('/').some(part => part === '.' || part === '..')
+      || (profile.cliAdapter !== undefined && !isValidCliAdapter(profile.cliAdapter))
+      || (profile.cliAdapter !== undefined && (profile.cliAdapter.binaryPath !== profile.executable
+        || profile.cliAdapter.binarySha256.toLowerCase() !== profile.executableSha256.toLowerCase()))
       || profile.agentWorkspace !== '/workspace') {
     throw fail('docker_acp_profile_untrusted', 'Docker ACP requires a verified, fixed runtime profile with an immutable image and empty environment');
   }
@@ -315,7 +319,8 @@ export function createDockerAcpProcessAdapter({profile, workspace, startAcpProce
 
 /** Compose the tested Docker process adapter into the DZ23 mission DAG contract. */
 export function createDockerAcpDagExecutor({cfg, runtimeId, resolveRuntimeId, resolveWorkspace, resolveRuntime, verifyRuntime,
-  createReader, createStagedFilesystem, createEgressNetwork, startAcpProcess, resolveContext, remove, hostPlatform, timeoutMs, budgetMs, deadlineMs, now} = {}) {
+  createReader, createStagedFilesystem, createEgressNetwork, startAcpProcess, resolveContext, remove, hostPlatform, timeoutMs,
+  budgetMs, deadlineMs, routeDecisionSha256, now} = {}) {
   if (createEgressNetwork !== undefined && typeof createEgressNetwork !== 'function') throw new TypeError('createEgressNetwork must be a trusted function');
   const startIsolatedProcess = async ({runtime, cwd, ...taskOptions}) => {
     let egressNetwork;
@@ -338,5 +343,5 @@ export function createDockerAcpDagExecutor({cfg, runtimeId, resolveRuntimeId, re
   };
   return createAcpDagExecutor({cfg, runtimeId, resolveRuntimeId, resolveWorkspace, resolveRuntime, verifyRuntime,
     startIsolatedProcess, ...(createReader ? {createReader} : {}), ...(createStagedFilesystem ? {createStagedFilesystem} : {}), ...(budgetMs ? {budgetMs} : {}),
-    ...(deadlineMs ? {deadlineMs} : {}), ...(now ? {now} : {})});
+    ...(deadlineMs ? {deadlineMs} : {}), ...(routeDecisionSha256 ? {routeDecisionSha256} : {}), ...(now ? {now} : {})});
 }

@@ -5,6 +5,7 @@ import {MAX_PROVIDER_DISPATCHES_PER_TASK, NO_FAILOVER_KINDS, ROLES} from './cons
 import {buildMessages} from './prompts.js';
 import {taskTypeOf} from './routing-stats.js';
 import {targetKey} from './targets.js';
+import {classifyComplexity, estimateRoutingInputTokens, selectLeastCostCandidate} from './routing-complexity.js';
 
 const TASK_ATTEMPT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -27,6 +28,13 @@ function compareEscalationCapability(cfg, baseline, escalation, taskType) {
   if (escalationRank < baselineRank) return {ok: false, reason: 'capability_lower', baseline_rank: baselineRank, escalation_rank: escalationRank};
   return {ok: true, baseline_rank: baselineRank, escalation_rank: escalationRank};
 }
+function summarizeRoutingExclusions(exclusions) {
+  const counts = new Map();
+  for (const exclusion of exclusions) {
+    for (const reason of exclusion.reasons || []) counts.set(reason, (counts.get(reason) || 0) + 1);
+  }
+  return Object.fromEntries([...counts].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0).slice(0, 16));
+}
 function assertRole(role) {
   if (!allowedRoles.has(role)) throw new ToolError('invalid_request', `Unsupported role: ${safeText(role, 40)}`);
   return role;
@@ -34,7 +42,7 @@ function assertRole(role) {
 
 export async function delegate(router, {project_id = 'default', mission_id = crypto.randomUUID(), goal, prompt, role = 'worker', target = 'auto', metadata = {}, request_id, task_id,
     task_attempt_id, task_generation, plan_hash, independent = false, signal, task_type, fence, claimEscalation, claimProviderDispatch, disableProviderRetries = false,
-    forceEscalation = false, escalationTrigger, suppressTaskTypeEscalationAudit = false} = {}) {
+    forceEscalation = false, escalationTrigger, suppressTaskTypeEscalationAudit = false, forbiddenTargets = [], complexity_signals, complexitySignals = complexity_signals} = {}) {
     if (!goal && !prompt) throw new ToolError('invalid_request', 'goal or prompt is required');
     const correlationValues = [task_attempt_id, task_generation, plan_hash];
     if (correlationValues.some(value => value !== undefined) &&
@@ -43,6 +51,13 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
       throw new ToolError('invalid_request', 'DAG task correlation must contain a UUID, positive safe generation, full plan hash, and valid DAG task id');
     }
     assertRole(role);
+    if (!Array.isArray(forbiddenTargets) || forbiddenTargets.length > 30 || forbiddenTargets.some(value => {
+      if (typeof value !== 'string' || value.length > 240 || /[\0-\x20\x7f]/.test(value)) return true;
+      const separator = value.indexOf(':');
+      return separator < 1 || separator === value.length - 1;
+    })) {
+      throw new ToolError('invalid_request', 'forbiddenTargets must be a bounded list of provider:model keys');
+    }
     throwIfAborted(signal);
     const logical_task_id = logicalTaskId(request_id, task_id);
     let localProviderDispatches = 0;
@@ -59,7 +74,67 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
     await router.memory.appendEvent(project_id, mission_id, 'delegation_started', {role, target, metadata, request_id}, {fence});
     await router.refreshSharedCooldowns();
     const taskType = taskTypeOf(role, task_type);
-    const candidates = [...preferred, ...router.availableTargets(taskType).filter(t => !preferred.some(p => targetKey(p) === targetKey(t)))];
+    const forbidden = new Set(forbiddenTargets);
+    const availableCandidates = [...preferred, ...router.availableTargets(taskType).filter(t => !preferred.some(p => targetKey(p) === targetKey(t)))];
+    let candidates = availableCandidates.filter(candidate => !forbidden.has(targetKey(candidate)));
+    const excludedIndependentTargets = availableCandidates.length - candidates.length;
+    if (independent && forbiddenTargets.length) {
+      try {
+        await router.memory.appendEvent(project_id, mission_id, 'delegation_independent_targets_excluded', {
+          role, task_type: taskType, forbidden_target_count: forbiddenTargets.length,
+          matched_target_count: excludedIndependentTargets,
+        }, {fence});
+      } catch {
+        throw new ToolError('routing_audit_failed', 'Independent review target exclusions could not be confirmed in the audit journal; no provider was dispatched');
+      }
+    }
+    let complexityRoute = null;
+    if (target === 'auto' && router.cfg.adaptiveRouting !== false && (router.cfg.policy || 'free-first') === 'free-first' && Object.keys(router.cfg.inferenceCapabilities || {}).length) {
+      const complexity = classifyComplexity(complexitySignals);
+      const inputTokens = estimateRoutingInputTokens(prompt || goal || '');
+      const routed = candidates.map(candidate => {
+        const complexityLevels = router.cfg.inferenceCapabilities?.[targetKey(candidate)]?.[taskType];
+        const cost = router.budget.estimateCost(candidate, inputTokens, router.cfg.maxOutputTokens || 4096);
+        const local = candidate.location === 'local';
+        const verified = router.verificationOf(candidate.name, candidate.model)?.inference_verified === true;
+        const costSource = router.budget.costSource(candidate, cost);
+        return {id: targetKey(candidate), kind: 'inference', capabilities: complexityLevels ? [taskType] : [], complexityLevels: complexityLevels || [], protocols: ['inference'],
+          authenticated: local || verified, authorized: true, available: true, costUsdPerDispatch: cost,
+          costSource: cost === null ? 'unknown' : costSource === 'configured_price' ? 'provider_price_table' : costSource === 'local' ? 'local_execution' : costSource, _target: candidate};
+      });
+      const selected = selectLeastCostCandidate({request: {kind: 'inference', capability: taskType, complexityLevel: complexity.level,
+        protocol: 'inference', maxCostUsdPerDispatch: router.cfg.budget?.callCostUsd ?? 0}, candidates: routed});
+      complexityRoute = {complexity, selected: selected.selected?.id || null, exclusions: selected.exclusions};
+      if (!selected.selected) {
+        try {
+          await router.memory.appendEvent(project_id, mission_id, 'delegation_route_unavailable', {
+            mode: 'complexity_aware', task_type: taskType, complexity_level: complexity.level,
+            complexity_score: complexity.score, complexity_signals: complexity.signals,
+            complexity_unknown_signals: complexity.unknownSignals,
+            complexity_risk_signals: complexity.highRiskSignals,
+            complexity_unknown_risk_signals: complexity.unknownRiskSignals,
+            complexity_risk_signals_truncated: complexity.riskSignalsTruncated,
+            eligible_targets: 0, excluded_targets: selected.exclusions.length,
+            exclusion_reason_counts: summarizeRoutingExclusions(selected.exclusions),
+          }, {fence});
+        } catch {
+          throw new ToolError('routing_audit_failed', 'No inference route was eligible and its decision could not be confirmed in the audit journal; no provider was dispatched');
+        }
+        throw new ToolError('no_providers', 'No eligible inference route satisfies configured capability, verification, and cost requirements', {routing: complexityRoute});
+      }
+      candidates = selected.eligible.map(item => item._target);
+      await router.memory.appendEvent(project_id, mission_id, 'delegation_route_selected', {
+        mode: 'complexity_aware', task_type: taskType, complexity_level: complexity.level,
+        complexity_score: complexity.score, complexity_signals: complexity.signals,
+        complexity_unknown_signals: complexity.unknownSignals,
+        complexity_risk_signals: complexity.highRiskSignals,
+        complexity_unknown_risk_signals: complexity.unknownRiskSignals,
+        complexity_risk_signals_truncated: complexity.riskSignalsTruncated,
+        target: selected.selected.id, cost_usd_per_dispatch: selected.selected.costUsdPerDispatch,
+        cost_source: selected.selected.costSource, eligible_targets: selected.eligible.length,
+        excluded_targets: selected.exclusions.length
+      }, {fence});
+    }
     const escalationTarget = router.cfg.escalationTarget
       ? candidates.find(candidate => targetKey(candidate) === router.cfg.escalationTarget)
       : null;
@@ -103,8 +178,10 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
     }
     router.metrics?.increment('delegations_total', {role});
     const assignment = prompt || goal;
-    // Independent reviewers (consensus) must not read answers other reviewers stored in the same mission.
-    const contextOptions = independent ? {exclude: ['recent_outputs']} : {};
+    // Independent reviewers receive no mutable mission memory that may contain executor-derived summaries,
+    // events, decisions, test results or outputs. Project identity and the original goal remain available.
+    const contextOptions = independent ? {exclude: ['acceptance_criteria', 'decisions', 'invariants', 'tasks', 'files_and_tests',
+      'known_failures', 'checkpoint', 'recent_events', 'recent_outputs']} : {};
     const attempts = [];
     const denials = [];
     const attemptedTargets = new Set();
@@ -160,19 +237,10 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
         }, {fence});
         break;
       }
-      if (!escalationAttempted && escalationTarget && attempts.length > 0 && !attemptedTargets.has(targetKey(escalationTarget))) {
-        if (escalationCapability.ok) {
-          candidates.splice(index + 1, 0, escalationTarget);
-        } else {
-          await router.memory.appendEvent(project_id, mission_id, 'delegation_escalation_rejected', {
-            target: targetKey(escalationTarget), baseline_target: baselineTarget ? targetKey(baselineTarget) : null,
-            task_type: taskType, trigger: 'first_provider_failure', reason: escalationCapability.reason,
-            baseline_rank: escalationCapability.baseline_rank, escalation_rank: escalationCapability.escalation_rank,
-            capability_source: 'operator_declared'
-          }, {fence});
-        }
-        escalationAttempted = true;
-      }
+      // Provider transport failures may use ordinary failover, but do not by
+      // themselves justify promotion to a more capable/costly escalation model.
+      // Escalation is reserved for explicit high-risk policy or structured-output
+      // repair after two invalid responses (forceEscalation from delegateStructured).
       context = await router.contextFor(project_id, mission_id, contextOptions);
     }
     if (!attempts.length && denials.length) {

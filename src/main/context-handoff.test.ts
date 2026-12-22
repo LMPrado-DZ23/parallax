@@ -1,0 +1,113 @@
+import {createHash} from 'node:crypto'
+import {execFileSync} from 'node:child_process'
+import {mkdtemp, mkdir, writeFile} from 'node:fs/promises'
+import {homedir} from 'node:os'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {describe, expect, it} from 'vitest'
+import {
+  buildPortableContextHandoff, buildPortableContextHandoffFromWorkspace, CONTEXT_HANDOFF_MAX_BYTES, CONTEXT_HANDOFF_MAX_DIFF_BYTES,
+  selectedWorkspaceFiles, serializePortableContextHandoff, setPortableHandoffDestination, validatePortableContextHandoff,
+} from './context-handoff'
+
+const SHA = 'a'.repeat(40)
+const sample = () => buildPortableContextHandoff({
+  objective: 'Revisar integração', baseSha: SHA, allowedFiles: ['src/main/index.ts'],
+  decisions: ['Manter OAuth separado'], pending: ['Executar E2E'], references: ['issue 12'],
+  tests: ['npm test -- --run'], diff: 'diff --git a/src/main/index.ts b/src/main/index.ts\n+ok\n',
+}, new Date('2026-12-20T00:00:00Z'))
+
+describe('portable AI Bridge context handoff', () => {
+  it('creates the source-compatible versioned shape and round-trips canonical JSON/hash', () => {
+    const payload = sample()
+    expect(payload.schema).toBe('ai_bridge.handoff/v1')
+    expect(payload.base_sha).toBe(SHA)
+    expect(payload.destination).toBe('')
+    expect(validatePortableContextHandoff(JSON.parse(serializePortableContextHandoff(payload)))).toEqual(payload)
+  })
+
+  it('redacts credentials and home paths before hashing', () => {
+    const payload = buildPortableContextHandoff({objective: `Path ${homedir()}`, baseSha: '',
+      decisions: ['API_KEY=abcdef1234567890'], diff: 'Bearer abcdefghijklmnopqrstuvwxyz123456'})
+    const json = serializePortableContextHandoff(payload)
+    expect(json).not.toContain(homedir())
+    expect(json).not.toContain('abcdef1234567890')
+    expect(json).not.toContain('abcdefghijklmnopqrstuvwxyz123456')
+    expect(json).toContain('[redacted]')
+    expect(validatePortableContextHandoff(JSON.parse(json))).toEqual(payload)
+  })
+
+  it('detects tampering, unknown fields and unredacted handoffs', () => {
+    const payload = sample()
+    expect(() => validatePortableContextHandoff({...payload, decisions: ['changed']})).toThrow(/hash/)
+    expect(() => validatePortableContextHandoff({...payload, extra: true})).toThrow(/fields/)
+    const unsafe = {...payload, decisions: ['api_key=abcdef1234567890']}
+    const body = {...unsafe} as Record<string, unknown>
+    delete body.sha256
+    unsafe.sha256 = createHash('sha256').update(JSON.stringify(body, Object.keys(body).sort())).digest('hex')
+    expect(() => validatePortableContextHandoff(unsafe)).toThrow(/unredacted/)
+  })
+
+  it('bounds the diff by UTF-8 bytes and records truncation without splitting a code point', () => {
+    const payload = buildPortableContextHandoff({objective: 'x', baseSha: '', diff: 'á'.repeat(CONTEXT_HANDOFF_MAX_DIFF_BYTES)})
+    expect(payload.diff_truncated).toBe(true)
+    expect(Buffer.byteLength(payload.diff)).toBeLessThanOrEqual(CONTEXT_HANDOFF_MAX_DIFF_BYTES)
+    expect(() => validatePortableContextHandoff({...payload, diff: 'á'.repeat(CONTEXT_HANDOFF_MAX_DIFF_BYTES)})).toThrow(/size/)
+  })
+
+  it('caps list items and refuses unsafe file paths and oversized total payloads', () => {
+    const payload = buildPortableContextHandoff({objective: 'x', baseSha: '', decisions: Array.from({length: 105}, (_, i) => String(i))})
+    expect(payload.decisions).toHaveLength(100)
+    for (const path of ['../secret.txt', 'C:/secret.txt', '/secret.txt', 'a\\b']) {
+      expect(() => buildPortableContextHandoff({objective: 'x', baseSha: '', allowedFiles: [path]})).toThrow(/paths/)
+    }
+    expect(() => buildPortableContextHandoff({objective: 'x'.repeat(CONTEXT_HANDOFF_MAX_BYTES), baseSha: ''})).toThrow(/limit/)
+  })
+
+  it('requires explicit consent and an allowlisted destination, then rehashes the package', () => {
+    const payload = sample()
+    expect(() => setPortableHandoffDestination(payload, 'codex', {consent: false, allowedDestinations: ['codex']})).toThrow(/consent/)
+    expect(() => setPortableHandoffDestination(payload, 'codex', {consent: true, allowedDestinations: ['claude']})).toThrow(/not allowed/)
+    const addressed = setPortableHandoffDestination(payload, 'codex', {consent: true, allowedDestinations: ['codex']})
+    expect(addressed.destination).toBe('codex')
+    expect(addressed.sha256).not.toBe(payload.sha256)
+    expect(validatePortableContextHandoff(addressed)).toEqual(addressed)
+  })
+
+  it('builds diffs only from explicitly selected files in a canonical Git workspace', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'parallax-context-handoff-'))
+    execFileSync('git', ['init', '-q', root])
+    execFileSync('git', ['-C', root, 'config', 'user.name', 'Parallax Test'])
+    execFileSync('git', ['-C', root, 'config', 'user.email', 'test@example.invalid'])
+    await mkdir(join(root, 'src'))
+    await writeFile(join(root, 'src', 'app.ts'), 'export const value = 1\n')
+    await writeFile(join(root, 'private.txt'), 'not selected\n')
+    execFileSync('git', ['-C', root, 'add', '--', 'src/app.ts', 'private.txt'])
+    execFileSync('git', ['-C', root, 'commit', '-qm', 'base'])
+    await writeFile(join(root, 'src', 'app.ts'), 'export const value = 2\n')
+    await writeFile(join(root, 'new.txt'), 'new file\n')
+    const payload = await buildPortableContextHandoffFromWorkspace(root, {
+      objective: 'review selected files', allowedFiles: ['src/app.ts', 'new.txt'],
+    })
+    expect(payload.base_sha).toMatch(/^[a-f0-9]{40}$/)
+    expect(payload.diff).toContain('value = 1')
+    expect(payload.diff).toContain('value = 2')
+    expect(payload.diff).toContain('new file')
+    expect(payload.diff).not.toContain('not selected')
+    expect(validatePortableContextHandoff(payload)).toEqual(payload)
+  })
+
+  it('rejects traversal and protected credential paths before reading workspace data', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'parallax-context-handoff-'))
+    await writeFile(join(root, '.env'), 'API_KEY=abcdef1234567890')
+    await expect(buildPortableContextHandoffFromWorkspace(root, {objective:'x', allowedFiles:['../outside.txt']})).rejects.toThrow(/relative/)
+    await expect(buildPortableContextHandoffFromWorkspace(root, {objective:'x', allowedFiles:['.env']})).rejects.toThrow(/safe/)
+  })
+
+  it('maps native selected files to relative paths and rejects selections outside the project', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'parallax-context-handoff-'))
+    const filePath = join(root, 'src', 'main.ts')
+    expect(selectedWorkspaceFiles(root, [filePath])).toEqual(['src/main.ts'])
+    expect(() => selectedWorkspaceFiles(root, [join(root, '..', 'outside.ts')])).toThrow(/inside/)
+  })
+})

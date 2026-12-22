@@ -38,8 +38,12 @@ function main() {
   const problems = [];
   for (const folder of ['src', 'scripts', 'test']) {
     for (const file of walk(path.join(root, folder))) {
-      const result = spawnSync(process.execPath, ['--check', file], {stdio: 'inherit'});
-      if (result.error || result.status !== 0) process.exit(1);
+      const result = spawnSync(process.execPath, ['--check', file], {stdio: 'inherit', timeout: 15_000});
+      if (result.error || result.status !== 0) {
+        const detail = result.error?.code || result.error?.message || `exit=${result.status}, signal=${result.signal || 'none'}`;
+        console.error(`Syntax check failed: ${path.relative(root, file)} (${detail})`);
+        process.exit(1);
+      }
       const name = path.relative(root, file).split(path.sep).join('/');
       problems.push(...lintSource(name, fs.readFileSync(file, 'utf8'), {runtime: folder === 'src'}));
       count++;

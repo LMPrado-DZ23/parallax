@@ -4,6 +4,9 @@ import {
 } from './constants.js';
 import {assertSupportedSchema} from './schema.js';
 import {TASK_TYPES} from './routing-stats.js';
+import {TOOL_POLICIES, toolEnabled} from './tool-policy.js';
+
+export {TOOL_POLICIES, toolEnabled};
 
 export const DEFAULT_TOOL_LIMITS = Object.freeze({maxPromptChars: 32_000, maxGoalChars: 8_000, maxListItems: 200, maxItemChars: 2_000});
 
@@ -14,67 +17,6 @@ export function toolLimits(cfg = {}) {
     maxListItems: DEFAULT_TOOL_LIMITS.maxListItems,
     maxItemChars: DEFAULT_TOOL_LIMITS.maxItemChars
   };
-}
-
-/**
- * Tool Gateway registry (not exposed in tools/list): scopes enforced per call, cost class for rate limiting,
- * billing hint, audit event name written to the hash-chained audit log, and the configuration that enables
- * the tool. Disabled tools are not listed and cannot be called.
- */
-const BASE_TOOL_POLICIES = {
-  list_models: {scopes: ['provider:discover'], costClass: 'light', billable: false},
-  provider_inventory: {scopes: ['admin:inventory'], costClass: 'light', billable: false},
-  discover_models: {scopes: ['provider:discover'], costClass: 'discovery', billable: false},
-  health_check: {scopes: ['health:execute'], costClass: 'billable', billable: true},
-  verify_model: {scopes: ['health:execute'], costClass: 'billable', billable: true},
-  project_init: {scopes: ['memory:write'], costClass: 'light', billable: false},
-  mission_status: {scopes: ['memory:read'], costClass: 'light', billable: false},
-  memory_checkpoint: {scopes: ['memory:write'], costClass: 'light', billable: false},
-  delegate: {scopes: ['delegate:execute', 'memory:write'], costClass: 'moderate', billable: true},
-  consensus: {scopes: ['delegate:execute', 'memory:write'], costClass: 'expensive', billable: true},
-  swarm_run: {scopes: ['delegate:execute', 'memory:write'], costClass: 'very_expensive', billable: true},
-  workspace_read: {scopes: ['workspace:read'], costClass: 'light', billable: false},
-  workspace_search: {scopes: ['workspace:read'], costClass: 'light', billable: false},
-  git_readonly: {scopes: ['git:read'], costClass: 'light', billable: false},
-  mission_start: {scopes: ['mission:control', 'memory:write', 'delegate:execute'], costClass: 'very_expensive', billable: true},
-  mission_status_job: {scopes: ['mission:control', 'memory:read'], costClass: 'light', billable: false},
-  mission_pause: {scopes: ['mission:control', 'memory:write'], costClass: 'light', billable: false},
-  mission_resume: {scopes: ['mission:control', 'memory:write', 'delegate:execute'], costClass: 'very_expensive', billable: true},
-  mission_cancel: {scopes: ['mission:control', 'memory:write'], costClass: 'light', billable: false},
-  mission_claim: {scopes: ['mission:lease', 'memory:write'], costClass: 'light', billable: false},
-  mission_release: {scopes: ['mission:lease', 'memory:write'], costClass: 'light', billable: false},
-  mission_task_reconciliation_preview: {scopes: ['mission:reconcile', 'memory:read'], costClass: 'light', billable: false},
-  mission_task_reconciliation_open: {scopes: ['mission:reconcile', 'memory:write'], costClass: 'light', billable: false},
-  mission_task_reconciliation_decide: {scopes: ['mission:reconcile', 'mission:reconcile:approve', 'memory:write'], costClass: 'light', billable: false},
-  mission_task_reconciliation_redrive: {scopes: ['mission:reconcile', 'mission:reconcile:redrive', 'mission:control', 'memory:write', 'delegate:execute'], costClass: 'very_expensive', billable: true},
-  mission_task_dlq_redrive_preview: {scopes: ['mission:reconcile', 'memory:read'], costClass: 'light', billable: false},
-  mission_task_dlq_redrive: {scopes: ['mission:reconcile', 'mission:reconcile:redrive', 'mission:control', 'memory:write', 'delegate:execute'], costClass: 'very_expensive', billable: true},
-  memory_erase_preview: {scopes: ['memory:read', 'memory:erase'], costClass: 'light', billable: false},
-  memory_erase_confirm: {scopes: ['memory:erase'], costClass: 'light', billable: false},
-  handoff_export: {scopes: ['memory:read'], costClass: 'light', billable: false},
-  mission_list: {scopes: ['memory:read'], costClass: 'light', billable: false},
-  budget_reservations_list: {scopes: ['memory:read'], costClass: 'light', billable: false},
-  budget_system_reservations_list: {scopes: ['admin:inventory'], costClass: 'light', billable: false},
-  budget_system_reconcile: {scopes: ['budget:reconcile'], costClass: 'light', billable: false},
-  budget_system_reconcile_decide: {scopes: ['budget:reconcile', 'budget:reconcile:approve'], costClass: 'light', billable: false},
-  playbook_get: {scopes: ['memory:read'], costClass: 'light', billable: false},
-  routing_explain: {scopes: ['provider:discover'], costClass: 'light', billable: false},
-  cost_estimate: {scopes: ['provider:discover'], costClass: 'light', billable: false},
-  patch_validate_approve: {scopes: ['sandbox:approve'], costClass: 'light', billable: false},
-  patch_validate: {scopes: ['sandbox:execute'], costClass: 'expensive', billable: false},
-  account_status: {scopes: ['provider:discover'], costClass: 'light', billable: false}
-};
-const WORKSPACE_TOOLS = new Set(['workspace_read', 'workspace_search', 'git_readonly']);
-export const TOOL_POLICIES = Object.freeze(Object.fromEntries(Object.entries(BASE_TOOL_POLICIES).map(([name, policy]) => [name, Object.freeze({
-  ...policy, audit_event: `tool.${name}`, enabled_by: name === 'patch_validate' ? 'DZ23_SANDBOX_ENABLED' : WORKSPACE_TOOLS.has(name) ? 'DZ23_WORKSPACE_ROOTS' : 'core'
-})])));
-
-/** Whether the gateway exposes a tool under this configuration. */
-export function toolEnabled(name, cfg = {}) {
-  const policy = TOOL_POLICIES[name];
-  if (!policy) return false;
-  if (policy.enabled_by === 'DZ23_SANDBOX_ENABLED' || name === 'patch_validate_approve') return Boolean(cfg.sandboxEnabled && cfg.workspaceRoots?.length && cfg.sandboxCommands?.length);
-  return policy.enabled_by === 'DZ23_WORKSPACE_ROOTS' ? Boolean(cfg.workspaceRoots?.length) : true;
 }
 
 const idField = description => ({
@@ -166,7 +108,7 @@ const OUTPUT_SCHEMAS = {
   routingExplain: outObject({
     task_type: {type: 'string'}, policy: {type: 'string'}, adaptive: {type: 'boolean'},
     order: outArrayOf({type: 'string'}), targets: outArrayOf({type: 'object'}),
-    requested: {type: 'object'}, note: {type: 'string'}
+    requested: {type: 'object'}, complexity_route: {type: 'object'}, note: {type: 'string'}
   }, ['task_type', 'policy', 'adaptive', 'order', 'targets', 'note']),
   costEstimate: outObject({
     tool: {type: 'string'}, calls: {type: 'integer'},
@@ -177,7 +119,8 @@ const OUTPUT_SCHEMAS = {
     accounts: outArrayOf(outObject({
       provider: {type: 'string'}, label: {type: 'string'}, installed: {type: 'boolean'}, logged_in: {type: 'boolean'},
       credential_configured: {type: 'boolean'}, credential_verified: {type: 'boolean'},
-      method: {type: 'string'}, policy_blocked: {type: 'boolean'}, login: {type: 'string'}, verified_text_response_adapter: {type: 'boolean'}, tier: {type: 'string'},
+      method: {type: 'string'}, policy_blocked: {type: 'boolean'}, login: {type: 'string'}, verified_adapter: {type: 'boolean'},
+      verified_text_response_adapter: {type: 'boolean'}, tier: {type: 'string'},
       selected: {type: 'boolean'}
     }, ['provider', 'label', 'installed', 'logged_in', 'method', 'policy_blocked', 'login', 'verified_text_response_adapter', 'selected'])),
     discovered: outArrayOf(outObject({
@@ -185,12 +128,27 @@ const OUTPUT_SCHEMAS = {
       matches: outArrayOf(outObject({alias: {type: 'string'}, executable: {type: 'string'}}, ['alias', 'executable'])),
       text_response_adapter: {type: 'boolean'}, agent_task_adapter: {type: 'boolean', enum: [false]},
       capability: {type: 'string', enum: ['text_response_only', 'discovery_only']},
-      status: {type: 'string', enum: ['agent_execution_unsupported_until_adapter_and_policy_verified']}
-    }, ['id', 'aliases', 'label', 'category', 'installed', 'matches', 'text_response_adapter', 'agent_task_adapter', 'capability', 'status'])),
+      authentication_state: {type: 'string', enum: ['not_checked']}, task_adapter_state: {type: 'string', enum: ['unavailable']},
+      verification_state: {type: 'string', enum: ['not_run']},
+      next_check: {type: 'string', enum: ['install_cli_then_refresh', 'text_response_only_task_adapter_unavailable', 'task_adapter_and_policy_verification_required']},
+      status: {type: 'string', enum: ['cli_not_detected', 'text_response_adapter_only', 'cli_detected_task_execution_unavailable']}
+    }, ['id', 'aliases', 'label', 'category', 'installed', 'matches', 'text_response_adapter', 'agent_task_adapter', 'capability', 'authentication_state', 'task_adapter_state', 'verification_state', 'next_check', 'status'])),
     selection: {type: 'string'},
     gateways: outArrayOf(outObject({provider: {type: 'string'}, configured: {type: 'boolean'}, base_url: {type: 'string'}, tier: {type: 'string'}})),
     order: {type: 'string'}, note: {type: 'string'}
   }, ['accounts', 'discovered', 'selection', 'gateways', 'order', 'note'])
+  ,cliInventory: outObject({discovered: outArrayOf(outObject({
+    id: {type: 'string'}, desktop_id: {type: ['string', 'null']}, version: {type: ['string', 'null'], pattern: '^[0-9]+\\.[0-9]+(?:\\.[0-9]+)?(?:[-.][0-9A-Za-z]+)?$'},
+    version_state: {type: 'string', enum: ['not_applicable', 'not_checked', 'not_detected', 'not_reported', 'reported']},
+    aliases: outArrayOf({type: 'string'}), label: {type: 'string'}, category: {type: 'string'}, installed: {type: 'boolean'},
+    matches: outArrayOf(outObject({alias: {type: 'string'}, executable: {type: 'string'}}, ['alias', 'executable'])),
+    text_response_adapter: {type: 'boolean'}, agent_task_adapter: {type: 'boolean', enum: [false]},
+    capability: {type: 'string', enum: ['text_response_only', 'discovery_only']},
+    authentication_state: {type: 'string', enum: ['not_checked']}, task_adapter_state: {type: 'string', enum: ['unavailable']},
+    verification_state: {type: 'string', enum: ['not_run']},
+    next_check: {type: 'string', enum: ['install_cli_then_refresh', 'desktop_cli_version_scan_required', 'check_cli_version_output', 'text_response_only_task_adapter_unavailable', 'task_adapter_and_policy_verification_required']},
+    status: {type: 'string', enum: ['cli_not_detected', 'text_response_adapter_only', 'cli_detected_task_execution_unavailable']}
+  }, ['id', 'desktop_id', 'version', 'version_state', 'aliases', 'label', 'category', 'installed', 'matches', 'text_response_adapter', 'agent_task_adapter', 'capability', 'authentication_state', 'task_adapter_state', 'verification_state', 'next_check', 'status']))}, ['discovered'])
 };
 
 export function buildTools(limits = toolLimits()) {
@@ -241,6 +199,18 @@ export function buildTools(limits = toolLimits()) {
         events_limit: {type: 'integer', minimum: 1, maximum: 200, default: 40, description: 'Recent journal events to return.'},
         include_outputs: {type: 'boolean', default: false, description: 'Return full stored agent outputs instead of previews (can be very large).'}
       }, ['project_id', 'mission_id']), outputSchema: OUTPUT_SCHEMAS.missionStatus, annotations: annotations('Mission status', {readOnly: true, idempotent: true})},
+    {name: 'mission_staged_proposals', title: 'Staged agent proposals',
+      description: 'Read bounded ACP file proposals staged in memory and checkpointed for a mission. This does not approve or apply changes. Requires project-scoped memory:read.',
+      inputSchema: object({project_id: projectId, mission_id: missionId}, ['project_id', 'mission_id']),
+      annotations: annotations('Read staged agent proposals', {readOnly: true, idempotent: true})},
+    {name: 'mission_staged_proposals_discard', title: 'Discard staged agent proposals',
+      description: 'Discard staged proposals only after their digest is revalidated and any running ACP process has been confirmed stopped.',
+      inputSchema: object({project_id: projectId, mission_id: missionId, expected_digest: {type: 'string', pattern: '^[a-f0-9]{64}$'}}, ['project_id', 'mission_id', 'expected_digest']),
+      annotations: annotations('Discard staged mission proposals', {destructive: true, idempotent: true})},
+    {name: 'mission_cancel_local', title: 'Cancel local mission runtime',
+      description: 'Cancel the single in-process mission bound to the supplied Parallax capability and project scope.',
+      inputSchema: object({project_id: projectId, mission_id: missionId, owner_capability: {type: 'string', pattern: '^[a-f0-9]{64}$'}}, ['project_id', 'mission_id', 'owner_capability']),
+      annotations: annotations('Cancel Parallax local mission runtime', {destructive: true, idempotent: true})},
     {name: 'memory_checkpoint', title: 'Memory checkpoint',
       description: 'Persist a structured handoff checkpoint for another harness or agent. Creates the mission when absent. Use the same project_id and mission_id the task used for delegate, consensus and swarm_run.',
       inputSchema: object({
@@ -266,6 +236,11 @@ export function buildTools(limits = toolLimits()) {
         prompt: text(limits.maxPromptChars, 'The assignment for the subagent.'),
         role: {type: 'string', enum: ROLES, default: 'worker', description: 'Specialist role instruction.'},
         task_type: {type: 'string', enum: TASK_TYPES, description: 'Kind of task for adaptive model choice; defaults from role (backend/frontend=code, reviewer=review, qa=testing...).'},
+        complexity_signals: {type: 'object', additionalProperties: false, properties: {
+          steps: {type: 'integer', minimum: 0, maximum: 1000000}, toolCalls: {type: 'integer', minimum: 0, maximum: 1000000}, filesTouched: {type: 'integer', minimum: 0, maximum: 1000000},
+          constraints: {type: 'integer', minimum: 0, maximum: 1000000}, dependencies: {type: 'integer', minimum: 0, maximum: 1000000}, ambiguity: {type: 'integer', minimum: 0, maximum: 1000000}, priorFailures: {type: 'integer', minimum: 0, maximum: 1000000},
+          highRiskSignals: {type: 'array', maxItems: 64, items: {type: 'string', maxLength: 64}}
+        }, description: 'Bounded complexity metadata used only for adaptive inference route selection.'},
         target: {type: 'string', pattern: TARGET_PATTERN, default: 'auto', 'x-pattern-reason': 'must be auto or provider:model', description: 'auto or provider:model.'},
         workspace: {type: 'string', maxLength: 4096, description: 'Configured workspace root for context.'},
         context: contextField,
@@ -322,12 +297,22 @@ export function buildTools(limits = toolLimits()) {
           type: 'object', additionalProperties: false, required: ['id', 'prompt'], properties: {
             id: {type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$', description: 'Unique node id.'}, title: plain(200, 'Short title.'),
             role: {type: 'string', enum: ROLES, default: 'worker'}, prompt: text(limits.maxPromptChars, 'Task for this node.'),
-            executor: {type: 'string', enum: ['acp'], description: 'Use the trusted ACP task executor injected by server composition. If no executor is configured, the node fails closed; it never falls back to delegate.'},
+            executor: {type: 'string', enum: ['acp', 'cli'], description: 'Select only a trusted executor injected by server composition. CLI nodes are reviewer-only and require cli_id; if the selected executor is unavailable or fails, the node fails closed and never falls back to inference.'},
+            cli_id: {type: 'string', minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$', description: 'Required only for executor cli. A trusted host validates whether this exact local CLI can act as a read-only reviewer.'},
             depends_on: {type: 'array', maxItems: 30, uniqueItems: true, items: {type: 'string', maxLength: 64}}, task_type: {type: 'string', enum: TASK_TYPES},
             output_schema: outputFields.output_schema,
             max_attempts: {type: 'integer', minimum: 1, maximum: 3, default: 2}}}}}},
         resume_plan: {type: 'boolean', default: false, description: 'Reuse nodes already done in this mission dag_state when the plan is identical.'},
         lease_token: outputFields.lease_token}, ['goal']), annotations: annotations('Start asynchronous mission', {openWorld: true})},
+    {name: 'cli_mission_review_start', title: 'Start independent CLI review',
+      description: 'Persist and start a durable one-node reviewer mission using one explicitly selected local CLI. The Parallax adapter supplies only the prompt text and does not provide a workspace path, project files or write tools; the CLI process still runs with its normal operating-system user permissions. The CLI uses its own local login and may consume that CLI account quota. This never calls an inference provider and never falls back to inference. Available only when a trusted local CLI executor is injected by the desktop host.',
+      inputSchema: object({project_id: workProjectId, mission_id: workMissionId, goal: text(limits.maxGoalChars, 'Review mission goal.'),
+        prompt: text(limits.maxPromptChars, 'Review request and bounded evidence to provide to the CLI.'),
+        cli_id: {type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'},
+        acceptance_criteria: stringList(limits, 'Review acceptance criteria.'),
+        idempotency_key: {type: 'string', minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$'},
+        lease_token: outputFields.lease_token}, ['project_id', 'mission_id', 'goal', 'prompt', 'cli_id']),
+      annotations: annotations('Run independent local CLI review', {openWorld: true})},
     {name: 'mission_status_job', title: 'Asynchronous mission status',
       description: 'Status of a mission job. After a server restart pass project_id and mission_id: queued work is reported as orphaned but not dispatched; work that was running is reported as orphaned with effect_outcome=unknown and reconciliation_required=true. Unknown effects are never automatically replayed.',
       inputSchema: object({job_id: text(128, 'Job id.'), project_id: idField('Project of the job (for persisted status).'), mission_id: idField('Mission of the job (for persisted status).')}, ['job_id']),
@@ -462,8 +447,10 @@ export function buildTools(limits = toolLimits()) {
     {name: 'playbook_get', title: 'Get playbook', description: 'Without name: list the playbooks (the MCP prompts). With name and arguments: the rendered instructions. For harnesses without MCP prompts support.',
       inputSchema: object({name: {type: 'string', maxLength: 64}, arguments: {type: 'object', additionalProperties: {type: 'string', maxLength: 8000}}}),
       annotations: annotations('Get playbook', {readOnly: true, idempotent: true})},
-    {name: 'routing_explain', title: 'Explain model routing', description: 'Which models the server would use for a task type right now, in order, and why others are skipped: cost tier, eligibility, cooldowns, observed success and latency, quota from provider headers. No provider calls.',
-      inputSchema: object({task_type: {type: 'string', enum: TASK_TYPES}, role: {type: 'string', enum: ROLES, default: 'worker'}, target: {type: 'string', pattern: TARGET_PATTERN, default: 'auto'}}),
+    {name: 'routing_explain', title: 'Explain model routing', description: 'Which models the server would use for a task type right now, in order, and why others are skipped: cost tier, eligibility, cooldowns, observed success and latency, quota from provider headers. Optional bounded complexity signals produce a dry-run least-cost eligible inference choice; it does not dispatch. No provider calls.',
+      inputSchema: object({task_type: {type: 'string', enum: TASK_TYPES}, role: {type: 'string', enum: ROLES, default: 'worker'}, target: {type: 'string', pattern: TARGET_PATTERN, default: 'auto'}, prompt: {type: 'string', maxLength: 32_000}, goal: {type: 'string', maxLength: 8_000}, complexity_signals: {type: 'object', additionalProperties: false, properties: {
+        steps: {type: 'integer', minimum: 0, maximum: 1000000}, toolCalls: {type: 'integer', minimum: 0, maximum: 1000000}, filesTouched: {type: 'integer', minimum: 0, maximum: 1000000}, constraints: {type: 'integer', minimum: 0, maximum: 1000000}, dependencies: {type: 'integer', minimum: 0, maximum: 1000000}, ambiguity: {type: 'integer', minimum: 0, maximum: 1000000}, priorFailures: {type: 'integer', minimum: 0, maximum: 1000000}, highRiskSignals: {type: 'array', maxItems: 64, items: {type: 'string', maxLength: 64}}
+      }}}),
       outputSchema: OUTPUT_SCHEMAS.routingExplain,
       annotations: annotations('Explain model routing', {readOnly: true, idempotent: true})},
     {name: 'cost_estimate', title: 'Estimate call cost', description: 'Upper bound of calls, tokens and cost (when DZ23_PRICES_FILE has prices) for delegate, consensus or swarm_run before running it. No provider calls.',
@@ -477,18 +464,22 @@ export function buildTools(limits = toolLimits()) {
       inputSchema: object({refresh: {type: 'boolean', default: false, description: 'Re-check now instead of using the 5-minute cache.'}}),
       outputSchema: OUTPUT_SCHEMAS.accountStatus,
       annotations: annotations('Account providers status', {readOnly: true, idempotent: true})},
+    {name: 'cli_inventory', title: 'CLI task capability inventory',
+      description: 'Discover known local CLI names and report adapter state plus versions from a previously completed desktop scan when available. This tool does not execute a CLI or call a model.',
+      inputSchema: object({}), outputSchema: OUTPUT_SCHEMAS.cliInventory,
+      annotations: annotations('Discover local CLI adapters', {readOnly: true, idempotent: true})},
     {name: 'patch_validate_approve', title: 'Approve patch validation',
       description: 'Issue a short-lived, one-use approval bound to the exact canonical workspace, patch, command and timeout for a different authenticated scoped-token executor. Requires sandbox:approve; the executor separately requires sandbox:execute.',
       inputSchema: object({workspace: text(4096, 'Configured workspace root (git repository).'), patch: text(1_000_000, 'Exact unified diff bytes to approve.'),
-        command: text(500, 'One command from DZ23_SANDBOX_COMMANDS.'), timeout_ms: {type: 'integer', minimum: 5000, maximum: 1800000},
+        command: text(500, 'One command from DZ23_SANDBOX_COMMANDS.'), timeout_ms: {type: 'integer', minimum: 5000, maximum: 1800000, default: 300000},
         executor_identity: {type: 'string', minLength: 7, maxLength: 126, pattern: '^token:[A-Za-z0-9._-]{1,120}$'}},
-      ['workspace', 'patch', 'command', 'timeout_ms', 'executor_identity']),
+      ['workspace', 'patch', 'command', 'executor_identity']),
       annotations: annotations('Approve exact patch validation for a different actor', {openWorld: true})},
     {name: 'patch_validate', title: 'Validate patch in sandbox',
       description: 'Requires a short-lived one-use approval bound to the exact workspace, patch, command and timeout, issued by a different authenticated actor with sandbox:approve. Apply the diff to a throwaway copy at HEAD and run one allowlisted command. The original working tree is never modified; nothing is committed or pushed. Process mode does not isolate the network; docker mode runs with --network none. Returns exit code, timeout flag and masked output tails.',
       inputSchema: object({workspace: text(4096, 'Configured workspace root (git repository).'), patch: text(1_000_000, 'Unified diff (git diff format).'),
-        command: text(500, 'One command from DZ23_SANDBOX_COMMANDS.'), timeout_ms: {type: 'integer', minimum: 5000, maximum: 1800000},
-        approval_token: {type: 'string', minLength: 32, maxLength: 128, pattern: '^[A-Za-z0-9_-]+$'}}, ['workspace', 'patch', 'command', 'timeout_ms', 'approval_token']),
+        command: text(500, 'One command from DZ23_SANDBOX_COMMANDS.'), timeout_ms: {type: 'integer', minimum: 5000, maximum: 1800000, default: 300000},
+        approval_token: {type: 'string', minLength: 32, maxLength: 128, pattern: '^[A-Za-z0-9_-]+$'}}, ['workspace', 'patch', 'command', 'approval_token']),
       annotations: annotations('Validate patch in sandbox', {openWorld: true})}
   ];
   for (const tool of tools) assertSupportedSchema(tool.inputSchema, tool.name);

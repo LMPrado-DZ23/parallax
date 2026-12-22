@@ -26,6 +26,7 @@ describe('agent runtime mission IPC handlers', () => {
       grantId: 'missing',
       acquire: () => { throw new Error('readiness must not acquire the execution lock') },
       release: () => {},
+      confirmMissionControl: async () => { throw new Error('confirmation must not run without a selected workspace') },
       getMissionReadiness,
     })
     expect(handlers.get('agent-runtime:mission-readiness')!()).toMatchObject({
@@ -48,6 +49,7 @@ describe('agent runtime mission IPC handlers', () => {
     })
     const handlers = new Map<string, (...args: any[]) => unknown>()
     let busy = false
+    const confirmMissionControl = vi.fn(async () => true)
     await host.init()
     await host.initializeProject('selected', { project_id: 'parallax_selected', workspace: workspacePath, repository: workspacePath })
     registerAgentRuntimeMissionIpc((channel, handler) => handlers.set(channel, handler), {
@@ -56,6 +58,7 @@ describe('agent runtime mission IPC handlers', () => {
       grantId: 'selected',
       acquire: () => { if (busy) throw new Error('busy'); busy = true },
       release: () => { busy = false },
+      confirmMissionControl,
       getMissionReadiness: () => ({ready: false, checks: [
         {id: 'acp_executor', status: 'blocked', detail: 'ACP executor is not configured.'},
         {id: 'process_isolation', status: 'blocked', detail: 'Process isolation is not verified.'},
@@ -82,6 +85,12 @@ describe('agent runtime mission IPC handlers', () => {
       expect(foreignJob).toMatchObject({ ok: false, error: { code: 'job_not_found' } })
       const unavailableJob = await handlers.get('agent-runtime:mission-control')!(null, 'cancel', 'job-123')
       expect(unavailableJob).toMatchObject({ ok: false, error: { code: 'job_not_found' } })
+      expect(confirmMissionControl).toHaveBeenCalledWith('cancel', {
+        path: workspacePath, displayName: 'Selected', projectId: 'parallax_selected',
+      }, 'job-123')
+      confirmMissionControl.mockResolvedValue(false)
+      const declinedPause = await handlers.get('agent-runtime:mission-control')!(null, 'pause', 'job-123')
+      expect(declinedPause).toEqual({ ok: true, value: { job_id: 'job-123', status: 'owner_declined', pause_requested: false } })
       expect(handlers.has('agent-runtime:mission-start')).toBe(false)
       expect(handlers.has('agent-runtime:mission-resume')).toBe(false)
       busy = true

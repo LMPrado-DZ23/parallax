@@ -1,0 +1,133 @@
+import {describe, expect, it} from 'vitest'
+import {selectAcpAdaptiveMissionRoutes, type AcpAdaptiveCandidateInput} from './dz23-acp-adaptive-route'
+
+const candidates = (): AcpAdaptiveCandidateInput[] => [
+  {profileId:`parallax-acp-${'1'.repeat(32)}`,declaredVendor:'Vendor A',declaredModel:'Model A',
+    capabilities:['code'],supportedComplexity:[1,2,3,4],costSource:'operator_declared',usdPerDispatch:0.02,
+    evidenceReference:'owner-declared:a',validUntil:'2099-01-01T00:00:00.000Z',available:true},
+  {profileId:`parallax-acp-${'2'.repeat(32)}`,declaredVendor:'Vendor B',declaredModel:'Model B',
+    capabilities:['review'],supportedComplexity:[1,2,3,4],costSource:'operator_declared',usdPerDispatch:0.03,
+    evidenceReference:'owner-declared:b',validUntil:'2099-01-01T00:00:00.000Z',available:true},
+]
+
+type TestPlan = {nodes: readonly {depends_on: readonly string[]}[]}
+const defaultPlan: TestPlan = {nodes:[{depends_on:[]},{depends_on:['execute']}]}
+const route = (goal: string, pool = candidates(), acceptanceCriteria = ['Tests pass'], plan: TestPlan = defaultPlan) =>
+  selectAcpAdaptiveMissionRoutes({candidates:pool,goal,acceptanceCriteria,plan})
+
+describe('selectAcpAdaptiveMissionRoutes',()=>{
+  it('routes a simple task to a capable executor and separate declared reviewer',()=>{
+    const result=route('Make a small local change')
+    expect(result.executor.profileId).toBe(candidates()[0].profileId)
+    expect(result.reviewer.profileId).toBe(candidates()[1].profileId)
+    expect(result.executor.complexity).toBe(2)
+    expect(result.reviewer.complexity).toBe(2)
+    expect(result.reviewerIndependence).toBe('declared_distinct_only')
+    expect(result.executor.costSource).toBe('operator_declared')
+    expect(result.executor.signals).toEqual({steps:2,constraints:1,dependencies:1})
+    expect(result.executor.unknownSignals).toEqual(['toolCalls','filesTouched','ambiguity','priorFailures'])
+  })
+
+  it('does not derive structural complexity counts from free-form mission text',()=>{
+    const texts = [
+      'Check behavior',
+      `Check behavior; edit ${Array.from({length:20},(_,index)=>`src/file-${index}.ts`).join(', ')}; run, build, test, inspect`,
+      'Perhaps unclear; preserve all constraints; inspect, configure, compile and execute as needed',
+    ]
+    const results=texts.map(goal=>route(goal,candidates(),['Tests pass']).executor)
+    expect(results.map(item=>item.signals)).toEqual(Array(3).fill({steps:2,constraints:1,dependencies:1}))
+    expect(results.map(item=>item.score)).toEqual([5,5,5])
+    expect(results.map(item=>item.unknownSignals)).toEqual(Array(3).fill(['toolCalls','filesTouched','ambiguity','priorFailures']))
+  })
+
+  it('changes counts only when validated plan structure or acceptance criteria change',()=>{
+    const base=route('Check behavior').executor
+    const oneNode=route('Check behavior',candidates(),['Tests pass'],{nodes:[{depends_on:[]}]}).executor
+    const threeNodesSameDependencies=route('Check behavior',candidates(),['Tests pass'],
+      {nodes:[{depends_on:[]},{depends_on:['execute']},{depends_on:[]}]}).executor
+    const twoCriteria=route('Check behavior',candidates(),['Tests pass','No regression'],defaultPlan).executor
+    const noDependency=route('Check behavior',candidates(),['Tests pass'],{nodes:[{depends_on:[]},{depends_on:[]}]}).executor
+    expect(base.signals).toEqual({steps:2,constraints:1,dependencies:1})
+    expect(oneNode.signals).toEqual({steps:1,constraints:1,dependencies:0})
+    expect(threeNodesSameDependencies.signals).toEqual({steps:3,constraints:1,dependencies:1})
+    expect(twoCriteria.signals).toEqual({steps:2,constraints:2,dependencies:1})
+    expect(noDependency.signals).toEqual({steps:2,constraints:1,dependencies:0})
+    expect(base.unknownSignals).toEqual(oneNode.unknownSignals)
+  })
+
+  it('routes high-risk work only when the selected candidates declare level four',()=>{
+    const profileCandidates=candidates().map(candidate=>({...candidate,supportedComplexity:[1,2,3] as const}))
+    expect(()=>route('Migrate and delete sensitive customer data in production',profileCandidates,
+      ['The database migration and deletion are irreversible']))
+      .toThrow(/No eligible ACP executor/i)
+  })
+
+  it('fails closed on unavailable or over-ceiling profiles and does not infer unknown cost',()=>{
+    const profileCandidates=candidates().map(candidate=>({...candidate,available:false}))
+    expect(()=>route('Local task',profileCandidates,['Done'])).toThrow(/No eligible ACP executor/i)
+    const expensive=candidates().map(candidate=>({...candidate,usdPerDispatch:0.11}))
+    expect(()=>route('Local task',expensive,['Done'])).toThrow(/No eligible ACP executor/i)
+  })
+
+  it('fails closed when cost evidence for the executor or reviewer has expired',()=>{
+    const pool=candidates()
+    const expiredExecutor=pool.map(candidate=>candidate.profileId===pool[0].profileId
+      ? {...candidate,validUntil:'2000-01-01T00:00:00.000Z'} : candidate)
+    expect(()=>route('Local task',expiredExecutor,['Done']))
+      .toThrow(/No eligible ACP executor/i)
+    const expiredReviewer=pool.map(candidate=>candidate.profileId===pool[1].profileId
+      ? {...candidate,validUntil:'2000-01-01T00:00:00.000Z'} : candidate)
+    expect(()=>route('Local task',expiredReviewer,['Done']))
+      .toThrow(/No eligible ACP reviewer/i)
+  })
+
+  it('refuses a candidate pool without a declared distinct reviewer identity',()=>{
+    const profileCandidates=candidates()
+    profileCandidates[1]={...profileCandidates[1],declaredVendor:'Vendor A',declaredModel:'Model A'}
+    expect(()=>route('Local task',profileCandidates,['Done']))
+      .toThrow(/No eligible ACP reviewer/i)
+  })
+
+  it('produces the same route and exclusions when a retry reorders its candidate pool',()=>{
+    const pool=candidates()
+    const forward=route('Make a local feature',pool)
+    const reversed=route('Make a local feature',[...pool].reverse())
+    expect(reversed).toEqual(forward)
+  })
+
+  it('selects a declared higher-capability fallback and reserves a distinct reviewer within the mission cost ceiling',()=>{
+    const pool: AcpAdaptiveCandidateInput[] = [
+      {profileId:`parallax-acp-${'1'.repeat(32)}`,declaredVendor:'Vendor A',declaredModel:'Small',
+        capabilities:['code','review'],supportedComplexity:[1,2],costSource:'operator_declared',usdPerDispatch:0.01,
+        evidenceReference:'owner-declared:small',validUntil:'2099-01-01T00:00:00.000Z',available:true},
+      {profileId:`parallax-acp-${'2'.repeat(32)}`,declaredVendor:'Vendor B',declaredModel:'Large',
+        capabilities:['code','review'],supportedComplexity:[1,2,3,4],costSource:'operator_declared',usdPerDispatch:0.03,
+        evidenceReference:'owner-declared:large',validUntil:'2099-01-01T00:00:00.000Z',available:true},
+      {profileId:`parallax-acp-${'3'.repeat(32)}`,declaredVendor:'Vendor C',declaredModel:'Auditor',
+        capabilities:['review'],supportedComplexity:[1,2,3,4],costSource:'operator_declared',usdPerDispatch:0.02,
+        evidenceReference:'owner-declared:auditor',validUntil:'2099-01-01T00:00:00.000Z',available:true},
+    ]
+    const result=route('Make a small local change',pool)
+    expect(result.executor.profileId).toBe(pool[0].profileId)
+    expect(result.escalation?.profileId).toBe(pool[1].profileId)
+    expect(result.reviewer.profileId).toBe(pool[2].profileId)
+    expect(result.declaredMaximumMissionCostUsd).toBe(0.06)
+  })
+
+  it('omits the optional fallback when primary, fallback and independent review exceed the declared mission ceiling',()=>{
+    const pool: AcpAdaptiveCandidateInput[] = [
+      {profileId:`parallax-acp-${'4'.repeat(32)}`,declaredVendor:'Vendor D',declaredModel:'Small',
+        capabilities:['code','review'],supportedComplexity:[1,2],costSource:'operator_declared',usdPerDispatch:0.02,
+        evidenceReference:'owner-declared:small',validUntil:'2099-01-01T00:00:00.000Z',available:true},
+      {profileId:`parallax-acp-${'5'.repeat(32)}`,declaredVendor:'Vendor E',declaredModel:'Large',
+        capabilities:['code','review'],supportedComplexity:[1,2,3,4],costSource:'operator_declared',usdPerDispatch:0.04,
+        evidenceReference:'owner-declared:large',validUntil:'2099-01-01T00:00:00.000Z',available:true},
+      {profileId:`parallax-acp-${'6'.repeat(32)}`,declaredVendor:'Vendor F',declaredModel:'Auditor',
+        capabilities:['review'],supportedComplexity:[1,2,3,4],costSource:'operator_declared',usdPerDispatch:0.05,
+        evidenceReference:'owner-declared:auditor',validUntil:'2099-01-01T00:00:00.000Z',available:true},
+    ]
+    const result=route('Make a small local change',pool)
+    expect(result.escalation).toBeUndefined()
+    expect(result.declaredMaximumMissionCostUsd).toBe(0.06)
+  })
+})

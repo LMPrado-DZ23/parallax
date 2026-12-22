@@ -124,7 +124,7 @@ test('retryable failure is retried on the same target with exponential backoff',
   assert.equal(out.attempts.length, 1);
 });
 
-test('provider dispatch limit blocks a fourth retry and cools the failed target down by kind', async t => {
+test('task-wide dispatch limit blocks failover after three failed dispatches and cools the failed target', async t => {
   const {router, calls, sleeps, metrics, run} = await routerFixture(t, {p1: fail('provider_unavailable', {status: 503})});
   await assert.rejects(() => run(), error => error.code === 'provider_dispatch_limit_exceeded');
   assert.deepEqual([calls, sleeps], [['p1', 'p1', 'p1'], [100, 200]]);

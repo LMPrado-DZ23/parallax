@@ -115,6 +115,15 @@ def _delete_key(name: str):
         pass
 
 
+def _restore_oauth_session_after_failed_config_save(name: str, token: str, cause: Exception):
+    if not token:
+        return
+    key = f'oauth-session::{name}'
+    _set_key(key, token)
+    if _get_key(key) != token:
+        raise RuntimeError('OAuth configuration was not saved and the previous local session could not be confirmed restored.') from cause
+
+
 def _migrate_legacy_keys(data: dict) -> bool:
     """Move plaintext api_key fields from JSON into the system keyring.
     Returns True if any migration occurred (caller should re-save)."""
@@ -226,6 +235,27 @@ def add_provider(name: str, base_url: str, api_key: str, models: list,
     ``env_key`` names an environment variable holding the key (DSH style), used
     when no key is kept in the keyring.
     """
+    from . import oauth
+    with oauth.provider_guard(name):
+        _add_provider_locked(name, base_url, api_key, models, auth, protocol, env_key, cookie)
+
+
+def _add_provider_locked(name: str, base_url: str, api_key: str, models: list,
+                         auth: Optional[dict], protocol: Optional[str],
+                         env_key: Optional[str], cookie: Optional[str]):
+    from . import oauth
+    data = load()
+    existing = next((p for p in data.get('providers', []) if p.get('name') == name), None)
+    old_auth = (existing or {}).get('auth') or {}
+    new_auth = auth or {}
+    identity_fields = ('kind', 'source', 'client_id', 'client_secret', 'token_url', 'credential_mode')
+    old_identity = tuple(str(old_auth.get(key, '')) for key in identity_fields)
+    new_identity = tuple(str(new_auth.get(key, '')) for key in identity_fields)
+    session_to_restore = ''
+    if str(old_auth.get('kind', '')).lower() == 'oauth' and old_identity != new_identity:
+        session_to_restore = _get_key(f'oauth-session::{name}')
+        oauth.delete_provider_token(name)
+
     kind = str((auth or {}).get('kind', '')).lower()
     if kind == 'oauth':
         _delete_key(name)
@@ -244,7 +274,6 @@ def add_provider(name: str, base_url: str, api_key: str, models: list,
         cookie = None
     if api_key:
         _set_key(name, api_key)
-    data = load()
     providers = [p for p in data.get('providers', []) if p['name'] != name]
     entry = {
         'name': name,
@@ -260,14 +289,47 @@ def add_provider(name: str, base_url: str, api_key: str, models: list,
         entry['env_key'] = env_key
     providers.append(entry)
     data['providers'] = providers
-    save(data)
+    try:
+        save(data)
+    except Exception as exc:
+        _restore_oauth_session_after_failed_config_save(name, session_to_restore, exc)
+        raise
+    oauth.invalidate(name)
 
 
 def remove_provider(name: str):
-    _delete_key(name)
-    data = load()
-    data['providers'] = [p for p in data.get('providers', []) if p['name'] != name]
-    save(data)
+    from . import oauth
+    with oauth.provider_guard(name):
+        _delete_key(name)
+        _delete_key(f'oauth-session::{name}')
+        data = load()
+        data['providers'] = [p for p in data.get('providers', []) if p['name'] != name]
+        save(data)
+
+
+def set_oauth_auth(name: str, auth: dict):
+    """Update only the OAuth auth metadata for an existing provider."""
+    from . import oauth
+    with oauth.provider_guard(name):
+        data = load()
+        provider = next((p for p in data.get('providers', []) if p.get('name') == name), None)
+        if not provider or str((provider.get('auth') or {}).get('kind', '')).lower() != 'oauth':
+            raise ValueError('OAuth provider not found')
+        if str(auth.get('kind', '')).lower() != 'oauth':
+            raise ValueError('OAuth auth metadata required')
+        old_auth = provider.get('auth') or {}
+        identity_fields = ('source', 'client_id', 'client_secret', 'token_url', 'credential_mode')
+        session_to_restore = ''
+        if any(str(old_auth.get(key, '')) != str(auth.get(key, '')) for key in identity_fields):
+            session_to_restore = _get_key(f'oauth-session::{name}')
+            oauth.delete_provider_token(name)
+        provider['auth'] = dict(auth)
+        try:
+            save(data)
+        except Exception as exc:
+            _restore_oauth_session_after_failed_config_save(name, session_to_restore, exc)
+            raise
+        oauth.invalidate(name)
 
 
 def get_active_model() -> str:
