@@ -253,7 +253,7 @@ export function runGit(cfg, cwd, args, {signal, spawnProcess = spawn, killTree =
   const hardened = ['-c', 'core.fsmonitor=false', '-c', 'core.pager=cat', '-c', 'core.hooksPath=', '-c', 'diff.external=', '-c', 'log.showSignature=false', '--no-pager'];
   return (async () => {
     let child;
-    if (process.platform === 'win32' && process.env.DZ23_WINDOWS_JOB_ADDON_PATH) {
+    if (process.platform === 'win32' && process.env.DZ23_WINDOWS_JOB_ADDON_PATH && spawnProcess === spawn) {
       try {
         const {createWindowsJobProcessSpawnerFromAddonPath} = await import('./windows-job-process.js');
         const maxBytes = Math.min(256 * 1024 * 1024, Math.max(1, gitOutputLimit(cfg) * 4));
