@@ -26,6 +26,10 @@ V3.2 §09 says: “Sessão nativa do runtime é referência opaca e vinculada ao
 
 The current V4.1 matrix contains no exact acceptance for opaque native handle binding to principal/account/project plus expiry and revocation. All three rows remain `NOT_VERIFIED`; their backlink fields are empty. The existing candidate ledger’s `ABSENT` classification for `V32-09-NATIVE-SESSION-HANDLE` is therefore supported as a statement about demonstrated V4.1 coverage, not as proof that the product implementation lacks all related code.
 
+## Existing related implementation, checked separately
+
+The integrated runtime has a related ACP protocol capability: `integrations/agents-runtime/src/acp-session.js:231-253` accepts a bounded session ID only when the remote agent advertises `session/load`, then requests that session on the current ACP peer. `test/acp-session.test.js` includes positive and negative capability/opaque-string cases; `node --test test/acp-session.test.js` completed **PASS 37/37** on this checkout. This proves the focused local ACP load contract, not account/principal/project binding, expiry or revocation of a host-native handle. The `AcpSession` method itself has no arguments or checks for those identity/lifecycle fields. Treat this as **PARTIAL related implementation**, not proof that the V3.2 obligation is covered. The fixture-based ACP test does not prove a real host’s session persistence or lifecycle.
+
 ## Proposed atomic requirement for G00 disposition
 
 **Proposed title:** Native session handle scope and lifecycle.
@@ -44,6 +48,7 @@ The current V4.1 matrix contains no exact acceptance for opaque native handle bi
 
 - Source clause/hash: **PASS** (local source checkout, read only).
 - Candidate-to-matrix distinction: **PARTIAL** (static semantic adjudication; V4.1 requirements remain unverified).
+- Related ACP load implementation: **PARTIAL** (static contract plus local fixture test; identity binding and lifecycle are not demonstrated).
 - Proposed requirement implementation: **NOT_VERIFIED**.
 - Host capability evidence and real host lifecycle tests: **NOT_VERIFIED**.
 - G00 atomic denominator and overall project percentage: **NOT_VERIFIED**.
