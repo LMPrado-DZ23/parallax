@@ -65,3 +65,37 @@ any requirement.
   acceptance remain open. This record is evidence of provenance only.
 
 **G00 status: IN_PROGRESS.**
+
+## Destination/source reference recheck — 2026-12-23 10:29 UTC
+
+This addendum supersedes only the destination work-branch row above; the three
+source `main` references and the six V4.1 document hashes were rechecked and
+remain unchanged.
+
+| Repository | Current local HEAD | Remote ref | Local tracked changes |
+|---|---|---|---:|
+| Destination Parallax | `e8cc216739238666ab557531ddbdd87ac302cc08` | `codex/v41-parallax-integration` = same SHA | 1 pre-existing modified G00 evidence file |
+| Parallax source baseline | `531cbf335d30c52bcfa5a916e218dae119d68a97` | `main` = same SHA | 0 |
+| DZ23 Subagents source | `57233db61b4317b9678e217c326d8f7db9fbdb5f` | `main` = same SHA | 0 |
+| AI Bridge source | `e5a76e0a767355bc8b3f4af5ddfae82f2a49228a` | `main` = same SHA | 0 |
+
+The destination `git status --porcelain=v1 --untracked-files=all` reported
+7,174 untracked paths at this check. They were not staged or included in the
+recent code/evidence commits. The count is dominated by local test/build and
+artifact paths; the worktree is not clean. Existing and generated paths remain
+preserved. No source checkout was modified.
+
+The V4.1 matrix remains 132 rows with no atomic backlink values and all
+execution states `NOT_VERIFIED`; this recheck does not approve a denominator.
+The latest G00 delegated clause audits did not close the gap: §§01–05 and
+§§06–10 reviewers returned incomplete evidence; §§11–16 returned only partial
+candidate relationships, with no implementation promotion. No canonical matrix
+field or requirement state changed.
+
+CI for `dce70ba` completed successfully in all four jobs. CI for
+`35d10ef529a88b6883db8ce048069665bdb59c1b` was cancelled after a subsequent
+push, and CI for current documentation SHA
+`e8cc216739238666ab557531ddbdd87ac302cc08` was in progress at this recheck.
+
+**Current G00 status: IN_PROGRESS; atomic denominator and project percentage:
+NOT_VERIFIED.**
