@@ -96,6 +96,20 @@ describe('AgentRuntimePanel', () => {
     expect(html).not.toContain('Claude Code ·')
   })
 
+  it('allows local CLI discovery while disconnected but keeps mission execution disabled', () => {
+    const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {
+      connected: false,
+      cliReviewers: [{ id: 'codex', name: 'Codex CLI', usable: true }],
+      onRefreshCliReviewers: () => {},
+      onStartCliReview: () => {},
+    }))
+    const refreshButton = html.match(/<button\b[^>]*>Atualizar CLIs<\/button>/)?.[0]
+    const startButton = html.match(/<button\b[^>]*>Iniciar revisão CLI<\/button>/)?.[0]
+    expect(refreshButton).toBeDefined()
+    expect(refreshButton).not.toContain('disabled=""')
+    expect(startButton).toContain('disabled=""')
+  })
+
   it('offers to read a CLI patch artifact only for a selected CLI patch mission', () => {
     const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {connected:true,
       workspace:{path:'C:\\work\\demo',displayName:'Demo',projectId:'parallax_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},

@@ -126,7 +126,7 @@ export function AgentRuntimePanel({
       <section className="runtime-missions" aria-labelledby="runtime-cli-review-title">
         <div className="runtime-section-heading"><div><h2 id="runtime-cli-review-title">Revisão independente por CLI</h2>
           <p className="runtime-empty">Inicia uma missão durável de revisão. A CLI recebe somente o texto fornecido; o Parallax não entrega arquivos do workspace nem acesso de escrita.</p></div>
-          <button type="button" className="runtime-button" disabled={!connected || Boolean(operation) || !onRefreshCliReviewers} onClick={onRefreshCliReviewers}>Atualizar CLIs</button></div>
+          <button type="button" className="runtime-button" disabled={Boolean(operation) || !onRefreshCliReviewers} onClick={onRefreshCliReviewers}>Atualizar CLIs</button></div>
         {!cliReviewers.length ? <p className="runtime-empty">Nenhuma CLI utilizável foi detectada. Instale e valide uma CLI local para habilitar missões CLI.</p> : <div className="runtime-cli-review-form">
           <label>CLI revisora<select value={reviewCliId} onChange={(event) => setReviewCliId(event.target.value)} disabled={!available || Boolean(operation)}>
             <option value="">Escolha uma CLI</option>{cliReviewers.filter((cli) => !(cliPatchArtifact && selectedMissionId === cliPatchArtifact.missionId && cli.id === cliPatchArtifact.authorCliId)).map((cli) => <option key={cli.id} value={cli.id}>{cli.name}{cli.version ? ` · ${cli.version}` : ''}</option>)}
