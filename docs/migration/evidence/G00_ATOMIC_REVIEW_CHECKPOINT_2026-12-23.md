@@ -57,9 +57,13 @@ Reviewer: Turing. The V3.2 source copy in `docs/migration/sources/v3/DZ23_ADENDO
 
 The reviewer did not confirm a normative obligation missing from all candidate documents, but also could not prove complete semantic coverage. Known unclosed representation/equivalence work includes native session handle versus context-only handoff; runtime state transitions and fault points; cost reservation/settlement and model fallback versus executor fallback; security/privacy threats including DNS rebinding; conditional UI/RBAC/CSRF applicability; A01–A09 process subdeliveries and the first vertical slice; literal H14/H18 evidence fields; release artifacts; and the V3.2 §16 universal-product outcome. The index explicitly says it is a navigation aid, not complete atomization or G00 closure. Candidate count 151 and proposed theme links do not establish completeness or equivalence. No V3.2 candidate is denominator-ready.
 
+### Required DeepSeek/Qwen plan-and-GOAL review
+
+Status: `PENDING_NOT_EXECUTED`. No DeepSeek or Qwen review was performed in this checkpoint. A read-only provider inventory reports configured DeepSeek and Qwen token-plan routes, but that does not prove a zero-cost call. A no-call consensus cost estimate selected Gemini Flash Lite and DeepSeek Flash, returned `max_total_cost_usd=null`, and said the price was unknown; it did not include Qwen. No provider generation was started. Because a cost cap could not be verified and the active GOAL says no additional spending, this review remains pending rather than being simulated or replaced by the local agents' reviews.
+
 ## G00 outcome
 
-**G00 remains open; denominator and functional completion percentage remain `NOT_VERIFIED`.** The evidence demonstrates why no approved percentage can be calculated; it does not establish a substitute denominator.
+**G00 remains open; denominator and functional completion percentage remain `NOT_VERIFIED`.** The evidence demonstrates why no approved percentage can be calculated; it does not establish a substitute denominator. The required DeepSeek/Qwen review is pending, so the implementation gate remains open.
 
 Next G00 work:
 
@@ -72,6 +76,8 @@ Next G00 work:
 
 ## Verification evidence
 
+- `node scripts/verify-g00-v32-master-index.mjs` from `integrations/agents-runtime`: `G00_V32_MASTER_INDEX=PASS`, 16 clauses, source SHA-256 matched. This proves index/source integrity only; the script and index explicitly do not establish atomization, complete semantic links, or G00 closure.
+- `node scripts/verify-g00-plan10-ledger.mjs docs/specification/DZ23_PLANO_MASTER_V3.1_HARNESS_AGNOSTIC_10_DE_10.txt` from `integrations/agents-runtime`: `G00_PLAN10_PROVENANCE=PASS`, 18 source items, 18 backlink records, 18 gate records, zero line-hash mismatches, `acceptance_verified=false`. This proves byte/line provenance and structural fields, not acceptance or atomic matrix backlinks.
 - `Import-Csv <V4.1 matrix> -Delimiter ';'`: 132 rows, 132 unique IDs; every `Estado V4` is `NOT_VERIFIED`.
 - `Get-FileHash -Algorithm SHA256` on the seven inputs in the table: hashes match the committed archived inputs.
 - Candidate counts parsed from the four audit JSON files: 124 + 271 + 249 + 179 = 823; these are audit-record counts, not approved requirement counts.
