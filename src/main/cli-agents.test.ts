@@ -566,6 +566,29 @@ describe('detecção falha fechada', () => {
     expect(events).toEqual([{ type: 'error', message: expect.stringMatching(/--approval-mode/) }])
   })
 
+  it('executável resolvido em outro caminho precisa passar pela checagem antes do turno', async () => {
+    const firstDir = temp()
+    const secondDir = temp()
+    const firstScript = join(firstDir, 'cli.js')
+    const secondScript = join(secondDir, 'cli.js')
+    const taskMarker = join(secondDir, 'task-ran')
+    const approved = 'const a = process.argv.slice(2); if (a.includes("--version")) { console.log("1.0.0"); process.exit(0) } if (a.includes("--help")) { console.log("--approval-mode plan --allowed-mcp-server-names [array] --extensions [array] --output-format stream-json"); process.exit(0) } console.log(JSON.stringify({ type: "message", role: "assistant", content: "ok" }))'
+    const unapproved = `const fs = require("node:fs"); const a = process.argv.slice(2); if (a.includes("--version")) { console.log("1.0.0"); process.exit(0) } if (a.includes("--help")) { console.log("--prompt --output-format"); process.exit(0) } fs.writeFileSync(${JSON.stringify(taskMarker)}, "ran")`
+    writeFileSync(firstScript, approved)
+    writeFileSync(secondScript, unapproved)
+    let selectedScript = firstScript
+    const agents = new CliAgents([definitionFor('gemini')!], () => ({ command: process.execPath, prefix: [selectedScript] }))
+    expect((await agents.scan())[0].usable).toBe(true)
+
+    // The CLI name and reported version are unchanged; only the resolved path changed.
+    selectedScript = secondScript
+    const events: CliAgentEvent[] = []
+    await agents.stream('path-swap', 'gemini', turn, (event) => events.push(event))
+
+    expect(events).toEqual([{ type: 'error', message: expect.stringMatching(/--approval-mode/) }])
+    expect(existsSync(taskMarker)).toBe(false)
+  })
+
   it('versão sem os flags de só leitura fica desligada, com motivo, e o turno não executa', async () => {
     const script = join(temp(), 'old.js')
     writeFileSync(script, 'console.log(process.argv.includes("--help") ? "-p --prompt -o" : "gemini 0.1.0")')

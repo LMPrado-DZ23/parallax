@@ -47,6 +47,21 @@ npm test -- src/main/cli-agents.test.ts -t "aliases do registro compartilhado"
 Result: PASS, 1 passed, 86 skipped by the focused name filter; Vitest duration
 2.94 seconds. The full CLI-agent test file was not rerun as part of this block.
 
+After the catalog-only commit, a regression test was added at
+`src/main/cli-agents.test.ts` for a launch resolver switching to a second
+`cli.js` path while the CLI ID and reported version stay the same. The
+replacement reports no required read-only flags; the test asserts the fresh
+inspection rejects it and its task marker is never created. Related package
+identity and same-path executable replacement cases were rerun together:
+
+```text
+npm test -- src/main/cli-agents.test.ts -t "executável resolvido em outro caminho|executável trocado depois da checagem|atualização do pacote"
+```
+
+Result: PASS, 3 passed, 85 skipped by the focused name filter; Vitest duration
+20.64 seconds. This verifies the recheck behavior for these fixtures; it does
+not establish that all real-world launch formats or every CLI are supported.
+
 ## Limits / remaining verification
 
 - The tests above establish catalog alias coverage and selected discovery
@@ -59,7 +74,8 @@ Result: PASS, 1 passed, 86 skipped by the focused name filter; Vitest duration
 - `INT-04` remains `NOT_VERIFIED` in the canonical matrix. Its atomic ID link
   remains empty; therefore no official progress percentage is derived from
   this evidence.
-- No source behavior changed in this block. No paid provider call was made.
+- No product runtime behavior changed; one desktop regression test was added.
+  No paid provider call was made.
 - Independent file-level review is pending.
 
 ## Decision
