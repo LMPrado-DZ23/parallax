@@ -582,13 +582,11 @@ def test_responses_api_non_streaming(client):
 
 
 def test_responses_api_stream_emits_response_events(client):
-    mock_resp = MagicMock()
-    mock_resp.status_code = 200
-    mock_resp.json.return_value = OAI_TEXT_RESPONSE
+    mock_stream = IncrementalResponseStream()
 
     with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
          patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
-         patch('ai_bridge.proxy.httpx.post', return_value=mock_resp):
+         patch('ai_bridge.proxy.httpx.stream', return_value=mock_stream):
         resp = client.post('/v1/responses', json={
             'model': 'TestProvider/test-model',
             'input': 'Hello',
@@ -599,3 +597,236 @@ def test_responses_api_stream_emits_response_events(client):
     assert resp.mimetype == 'text/event-stream'
     assert 'response.output_text.delta' in resp.get_data(as_text=True)
     assert 'response.completed' in resp.get_data(as_text=True)
+
+
+class IncrementalResponseStream(MockStreamCtx):
+    def __init__(self, status_code=200):
+        super().__init__(status_code=status_code)
+        self.final_produced = False
+        self.closed = False
+
+    def __exit__(self, *args):
+        self.closed = True
+
+    def read(self):
+        return b'upstream rejected request'
+
+    def iter_lines(self):
+        yield 'data: ' + json.dumps({'choices': [{'delta': {'content': 'first'}, 'finish_reason': None}]})
+        self.final_produced = True
+        yield 'data: ' + json.dumps({'choices': [{'delta': {'content': ' second'}, 'finish_reason': 'stop'}],
+                                     'usage': {'prompt_tokens': 4, 'completion_tokens': 2, 'total_tokens': 6}})
+        yield 'data: [DONE]'
+
+
+def _stream_responses_request(client, mock_stream):
+    return client.post('/v1/responses', json={
+        'model': 'TestProvider/test-model', 'input': 'Hello', 'stream': True,
+    }, buffered=False)
+
+
+def test_responses_stream_is_incremental_and_completes(client):
+    upstream = IncrementalResponseStream()
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream) as stream_call:
+        resp = _stream_responses_request(client, upstream)
+        chunks = []
+        while True:
+            chunk = next(resp.response)
+            chunks.append(chunk.decode() if isinstance(chunk, bytes) else chunk)
+            if 'response.output_text.delta' in chunks[-1]:
+                break
+        assert upstream.final_produced is False
+        chunks.extend(x.decode() if isinstance(x, bytes) else x for x in resp.response)
+
+    body = ''.join(chunks)
+    assert stream_call.call_args.kwargs['json']['stream'] is True
+    assert 'response.output_text.delta' in body
+    assert 'response.output_text.done' in body
+    assert 'response.completed' in body
+    events = [json.loads(line[6:]) for line in body.splitlines() if line.startswith('data: ')]
+    created = events[0]['response']
+    completed = events[-1]['response']
+    delta = next(e for e in events if e['type'] == 'response.output_text.delta')
+    assert created['id'] == completed['id']
+    assert delta['item_id'] == completed['output'][0]['id']
+    assert delta['output_index'] == 0 and delta['content_index'] == 0
+    assert completed['output_text'] == 'first second'
+    assert completed['usage'] == {'input_tokens': 4, 'output_tokens': 2, 'total_tokens': 6}
+    assert upstream.closed
+
+
+def test_responses_stream_upstream_http_error_stays_http_error(client):
+    upstream = IncrementalResponseStream(status_code=429)
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+
+    assert resp.status_code == 429
+    assert resp.mimetype == 'application/json'
+    assert resp.get_json()['error']['type'] == 'upstream_error'
+    assert upstream.closed
+
+
+def test_responses_stream_closes_upstream_when_client_disconnects(client):
+    upstream = IncrementalResponseStream()
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+        next(resp.response)  # response.created
+        resp.close()
+
+    assert upstream.closed
+
+
+def test_responses_stream_reports_unrepresentable_tool_call(client):
+    class ToolStream(MockStreamCtx):
+        closed = False
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    upstream = ToolStream(lines=[
+        'data: ' + json.dumps({'choices': [{'delta': {'tool_calls': [
+            {'index': 0, 'id': 'call_private', 'function': {'name': 'lookup'}}]},
+            'finish_reason': None}]})
+    ])
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+
+    body = resp.get_data(as_text=True)
+    assert 'event: error' in body
+    assert 'tool calls that cannot be represented' in body
+    assert 'call_private' not in body
+    assert upstream.closed
+
+
+def test_responses_stream_chunk_error_does_not_complete_successfully(client):
+    class ErrorStream(MockStreamCtx):
+        closed = False
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    upstream = ErrorStream(lines=['data: ' + json.dumps({'error': {'message': 'private upstream detail'}})])
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+
+    body = resp.get_data(as_text=True)
+    assert 'event: error' in body
+    assert 'response.completed' not in body
+    assert 'response.failed' in body
+    assert 'private upstream detail' not in body
+    assert upstream.closed
+
+
+def test_responses_stream_length_finish_marks_response_incomplete(client):
+    class LengthStream(IncrementalResponseStream):
+        def iter_lines(self):
+            yield 'data: ' + json.dumps({'choices': [{'delta': {'content': 'partial'},
+                                                       'finish_reason': 'length'}]})
+            yield 'data: [DONE]'
+
+    upstream = LengthStream()
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+
+    events = [json.loads(line[6:]) for line in resp.get_data(as_text=True).splitlines()
+              if line.startswith('data: ')]
+    final = events[-1]['response']
+    assert final['status'] == 'incomplete'
+    assert final['incomplete_details'] == {'reason': 'max_output_tokens'}
+    assert events[-1]['type'] == 'response.incomplete'
+    assert 'response.completed' not in [event['type'] for event in events]
+
+
+def test_responses_stream_unexpected_eof_does_not_complete_successfully(client):
+    class TruncatedStream(MockStreamCtx):
+        closed = False
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    upstream = TruncatedStream(lines=[
+        'data: ' + json.dumps({'choices': [{'delta': {'content': 'partial'},
+                                             'finish_reason': None}]})
+    ])
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+
+    body = resp.get_data(as_text=True)
+    assert 'event: error' in body
+    assert 'response.completed' not in body
+    assert 'response.incomplete' not in body
+    assert 'response.failed' in body
+    assert upstream.closed
+
+
+def test_responses_stream_stop_without_done_is_failed(client):
+    class TruncatedAfterFinish(MockStreamCtx):
+        closed = False
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    upstream = TruncatedAfterFinish(lines=[
+        'data: ' + json.dumps({'choices': [{'delta': {'content': 'partial'}, 'finish_reason': 'stop'}]})
+    ])
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+
+    body = resp.get_data(as_text=True)
+    assert 'response.failed' in body
+    assert 'response.completed' not in body
+    assert upstream.closed
+
+
+def test_responses_stream_malformed_chunk_fails_instead_of_succeeding(client):
+    class MalformedStream(MockStreamCtx):
+        closed = False
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    upstream = MalformedStream(lines=['data: {bad json', 'data: [DONE]'])
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+
+    body = resp.get_data(as_text=True)
+    assert 'response.failed' in body
+    assert 'response.completed' not in body
+    assert upstream.closed
+
+
+def test_responses_stream_content_filter_is_incomplete(client):
+    class FilteredStream(IncrementalResponseStream):
+        def iter_lines(self):
+            yield 'data: ' + json.dumps({'choices': [{'delta': {'content': 'filtered'},
+                                                       'finish_reason': 'content_filter'}]})
+            yield 'data: [DONE]'
+
+    upstream = FilteredStream()
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+
+    events = [json.loads(line[6:]) for line in resp.get_data(as_text=True).splitlines()
+              if line.startswith('data: ')]
+    assert events[-1]['type'] == 'response.incomplete'
+    assert events[-1]['response']['incomplete_details'] == {'reason': 'content_filter'}

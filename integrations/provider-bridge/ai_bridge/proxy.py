@@ -505,20 +505,48 @@ def responses():
     headers = auth.headers
     url = auth.base_url.rstrip('/') + '/chat/completions'
     try:
+        if data.get('stream'):
+            # Open and validate before committing SSE headers so upstream HTTP
+            # failures retain the endpoint's normal HTTP status and JSON body.
+            stream_ctx = httpx.stream(
+                'POST', url, json={**chat_request, 'stream': True}, headers=headers,
+                timeout=httpx.Timeout(30.0, read=300.0),
+            )
+            upstream = stream_ctx.__enter__()
+            if upstream.status_code != 200:
+                try:
+                    body = upstream.read().decode('utf-8', errors='replace')[:500]
+                finally:
+                    stream_ctx.__exit__(None, None, None)
+                return jsonify({'error': {'message': body, 'type': 'upstream_error'}}), upstream.status_code
+
+            def generate_responses():
+                try:
+                    yield from responses_api.stream_from_chat(upstream.iter_lines(), model)
+                except httpx.TimeoutException:
+                    yield 'event: error\ndata: ' + json.dumps({
+                        'type': 'error', 'error': {'type': 'server_error', 'message': 'Upstream request timed out'}}) + '\n\n'
+                except ValueError:
+                    yield 'event: error\ndata: ' + json.dumps({
+                        'type': 'error', 'error': {'type': 'server_error',
+                                                  'message': 'Upstream streamed tool calls that cannot be represented'}}) + '\n\n'
+                except Exception:
+                    yield 'event: error\ndata: ' + json.dumps({
+                        'type': 'error', 'error': {'type': 'server_error',
+                                                  'message': 'Upstream streaming request failed'}}) + '\n\n'
+                finally:
+                    stream_ctx.__exit__(None, None, None)
+
+            return Response(generate_responses(), content_type='text/event-stream',
+                            headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
         # The adapter returns a valid Responses event sequence for streaming clients.
-        # Upstream inference completes first because the current translator is non-streaming.
         resp = _post_json(provider, auth, url, chat_request)
         if resp.status_code != 200:
             return jsonify({
                 'error': {'message': resp.text[:500], 'type': 'upstream_error'}
             }), resp.status_code
         response_data = responses_api.from_chat_response(resp.json(), model)
-        if data.get('stream'):
-            return Response(
-                responses_api.as_sse(response_data),
-                content_type='text/event-stream',
-                headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'},
-            )
         return jsonify(response_data)
     except httpx.TimeoutException:
         return jsonify({'error': {'message': 'Request timed out', 'type': 'server_error'}}), 529

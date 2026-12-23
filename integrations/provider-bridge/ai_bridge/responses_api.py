@@ -4,6 +4,154 @@ import uuid
 import time
 
 
+def stream_from_chat(lines, requested_model: str):
+    """Translate Chat Completions SSE lines to incremental Responses events."""
+    response_id = "resp_" + uuid.uuid4().hex
+    item_id = "msg_" + uuid.uuid4().hex
+    created_at = int(time.time())
+    text_parts = []
+    usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+    finish_reason = None
+    saw_done = False
+    started = False
+
+    def event(name, payload):
+        return "event: " + name + "\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
+
+    def response(status, output=None):
+        return {
+            "id": response_id, "object": "response", "created_at": created_at,
+            "status": status, "error": None, "incomplete_details": None,
+            "model": requested_model, "output": output or [],
+            "output_text": "".join(text_parts), "usage": dict(usage),
+        }
+
+    yield event("response.created", {"type": "response.created", "response": response("in_progress")})
+
+    def output_item(status):
+        text = "".join(text_parts)
+        part = {"type": "output_text", "text": text, "annotations": []}
+        return {"id": item_id, "type": "message", "status": status,
+                "role": "assistant", "content": [part]}, part
+
+    def close_partial_item():
+        item, part = output_item("incomplete")
+        yield event("response.output_text.done", {
+            "type": "response.output_text.done", "item_id": item_id,
+            "output_index": 0, "content_index": 0, "text": part["text"]})
+        yield event("response.content_part.done", {
+            "type": "response.content_part.done", "item_id": item_id,
+            "output_index": 0, "content_index": 0, "part": part})
+        yield event("response.output_item.done", {
+            "type": "response.output_item.done", "output_index": 0, "item": item})
+        return item
+
+    yield_error = False
+    try:
+        for line in lines:
+            if not line or not line.startswith("data:"):
+                continue
+            raw = line[5:].strip()
+            if raw == "[DONE]":
+                saw_done = True
+                break
+            if not raw:
+                continue
+            try:
+                chunk = json.loads(raw)
+            except (TypeError, ValueError) as exc:
+                raise RuntimeError("Upstream sent malformed streaming JSON") from exc
+            if not isinstance(chunk, dict):
+                raise RuntimeError("Upstream sent an invalid streaming chunk")
+            if chunk.get("error"):
+                raise RuntimeError("Upstream reported a streaming error")
+            u = chunk.get("usage") or {}
+            if not isinstance(u, dict):
+                raise RuntimeError("Upstream sent invalid streaming usage")
+            next_usage = {}
+            for key, source in (("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens"),
+                                ("total_tokens", "total_tokens")):
+                value = u.get(source, usage[key])
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    raise RuntimeError("Upstream sent invalid streaming usage")
+                next_usage[key] = value
+            usage.update(next_usage)
+            choices = chunk.get("choices") or []
+            if not isinstance(choices, list):
+                raise RuntimeError("Upstream sent invalid streaming choices")
+            if not choices:
+                continue
+            choice = choices[0]
+            if not isinstance(choice, dict):
+                raise RuntimeError("Upstream sent an invalid streaming choice")
+            delta = choice.get("delta") or {}
+            if not isinstance(delta, dict):
+                raise RuntimeError("Upstream sent an invalid streaming delta")
+            if delta.get("tool_calls"):
+                raise ValueError("Upstream streamed tool calls; Responses tool-call streaming is unsupported")
+            text = delta.get("content")
+            if isinstance(text, list):
+                text = "".join(str(part.get("text", "")) for part in text if isinstance(part, dict))
+            if text is not None and not isinstance(text, str):
+                raise RuntimeError("Upstream sent invalid streaming text")
+            if choice.get("finish_reason") is not None:
+                finish_reason = choice["finish_reason"]
+            if text:
+                if not started:
+                    started = True
+                    item = {"id": item_id, "type": "message", "status": "in_progress",
+                            "role": "assistant", "content": []}
+                    yield event("response.output_item.added", {
+                        "type": "response.output_item.added", "output_index": 0, "item": item})
+                    yield event("response.content_part.added", {
+                        "type": "response.content_part.added", "item_id": item_id,
+                        "output_index": 0, "content_index": 0,
+                        "part": {"type": "output_text", "text": "", "annotations": []}})
+                text_parts.append(text)
+                yield event("response.output_text.delta", {
+                    "type": "response.output_text.delta", "item_id": item_id,
+                    "output_index": 0, "content_index": 0, "delta": text})
+        if not saw_done or finish_reason is None:
+            raise RuntimeError("Upstream stream ended before a valid terminal marker")
+    except Exception as exc:
+        failure_message = ("Upstream streamed tool calls that cannot be represented."
+                           if isinstance(exc, ValueError) else "The upstream response stream failed.")
+        yield event("error", {"type": "error", "error": {
+            "type": "server_error", "message": failure_message}})
+        output = []
+        if started:
+            partial_item = yield from close_partial_item()
+            output = [partial_item]
+        failed_response = response("failed", output)
+        failed_response["error"] = {"type": "server_error", "message": failure_message}
+        yield event("response.failed", {"type": "response.failed", "response": failed_response})
+        yield_error = True
+    if yield_error:
+        return
+    full_text = "".join(text_parts)
+    output = []
+    if started:
+        item, part = output_item("completed")
+        yield event("response.output_text.done", {
+            "type": "response.output_text.done", "item_id": item_id,
+            "output_index": 0, "content_index": 0, "text": full_text})
+        yield event("response.content_part.done", {
+            "type": "response.content_part.done", "item_id": item_id,
+            "output_index": 0, "content_index": 0, "part": part})
+        yield event("response.output_item.done", {
+            "type": "response.output_item.done", "output_index": 0, "item": item})
+        output.append(item)
+    if finish_reason is None and not saw_done:
+        raise RuntimeError("Upstream stream ended without a finish reason")
+    incomplete = finish_reason in ("length", "content_filter")
+    final_response = response("incomplete" if incomplete else "completed", output)
+    if incomplete:
+        final_response["incomplete_details"] = {
+            "reason": "max_output_tokens" if finish_reason == "length" else "content_filter"}
+    final_event = "response.incomplete" if incomplete else "response.completed"
+    yield event(final_event, {"type": final_event, "response": final_response})
+
+
 def to_chat_request(data: dict, upstream_model: str, supports_reasoning: bool = False) -> dict:
     messages = []
     instructions = data.get("instructions")
