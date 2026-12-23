@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {stack, waitFor} from './helpers-410.js';
 import {initialDagState, planHash, runDag, validatePlan} from '../src/mission-dag.js';
+import {nodePrompt} from '../src/mission-dag-support.js';
 import {validate} from '../src/schema.js';
 import {buildTools} from '../src/tools.js';
 import {discardMissionStagedProposals, readMissionStagedProposals} from '../src/acp-staged-proposal.js';
@@ -96,6 +97,26 @@ test('explicit CLI reviewer invokes only its injected executor and records CLI i
   assert.equal(job.dag.review.provider, 'cli');
   assert.equal(job.dag.review.model, 'codex-review');
   assert.equal(job.dag.review.output, 'review result');
+});
+
+test('CLI reviewer prompt excludes executor conclusions and staged paths unless evidence is explicitly supplied', () => {
+  const nodes = validatePlan({nodes: [
+    {id: 'execute', title: 'Implement the fix', prompt: 'Change the code', role: 'worker', executor: 'acp'},
+    {id: 'review', title: 'Audit the result', prompt: 'Review only the supplied patch text: PATCH_EVIDENCE_71a2',
+      role: 'reviewer', executor: 'cli', cli_id: 'codex', depends_on: ['execute']},
+  ]});
+  const state = {
+    execute: {output: 'EXECUTOR_CONCLUSION_MUST_NOT_REACH_REVIEWER', staged_changes: [
+      {path: 'src/private-staged-path.ts', baseSha256: 'a'.repeat(64), stagedSha256: 'b'.repeat(64)},
+    ]},
+    review: {},
+  };
+  const prompt = nodePrompt('Fix and independently review a defect', nodes[1], nodes, state);
+  assert.match(prompt, /PATCH_EVIDENCE_71a2/);
+  assert.match(prompt, /dependency task responses and rationales are omitted/i);
+  assert.doesNotMatch(prompt, /EXECUTOR_CONCLUSION_MUST_NOT_REACH_REVIEWER/);
+  assert.doesNotMatch(prompt, /src\/private-staged-path\.ts/);
+  assert.doesNotMatch(prompt, /Review artifact index/);
 });
 
 test('malformed CLI plans are rejected before executor selection', () => {
