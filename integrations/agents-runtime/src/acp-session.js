@@ -228,7 +228,43 @@ export class AcpSession extends EventEmitter {
       this.#finishOperation(operation);
     }
   }
-
+  /** Load a persisted ACP session only when the agent explicitly advertises v1 loadSession. */
+  async loadSession(sessionId, {cwd, timeoutMs} = {}) {
+    if (this.#state !== 'initialized') throw stateError(this.#state, 'load a session');
+    if (typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 1024 || /[\u0000-\u001f\u007f]/.test(sessionId)) {
+      throw new TypeError('sessionId must be a bounded opaque string');
+    }
+    if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new TypeError('cwd must be an absolute path');
+    if (this.#agentCapabilities?.loadSession !== true) {
+      throw sessionError('acp_session_load_unavailable', 'ACP agent did not advertise session/load support');
+    }
+    this.#state = 'loading_session';
+    // ACP replays history through session/update before the request resolves.
+    this.#sessionId = sessionId;
+    const operation = this.#beginOperation();
+    try {
+      const result = await this.#peer.request('session/load', {sessionId, cwd, mcpServers: []},
+        {signal: operation.controller.signal, ...(timeoutMs === undefined ? {} : {timeoutMs})});
+      if (this.#state === 'closed') throw sessionError('acp_session_closed', 'ACP session was closed during session/load');
+      this.#modelOptions = readModelOptions(result?.configOptions);
+      this.#state = 'ready';
+      this.emit('modelOptions', this.modelOptions);
+      return this.#sessionId;
+    } catch (error) {
+      if (this.#state === 'closed') {
+        if (error.code === 'ABORT_ERR' || error.code === 'ETIMEDOUT') {
+          throw sessionError('acp_session_uncertain', 'ACP session/load may have attached remotely before close; do not retry without reconciliation');
+        }
+        throw error;
+      }
+      this.#sessionId = undefined;
+      if (error.code === 'acp_remote_error' && this.#peer.closed !== true) this.#state = 'initialized';
+      else this.#state = 'uncertain';
+      throw error;
+    } finally {
+      this.#finishOperation(operation);
+    }
+  }
   /** Apply only an exact model value advertised by this ACP session. */
   async setModel(value, {configId, timeoutMs} = {}) {
     if (this.#state !== 'ready') throw stateError(this.#state, 'change the model');
@@ -269,7 +305,6 @@ export class AcpSession extends EventEmitter {
       this.#finishOperation(operation);
     }
   }
-
   async prompt(text, {signal, timeoutMs} = {}) {
     if (this.#state !== 'ready') throw stateError(this.#state, 'send a prompt');
     if (typeof text !== 'string' || !text.trim()) throw new TypeError('prompt text must be non-empty');

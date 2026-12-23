@@ -592,6 +592,63 @@ test('ACP session forwards updates and preserves known or future prompt stop rea
   assert.equal(s.session.state, 'ready');
 });
 
+test('ACP session loads only an advertised persisted session and accepts replay before the response', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1, agentCapabilities: {loadSession: true}});
+  await initialized;
+  const updates = [];
+  s.session.on('update', update => updates.push(update));
+  const loaded = s.session.loadSession('opaque-existing-session', {cwd: process.cwd()});
+  await settleMicrotasks();
+  assert.equal(s.messages[1].method, 'session/load');
+  assert.deepEqual(s.messages[1].params, {sessionId: 'opaque-existing-session', cwd: process.cwd(), mcpServers: []});
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', method: 'session/update', params: {
+    sessionId: 'opaque-existing-session', update: {sessionUpdate: 'agent_message_chunk', content: {type: 'text', text: 'replayed'}}
+  }})}\n`);
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {});
+  assert.equal(await loaded, 'opaque-existing-session');
+  assert.deepEqual(updates, [{sessionUpdate: 'agent_message_chunk', content: {type: 'text', text: 'replayed'}}]);
+  assert.equal(s.session.state, 'ready');
+});
+
+test('ACP session refuses session/load without advertised capability and validates opaque handle', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1, agentCapabilities: {loadSession: false}});
+  await initialized;
+  await assert.rejects(s.session.loadSession('existing', {cwd: process.cwd()}), error => error.code === 'acp_session_load_unavailable');
+  await assert.rejects(s.session.loadSession('bad\nhandle', {cwd: process.cwd()}), TypeError);
+  await assert.rejects(s.session.loadSession('existing', {cwd: 'relative'}), TypeError);
+  assert.equal(s.messages.length, 1, 'unsupported or invalid load requests never reach the agent');
+  assert.equal(s.session.state, 'initialized');
+});
+
+test('ACP session load failure clears the provisional replay binding and allows safe retry', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1, agentCapabilities: {loadSession: true}});
+  await initialized;
+  const failed = s.session.loadSession('missing-session', {cwd: process.cwd()});
+  await settleMicrotasks();
+  s.readable.write(`${JSON.stringify({jsonrpc: '2.0', id: s.messages[1].id,
+    error: {code: -32002, message: 'unknown session'}})}\n`);
+  await assert.rejects(failed, error => error.code === 'acp_remote_error');
+  assert.equal(s.session.state, 'initialized');
+  assert.equal(s.session.sessionId, undefined);
+  const retry = s.session.loadSession('valid-session', {cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[2], {});
+  assert.equal(await retry, 'valid-session');
+});
+
 test('ACP prompt cancellation awaits confirmation and leaves the session reusable', async t => {
   const s = setup();
   t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });

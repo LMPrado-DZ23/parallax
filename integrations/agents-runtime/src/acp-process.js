@@ -196,6 +196,7 @@ class AcpProcessAgent {
   initialize(options = {}) { return this.session.initialize({...options, ...(this.clientInfo ? {clientInfo: this.clientInfo} : {})}); }
   getSessionOptions(options) { return this.session.getSessionOptions(options); }
   newSession(options) { return this.session.newSession(options); }
+  loadSession(sessionId, options) { return this.session.loadSession(sessionId, options); }
   setModel(value, options) { return this.session.setModel(value, options); }
   prompt(text, options) { return this.session.prompt(text, options); }
 

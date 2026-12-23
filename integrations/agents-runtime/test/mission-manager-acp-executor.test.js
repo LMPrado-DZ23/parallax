@@ -137,6 +137,39 @@ test('persists unknown ACP effect outcome without admitting fallback during reco
   assert.equal(restored['task-1'].route_attempt_events.at(-1).effect_outcome,'unknown');
 });
 
+test('failed result-received route checkpoint keeps only the last durable ledger prefix', async t => {
+  const s=await stack(t);
+  const mutateMission=s.memory.mutateMission.bind(s.memory);
+  let failResultCheckpoint=true;
+  s.memory.mutateMission=(projectId,missionId,mutate)=>mutateMission(projectId,missionId,current=>{
+    const next=mutate(current);
+    const routeEvents=next.task_state?.tasks?.['task-1']?.route_attempt_events ?? [];
+    if (failResultCheckpoint && routeEvents.at(-1)?.state==='result_received') {
+      failResultCheckpoint=false;
+      throw new Error('simulated durable result checkpoint failure');
+    }
+    return next;
+  });
+  const acpExecutor=async ({task})=>{
+    await task.recordRouteAttempt({schema:1,stage:'primary',state:'prepared',attempt_id:task.attempt_id,
+      route_decision_sha256:'b'.repeat(64),profile_id:'primary-v1',effect_outcome:'none'});
+    await task.recordRouteAttempt({schema:1,stage:'primary',state:'result_received',attempt_id:task.attempt_id,
+      route_decision_sha256:'b'.repeat(64),profile_id:'primary-v1',effect_outcome:'result_received'});
+    return {status:'completed',content:'result whose route evidence did not persist'};
+  };
+  const started=await missionStart({router:s.router,memory:s.memory,acpExecutor},
+    {project_id:'manager-acp',mission_id:'failed-result-route-checkpoint',goal:'Run ACP task',plan:plan('acp')});
+  await waitFor(async()=>['awaiting_acceptance','completed','failed'].includes((await missionStatus(s.memory,{job_id:started.job_id})).status));
+  const saved=await s.memory.getMission('manager-acp','failed-result-route-checkpoint');
+  const task=saved.task_state.tasks['task-1'];
+  assert.equal(task.state,'uncertain');
+  assert.equal(task.attempt_status,'outcome_unknown');
+  assert.equal(task.error,'effect_outcome_unknown');
+  assert.deepEqual(task.route_attempt_events.map(event=>event.state),['prepared'],
+    'a result event whose checkpoint failed is not copied into the later uncertain checkpoint');
+  assert.equal(task.route_attempt_binding_id,task.attempt_id);
+});
+
 test('rejects ACP fallback evidence that does not match the authorized route binding', async t => {
   const s=await stack(t);
   const acpExecutor=async ({task})=>({status:'completed',content:'fallback result',

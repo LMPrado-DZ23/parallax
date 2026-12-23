@@ -77,9 +77,19 @@ export function appendRouteAttemptEvent(entry, value) {
 
 export function createRouteAttemptRecorder(entry, persist) {
   return async event => {
+    const previousEvents = entry.route_attempt_events;
+    const previousBinding = entry.route_attempt_binding_id;
     appendRouteAttemptEvent(entry, event);
     try { await persist(); }
-    catch { throw new ToolError('provider_effect_unknown', 'ACP route-attempt evidence could not be durably checkpointed'); }
+    catch {
+      // The next uncertain-task checkpoint must not carry an event whose own
+      // checkpoint failed. Keep only the last known durable prefix in memory.
+      if (previousEvents === undefined) delete entry.route_attempt_events;
+      else entry.route_attempt_events = previousEvents;
+      if (previousBinding === undefined) delete entry.route_attempt_binding_id;
+      else entry.route_attempt_binding_id = previousBinding;
+      throw new ToolError('provider_effect_unknown', 'ACP route-attempt evidence could not be durably checkpointed');
+    }
   };
 }
 
