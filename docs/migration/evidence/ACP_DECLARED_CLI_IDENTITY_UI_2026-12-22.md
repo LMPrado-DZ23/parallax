@@ -3,7 +3,10 @@
 Date: 2026-12-22
 Repository: `LMPrado-DZ23/parallax`
 Branch at implementation: `codex/v41-parallax-integration`
-Status: local implementation; awaiting push CI for its commit
+Implementation commit: `b8cbf69274d1fdab2f1c79ea9b05e9da052726d0`
+CI run: [51204178408](https://github.com/LMPrado-DZ23/parallax/actions/runs/51204178408)
+CI run 51204178408: all four jobs passed (Desktop application, Provider bridge,
+Agents runtime and Windows Job Object).
 
 ## Change
 
@@ -23,6 +26,9 @@ adapter and does not prove any provider/CLI execution.
 - `npx vitest run src/main/dz23-acp-profile-catalog.test.ts --maxWorkers=1` — PASS,
   10 tests, exit 0. The CLI DTO assertions confirm the declared ID/version are
   present while `binaryPath` and `binarySha256` are absent.
+- `npx vitest run src/main/dz23-mcp-runtime-bridge.test.ts --maxWorkers=1` — PASS,
+  16 tests, exit 0. A CLI adapter declaration is removed by the public MCP
+  projection, which continues to return only opaque profile ID and version.
 - `npm run typecheck` — PASS, exit 0.
 - `npm run lint` — PASS, exit 0.
 - `npm run build` — PASS, exit 0 (renderer, Electron main, server and preload).

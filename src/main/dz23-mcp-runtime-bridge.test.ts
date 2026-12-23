@@ -115,7 +115,9 @@ describe('Parallax desktop runtime MCP bridge',()=>{
     expect(calls).toHaveLength(2)
   })
   it('requires the local bearer capability and serves only registered project summaries',async()=>{
-    const {descriptor}=await fixture()
+    const {descriptor}=await fixture({listAcpProfiles:async()=>[
+      {id:`parallax-acp-${'b'.repeat(32)}`,version:'1.0',cliAdapter:{catalogId:'claude-code',version:'2.1.4'}}
+    ]})
     expect((await http(`${descriptor.url}/v1/projects`)).status).toBe(401)
     const result=await http(`${descriptor.url}/v1/projects`,descriptor.token)
     expect(result.status).toBe(200)
@@ -127,6 +129,7 @@ describe('Parallax desktop runtime MCP bridge',()=>{
     const profiles=await http(`${descriptor.url}/v1/acp/profiles`,descriptor.token)
     expect(profiles.body.profiles).toEqual([{id:`parallax-acp-${'b'.repeat(32)}`,version:'1.0'}])
     expect(JSON.stringify(profiles.body)).not.toContain('private')
+    expect(JSON.stringify(profiles.body)).not.toContain('claude-code')
     const providers=await http(`${descriptor.url}/v1/providers/inventory`,descriptor.token)
     expect(providers.body).toMatchObject({providers:[{name:'OpenAI',auth_type:'oauth',protocol:'responses',auth_status:{connected:true},models:[{id:'gpt-test'}]}],active_model:'OpenAI/gpt-test',model_count:1})
     expect(JSON.stringify(providers.body)).not.toContain('secret')
