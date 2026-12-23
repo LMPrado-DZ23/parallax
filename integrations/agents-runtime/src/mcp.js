@@ -129,6 +129,20 @@ const PROJECT_TOOLS = new Set(['project_init', 'mission_status', 'mission_staged
 function authorizeProject(ctx, projectId) { if (ctx.projectIds && (!projectId || !ctx.projectIds.has(projectId))) throw new ForbiddenError(['project:access']); }
 function toolRunner(router, memory, {acpExecutor, cliExecutor, readOnly = false, localMissionControl} = {}) { const missionDeps = {router, memory, ...(acpExecutor ? {acpExecutor} : {}), ...(cliExecutor ? {cliExecutor} : {})};
   const erasureChallenges = new Map();
+  const startCliMission = (id, title, role, task_type) => async ({lease_token, project_id, mission_id, goal, prompt, cli_id, acceptance_criteria, idempotency_key, evidence_paths}) => {
+    if (typeof cliExecutor !== 'function') throw new ToolError('cli_executor_unavailable', 'No trusted local CLI executor is available'); if (evidence_paths?.length) throw new ToolError('evidence_requires_desktop_consent', 'Selected workspace evidence requires trusted desktop consent');
+    const args = {project_id, mission_id, goal, acceptance_criteria: acceptance_criteria || [], ...(idempotency_key ? {idempotency_key} : {}), plan: {nodes: [{id, title, role, task_type, executor: 'cli', cli_id, prompt, max_attempts: 1}]}};
+    return withMissionStartGuard(memory, project_id, async () => {
+      await assertNoErasureGuard(memory, project_id, mission_id); const replay = await missionStartReplay(memory, args); if (replay) return replay;
+      await assertLease(router.cfg, {project_id, mission_id, lease_token}, memory); return missionStart(missionDeps, {...args, fence_token: lease_token || crypto.randomUUID(), external_fence: Boolean(lease_token)});
+    });
+  };
+  const readCliPatch = async ({project_id, mission_id, task_id}, ctx) => {
+    if (ctx.projectIds && !ctx.projectIds.has(project_id)) throw new ToolError('mission_not_found', 'Mission was not found'); if (task_id !== 'cli-patch') throw new ToolError('invalid_task_id', 'Only the CLI patch task artifact can be read');
+    const output = (await memory.getMission(project_id, mission_id))?.dag_state?.nodes?.[task_id]?.output;
+    if (typeof output !== 'string' || output.length > 64_000 || !/^\s*(?:diff --git |--- a\/)/m.test(output)) throw new ToolError('patch_not_available', 'A bounded CLI diff proposal is not available');
+    return {project_id, mission_id, task_id, content: output, chars: output.length, sha256: crypto.createHash('sha256').update(output).digest('hex')};
+  };
   const withRequest = (args, ctx) => ({...args, request_id: ctx.requestId});
   const billable = (call, args, ctx) => withCallSignal(ctx.signal, router?.cfg?.delegateDeadlineMs,
     signal => call({...args, request_id: ctx.requestId, signal}));
@@ -216,46 +230,9 @@ function toolRunner(router, memory, {acpExecutor, cliExecutor, readOnly = false,
         return missionStart(missionDeps, {...args, fence_token: lease_token || crypto.randomUUID(), external_fence: Boolean(lease_token)});
       });
     },
-    cli_mission_review_start: async ({lease_token, project_id, mission_id, goal, prompt, cli_id, acceptance_criteria, idempotency_key, evidence_paths}) => {
-      if (typeof cliExecutor !== 'function') throw new ToolError('cli_executor_unavailable', 'No trusted local CLI reviewer is available');
-      if (evidence_paths?.length) throw new ToolError('evidence_requires_desktop_consent', 'Selected workspace evidence must be read and approved by the trusted desktop host before dispatch');
-      const args = {project_id, mission_id, goal, acceptance_criteria: acceptance_criteria || [],
-        ...(idempotency_key ? {idempotency_key} : {}),
-        plan: {nodes: [{id: 'cli-review', title: 'Independent CLI review', role: 'reviewer', task_type: 'review',
-          executor: 'cli', cli_id, prompt, max_attempts: 1}]}};
-      return withMissionStartGuard(memory, project_id, async () => {
-        await assertNoErasureGuard(memory, project_id, mission_id);
-        const replay = await missionStartReplay(memory, args);
-        if (replay) return replay;
-        await assertLease(router.cfg, {project_id, mission_id, lease_token}, memory);
-        return missionStart(missionDeps, {...args, fence_token: lease_token || crypto.randomUUID(), external_fence: Boolean(lease_token)});
-      });
-    },
-    cli_mission_patch_start: async ({lease_token, project_id, mission_id, goal, prompt, cli_id, acceptance_criteria, idempotency_key, evidence_paths}) => {
-      if (typeof cliExecutor !== 'function') throw new ToolError('cli_executor_unavailable', 'No trusted local CLI executor is available');
-      if (evidence_paths?.length) throw new ToolError('evidence_requires_desktop_consent', 'Selected workspace evidence must be read and approved by the trusted desktop host before dispatch');
-      const args = {project_id, mission_id, goal, acceptance_criteria: acceptance_criteria || [],
-        ...(idempotency_key ? {idempotency_key} : {}),
-        plan: {nodes: [{id: 'cli-patch', title: 'Generate isolated patch proposal', role: 'worker', task_type: 'code',
-          executor: 'cli', cli_id, prompt, max_attempts: 1}]}};
-      return withMissionStartGuard(memory, project_id, async () => {
-        await assertNoErasureGuard(memory, project_id, mission_id);
-        const replay = await missionStartReplay(memory, args);
-        if (replay) return replay;
-        await assertLease(router.cfg, {project_id, mission_id, lease_token}, memory);
-        return missionStart(missionDeps, {...args, fence_token: lease_token || crypto.randomUUID(), external_fence: Boolean(lease_token)});
-      });
-    },
-    cli_mission_patch_read: async ({project_id, mission_id, task_id}, ctx) => {
-      if (ctx.projectIds && !ctx.projectIds.has(project_id)) throw new ToolError('mission_not_found', 'Mission was not found');
-      if (task_id !== 'cli-patch') throw new ToolError('invalid_task_id', 'Only the CLI patch task artifact can be read');
-      const mission = await memory.getMission(project_id, mission_id);
-      const output = mission?.dag_state?.nodes?.[task_id]?.output;
-      if (typeof output !== 'string' || !/^\s*(?:diff --git |--- a\/)/m.test(output)) throw new ToolError('patch_not_available', 'A complete CLI patch proposal is not available for this mission');
-      if (output.length > 64_000) throw new ToolError('patch_too_large', 'CLI patch proposal exceeds the supported size');
-      return {project_id, mission_id, task_id, content: output, chars: output.length,
-        sha256: crypto.createHash('sha256').update(output).digest('hex')};
-    },
+    cli_mission_review_start: startCliMission('cli-review', 'Independent CLI review', 'reviewer', 'review'),
+    cli_mission_patch_start: startCliMission('cli-patch', 'Generate isolated patch proposal', 'worker', 'code'),
+    cli_mission_patch_read: readCliPatch,
     mission_status_job: async (args, ctx) => {
       if (!ctx.projectIds) return missionStatus(memory, args);
       const activeProjectId = missionProject(args.job_id);

@@ -5,11 +5,8 @@ import {
 import {assertSupportedSchema} from './schema.js';
 import {TASK_TYPES} from './routing-stats.js';
 import {TOOL_POLICIES, toolEnabled} from './tool-policy.js';
-
 export {TOOL_POLICIES, toolEnabled};
-
 export const DEFAULT_TOOL_LIMITS = Object.freeze({maxPromptChars: 32_000, maxGoalChars: 8_000, maxListItems: 200, maxItemChars: 2_000});
-
 export function toolLimits(cfg = {}) {
   return {
     maxPromptChars: cfg.maxPromptChars || DEFAULT_TOOL_LIMITS.maxPromptChars,
