@@ -4,6 +4,7 @@ import {EventEmitter} from 'node:events';
 import {missionCancel, missionShutdown, missionStart, missionStatus, startMissionQueueWorker} from '../src/mission-manager.js';
 import {createAcpDagExecutor} from '../src/acp-mission-executor.js';
 import {initialDagState, validatePlan} from '../src/mission-dag.js';
+import {ToolError} from '../src/errors.js';
 import {stack, waitFor} from './helpers-410.js';
 
 const plan = executor => ({nodes: [{id: 'task-1', title: 'Bounded task', role: 'qa', prompt: 'Inspect this task',
@@ -109,6 +110,31 @@ test('persists ordered ACP route-attempt transitions in the fenced task checkpoi
   });
   assert.throws(()=>initialDagState(validatePlan(plan('acp')),detached,detached.plan_hash),
     error=>error.code==='acp_route_evidence_invalid','recovery rejects a route chain detached from its recorded task-attempt binding');
+});
+
+test('persists unknown ACP effect outcome without admitting fallback during recovery', async t => {
+  const s=await stack(t);
+  let dispatches=0;
+  const acpExecutor=async ({task})=>{
+    const event=(state,effect_outcome,failure_code)=>task.recordRouteAttempt({schema:1,stage:'primary',state,
+      attempt_id:task.attempt_id,route_decision_sha256:'a'.repeat(64),profile_id:'primary-v1',effect_outcome,
+      ...(failure_code?{failure_code}:{})});
+    dispatches++;
+    await event('prepared','none');
+    await event('unknown','unknown','acp_timeout');
+    throw new ToolError('provider_effect_unknown','uncertain fixture result');
+  };
+  const started=await missionStart({router:s.router,memory:s.memory,acpExecutor},
+    {project_id:'manager-acp',mission_id:'persist-unknown-route-outcome',goal:'Run ACP task',plan:plan('acp')});
+  await waitFor(async()=>['awaiting_acceptance','completed','failed'].includes((await missionStatus(s.memory,{job_id:started.job_id})).status));
+  const saved=await s.memory.getMission('manager-acp','persist-unknown-route-outcome');
+  assert.equal(dispatches,1);
+  assert.equal(saved.task_state.tasks['task-1'].state,'uncertain');
+  assert.deepEqual(saved.task_state.tasks['task-1'].route_attempt_events.map(event=>[event.stage,event.state]),
+    [['primary','prepared'],['primary','unknown']]);
+  const restored=initialDagState(validatePlan(plan('acp')),saved.task_state,saved.task_state.plan_hash);
+  assert.equal(restored['task-1'].status,'uncertain');
+  assert.equal(restored['task-1'].route_attempt_events.at(-1).effect_outcome,'unknown');
 });
 
 test('rejects ACP fallback evidence that does not match the authorized route binding', async t => {
