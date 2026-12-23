@@ -1,0 +1,90 @@
+# G00 MCP tool surface differential — 2026-12-23
+
+## Checkouts
+
+- DZ23 source: `C:\Users\lmpra\Documents\Codex\2026-12-09\pre\work\dz23-source-v41`, branch `main`, SHA `57233db61b4317b9678e217c326d8f7db9fbdb5f`; worktree status was clean.
+- Parallax destination: `C:\Users\lmpra\Documents\Codex\2026-12-09\pre\work\parallax-unification`, branch `codex/v41-parallax-integration`, SHA `6802828a13f25331faa1c4ac323ed14aa2c52c87` during the comparison.
+
+## Executed comparison
+
+Loaded `toolDefinitions()` directly from source `src/mcp.js` and destination
+`integrations/agents-runtime/src/mcp.js` in one Node process. Compared tool
+names, then compared canonicalized `inputSchema`, `outputSchema`, and
+`annotations` for common tools. No provider was contacted.
+
+Observed result:
+
+- Source: 28 MCP tools.
+- Destination: 48 MCP tools.
+- Source-only tool names: none.
+- Destination-only names: 20 (including budget inspection/reconciliation,
+  CLI inventory and mission dispatch, memory erasure, local mission control,
+  task reconciliation, and sandbox approval).
+- Among the 28 common names, 18 had exactly equal input schemas, output
+  schemas, and annotations; 10 had one or more differences.
+- The changed common tools were `delegate`, `consensus`, `swarm_run`,
+  `mission_start`, `mission_pause`, `mission_resume`, `mission_cancel`,
+  `routing_explain`, `account_status`, and `patch_validate`.
+- Added input properties on the first four listed task/routing surfaces are
+  optional in the observed schemas; mission pause/resume/cancel add optional
+  `lease_token`.
+- `patch_validate` adds `approval_token` as a required input. This is a
+  material contract change that tightens authorization and needs an explicit
+  compatibility decision/migration evidence; making it optional would weaken
+  the destination's current approval control.
+- `routing_explain` changes both input and output schemas. `account_status`
+  changes the output schema. Field inspection found optional input fields
+  (`prompt`, `goal`, `complexity_signals`) and an optional output
+  `complexity_route` on `routing_explain`; `account_status` adds optional
+  output `discovered`. Their required-property sets are unchanged.
+
+Commands executed:
+
+```text
+node --test test/mcp.test.js
+```
+
+Source result: PASS, 1/1 test.
+
+```text
+node --test integrations/agents-runtime/test/mcp.test.js
+```
+
+Destination result: PASS, 5/5 tests.
+
+The destination's approval behavior was also exercised with:
+
+```text
+node --test integrations/agents-runtime/test/sandbox-approval-u09.test.js
+```
+
+Local result: 3 passed, 0 failed, 3 skipped because the Windows Job Object
+addon was not built in this local environment. The tests include rejection of
+missing/expired/changed-argument/wrong-identity/wrong-scope approvals and
+binding to the repository HEAD. The same pushed commit's GitHub Actions run
+[`51328366539`](https://github.com/LMPrado-DZ23/parallax/actions/runs/51328366539)
+completed with all four jobs successful, including the Windows Job Object
+native build/check/test gate. This is evidence for destination approval and CI
+coverage, not proof of full source/destination behavior parity.
+
+These suites differ in size and coverage; passing both does not prove behavioral
+parity. The initial reviewer supplied paths under `integrations/agents-runtime`
+for the source, but those paths do not exist in the inspected source checkout.
+The comparison above was rerun against the actual source layout (`src/` and
+`test/`); the incorrect path citation is not used as evidence.
+
+## Status and next work
+
+This result proves the source MCP tool names are present in the destination and
+records concrete contract deltas. It does not prove authorization, error
+behavior, side effects, or full schema compatibility for each tool. G00 and
+all canonical matrix states remain unchanged; the V4.1 atomic mapping is still
+not completed.
+
+Next: add differential tests for changed schemas and authorization boundaries,
+then explicitly classify the 20 destination additions. Preserve the required
+`patch_validate` approval gate and add a legacy-client migration path using the
+existing `patch_validate_approve` flow; test that old calls fail with a clear,
+actionable error and that an approved new call preserves validation behavior.
+
+No source files or matrix cells were changed. No paid provider calls were made.
