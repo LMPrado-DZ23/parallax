@@ -118,21 +118,28 @@ CI run `51329971074` with all four jobs successful. The runtime/error-guidance
 change is in commit `8e775e7`, whose CI run `51332370657` was in progress at
 the time of this update.
 
-To keep the source MCP surface from shrinking in later changes, the destination
-test suite now contains a frozen 28-name baseline captured from source
-`toolDefinitions()` at SHA `57233db61b4317b9678e217c326d8f7db9fbdb5f`.
-`integrations/agents-runtime/test/mcp.test.js` asserts every source name still
-exists in the destination. Focused command:
+To guard the source MCP contract in later changes, the destination test suite
+now contains a frozen manifest of all 28 source tools, including their input
+schemas, output schemas and annotations. It was captured from
+`toolDefinitions()` at source SHA `57233db61b4317b9678e217c326d8f7db9fbdb5f`
+and stored in `integrations/agents-runtime/test/fixtures/dz23-v41-mcp-tool-contracts.json`.
+The test checks that source tools and properties remain, source input-required
+fields remain required, old validation constraints are not tightened, source
+enum values remain supported, and annotations are unchanged. It records the
+one intentional input requirement addition, `patch_validate.approval_token`,
+and checks that newly required output properties are declared.
+
+Focused command:
 
 ```text
-node --test --test-name-pattern="preserves all MCP tool names" integrations/agents-runtime/test/mcp.test.js
+node --test --test-name-pattern="preserves the frozen DZ23 V4.1 MCP schemas" integrations/agents-runtime/test/mcp.test.js
 ```
 
-Result: PASS, 1/1. This is a name-preservation regression guard; it does not
-assert schema or behavioral equivalence. The ten schema deltas remain in the
-audit scope described above. This baseline test was added after commit
-`8e775e7` and is not covered by that CI run; its local check passed, and it
-will receive a workflow run in the next commit.
+Result: PASS, 1/1. This regression guard checks backwards preservation of the
+source schema surface; it does not prove semantic parity of handlers or
+authorization. The ten observed schema deltas and 20 destination additions
+remain in the audit scope described above. This contract test and fixture were
+added after commit `8e775e7` and will receive CI in the next commit.
 
 Then reran the complete destination MCP test file after adding the baseline:
 
@@ -140,9 +147,9 @@ Then reran the complete destination MCP test file after adding the baseline:
 node --test integrations/agents-runtime/test/mcp.test.js
 ```
 
-Result: PASS, 6/6 tests, 0 skipped. This includes the frozen source-name
-preservation assertion plus the existing MCP initialization, authorization,
-and budget-reconciliation cases.
+Result: PASS, 6/6 tests, 0 skipped. This includes the frozen source-contract
+assertion plus the existing MCP initialization, authorization, and
+budget-reconciliation cases.
 
 No files in the DZ23 source checkout or canonical matrix cells were changed.
 The destination runtime/test edits are described above. No paid provider calls

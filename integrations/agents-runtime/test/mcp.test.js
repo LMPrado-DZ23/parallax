@@ -9,19 +9,55 @@ import {createMcpHandler, toolDefinitions} from '../src/mcp.js';
 import {makeSystemProviderAttemptEvent} from '../src/system-provider-attempts.js';
 import {systemProviderAttemptDigest, systemProviderReconciliationDigest} from '../src/system-provider-reconciliations.js';
 
-// Captured from `toolDefinitions()` in dz23-source-v41 at source SHA 57233db61b4317b9678e217c326d8f7db9fbdb5f.
-const DZ23_SOURCE_V41_MCP_TOOLS = Object.freeze([
-  'account_status', 'consensus', 'cost_estimate', 'delegate', 'discover_models', 'git_readonly', 'handoff_export',
-  'health_check', 'list_models', 'memory_checkpoint', 'mission_cancel', 'mission_claim', 'mission_list', 'mission_pause',
-  'mission_release', 'mission_resume', 'mission_start', 'mission_status', 'mission_status_job', 'patch_validate',
-  'playbook_get', 'project_init', 'provider_inventory', 'routing_explain', 'swarm_run', 'verify_model', 'workspace_read',
-  'workspace_search'
-]);
+function assertSourceSchemaRemains(source, destination, {toolName, direction, schemaPath}) {
+  assert.ok(destination && typeof destination === 'object', `${toolName}.${schemaPath} must remain an object`);
+  if (source.type !== undefined) {
+    const actualTypes = Array.isArray(destination.type) ? destination.type : [destination.type];
+    const expectedTypes = Array.isArray(source.type) ? source.type : [source.type];
+    assert.ok(expectedTypes.every(type => actualTypes.includes(type)), `${toolName}.${schemaPath}.type must retain source types`);
+  }
+  for (const property of Object.keys(source.properties || {})) {
+    assert.ok(Object.hasOwn(destination.properties || {}, property), `${toolName}.${schemaPath}.${property} was removed`);
+    assertSourceSchemaRemains(source.properties[property], destination.properties[property],
+      {toolName, direction, schemaPath: `${schemaPath}.properties.${property}`});
+  }
+  if (source.items) assertSourceSchemaRemains(source.items, destination.items, {toolName, direction, schemaPath: `${schemaPath}.items`});
+  for (const name of source.required || []) assert.ok(destination.required?.includes(name), `${toolName}.${schemaPath} no longer requires ${name}`);
+  const addedRequired = (destination.required || []).filter(name => !(source.required || []).includes(name));
+  const allowedAddedRequired = toolName === 'patch_validate' && direction === 'input' && schemaPath === 'input' ? ['approval_token'] : [];
+  if (direction === 'output') {
+    for (const name of addedRequired) assert.ok(Object.hasOwn(destination.properties || {}, name), `${toolName}.${schemaPath} requires missing output ${name}`);
+  } else assert.deepEqual(addedRequired, allowedAddedRequired, `${toolName}.${schemaPath} added an undocumented requirement`);
+  for (const value of source.enum || []) assert.ok(destination.enum?.includes(value), `${toolName}.${schemaPath} removed enum value ${value}`);
+  if (source.enum === undefined && destination.enum !== undefined) assert.fail(`${toolName}.${schemaPath} added a restrictive enum`);
+  for (const key of ['minimum', 'minLength', 'minItems']) {
+    if (destination[key] !== undefined) assert.ok(source[key] !== undefined && destination[key] <= source[key], `${toolName}.${schemaPath}.${key} became more restrictive`);
+  }
+  for (const key of ['maximum', 'maxLength', 'maxItems']) {
+    if (destination[key] !== undefined) assert.ok(source[key] !== undefined && destination[key] >= source[key], `${toolName}.${schemaPath}.${key} became more restrictive`);
+  }
+  if (source.pattern !== undefined) assert.equal(destination.pattern, source.pattern, `${toolName}.${schemaPath}.pattern changed`);
+  else assert.equal(destination.pattern, undefined, `${toolName}.${schemaPath} added a restrictive pattern`);
+  if (source.additionalProperties !== false) assert.notEqual(destination.additionalProperties, false, `${toolName}.${schemaPath} now rejects source properties`);
+  for (const [key, value] of Object.entries(source)) {
+    if (['properties', 'items', 'required', 'enum', 'minimum', 'minLength', 'minItems', 'maximum', 'maxLength', 'maxItems', 'pattern', 'additionalProperties', 'description'].includes(key)) continue;
+    assert.deepEqual(destination[key], value, `${toolName}.${schemaPath}.${key} changed`);
+  }
+}
 
-test('preserves all MCP tool names from the frozen DZ23 V4.1 source snapshot', () => {
-  const destination = new Set(toolDefinitions().map(tool => tool.name));
-  const missing = DZ23_SOURCE_V41_MCP_TOOLS.filter(name => !destination.has(name));
-  assert.deepEqual(missing, [], 'source MCP tools must remain available after integration');
+test('preserves the frozen DZ23 V4.1 MCP schemas and annotations', async () => {
+  const source = JSON.parse(await fs.readFile(new URL('./fixtures/dz23-v41-mcp-tool-contracts.json', import.meta.url), 'utf8'));
+  const destination = new Map(toolDefinitions().map(tool => [tool.name, tool]));
+  assert.equal(source.source_commit, '57233db61b4317b9678e217c326d8f7db9fbdb5f');
+  for (const legacy of source.tools) {
+    const current = destination.get(legacy.name);
+    assert.ok(current, `source MCP tool ${legacy.name} was removed`);
+    if (legacy.inputSchema) assertSourceSchemaRemains(legacy.inputSchema, current.inputSchema,
+      {toolName: legacy.name, direction: 'input', schemaPath: 'input'});
+    if (legacy.outputSchema) assertSourceSchemaRemains(legacy.outputSchema, current.outputSchema,
+      {toolName: legacy.name, direction: 'output', schemaPath: 'output'});
+    assert.deepEqual(current.annotations, legacy.annotations, `${legacy.name} MCP annotations changed`);
+  }
 });
 
 test('MCP initialize and tools/list are compatible JSON-RPC payloads', async()=>{

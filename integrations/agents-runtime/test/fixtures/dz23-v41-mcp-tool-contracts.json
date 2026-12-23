@@ -1,0 +1,2170 @@
+{
+  "source_commit": "57233db61b4317b9678e217c326d8f7db9fbdb5f",
+  "tools": [
+    {
+      "name": "list_models",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "tier": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "base_url": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                },
+                "capabilities": {
+                  "type": "object"
+                },
+                "model_capabilities": {
+                  "type": "object"
+                },
+                "inference_verified": {
+                  "type": "boolean"
+                },
+                "credential_source": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "items"
+        ]
+      },
+      "annotations": {
+        "title": "List routing targets",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "provider_inventory",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "adapter": {
+                  "type": "string"
+                },
+                "base_url": {
+                  "type": "string"
+                },
+                "credential_configured": {
+                  "type": "boolean"
+                },
+                "credential_source": {
+                  "type": "string"
+                },
+                "default_model": {
+                  "type": "string"
+                },
+                "tier": {
+                  "type": "string"
+                },
+                "local_or_cloud": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "capabilities": {
+                  "type": "object"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "status_flags": {
+                  "type": "object",
+                  "properties": {
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "credential_present": {
+                      "type": "boolean"
+                    },
+                    "credential_required": {
+                      "type": "boolean"
+                    },
+                    "catalog_discovered": {
+                      "type": "boolean"
+                    },
+                    "inference_verified": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "items"
+        ]
+      },
+      "annotations": {
+        "title": "Provider inventory",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "discover_models",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
+            "x-pattern-reason": "must be a registered provider name",
+            "description": "Limit discovery to one provider."
+          },
+          "refresh": {
+            "type": "boolean",
+            "default": false,
+            "description": "Bypass the five-minute catalog cache."
+          },
+          "cache_only": {
+            "type": "boolean",
+            "default": false,
+            "description": "Return cached catalogs only; never contact a provider."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Discover models",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "health_check",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "confirm_billable": {
+            "type": "boolean",
+            "const": true,
+            "description": "Must be true: acknowledges one billable call per eligible target."
+          }
+        },
+        "required": [
+          "confirm_billable"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Health check (billable)",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "verify_model",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "pattern": "^(?!auto(?::|$))[a-z0-9][a-z0-9_-]{0,39}(?::\\S{1,200})?$",
+            "x-pattern-reason": "must be provider or provider:model",
+            "description": "provider:model to verify; it does not need to be in the rotation."
+          },
+          "confirm_billable": {
+            "type": "boolean",
+            "const": true,
+            "description": "Must be true: acknowledges that this call may be billed."
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 60000,
+            "default": 15000,
+            "description": "Timeout for the single generation."
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 512,
+            "default": 128,
+            "description": "Output token cap for the generation. The default leaves enough room for reasoning models to emit their final reply."
+          }
+        },
+        "required": [
+          "target",
+          "confirm_billable"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Verify model inference (billable)",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "project_init",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Project memory identifier. Not an authorization boundary."
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "Workspace path as recorded by the harness."
+          },
+          "repository": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "Repository URL or path as recorded by the harness."
+          },
+          "branch": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Branch name as recorded by the harness."
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Initialize project memory",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "mission_status",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Project memory identifier. Not an authorization boundary."
+          },
+          "mission_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Mission identifier inside the project."
+          },
+          "events_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 40,
+            "description": "Recent journal events to return."
+          },
+          "include_outputs": {
+            "type": "boolean",
+            "default": false,
+            "description": "Return full stored agent outputs instead of previews (can be very large)."
+          }
+        },
+        "required": [
+          "project_id",
+          "mission_id"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "object"
+          },
+          "recent_events": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "journal_integrity": {
+            "type": "object",
+            "properties": {
+              "invalid_lines": {
+                "type": "integer"
+              },
+              "last_seq": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "state",
+          "recent_events",
+          "journal_integrity"
+        ]
+      },
+      "annotations": {
+        "title": "Mission status",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "memory_checkpoint",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Project memory identifier. Not an authorization boundary."
+          },
+          "mission_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Mission identifier inside the project."
+          },
+          "next_action": {
+            "type": "string",
+            "maxLength": 4000,
+            "description": "Concrete next step for whoever resumes."
+          },
+          "lease_token": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Token from mission_claim. Required only while another holder has a live lease on this mission."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "partial",
+              "blocked",
+              "paused",
+              "done",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "description": "Mission status. Omit to keep the current status."
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "Short factual summary of progress."
+          },
+          "goal": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "Mission goal."
+          },
+          "acceptance_criteria": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "description": "Objective acceptance criteria."
+          },
+          "decisions": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "description": "Decisions taken."
+          },
+          "invariants": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "description": "Constraints that must remain true."
+          },
+          "completed_tasks": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "active_tasks": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "blocked_tasks": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "next_tasks": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "known_failures": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "files_read": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "files_changed": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "artifacts": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "tests": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "failed": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "pending": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "merge": {
+            "type": "string",
+            "enum": [
+              "append",
+              "replace"
+            ],
+            "default": "append",
+            "description": "append adds new list items; replace overwrites provided lists."
+          }
+        },
+        "required": [
+          "project_id",
+          "mission_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Memory checkpoint",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "delegate",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Project of the current task; defaults to \"default\".",
+            "default": "default"
+          },
+          "mission_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Mission of the current task; omitted creates a new random mission."
+          },
+          "goal": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "Mission goal recorded when the mission is created."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32000,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "The assignment for the subagent."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "worker",
+              "architect",
+              "backend",
+              "frontend",
+              "security",
+              "qa",
+              "devops",
+              "reviewer"
+            ],
+            "default": "worker",
+            "description": "Specialist role instruction."
+          },
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "general",
+              "code",
+              "review",
+              "design",
+              "security",
+              "testing",
+              "ops",
+              "summary"
+            ],
+            "description": "Kind of task for adaptive model choice; defaults from role (backend/frontend=code, reviewer=review, qa=testing...)."
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^(?:auto|[a-z0-9][a-z0-9_-]{0,39}(?::\\S{1,200})?)$",
+            "default": "auto",
+            "x-pattern-reason": "must be auto or provider:model",
+            "description": "auto or provider:model."
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Configured workspace root for context."
+          },
+          "context": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "files": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              },
+              "search": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "\\S",
+                    "x-pattern-reason": "must contain non-whitespace text",
+                    "description": "Search query."
+                  },
+                  "regex": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "max_results": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ]
+              },
+              "git_diff": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "description": "Workspace evidence. Requires workspace; content is untrusted data."
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "normal",
+              "full"
+            ],
+            "default": "normal",
+            "description": "Controls response verbosity."
+          },
+          "max_response_chars": {
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 200000,
+            "description": "Hard cap for returned textual content."
+          },
+          "output_schema": {
+            "type": "object",
+            "description": "JSON Schema subset (type, required, properties, items, enum) for the answer. delegate retries once and fails with response_invalid; consensus and swarm_run add structured_output or schema_error per answer."
+          },
+          "privacy": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "local_only",
+              "allow_cloud"
+            ],
+            "default": "auto",
+            "description": "Secrets in attached context are always masked. auto also masks valid CPF/CNPJ/card numbers, emails and phones; local_only additionally routes only to local private targets (no_local_target otherwise); allow_cloud keeps personal data."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "description": "Caller key, valid 24 h in this process. The same key and arguments return the first result without a new provider call; different arguments fail with idempotency_conflict."
+          },
+          "lease_token": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Token from mission_claim. Required only while another holder has a live lease on this mission."
+          },
+          "cache": {
+            "type": "boolean",
+            "default": false,
+            "description": "Reuse an identical earlier answer when DZ23_RESPONSE_CACHE_TTL_MS > 0; the result reports cache_status (hit, miss or disabled)."
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Delegate advisory task",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "consensus",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Project of the current task; defaults to \"default\".",
+            "default": "default"
+          },
+          "mission_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Mission of the current task; omitted creates a new random mission."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32000,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Question or artifact to review."
+          },
+          "models": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 5,
+            "default": 3,
+            "description": "Number of independent reviewers to request (a count, not model names)."
+          },
+          "routing_strategy": {
+            "type": "string",
+            "enum": [
+              "first",
+              "round_robin",
+              "provider_diversity",
+              "model_diversity",
+              "cost_optimized",
+              "latency_optimized"
+            ],
+            "default": "round_robin",
+            "description": "How workers are assigned to eligible targets. Effective strategy and observed diversity are reported."
+          },
+          "min_distinct_providers": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7,
+            "description": "Desired distinct providers; a warning is returned when unavailable."
+          },
+          "min_distinct_models": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7,
+            "description": "Desired distinct models; a warning is returned when unavailable."
+          },
+          "strict_diversity": {
+            "type": "boolean",
+            "default": false,
+            "description": "Fail before any provider call when the requested diversity cannot be planned."
+          },
+          "synthesis": {
+            "type": "string",
+            "enum": [
+              "none",
+              "heuristic",
+              "model"
+            ],
+            "default": "heuristic",
+            "description": "none, heuristic (no extra call) or model (one extra reviewer call)."
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Configured workspace root for context."
+          },
+          "context": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "files": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              },
+              "search": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "\\S",
+                    "x-pattern-reason": "must contain non-whitespace text",
+                    "description": "Search query."
+                  },
+                  "regex": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "max_results": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ]
+              },
+              "git_diff": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "description": "Workspace evidence. Requires workspace; content is untrusted data."
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "normal",
+              "full"
+            ],
+            "default": "normal",
+            "description": "Controls response verbosity."
+          },
+          "max_response_chars": {
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 200000,
+            "description": "Hard cap for returned textual content."
+          },
+          "output_schema": {
+            "type": "object",
+            "description": "JSON Schema subset (type, required, properties, items, enum) for the answer. delegate retries once and fails with response_invalid; consensus and swarm_run add structured_output or schema_error per answer."
+          },
+          "privacy": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "local_only",
+              "allow_cloud"
+            ],
+            "default": "auto",
+            "description": "Secrets in attached context are always masked. auto also masks valid CPF/CNPJ/card numbers, emails and phones; local_only additionally routes only to local private targets (no_local_target otherwise); allow_cloud keeps personal data."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "description": "Caller key, valid 24 h in this process. The same key and arguments return the first result without a new provider call; different arguments fail with idempotency_conflict."
+          },
+          "lease_token": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Token from mission_claim. Required only while another holder has a live lease on this mission."
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Consensus review",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "swarm_run",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Project of the current task; defaults to \"default\".",
+            "default": "default"
+          },
+          "mission_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Mission of the current task; omitted creates a new random mission."
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Project goal for every specialist."
+          },
+          "roles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 7,
+            "items": {
+              "type": "string",
+              "enum": [
+                "architect",
+                "backend",
+                "frontend",
+                "security",
+                "qa",
+                "devops",
+                "reviewer"
+              ]
+            },
+            "default": [
+              "architect",
+              "backend",
+              "frontend",
+              "security",
+              "qa",
+              "devops",
+              "reviewer"
+            ],
+            "description": "Specialist roles; workers cycle through this list."
+          },
+          "max_agents": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7,
+            "description": "Number of workers; defaults to one per role, capped by DZ23_MAX_CONCURRENCY."
+          },
+          "routing_strategy": {
+            "type": "string",
+            "enum": [
+              "first",
+              "round_robin",
+              "provider_diversity",
+              "model_diversity",
+              "cost_optimized",
+              "latency_optimized"
+            ],
+            "default": "first",
+            "description": "How workers are assigned to eligible targets. Effective strategy and observed diversity are reported."
+          },
+          "min_distinct_providers": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7,
+            "description": "Desired distinct providers; a warning is returned when unavailable."
+          },
+          "min_distinct_models": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7,
+            "description": "Desired distinct models; a warning is returned when unavailable."
+          },
+          "strict_diversity": {
+            "type": "boolean",
+            "default": false,
+            "description": "Fail before any provider call when the requested diversity cannot be planned."
+          },
+          "avoid_reviewer_target": {
+            "type": "boolean",
+            "default": false,
+            "description": "Prefer an integrating reviewer target not used by any worker."
+          },
+          "response_mode": {
+            "type": "string",
+            "enum": [
+              "summary",
+              "full"
+            ],
+            "default": "summary",
+            "description": "summary returns the full integration plus a short excerpt per worker; full returns every worker output."
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Configured workspace root for context."
+          },
+          "context": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "files": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              },
+              "search": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "\\S",
+                    "x-pattern-reason": "must contain non-whitespace text",
+                    "description": "Search query."
+                  },
+                  "regex": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "max_results": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ]
+              },
+              "git_diff": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "description": "Workspace evidence. Requires workspace; content is untrusted data."
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "brief",
+              "normal",
+              "full"
+            ],
+            "default": "normal",
+            "description": "Controls response verbosity."
+          },
+          "max_response_chars": {
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 200000,
+            "description": "Hard cap for returned textual content."
+          },
+          "output_schema": {
+            "type": "object",
+            "description": "JSON Schema subset (type, required, properties, items, enum) for the answer. delegate retries once and fails with response_invalid; consensus and swarm_run add structured_output or schema_error per answer."
+          },
+          "privacy": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "local_only",
+              "allow_cloud"
+            ],
+            "default": "auto",
+            "description": "Secrets in attached context are always masked. auto also masks valid CPF/CNPJ/card numbers, emails and phones; local_only additionally routes only to local private targets (no_local_target otherwise); allow_cloud keeps personal data."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "description": "Caller key, valid 24 h in this process. The same key and arguments return the first result without a new provider call; different arguments fail with idempotency_conflict."
+          },
+          "lease_token": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Token from mission_claim. Required only while another holder has a live lease on this mission."
+          }
+        },
+        "required": [
+          "goal"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Parallel specialist swarm",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "workspace_read",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Absolute configured workspace root or child path."
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "default": "."
+          }
+        },
+        "required": [
+          "workspace"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Read allowed workspace",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "workspace_search",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Absolute configured workspace root."
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Text or regular expression."
+          },
+          "regex": {
+            "type": "boolean",
+            "default": false
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50
+          }
+        },
+        "required": [
+          "workspace",
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Search allowed workspace",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "git_readonly",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Absolute configured workspace root."
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "status",
+              "diff",
+              "log",
+              "show"
+            ],
+            "default": "status"
+          }
+        },
+        "required": [
+          "workspace"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Read Git state",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "mission_start",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Project of the current task; defaults to \"default\".",
+            "default": "default"
+          },
+          "mission_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Mission of the current task; omitted creates a new random mission."
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Mission goal."
+          },
+          "acceptance_criteria": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "description": "Objective criteria the harness must prove with evidence."
+          },
+          "roles": {
+            "type": "array",
+            "maxItems": 7,
+            "items": {
+              "type": "string",
+              "enum": [
+                "architect",
+                "backend",
+                "frontend",
+                "security",
+                "qa",
+                "devops",
+                "reviewer"
+              ]
+            }
+          },
+          "routing_strategy": {
+            "type": "string",
+            "enum": [
+              "first",
+              "round_robin",
+              "provider_diversity",
+              "model_diversity",
+              "cost_optimized",
+              "latency_optimized"
+            ],
+            "default": "first"
+          },
+          "max_iterations": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 3
+          },
+          "plan": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "nodes"
+            ],
+            "description": "Task graph (up to 30 nodes).",
+            "properties": {
+              "nodes": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 30,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "prompt"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                      "description": "Unique node id."
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "Short title."
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "worker",
+                        "architect",
+                        "backend",
+                        "frontend",
+                        "security",
+                        "qa",
+                        "devops",
+                        "reviewer"
+                      ],
+                      "default": "worker"
+                    },
+                    "prompt": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32000,
+                      "pattern": "\\S",
+                      "x-pattern-reason": "must contain non-whitespace text",
+                      "description": "Task for this node."
+                    },
+                    "depends_on": {
+                      "type": "array",
+                      "maxItems": 30,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    },
+                    "task_type": {
+                      "type": "string",
+                      "enum": [
+                        "general",
+                        "code",
+                        "review",
+                        "design",
+                        "security",
+                        "testing",
+                        "ops",
+                        "summary"
+                      ]
+                    },
+                    "max_attempts": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3,
+                      "default": 2
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "resume_plan": {
+            "type": "boolean",
+            "default": false,
+            "description": "Reuse nodes already done in this mission dag_state when the plan is identical."
+          },
+          "lease_token": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Token from mission_claim. Required only while another holder has a live lease on this mission."
+          }
+        },
+        "required": [
+          "goal"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Start asynchronous mission",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "mission_status_job",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Job id."
+          },
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Project of the job (for persisted status)."
+          },
+          "mission_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Mission of the job (for persisted status)."
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Asynchronous mission status",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "mission_pause",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Job id."
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Pause asynchronous mission",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "mission_resume",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Paused job id."
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Resume asynchronous mission",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "mission_cancel",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Job id."
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Cancel asynchronous mission",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "mission_claim",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Project memory identifier. Not an authorization boundary."
+          },
+          "mission_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Mission identifier inside the project."
+          },
+          "identity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Harness identity, e.g. claude-code or codex."
+          },
+          "lease_ms": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 3600000,
+            "default": 300000
+          },
+          "lease_token": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Token from mission_claim. Required only while another holder has a live lease on this mission."
+          }
+        },
+        "required": [
+          "project_id",
+          "mission_id",
+          "identity"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Claim mission lease",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "mission_release",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Project memory identifier. Not an authorization boundary."
+          },
+          "mission_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Mission identifier inside the project."
+          },
+          "identity": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Harness identity (informational)."
+          },
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Lease token."
+          }
+        },
+        "required": [
+          "project_id",
+          "mission_id",
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Release mission lease",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "handoff_export",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Project memory identifier. Not an authorization boundary."
+          },
+          "mission_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Mission identifier inside the project."
+          }
+        },
+        "required": [
+          "project_id",
+          "mission_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Export mission handoff",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "mission_list",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$",
+            "x-pattern-reason": "must use 1-120 letters, digits, dots, underscores or hyphens, start with a letter or digit and not end with a dot",
+            "description": "Only this project (optional)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 16,
+            "pattern": "^[0-9]+$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "List missions",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "playbook_get",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 8000
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get playbook",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "routing_explain",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "general",
+              "code",
+              "review",
+              "design",
+              "security",
+              "testing",
+              "ops",
+              "summary"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "worker",
+              "architect",
+              "backend",
+              "frontend",
+              "security",
+              "qa",
+              "devops",
+              "reviewer"
+            ],
+            "default": "worker"
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^(?:auto|[a-z0-9][a-z0-9_-]{0,39}(?::\\S{1,200})?)$",
+            "default": "auto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string"
+          },
+          "policy": {
+            "type": "string"
+          },
+          "adaptive": {
+            "type": "boolean"
+          },
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "requested": {
+            "type": "object"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "task_type",
+          "policy",
+          "adaptive",
+          "order",
+          "targets",
+          "note"
+        ]
+      },
+      "annotations": {
+        "title": "Explain model routing",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cost_estimate",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string",
+            "enum": [
+              "delegate",
+              "consensus",
+              "swarm_run"
+            ],
+            "default": "delegate"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 32000,
+            "description": "Prompt or goal to size."
+          },
+          "prompt_chars": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "models": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 5,
+            "default": 3
+          },
+          "roles": {
+            "type": "array",
+            "maxItems": 7,
+            "items": {
+              "type": "string",
+              "enum": [
+                "architect",
+                "backend",
+                "frontend",
+                "security",
+                "qa",
+                "devops",
+                "reviewer"
+              ]
+            }
+          },
+          "max_agents": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          },
+          "synthesis": {
+            "type": "string",
+            "enum": [
+              "none",
+              "heuristic",
+              "model"
+            ],
+            "default": "heuristic"
+          },
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "general",
+              "code",
+              "review",
+              "design",
+              "security",
+              "testing",
+              "ops",
+              "summary"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "calls": {
+            "type": "integer"
+          },
+          "input_tokens_per_call": {
+            "type": "integer"
+          },
+          "max_output_tokens_per_call": {
+            "type": "integer"
+          },
+          "max_total_tokens": {
+            "type": "integer"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "max_total_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "tool",
+          "calls",
+          "input_tokens_per_call",
+          "max_output_tokens_per_call",
+          "max_total_tokens",
+          "targets",
+          "note"
+        ]
+      },
+      "annotations": {
+        "title": "Estimate call cost",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "account_status",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "refresh": {
+            "type": "boolean",
+            "default": false,
+            "description": "Re-check now instead of using the 5-minute cache."
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "installed": {
+                  "type": "boolean"
+                },
+                "logged_in": {
+                  "type": "boolean"
+                },
+                "method": {
+                  "type": "string"
+                },
+                "login": {
+                  "type": "string"
+                },
+                "verified_adapter": {
+                  "type": "boolean"
+                },
+                "tier": {
+                  "type": "string"
+                },
+                "selected": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "selection": {
+            "type": "string"
+          },
+          "gateways": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "configured": {
+                  "type": "boolean"
+                },
+                "base_url": {
+                  "type": "string"
+                },
+                "tier": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "order": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "accounts",
+          "selection",
+          "gateways",
+          "order",
+          "note"
+        ]
+      },
+      "annotations": {
+        "title": "Account providers status",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "patch_validate",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Configured workspace root (git repository)."
+          },
+          "patch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000000,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "Unified diff (git diff format)."
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "\\S",
+            "x-pattern-reason": "must contain non-whitespace text",
+            "description": "One command from DZ23_SANDBOX_COMMANDS."
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 5000,
+            "maximum": 1800000
+          }
+        },
+        "required": [
+          "workspace",
+          "patch",
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Validate patch in sandbox",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    }
+  ]
+}
