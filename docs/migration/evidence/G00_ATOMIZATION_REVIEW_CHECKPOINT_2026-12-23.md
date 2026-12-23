@@ -3,7 +3,7 @@
 ## State
 
 - Gate: **G00 remains open**.
-- Official V4.1 progress: **NOT_VERIFIED**. The canonical matrix has 132 index rows, currently all `NOT_VERIFIED`, and no approved atomic backlinks. Its row count is not an approved semantic denominator.
+- Official V4.1 progress: **NOT_VERIFIED**. The canonical matrix has 132 index rows, all `NOT_VERIFIED`. `ID atômico vinculado` is empty in all 132 rows; `Vínculo atômico` is `PENDENTE_G00` in 128 and references `A01 / H14` in four DEST rows. The latter references have not been validated as canonical atomic mappings. The row count is not an approved semantic denominator.
 - ETA: **NOT_VERIFIED**; remaining work has not been bounded by an approved denominator.
 - Worktree branch before this checkpoint: `codex/v41-parallax-integration`.
 - HEAD before this checkpoint: `271fbfb18654bbddd95a7d05df404313a165234d`.
@@ -52,7 +52,7 @@ Independent read-only review completed after drafting:
 ## Other independent G00 findings
 
 - Audits of V3.2 §§03–07 and §§08–12 found broad section-level candidates without sufficient per-clause outcome/field comparison. Positive/negative checks are proposals until executed; aliases must not merge by wording alone.
-- Audit of §§13–16 and the separate CLI addendum found possible overlaps requiring review; no complete line-by-line reconciliation was established. The CLI source's presence and SHA were subsequently verified, correcting the audit's initial stale assumption that its bytes were unavailable.
+- Audits of §§13–16 and the separate CLI addendum found possible overlaps requiring review. A later independent review inspected the existing `G00_V31_CLI_ADDENDUM_RECONCILIATION_2026-12-22.md` and confirmed individual textual crosswalks for CLI-01…CLI-05. This corrects the earlier report that no CLI crosswalk existed. The document is still analytical only: all five matrix rows remain `NOT_VERIFIED`, their atomic backlink cells are empty, and no functional execution or canonical mapping is proved. Treat the crosswalk verdict as `PARTIAL`; its own SHA-256 is `93DE07C00290584D300C62A5F44A6E76ED1F5CC559E717C07F16EB9BA20542EF`.
 - Plan §10's existing crosswalk was incomplete for its 18 acceptance criteria. The new draft is additive and does not approve IDs or change the canonical matrix.
 - A previous independent code review's `mission_resume` allowlist concern was reproduced against current source and tests; `npx --no-install vitest run src/main/dz23-mcp-runtime-bridge.test.ts` passed 17/17. It was a false positive and did not justify a code change.
 
@@ -61,7 +61,7 @@ Independent read-only review completed after drafting:
 1. Keep G00 open and preserve the canonical matrix unchanged.
 2. Independently compare full candidate semantics across the entire source/ledger set for all Plan §10 rows; the recent spot-check confirms the 11 V32 draft records only, not equivalence or search completeness.
 3. Reconcile literal obligations, necessary interpretations, and proposed tests as separate categories. Do not let test ideas silently enlarge the denominator.
-4. Continue the remaining source clauses and CLI addendum with exact source line/hash references and independent review.
+4. Continue the remaining source clauses with exact source line/hash references and independent review; keep the CLI crosswalk as a draft and resolve its remaining execution and atomic-link evidence.
 5. Only propose atomic backlinks after source reconciliation, candidate relation analysis, applicability/profile treatment, and independent approval. Then rerun parity and source-integrity checks before any matrix update.
 
 No product code, source requirement, GOAL, Plan or canonical matrix was changed by this checkpoint.
