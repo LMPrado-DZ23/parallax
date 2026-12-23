@@ -85,7 +85,6 @@ export function validatePlan(plan) {
   return normalized;
 }
 
-
 /**
  * Runs the plan of a job. Returns {status, failed_nodes?}. Throws ToolError('cancelled'|'deadline_exceeded') when stopped.
  * job: {id, project_id, mission_id, goal, plan (normalized nodes), dag (node states), pauseRequested, controller}
