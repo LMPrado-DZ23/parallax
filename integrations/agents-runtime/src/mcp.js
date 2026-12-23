@@ -402,7 +402,7 @@ export function createMcpHandler(router, memory, options = {}) {
       return validate(tool.inputSchema, rawArgs ?? {});
     } catch (error) {
       if (!(error instanceof ValidationError)) throw error;
-      throw new RpcError(RPC_ERRORS.INVALID_PARAMS, 'Invalid tool arguments', {field: error.field, reason: error.reason});
+      throw new RpcError(RPC_ERRORS.INVALID_PARAMS, 'Invalid tool arguments', {field: error.field, reason: tool.name === 'patch_validate' && error.field === 'approval_token' ? 'requires a one-use approval; call patch_validate_approve for the exact workspace, patch, command and timeout using a separate authorized approver, then retry with its approval_token' : error.reason});
     }
   }
   function listTools(ctx = {}) {

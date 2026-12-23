@@ -87,4 +87,36 @@ then explicitly classify the 20 destination additions. Preserve the required
 existing `patch_validate_approve` flow; test that old calls fail with a clear,
 actionable error and that an approved new call preserves validation behavior.
 
-No source files or matrix cells were changed. No paid provider calls were made.
+## Follow-up: actionable legacy-call rejection
+
+The destination's `createMcpHandler` argument parser now detects a missing
+`approval_token` on `patch_validate` and explains the exact next step: obtain a
+one-use approval for the same workspace, patch, command and timeout from a
+separate authorized approver via `patch_validate_approve`, then retry with the
+returned token. The call remains rejected before sandbox dispatch.
+
+Regression test: `integrations/agents-runtime/test/sandbox-approval-u09.test.js`
+asserts both the missing field and the migration guidance. Executed:
+
+```text
+node --test --test-name-pattern="missing, expired, changed-argument" integrations/agents-runtime/test/sandbox-approval-u09.test.js
+```
+
+Result: PASS, 1/1 focused test. The wider check and the prior push's CI were
+pending when this section was first drafted; their completed results follow.
+
+Follow-up verification completed before commit:
+
+```text
+npm run check --prefix integrations/agents-runtime
+```
+
+Result: PASS, syntax checked 283 JavaScript files and lint reported 0
+problems. `integrations/agents-runtime/src/mcp.js` is 499 lines, within its
+500-line rule. The earlier pushed documentation commit `aec4277` then completed
+CI run `51329971074` with all four jobs successful; this runtime/test change is
+not part of that CI run and will receive its own workflow run after push.
+
+No files in the DZ23 source checkout or canonical matrix cells were changed.
+The destination runtime/test edits are described above. No paid provider calls
+were made.

@@ -84,6 +84,8 @@ test('U09: missing, expired, changed-argument, identity and scope mismatches rej
   const {s, args} = await setup(t);
   const missing = await s.tool('patch_validate', args, executor);
   assert.equal(missing.rpcError?.data?.field, 'approval_token', 'the MCP contract requires an approval token before sandbox execution');
+  assert.match(missing.rpcError?.data?.reason || '', /patch_validate_approve.*separate authorized approver.*approval_token/,
+    'legacy callers need an actionable migration path without bypassing the separate approval gate');
 
   const expired = await approve(s, args);
   const approvalFile = path.join(s.memory.root, 'patch-validate-approvals.json');
