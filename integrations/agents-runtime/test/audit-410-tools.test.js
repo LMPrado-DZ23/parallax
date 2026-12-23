@@ -216,6 +216,8 @@ test('handoff_export returns an object and the audit chain survives concurrent c
   await s.tool('memory_checkpoint', {project_id: 'p', mission_id: 'm', status: 'active', next_action: 'continue'});
   const handoff = await s.tool('handoff_export', {project_id: 'p', mission_id: 'm'});
   assert.match(handoff.markdown, /# Mission handoff/);
+  assert.match(handoff.markdown, /Handoff mode: HANDOFF_CONTEXT_ONLY/);
+  assert.match(handoff.markdown, /Native host session\/transcript continuity was not transferred\./);
   await Promise.all(Array.from({length: 20}, (_, i) => s.tool('mission_status', {project_id: 'p', mission_id: 'm'})));
   const audit = await verifyAudit(s.stateDir);
   assert.equal(audit.ok, true);

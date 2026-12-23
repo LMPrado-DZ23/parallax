@@ -8,6 +8,8 @@ import {createTwoFilesPatch} from 'diff'
 import {redactSecrets} from '../shared/redact'
 
 export const CONTEXT_HANDOFF_SCHEMA = 'ai_bridge.handoff/v1'
+export const CONTEXT_ONLY_HANDOFF_SCHEMA = 'ai_bridge.handoff/v2'
+export const HANDOFF_CONTEXT_ONLY = 'HANDOFF_CONTEXT_ONLY'
 export const CONTEXT_HANDOFF_MAX_BYTES = 256 * 1024
 export const CONTEXT_HANDOFF_MAX_DIFF_BYTES = 128 * 1024
 export const CONTEXT_HANDOFF_MAX_ITEMS = 100
@@ -19,7 +21,8 @@ const execFileAsync = promisify(execFile)
 const PROTECTED_SEGMENT = /^(?:\.env(?:\..*)?|.*\.env|\.(?:npmrc|yarnrc(?:\.yml)?|pypirc|netrc|git-credentials|htpasswd|pgpass|claude\.json|git|ssh|gnupg|aws|azure|kube|docker)|_netrc|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?|.*\.(?:pem|key|p12|pfx|jks|keystore|kdbx|tfstate|ppk)|[^.]*(?:secret|passw(?:or)?d|credential|private[_-]?key|api[_-]?key|access[_-]?token|auth[_-]?token|service[_-]?account|keyfile)[^.]*(?:\.(?:json|ya?ml|txt|toml|ini|conf|cfg|env|properties|xml|csv))?)$/i
 
 export type PortableContextHandoff = {
-  schema: typeof CONTEXT_HANDOFF_SCHEMA
+  schema: typeof CONTEXT_HANDOFF_SCHEMA | typeof CONTEXT_ONLY_HANDOFF_SCHEMA
+  handoff_mode?: typeof HANDOFF_CONTEXT_ONLY
   objective: string
   base_sha: string
   allowed_files: string[]
@@ -37,6 +40,7 @@ export type PortableContextHandoff = {
 export type PortableContextHandoffInput = {
   objective: string
   baseSha: string
+  handoffMode?: typeof HANDOFF_CONTEXT_ONLY
   allowedFiles?: string[]
   decisions?: string[]
   pending?: string[]
@@ -94,7 +98,8 @@ export function buildPortableContextHandoff(input: PortableContextHandoffInput, 
   const createdAt = input.createdAt ?? now.toISOString()
   if (typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt))) throw new TypeError('portable context timestamp is invalid')
   const body: Omit<PortableContextHandoff, 'sha256'> = {
-    schema: CONTEXT_HANDOFF_SCHEMA,
+    schema: input.handoffMode === HANDOFF_CONTEXT_ONLY ? CONTEXT_ONLY_HANDOFF_SCHEMA : CONTEXT_HANDOFF_SCHEMA,
+    ...(input.handoffMode === HANDOFF_CONTEXT_ONLY ? {handoff_mode: HANDOFF_CONTEXT_ONLY} : {}),
     objective: cleanText(input.objective),
     base_sha: input.baseSha,
     allowed_files: cleanList(input.allowedFiles),
@@ -117,9 +122,12 @@ export function buildPortableContextHandoff(input: PortableContextHandoffInput, 
 export function validatePortableContextHandoff(value: unknown): PortableContextHandoff {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('portable context handoff must be an object')
   const payload = value as Record<string, unknown>
-  const required = ['schema','objective','base_sha','allowed_files','decisions','pending','references','tests','diff','diff_truncated','created_at','destination','sha256']
+  const isContextOnlyV2 = payload.schema === CONTEXT_ONLY_HANDOFF_SCHEMA
+  const required = ['schema', ...(isContextOnlyV2 ? ['handoff_mode'] : []), 'objective','base_sha','allowed_files','decisions','pending','references','tests','diff','diff_truncated','created_at','destination','sha256']
   if (Object.keys(payload).length !== required.length || required.some(key => !(key in payload))) throw new TypeError('portable context handoff fields are invalid')
-  if (payload.schema !== CONTEXT_HANDOFF_SCHEMA || typeof payload.objective !== 'string' || !payload.objective.trim()
+  if ((payload.schema !== CONTEXT_HANDOFF_SCHEMA && !isContextOnlyV2)
+      || (isContextOnlyV2 && payload.handoff_mode !== HANDOFF_CONTEXT_ONLY)
+      || typeof payload.objective !== 'string' || !payload.objective.trim()
       || typeof payload.base_sha !== 'string' || (payload.base_sha !== '' && !/^[a-f0-9]{40,64}$/i.test(payload.base_sha))
       || typeof payload.diff !== 'string' || typeof payload.diff_truncated !== 'boolean'
       || typeof payload.created_at !== 'string' || !Number.isFinite(Date.parse(payload.created_at))

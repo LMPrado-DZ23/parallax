@@ -18,7 +18,7 @@ import { deriveDz23McpAcpMissionId, validateDz23AcpMissionStartRequest } from '.
 import { selectAcpAdaptiveMissionRoutes, type AcpAdaptiveCandidateInput } from './dz23-acp-adaptive-route'
 import { createAcpProfileVerifierProcess } from './dz23-acp-profile-verifier-process'
 import { saveStagedProposalReviewBundle } from './dz23-proposal-export'
-import { buildPortableContextHandoffFromWorkspace, selectedWorkspaceFiles, serializePortableContextHandoff } from './context-handoff'
+import { buildPortableContextHandoffFromWorkspace, CONTEXT_HANDOFF_SCHEMA, CONTEXT_ONLY_HANDOFF_SCHEMA, HANDOFF_CONTEXT_ONLY, selectedWorkspaceFiles, serializePortableContextHandoff } from './context-handoff'
 import { spawn } from 'node:child_process'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
@@ -845,7 +845,9 @@ function registerIpc() {
     await writeFile(choice.filePath,handoff.markdown,'utf8')
     return {status:'saved' as const,path:choice.filePath}
   })
-  handle('dz23:missions:export-context', async (event, projectId: string, missionId: string) => {
+  handle('dz23:missions:export-context', async (event, projectId: string, missionId: string, requestedFormat?: string) => {
+    if (requestedFormat !== undefined && requestedFormat !== 'v1' && requestedFormat !== 'v2') throw new TypeError('Formato de contexto portátil inválido')
+    const format = requestedFormat ?? 'v1'
     const project = await dz23ProjectRegistry.resolve(projectId)
     if (!/^[A-Za-z0-9](?:[A-Za-z0-9._:-]{0,127})$/.test(missionId)) throw new TypeError('ID de missão inválido')
     const status = await getParallaxMissionStatus({
@@ -865,6 +867,7 @@ function registerIpc() {
     const allowedFiles = selectedWorkspaceFiles(project.path, picked.filePaths)
     const payload = await buildPortableContextHandoffFromWorkspace(project.path, {
       objective: status.goal,
+      ...(format === 'v2' ? {handoffMode: HANDOFF_CONTEXT_ONLY} : {}),
       allowedFiles,
       pending: status.next_action.trim() ? [status.next_action] : [],
       references: [`missão:${missionId}`, `estado:${status.status}`],
@@ -872,19 +875,20 @@ function registerIpc() {
     const confirmation = {
       type: 'warning' as const, title: 'Revisar pacote de contexto portátil',
       message: `Exportar contexto da missão ${missionId} para um arquivo local?`,
-      detail: `${payload.allowed_files.length} arquivo(s) selecionado(s); diff${payload.diff_truncated ? ' truncado explicitamente em 128 KiB' : ''}; hash SHA-256 ${payload.sha256}. O pacote não será enviado para nenhum agente ou provedor. A redação de credenciais é heurística: revise o arquivo antes de compartilhá-lo.`,
+      detail: `${payload.allowed_files.length} arquivo(s) selecionado(s); esquema ${payload.schema}; modo ${HANDOFF_CONTEXT_ONLY}; nenhuma sessão/transcrição nativa é transferida; diff${payload.diff_truncated ? ' truncado explicitamente em 128 KiB' : ''}; hash SHA-256 ${payload.sha256}. O pacote não será enviado para nenhum agente ou provedor. A redação de credenciais é heurística: revise o arquivo antes de compartilhá-lo.`,
       buttons: ['Cancelar','Salvar pacote JSON'], defaultId: 0, cancelId: 0, noLink: true,
     } satisfies MessageBoxOptions
     const consent = window ? await dialog.showMessageBox(window, confirmation) : await dialog.showMessageBox(confirmation)
     if (consent.response !== 1) return {status:'cancelled' as const}
     const safeMissionFilePart = missionId.replace(/[^A-Za-z0-9._-]/g,'_')
     const saveOptions = {title:'Salvar pacote de contexto portátil', buttonLabel:'Salvar pacote',
-      defaultPath:join(app.getPath('documents'),`parallax-${project.project_id}-${safeMissionFilePart}-context.json`),
+      defaultPath:join(app.getPath('documents'),`parallax-${project.project_id}-${safeMissionFilePart}-context${format === 'v2' ? '-v2' : ''}.json`),
       filters:[{name:'Pacote de contexto JSON',extensions:['json']}]}
     const choice = window ? await dialog.showSaveDialog(window, saveOptions) : await dialog.showSaveDialog(saveOptions)
     if (choice.canceled || !choice.filePath) return {status:'cancelled' as const}
     await writeFile(choice.filePath, serializePortableContextHandoff(payload), 'utf8')
-    return {status:'saved' as const,path:choice.filePath,sha256:payload.sha256,files:payload.allowed_files.length,diff_truncated:payload.diff_truncated}
+    return {status:'saved' as const,path:choice.filePath,sha256:payload.sha256,files:payload.allowed_files.length,diff_truncated:payload.diff_truncated,
+      schema:format === 'v2' ? CONTEXT_ONLY_HANDOFF_SCHEMA : CONTEXT_HANDOFF_SCHEMA,handoff_mode:HANDOFF_CONTEXT_ONLY}
   })
   handle('dz23:missions:export-proposals', async (event, projectId: string, missionId: string, expectedDigest: string) => {
     const project = await dz23ProjectRegistry.resolve(projectId)

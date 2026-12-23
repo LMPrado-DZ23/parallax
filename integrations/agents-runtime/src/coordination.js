@@ -153,7 +153,7 @@ export async function exportHandoff(memory, {project_id, mission_id}) {
   const state = await memory.getMission(project_id, mission_id);
   if (!state) throw new ToolError('mission_not_found', 'mission was not found');
   const markdown = [
-    '# Mission handoff', '', `- Project: ${project_id}`, `- Mission: ${mission_id}`, `- Goal: ${String(state.goal || '').slice(0, 4000)}`,
+    '# Mission handoff', '', 'Handoff mode: HANDOFF_CONTEXT_ONLY', 'Native host session/transcript continuity was not transferred.', '', `- Project: ${project_id}`, `- Mission: ${mission_id}`, `- Goal: ${String(state.goal || '').slice(0, 4000)}`,
     `- Status: ${state.status}`, `- Next action: ${String(state.next_action || '').slice(0, 2000)}`, `- Loop state: ${JSON.stringify(state.loop_state || {})}`,
     '', '## Acceptance criteria', bullets(state.acceptance_criteria), '', '## Decisions', bullets(state.decisions),
     '', '## Tests', `- Passed: ${(state.tests?.passed || []).join('; ') || 'none'}`, `- Failed: ${(state.tests?.failed || []).join('; ') || 'none'}`,
