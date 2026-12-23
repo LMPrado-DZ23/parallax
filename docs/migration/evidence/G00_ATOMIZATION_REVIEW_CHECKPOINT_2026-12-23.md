@@ -26,7 +26,7 @@ Independent read-only review: **PARTIAL; not usable as semantic-denominator evid
 
 ### Plan V3.1 §10 criterion crosswalk
 
-`G00_PLAN10_CRITERIA_TO_V41_CROSSWALK_DRAFT_2026-12-23.md` SHA-256: `1EA783EEE8E58B8695A3641F5AFDA390B950574A53A6E98B19DA7A2C811FDFD1`.
+`G00_PLAN10_CRITERIA_TO_V41_CROSSWALK_DRAFT_2026-12-23.md` SHA-256 after audit-driven wording correction and draft-ledger spot-check: `DEED29723C323BEA9F2138D8049B0CCC8193D777A65C72650F75BFB92F06AA22`.
 
 The draft records 18 rows (`PLAN10-01`–`PLAN10-18`), all `NOT_VERIFIED`; the author reports 18 unique rows and clean `git diff --check`. Independent verification of its source quotations, line references and mapping quality is pending. Its listed acceptance probes are future verification proposals, not executed test evidence.
 
@@ -37,6 +37,8 @@ Independent read-only review completed after drafting:
 - Candidate mappings and absence claims remain unverified because cited candidate text was not fully compared. Treat `ABSENT` as “none located in the documented search,” not proof none exists in V4.1.
 - The proposed probes are appropriately useful when read as future tests, but details such as restart paths, malformed contracts, all log sinks, corrupt backups, holdout leakage and matching all artifact hashes are not literal requirements of the cited one-line criteria. Keep literal source obligations separate from test design.
 - Rows PLAN10-03, 12, 15 and 16 are the rows labeled `ABSENT`; PLAN10-14 is `RELATED_ONLY` and must not be described as absent. The draft's additive-scope list preserves that set, but this distinction must stay explicit in future summaries.
+- Following the review, the section title and wording were narrowed from “scope required” to potential additive scope based only on the documented search; it now explicitly says the search does not prove absence across V4.1 materials.
+- A follow-up local parse of the semicolon-delimited V3.2/V4.1 **draft** candidate ledger verified the existence and exact recorded fields for the 11 V32 candidate IDs cited for PLAN10 rows 04–13. Their ledger states are `PARTIAL`, `NOT_VERIFIED`, and `NOT_LINKED_G00`; this confirms draft-ledger records only, not canonical mapping. The spot-check and its input hash are captured in the updated crosswalk. Candidate-search completeness and the other `V31:P:G00:*`/index leads remain unverified.
 - No source row was verified as implemented.
 
 ## Other independent G00 findings
@@ -49,7 +51,7 @@ Independent read-only review completed after drafting:
 ## Decision and next actions
 
 1. Keep G00 open and preserve the canonical matrix unchanged.
-2. Compare the full source text of candidate IDs cited by each Plan §10 row; validate `PARTIAL`/`RELATED_ONLY` and search-scope-limited `ABSENT` labels.
+2. Independently compare full candidate semantics across the entire source/ledger set for all Plan §10 rows; the recent spot-check confirms the 11 V32 draft records only, not equivalence or search completeness.
 3. Reconcile literal obligations, necessary interpretations, and proposed tests as separate categories. Do not let test ideas silently enlarge the denominator.
 4. Continue the remaining source clauses and CLI addendum with exact source line/hash references and independent review.
 5. Only propose atomic backlinks after source reconciliation, candidate relation analysis, applicability/profile treatment, and independent approval. Then rerun parity and source-integrity checks before any matrix update.
