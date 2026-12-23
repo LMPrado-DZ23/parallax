@@ -27,7 +27,7 @@ export type AgentRuntimePanelProps = {
   onPauseMission?: (jobId: string) => void
   onCancelMission?: (jobId: string) => void
   onCheckMissionReadiness?: () => void
-  onStartCliReview?: (input: { cliId: string; goal: string; prompt: string }) => void
+  onStartCliReview?: (input: { cliId: string; goal: string; prompt: string; mode?: 'review' | 'patch' }) => void
   onRefreshCliReviewers?: () => void
   onCancel?: (id: string) => void
 }
@@ -50,6 +50,7 @@ export function AgentRuntimePanel({
   const [reviewCliId, setReviewCliId] = useState('')
   const [reviewGoal, setReviewGoal] = useState('Revisão independente do projeto')
   const [reviewPrompt, setReviewPrompt] = useState('')
+  const [cliMissionMode, setCliMissionMode] = useState<'review' | 'patch'>('review')
   const available = connected && Boolean(workspace?.path) && Boolean(onCallTool)
   const missionDetails = missionStatus as { job?: { job_id?: string; status?: string; persisted?: boolean } } | undefined
   const activeJobId = missionDetails?.job?.job_id
@@ -122,15 +123,18 @@ export function AgentRuntimePanel({
         <div className="runtime-section-heading"><div><h2 id="runtime-cli-review-title">Revisão independente por CLI</h2>
           <p className="runtime-empty">Inicia uma missão durável de revisão. A CLI recebe somente o texto fornecido; o Parallax não entrega arquivos do workspace nem acesso de escrita.</p></div>
           <button type="button" className="runtime-button" disabled={!connected || Boolean(operation) || !onRefreshCliReviewers} onClick={onRefreshCliReviewers}>Atualizar CLIs</button></div>
-        {!cliReviewers.length ? <p className="runtime-empty">Nenhuma CLI utilizável foi detectada. Instale e valide uma CLI local para habilitar a revisão.</p> : <div className="runtime-cli-review-form">
+        {!cliReviewers.length ? <p className="runtime-empty">Nenhuma CLI utilizável foi detectada. Instale e valide uma CLI local para habilitar missões CLI.</p> : <div className="runtime-cli-review-form">
           <label>CLI revisora<select value={reviewCliId} onChange={(event) => setReviewCliId(event.target.value)} disabled={!available || Boolean(operation)}>
             <option value="">Escolha uma CLI</option>{cliReviewers.map((cli) => <option key={cli.id} value={cli.id}>{cli.name}{cli.version ? ` · ${cli.version}` : ''}</option>)}
           </select></label>
+          <label>Modo<select value={cliMissionMode} onChange={(event) => setCliMissionMode(event.target.value as 'review' | 'patch')} disabled={!available || Boolean(operation)}>
+            <option value="review">Auditoria independente, somente leitura</option><option value="patch">Propor alteração como diff, sem escrever no workspace</option>
+          </select></label>
           <label>Objetivo da missão<input value={reviewGoal} maxLength={8000} onChange={(event) => setReviewGoal(event.target.value)} disabled={!available || Boolean(operation)} /></label>
-          <label>Pedido e evidências para revisão<textarea value={reviewPrompt} maxLength={32000} rows={6} onChange={(event) => setReviewPrompt(event.target.value)} disabled={!available || Boolean(operation)} placeholder="Cole o diff, os critérios e as evidências que a CLI deve revisar." /></label>
+          <label>Pedido e evidências<textarea value={reviewPrompt} maxLength={32000} rows={6} onChange={(event) => setReviewPrompt(event.target.value)} disabled={!available || Boolean(operation)} placeholder={cliMissionMode === 'review' ? 'Cole o diff, os critérios e as evidências que a CLI deve revisar.' : 'Descreva a alteração e inclua somente o contexto que pode ser enviado à CLI.'} /></label>
           <p className="runtime-empty">A execução usa a sessão local da CLI e pode consumir cota ou gerar cobrança na conta dessa CLI. O Parallax pedirá confirmação antes de enviar o texto.</p>
           <button type="button" className="runtime-button runtime-run" disabled={!available || Boolean(operation) || !onStartCliReview || !reviewCliId || !reviewGoal.trim() || !reviewPrompt.trim()}
-            onClick={() => onStartCliReview?.({cliId: reviewCliId, goal: reviewGoal.trim(), prompt: reviewPrompt})}>Iniciar revisão CLI</button>
+            onClick={() => onStartCliReview?.({cliId: reviewCliId, goal: reviewGoal.trim(), prompt: reviewPrompt, mode: cliMissionMode})}>{cliMissionMode === 'review' ? 'Iniciar revisão CLI' : 'Gerar proposta de patch'}</button>
         </div>}
       </section>
 

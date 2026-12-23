@@ -91,6 +91,7 @@ describe('AgentRuntimePanel', () => {
     expect(html).toContain('Codex CLI · 1.2.3')
     expect(html).toContain('pode consumir cota ou gerar cobrança')
     expect(html).toContain('Iniciar revisão CLI')
+    expect(html).toContain('Propor alteração como diff, sem escrever no workspace')
     expect(html).toContain('Atualizar CLIs')
     expect(html).not.toContain('Claude Code ·')
   })

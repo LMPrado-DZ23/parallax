@@ -275,22 +275,22 @@ export default function App() {
     }
   }
 
-  const startCliReview = async ({cliId, goal, prompt}: {cliId: string; goal: string; prompt: string}) => {
+  const startCliReview = async ({cliId, goal, prompt, mode = 'review'}: {cliId: string; goal: string; prompt: string; mode?: 'review' | 'patch'}) => {
     const api = window.parallax?.agentRuntime
     const workspace = runtimeWorkspace
     if (!api || !workspace || runtimeOperation) return
-    const missionId = `cli-review-${crypto.randomUUID()}`
-    setRuntimeOperation({id: missionId, label: 'Aguardando autorização para revisão CLI'})
+    const missionId = `cli-${mode}-${crypto.randomUUID()}`
+    setRuntimeOperation({id: missionId, label: mode === 'review' ? 'Aguardando autorização para revisão CLI' : 'Aguardando autorização para proposta de patch CLI'})
     setRuntimeError(null)
     setRuntimeResult(undefined)
     try {
-      const result = await api.callTool('cli_mission_review_start', {
+      const result = await api.callTool(mode === 'review' ? 'cli_mission_review_start' : 'cli_mission_patch_start', {
         project_id: workspace.projectId,
         mission_id: missionId,
         goal,
         prompt,
         cli_id: cliId,
-        acceptance_criteria: ['A CLI deve revisar somente as evidências fornecidas e informar achados verificáveis.'],
+        acceptance_criteria: [mode === 'review' ? 'A CLI deve revisar somente as evidências fornecidas e informar achados verificáveis.' : 'A CLI deve retornar somente um diff unificado proposto, sem alegar execução de testes.'],
       })
       if (!result.ok) throw new Error(result.error.message)
       setRuntimeResult(result.value)
@@ -312,7 +312,7 @@ export default function App() {
         }
       }
     } catch (error) {
-      setRuntimeError(error instanceof Error ? error.message : 'Não foi possível iniciar a revisão CLI.')
+      setRuntimeError(error instanceof Error ? error.message : 'Não foi possível iniciar a missão CLI.')
     } finally {
       setRuntimeOperation(null)
     }
