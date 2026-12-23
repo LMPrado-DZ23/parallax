@@ -29,6 +29,8 @@ function locateCommand(name, env = process.env) {
   const extensions = process.platform === 'win32'
     ? [...new Set([...String(env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';'), '.PS1'].filter(Boolean).map(ext => ext.toLowerCase()))]
     : [''];
+  const matches = [];
+  const seen = new Set();
   for (const dir of dirs) {
     const candidates = process.platform === 'win32' && path.extname(name) ? [name] : extensions.map(ext => `${name}${ext}`);
     for (const candidate of candidates) {
@@ -36,23 +38,29 @@ function locateCommand(name, env = process.env) {
       try {
         if (!fs.statSync(full).isFile()) continue;
         if (process.platform !== 'win32') fs.accessSync(full, fs.constants.X_OK);
-        return full;
+        const resolved = path.resolve(full);
+        const identity = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+        if (!seen.has(identity)) {
+          seen.add(identity);
+          matches.push(resolved);
+        }
       } catch { /* continue search */ }
     }
   }
-  return null;
+  return matches;
 }
 
 /** Locate known CLI names without executing unknown programs or inspecting credential files. */
 export function discoverCliExecutables(env = process.env) {
   return CLI_DISCOVERY_CATALOG.map(entry => {
-    const matches = entry.aliases.map(alias => ({alias, path: locateCommand(alias, env)})).filter(item => item.path);
+    const matches = entry.aliases.flatMap(alias => locateCommand(alias, env).map(commandPath => ({alias, path: commandPath})));
     const spec = CLI_SPECS[entry.id];
     if (spec?.locate) {
       let candidate;
       try { candidate = spec.locate(env); } catch { candidate = null; }
       if (typeof candidate === 'string' && candidate && !candidate.includes('\0')) {
-        const resolved = path.isAbsolute(candidate) ? path.normalize(candidate) : locateCommand(candidate, env) || path.resolve(candidate);
+        const located = path.isAbsolute(candidate) ? [] : locateCommand(candidate, env);
+        const resolved = path.isAbsolute(candidate) ? path.normalize(candidate) : located[0] || path.resolve(candidate);
         try {
           const stat = fs.statSync(resolved);
           const script = /\.(?:m?js|cjs)$/i.test(resolved);

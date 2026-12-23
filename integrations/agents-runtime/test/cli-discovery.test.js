@@ -136,3 +136,24 @@ test('CLI discovery finds PATH executables without running them', async t => {
   }
   await assert.rejects(fs.access(marker));
 });
+
+test('CLI discovery preserves same-alias executables in PATH order without running them', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dz23-cli-discovery-duplicate-path-'));
+  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  const first = path.join(root, 'first');
+  const second = path.join(root, 'second');
+  const fileName = process.platform === 'win32' ? 'goose.cmd' : 'goose';
+  const marker = path.join(root, 'was-executed');
+  for (const dir of [first, second]) {
+    await fs.mkdir(dir, {recursive: true});
+    await fs.writeFile(path.join(dir, fileName), process.platform === 'win32'
+      ? `@echo off\necho executed>${marker}\n`
+      : `#!/bin/sh\ntouch '${marker}'\n`);
+    if (process.platform !== 'win32') await fs.chmod(path.join(dir, fileName), 0o755);
+  }
+  const entry = discoverCliExecutables({PATH: [first, second].join(path.delimiter), PATHEXT: '.EXE;.CMD;.BAT'})
+    .find(candidate => candidate.id === 'goose');
+  assert.deepEqual(entry.matches.map(match => match.path), [path.join(first, fileName), path.join(second, fileName)]);
+  assert.equal(entry.matches[0].path, path.join(first, fileName), 'the first PATH match remains preferred');
+  await assert.rejects(fs.access(marker));
+});
