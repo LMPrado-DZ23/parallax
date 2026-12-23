@@ -19,6 +19,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { CliAgentEvent, CliAgentInfo, CliAgentTurn, CliSelfCheck } from '../shared/bridge'
 import { createParagraphRedactor, sanitizeExternal } from '../shared/redact'
 import { CLI_DISCOVERY_CATALOG } from '../shared/cli-discovery-catalog.mjs'
+import { buildTurnArgs as buildClaudeTurnArgs, parseClaudeLine } from './claude-code'
 
 const isWindows = process.platform === 'win32'
 /** A seat that produces nothing in this window is treated as stuck. */
@@ -371,6 +372,30 @@ const NOT_PROVEN =
   'Ainda não foi comprovado que esta CLI responde sem ferramentas e sem ler arquivos fora da pasta temporária; o Parallax não a executa.'
 
 const CLI_DEFINITION_OVERRIDES: CliDefinition[] = [
+  {
+    id: 'claude-code',
+    name: 'Claude Code',
+    vendor: 'Anthropic',
+    binaries: ['claude'],
+    billing: 'Assinatura Claude ou chave de API configurada na própria CLI.',
+    envKeep: /^(ANTHROPIC_|CLAUDE_CODE_)/,
+    requiredHelp: {
+      args: ['--help'],
+      tokens: [
+        '--safe-mode',
+        '--tools',
+        '--strict-mcp-config',
+        '--no-session-persistence',
+        ['--output-format', 'stream-json'],
+        ['--system-prompt', 'prompt'],
+      ],
+    },
+    // Reuse the tested Claude Code no-tools contract. The generic mission seat
+    // uses "default" to mean the CLI chooses; Claude must receive no --model in
+    // that case because "default" is not a Claude model identifier.
+    buildArgs: (turn) => buildClaudeTurnArgs({ ...turn, model: turn.model === 'default' ? undefined : turn.model }),
+    parse: (line) => parseClaudeLine(line),
+  },
   {
     id: 'gemini',
     name: 'Gemini CLI',

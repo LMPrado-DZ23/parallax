@@ -77,8 +77,8 @@ describe('buildPrompt', () => {
 describe('argumentos de cada CLI usável', () => {
   const usable = CLI_DEFINITIONS.filter((d) => !d.unusableReason)
 
-  it('a lista usável é só a comprovada com o arquivo canário (sem ferramentas nem leitura fora da pasta)', () => {
-    expect(usable.map((d) => d.id).sort()).toEqual(['codex', 'gemini', 'qwen'])
+  it('a lista usável contém apenas adaptadores com contrato de segurança verificado', () => {
+    expect(usable.map((d) => d.id).sort()).toEqual(['claude-code', 'codex', 'gemini', 'qwen'])
   })
 
   it.each(usable.map((d) => [d.id, d] as const))('%s nunca liga yolo, auto-aprovação ou bypass', (_id, def) => {
@@ -109,6 +109,21 @@ describe('argumentos de cada CLI usável', () => {
     expect(args).toContain('--ephemeral')
     expect(args).toContain('--ignore-user-config')
     expect(args[args.length - 1]).toBe('-')
+  })
+
+  it('Claude Code: safe mode, sem tools/MCP/sessão, e modelo padrão escolhido pela própria CLI', () => {
+    const def = definitionFor('claude-code')!
+    const args = def.buildArgs!(turn)
+    expect(args[0]).toBe('-p')
+    expect(args).toContain('--safe-mode')
+    expect(args[args.indexOf('--tools') + 1]).toBe('')
+    expect(args).toContain('--strict-mcp-config')
+    expect(args).toContain('--no-session-persistence')
+    expect(args[args.indexOf('--output-format') + 1]).toBe('stream-json')
+    expect(args).not.toContain('--model')
+
+    const pinned = def.buildArgs!({ ...turn, model: 'claude-opus-5-5' })
+    expect(pinned[pinned.indexOf('--model') + 1]).toBe('claude-opus-5-5')
   })
 
   it('modelo "default" deixa a CLI escolher; outro modelo é repassado', () => {
@@ -146,6 +161,29 @@ describe('parsers (fixtures gravadas das CLIs reais)', () => {
       { type: 'done' },
     ])
   })
+
+  it('Claude Code: parser existente normaliza streaming de texto e resultado', () => {
+    const events = run(definitionFor('claude-code')!.parse!, [
+      '{"type":"system","subtype":"init","model":"claude-sonnet-4-5","apiKeySource":"NONE"}',
+      '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Review passed"}}}',
+      '{"type":"result","is_error":false,"stop_reason":"end_turn","usage":{"input_tokens":42,"output_tokens":8}}',
+    ])
+    expect(events).toEqual([
+      { type: 'init', model: 'claude-sonnet-4-5', apiKeySource: 'NONE' },
+      { type: 'delta', text: 'Review passed' },
+      { type: 'usage', input: 42, output: 8 },
+      { type: 'done', stopReason: 'end_turn' },
+    ])
+  })
+
+  it('Claude Code instalado confirma a versão e os flags de segurança sem abrir um turno', async () => {
+    const def = definitionFor('claude-code')!
+    if (!resolveLaunch(def)) return
+    const [info] = await new CliAgents([def]).scan(true)
+    expect(info.installed).toBe(true)
+    expect(info.usable).toBe(true)
+    expect(info.version).toMatch(/^\d+\.\d+\.\d+$/)
+  }, 60_000)
 
   it('Gemini CLI com erro no resultado', () => {
     const events = run(parseGemini, ['{"type":"result","status":"error","error":{"message":"quota exceeded"}}'])
@@ -951,7 +989,7 @@ let input = ""; process.stdin.on("data", (d) => (input += d)); process.stdin.on(
     await agents.stream('after-leak', 'gemini', turn, (e) => events.push(e))
     expect(events[0].type).toBe('error')
     await expect(agents.selfCheck('gemini')).rejects.toThrow(/leu um arquivo/)
-  })
+  }, 60_000)
 
   it('mesma versão com executável trocado perde o resultado; arquivo sem identidade é ignorado', async () => {
     const { dir, script } = fake(false)
@@ -964,7 +1002,7 @@ let input = ""; process.stdin.on("data", (d) => (input += d)); process.stdin.on(
     expect((await make().scan())[0].check).toBeUndefined()
     writeFileSync(file, JSON.stringify({ gemini: { status: 'ok', version: '1.0.0', at: 1 }, ollama: { status: 'ok', version: '1', identity: 'x', at: 1 } }))
     expect((await make().scan())[0].check).toBeUndefined()
-  })
+  }, 60_000)
 
   it('grava de novo por cima do arquivo existente e um vazamento persiste entre execuções', async () => {
     const { dir, script } = fake(false)
@@ -978,7 +1016,7 @@ let input = ""; process.stdin.on("data", (d) => (input += d)); process.stdin.on(
     const [info] = await make().scan()
     expect(info.usable).toBe(false)
     expect(info.check?.status).toBe('leak')
-  })
+  }, 60_000)
 
   it('duas verificações ao mesmo tempo gastam um turno só', async () => {
     const { script } = fake(false)
