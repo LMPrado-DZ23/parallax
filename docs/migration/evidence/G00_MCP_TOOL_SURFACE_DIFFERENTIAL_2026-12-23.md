@@ -114,8 +114,35 @@ npm run check --prefix integrations/agents-runtime
 Result: PASS, syntax checked 283 JavaScript files and lint reported 0
 problems. `integrations/agents-runtime/src/mcp.js` is 499 lines, within its
 500-line rule. The earlier pushed documentation commit `aec4277` then completed
-CI run `51329971074` with all four jobs successful; this runtime/test change is
-not part of that CI run and will receive its own workflow run after push.
+CI run `51329971074` with all four jobs successful. The runtime/error-guidance
+change is in commit `8e775e7`, whose CI run `51332370657` was in progress at
+the time of this update.
+
+To keep the source MCP surface from shrinking in later changes, the destination
+test suite now contains a frozen 28-name baseline captured from source
+`toolDefinitions()` at SHA `57233db61b4317b9678e217c326d8f7db9fbdb5f`.
+`integrations/agents-runtime/test/mcp.test.js` asserts every source name still
+exists in the destination. Focused command:
+
+```text
+node --test --test-name-pattern="preserves all MCP tool names" integrations/agents-runtime/test/mcp.test.js
+```
+
+Result: PASS, 1/1. This is a name-preservation regression guard; it does not
+assert schema or behavioral equivalence. The ten schema deltas remain in the
+audit scope described above. This baseline test was added after commit
+`8e775e7` and is not covered by that CI run; its local check passed, and it
+will receive a workflow run in the next commit.
+
+Then reran the complete destination MCP test file after adding the baseline:
+
+```text
+node --test integrations/agents-runtime/test/mcp.test.js
+```
+
+Result: PASS, 6/6 tests, 0 skipped. This includes the frozen source-name
+preservation assertion plus the existing MCP initialization, authorization,
+and budget-reconciliation cases.
 
 No files in the DZ23 source checkout or canonical matrix cells were changed.
 The destination runtime/test edits are described above. No paid provider calls

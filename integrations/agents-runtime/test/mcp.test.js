@@ -5,9 +5,24 @@ import os from 'node:os';
 import path from 'node:path';
 import {ProjectMemory} from '../src/memory.js';
 import {Router} from '../src/core.js';
-import {createMcpHandler} from '../src/mcp.js';
+import {createMcpHandler, toolDefinitions} from '../src/mcp.js';
 import {makeSystemProviderAttemptEvent} from '../src/system-provider-attempts.js';
 import {systemProviderAttemptDigest, systemProviderReconciliationDigest} from '../src/system-provider-reconciliations.js';
+
+// Captured from `toolDefinitions()` in dz23-source-v41 at source SHA 57233db61b4317b9678e217c326d8f7db9fbdb5f.
+const DZ23_SOURCE_V41_MCP_TOOLS = Object.freeze([
+  'account_status', 'consensus', 'cost_estimate', 'delegate', 'discover_models', 'git_readonly', 'handoff_export',
+  'health_check', 'list_models', 'memory_checkpoint', 'mission_cancel', 'mission_claim', 'mission_list', 'mission_pause',
+  'mission_release', 'mission_resume', 'mission_start', 'mission_status', 'mission_status_job', 'patch_validate',
+  'playbook_get', 'project_init', 'provider_inventory', 'routing_explain', 'swarm_run', 'verify_model', 'workspace_read',
+  'workspace_search'
+]);
+
+test('preserves all MCP tool names from the frozen DZ23 V4.1 source snapshot', () => {
+  const destination = new Set(toolDefinitions().map(tool => tool.name));
+  const missing = DZ23_SOURCE_V41_MCP_TOOLS.filter(name => !destination.has(name));
+  assert.deepEqual(missing, [], 'source MCP tools must remain available after integration');
+});
 
 test('MCP initialize and tools/list are compatible JSON-RPC payloads', async()=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'dz23-mcp-'));
