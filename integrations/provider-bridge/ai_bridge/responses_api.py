@@ -10,6 +10,7 @@ def stream_from_chat(lines, requested_model: str):
     item_id = "msg_" + uuid.uuid4().hex
     created_at = int(time.time())
     text_parts = []
+    tool_calls = {}
     usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
     finish_reason = None
     saw_done = False
@@ -87,8 +88,34 @@ def stream_from_chat(lines, requested_model: str):
             delta = choice.get("delta") or {}
             if not isinstance(delta, dict):
                 raise RuntimeError("Upstream sent an invalid streaming delta")
-            if delta.get("tool_calls"):
-                raise ValueError("Upstream streamed tool calls; Responses tool-call streaming is unsupported")
+            streamed_calls = delta.get("tool_calls", [])
+            if not isinstance(streamed_calls, list):
+                raise RuntimeError("Upstream sent invalid streaming tool calls")
+            for call_delta in streamed_calls:
+                if not isinstance(call_delta, dict):
+                    raise RuntimeError("Upstream sent an invalid streaming tool call")
+                index = call_delta.get("index")
+                if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+                    raise RuntimeError("Upstream sent an invalid streaming tool call index")
+                function = call_delta.get("function", {})
+                if not isinstance(function, dict):
+                    raise RuntimeError("Upstream sent an invalid streaming function")
+                if "type" in call_delta and call_delta["type"] != "function":
+                    raise RuntimeError("Upstream sent an unsupported streaming tool type")
+                call_id = call_delta.get("id")
+                name_part = function.get("name", "")
+                arguments_part = function.get("arguments", "")
+                if call_id is not None and (not isinstance(call_id, str) or not call_id):
+                    raise RuntimeError("Upstream sent an invalid streaming tool call id")
+                if not isinstance(name_part, str) or not isinstance(arguments_part, str):
+                    raise RuntimeError("Upstream sent invalid streaming function fragments")
+                call = tool_calls.setdefault(index, {"id": None, "name": "", "arguments": ""})
+                if call_id is not None:
+                    if call["id"] is not None and call["id"] != call_id:
+                        raise RuntimeError("Upstream changed a streaming tool call id")
+                    call["id"] = call_id
+                call["name"] += name_part
+                call["arguments"] += arguments_part
             text = delta.get("content")
             if isinstance(text, list):
                 text = "".join(str(part.get("text", "")) for part in text if isinstance(part, dict))
@@ -128,6 +155,15 @@ def stream_from_chat(lines, requested_model: str):
         yield_error = True
     if yield_error:
         return
+    for call in tool_calls.values():
+        if not call["id"] or not call["name"]:
+            failure_message = "The upstream response stream failed."
+            yield event("error", {"type": "error", "error": {
+                "type": "server_error", "message": failure_message}})
+            failed_response = response("failed", [])
+            failed_response["error"] = {"type": "server_error", "message": failure_message}
+            yield event("response.failed", {"type": "response.failed", "response": failed_response})
+            return
     full_text = "".join(text_parts)
     output = []
     if started:
@@ -140,6 +176,25 @@ def stream_from_chat(lines, requested_model: str):
             "output_index": 0, "content_index": 0, "part": part})
         yield event("response.output_item.done", {
             "type": "response.output_item.done", "output_index": 0, "item": item})
+        output.append(item)
+    for index in sorted(tool_calls):
+        call = tool_calls[index]
+        output_index = len(output)
+        item_id = "fc_" + uuid.uuid4().hex
+        item = {"id": item_id, "type": "function_call", "status": "in_progress",
+                "call_id": call["id"], "name": call["name"], "arguments": ""}
+        yield event("response.output_item.added", {
+            "type": "response.output_item.added", "output_index": output_index, "item": item})
+        yield event("response.function_call_arguments.delta", {
+            "type": "response.function_call_arguments.delta", "item_id": item_id,
+            "output_index": output_index, "delta": call["arguments"]})
+        yield event("response.function_call_arguments.done", {
+            "type": "response.function_call_arguments.done", "item_id": item_id,
+            "output_index": output_index, "arguments": call["arguments"]})
+        item["status"] = "completed"
+        item["arguments"] = call["arguments"]
+        yield event("response.output_item.done", {
+            "type": "response.output_item.done", "output_index": output_index, "item": item})
         output.append(item)
     if finish_reason is None and not saw_done:
         raise RuntimeError("Upstream stream ended without a finish reason")

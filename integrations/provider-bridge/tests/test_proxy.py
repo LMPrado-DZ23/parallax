@@ -682,7 +682,7 @@ def test_responses_stream_closes_upstream_when_client_disconnects(client):
     assert upstream.closed
 
 
-def test_responses_stream_reports_unrepresentable_tool_call(client):
+def test_responses_stream_accumulates_tool_call_fragments(client):
     class ToolStream(MockStreamCtx):
         closed = False
 
@@ -691,8 +691,14 @@ def test_responses_stream_reports_unrepresentable_tool_call(client):
 
     upstream = ToolStream(lines=[
         'data: ' + json.dumps({'choices': [{'delta': {'tool_calls': [
-            {'index': 0, 'id': 'call_private', 'function': {'name': 'lookup'}}]},
-            'finish_reason': None}]})
+            {'index': 0, 'id': 'call_weather', 'type': 'function',
+             'function': {'name': 'get_', 'arguments': '{"city":'}}]},
+            'finish_reason': None}]}),
+        'data: ' + json.dumps({'choices': [{'delta': {'tool_calls': [
+            {'index': 0, 'function': {'name': 'weather', 'arguments': '"Paris"}'}}]},
+            'finish_reason': None}]}),
+        'data: ' + json.dumps({'choices': [{'delta': {}, 'finish_reason': 'tool_calls'}]}),
+        'data: [DONE]',
     ])
     with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
          patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
@@ -700,9 +706,81 @@ def test_responses_stream_reports_unrepresentable_tool_call(client):
         resp = _stream_responses_request(client, upstream)
 
     body = resp.get_data(as_text=True)
-    assert 'event: error' in body
-    assert 'tool calls that cannot be represented' in body
-    assert 'call_private' not in body
+    events = [json.loads(line[6:]) for line in body.splitlines() if line.startswith('data: ')]
+    event_types = [event['type'] for event in events]
+    assert event_types[-1] == 'response.completed'
+    assert event_types.index('response.output_item.added') < event_types.index('response.function_call_arguments.delta')
+    assert event_types.index('response.function_call_arguments.delta') < event_types.index('response.function_call_arguments.done')
+    assert event_types.index('response.function_call_arguments.done') < event_types.index('response.output_item.done')
+    final_item = events[-1]['response']['output'][0]
+    added_item = next(event['item'] for event in events if event['type'] == 'response.output_item.added')
+    delta_event = next(event for event in events if event['type'] == 'response.function_call_arguments.delta')
+    done_event = next(event for event in events if event['type'] == 'response.function_call_arguments.done')
+    assert final_item == {'id': added_item['id'], 'type': 'function_call', 'status': 'completed',
+                          'call_id': 'call_weather', 'name': 'get_weather',
+                          'arguments': '{"city":"Paris"}'}
+    assert delta_event['item_id'] == final_item['id']
+    assert delta_event['output_index'] == done_event['output_index'] == 0
+    assert delta_event['delta'] == done_event['arguments'] == '{"city":"Paris"}'
+    assert upstream.closed
+
+
+def test_responses_stream_tool_call_id_change_fails_closed(client):
+    class ToolStream(MockStreamCtx):
+        closed = False
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    upstream = ToolStream(lines=[
+        'data: ' + json.dumps({'choices': [{'delta': {'tool_calls': [
+            {'index': 0, 'id': 'call_first', 'function': {'name': 'lookup'}}]}, 'finish_reason': None}]}),
+        'data: ' + json.dumps({'choices': [{'delta': {'tool_calls': [
+            {'index': 0, 'id': 'call_conflict', 'function': {'arguments': '{}'}}]}, 'finish_reason': None}]}),
+        'data: ' + json.dumps({'choices': [{'delta': {}, 'finish_reason': 'tool_calls'}]}),
+        'data: [DONE]',
+    ])
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+
+    body = resp.get_data(as_text=True)
+    assert 'response.failed' in body
+    assert 'response.completed' not in body
+    assert 'call_first' not in body and 'call_conflict' not in body
+    assert upstream.closed
+
+
+def test_responses_stream_invalid_tool_call_does_not_complete_text_item(client):
+    class ToolStream(MockStreamCtx):
+        closed = False
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    upstream = ToolStream(lines=[
+        'data: ' + json.dumps({'choices': [{'delta': {'content': 'partial text'},
+                                               'finish_reason': None}]}),
+        'data: ' + json.dumps({'choices': [{'delta': {'tool_calls': [
+            {'index': 0, 'function': {'name': 'lookup', 'arguments': '{}'}}]},
+            'finish_reason': None}]}),
+        'data: ' + json.dumps({'choices': [{'delta': {}, 'finish_reason': 'tool_calls'}]}),
+        'data: [DONE]',
+    ])
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+
+    events = [json.loads(line[6:]) for line in resp.get_data(as_text=True).splitlines()
+              if line.startswith('data: ')]
+    event_types = [event['type'] for event in events]
+    assert 'response.failed' in event_types
+    assert 'response.completed' not in event_types
+    assert 'response.output_item.done' not in event_types
+    failed = next(event['response'] for event in events if event['type'] == 'response.failed')
+    assert failed['output'] == []
     assert upstream.closed
 
 
