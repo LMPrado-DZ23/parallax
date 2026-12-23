@@ -37,7 +37,7 @@ export function classifyComplexity(input) {
   const unknownRiskSignals = riskSignalsSupplied
     ? [...new Set(suppliedRiskSignals.filter(value => !HIGH_RISK_SIGNALS.has(value)))].sort()
     : [];
-  if (riskSignalsSupplied && !riskSignalsValid) unknownSignals.push('highRiskSignals');
+  if (!riskSignalsSupplied || !riskSignalsValid) unknownSignals.push('highRiskSignals');
   if (unknownRiskSignals.length) unknownSignals.push('unrecognizedHighRiskSignals');
   // Missing/invalid dimensions must not silently make a partially inspected job look simple.
   const hasMeasuredSignal = Object.keys(normalized).length > 0;

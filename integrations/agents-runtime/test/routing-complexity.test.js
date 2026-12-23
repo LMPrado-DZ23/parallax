@@ -6,7 +6,7 @@ const req = (overrides = {}) => ({kind: 'inference', capability: 'text', complex
 const candidate = (id, overrides = {}) => ({id, kind: 'inference', capabilities: ['text'], complexityLevels: [1, 2, 3, 4], protocols: ['openai'], authenticated: true, authorized: true, available: true, costUsdPerDispatch: 1, costSource: 'provider_price_table', ...overrides});
 
 test('classifies stable complexity levels and reports unknown bounded signals', () => {
-  const zero = {steps: 0, toolCalls: 0, filesTouched: 0, constraints: 0, dependencies: 0, ambiguity: 0, priorFailures: 0};
+  const zero = {steps: 0, toolCalls: 0, filesTouched: 0, constraints: 0, dependencies: 0, ambiguity: 0, priorFailures: 0, highRiskSignals: []};
   assert.equal(classifyComplexity(zero).level, 1);
   assert.equal(classifyComplexity({...zero, steps: 2, toolCalls: 1, filesTouched: 1, constraints: 1}).level, 2);
   assert.equal(classifyComplexity({...zero, steps: 7}).level, 3);
@@ -19,10 +19,16 @@ test('classifies stable complexity levels and reports unknown bounded signals', 
   assert.deepEqual(unknownRisk.unknownRiskSignals, ['new_policy_flag']);
   assert.equal(classifyComplexity({steps: 1}).permissionEffect, 'none');
   assert.equal(classifyComplexity({}).level, 2, 'missing measurements must not be treated as trivial work');
+  const missingRisk = classifyComplexity({...zero, highRiskSignals: undefined});
+  assert.equal(missingRisk.level, 2, 'missing risk inspection must not produce the lowest routing tier');
+  assert.deepEqual(missingRisk.unknownSignals, ['highRiskSignals']);
+  const absentRisk = {...zero};
+  delete absentRisk.highRiskSignals;
+  assert.equal(classifyComplexity(absentRisk).level, 2, 'an omitted risk field is unknown rather than verified clear');
 });
 
 test('all score boundaries use the exact seven-signal weights and never downgrade incomplete envelopes', () => {
-  const complete = {steps: 0, toolCalls: 0, filesTouched: 0, constraints: 0, dependencies: 0, ambiguity: 0, priorFailures: 0};
+  const complete = {steps: 0, toolCalls: 0, filesTouched: 0, constraints: 0, dependencies: 0, ambiguity: 0, priorFailures: 0, highRiskSignals: []};
   const cases = [
     [{...complete, steps: 2}, 1], [{...complete, steps: 3}, 2],
     [{...complete, steps: 6}, 2], [{...complete, steps: 7}, 3],
@@ -43,7 +49,7 @@ test('all score boundaries use the exact seven-signal weights and never downgrad
 
 test('weighted non-step signals hit the exact 2/3, 6/7 and 14/15 routing boundaries', () => {
   const score = ({steps = 0, toolCalls = 0, filesTouched = 0, constraints = 0, dependencies = 0, ambiguity = 0, priorFailures = 0}) =>
-    classifyComplexity({steps, toolCalls, filesTouched, constraints, dependencies, ambiguity, priorFailures});
+    classifyComplexity({steps, toolCalls, filesTouched, constraints, dependencies, ambiguity, priorFailures, highRiskSignals: []});
 
   assert.deepEqual([score({toolCalls: 1}).score, score({toolCalls: 1}).level], [2, 1]);
   assert.deepEqual([score({steps: 1, toolCalls: 1}).score, score({steps: 1, toolCalls: 1}).level], [3, 2]);
