@@ -7,6 +7,7 @@ export type RuntimeMission = { project_id: string; mission_id: string; status?: 
 export type RuntimeMissionReadiness = { ready: boolean; projectId?: string; checks: Array<{ id: string; status: 'pass' | 'blocked'; detail: string }> }
 export type RuntimeOperation = { id: string; label: string }
 export type RuntimeCli = { id: string; name: string; version?: string; usable: boolean; reason?: string }
+export type RuntimeCliPatchArtifact = { missionId: string; authorCliId: string; content: string }
 
 export type AgentRuntimePanelProps = {
   connected: boolean
@@ -19,6 +20,7 @@ export type AgentRuntimePanelProps = {
   missionStatus?: unknown
   missionReadiness?: RuntimeMissionReadiness | null
   cliReviewers?: RuntimeCli[]
+  cliPatchArtifact?: RuntimeCliPatchArtifact | null
   error?: string | null
   onSelectWorkspace?: () => void
   onCallTool?: (name: string, args: Record<string, unknown>) => void
@@ -29,6 +31,7 @@ export type AgentRuntimePanelProps = {
   onCheckMissionReadiness?: () => void
   onStartCliReview?: (input: { cliId: string; goal: string; prompt: string; mode?: 'review' | 'patch' }) => void
   onReadCliPatch?: (missionId: string) => void
+  onAuditCliPatch?: (artifact: RuntimeCliPatchArtifact, reviewerCliId: string) => void
   onRefreshCliReviewers?: () => void
   onCancel?: (id: string) => void
 }
@@ -43,8 +46,8 @@ export function submitRuntimeTool(name: string, text: string, callback?: AgentRu
 }
 
 export function AgentRuntimePanel({
-  connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, missionReadiness, cliReviewers = [], error,
-  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onStartCliReview, onReadCliPatch, onRefreshCliReviewers, onCancel,
+  connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, missionReadiness, cliReviewers = [], cliPatchArtifact, error,
+  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onStartCliReview, onReadCliPatch, onAuditCliPatch, onRefreshCliReviewers, onCancel,
 }: AgentRuntimePanelProps) {
   const [argumentsText, setArgumentsText] = useState<Record<string, string>>({})
   const [argumentErrors, setArgumentErrors] = useState<Record<string, string>>({})
@@ -126,7 +129,7 @@ export function AgentRuntimePanel({
           <button type="button" className="runtime-button" disabled={!connected || Boolean(operation) || !onRefreshCliReviewers} onClick={onRefreshCliReviewers}>Atualizar CLIs</button></div>
         {!cliReviewers.length ? <p className="runtime-empty">Nenhuma CLI utilizável foi detectada. Instale e valide uma CLI local para habilitar missões CLI.</p> : <div className="runtime-cli-review-form">
           <label>CLI revisora<select value={reviewCliId} onChange={(event) => setReviewCliId(event.target.value)} disabled={!available || Boolean(operation)}>
-            <option value="">Escolha uma CLI</option>{cliReviewers.map((cli) => <option key={cli.id} value={cli.id}>{cli.name}{cli.version ? ` · ${cli.version}` : ''}</option>)}
+            <option value="">Escolha uma CLI</option>{cliReviewers.filter((cli) => !(cliPatchArtifact && selectedMissionId === cliPatchArtifact.missionId && cli.id === cliPatchArtifact.authorCliId)).map((cli) => <option key={cli.id} value={cli.id}>{cli.name}{cli.version ? ` · ${cli.version}` : ''}</option>)}
           </select></label>
           <label>Modo<select value={cliMissionMode} onChange={(event) => setCliMissionMode(event.target.value as 'review' | 'patch')} disabled={!available || Boolean(operation)}>
             <option value="review">Auditoria independente, somente leitura</option><option value="patch">Propor alteração como diff, sem escrever no workspace</option>
@@ -139,6 +142,8 @@ export function AgentRuntimePanel({
         </div>}
         {selectedMissionId?.startsWith('cli-patch-') && <button type="button" className="runtime-button" disabled={!available || Boolean(operation) || !onReadCliPatch}
           onClick={() => onReadCliPatch?.(selectedMissionId)}>Ler diff proposto desta missão</button>}
+        {selectedMissionId && cliPatchArtifact?.missionId === selectedMissionId && <button type="button" className="runtime-button" disabled={!available || Boolean(operation) || !reviewCliId || reviewCliId === cliPatchArtifact.authorCliId || !onAuditCliPatch}
+          onClick={() => onAuditCliPatch?.(cliPatchArtifact, reviewCliId)}>Auditar diff com outra CLI</button>}
       </section>
 
       <div className="runtime-tools"><div className="runtime-section-heading"><h2>Ferramentas disponíveis</h2><span>{tools?.length ?? '—'}</span></div>

@@ -75,6 +75,7 @@ test('CLI patch start persists a worker proposal and patch read returns only the
     {scopes: new Set(['memory:read']), projectIds: new Set(['project-cli-patch'])});
   assert.equal(read.error, undefined, JSON.stringify(read));
   assert.equal(read.sha256, sha(read.content));
+  assert.equal(read.author_cli_id, 'codex');
   assert.match(read.content, /diff --git/);
   const denied = await s.tool('cli_mission_patch_read', {project_id: 'project-cli-patch', mission_id: 'mission-cli-patch', task_id: 'cli-patch'},
     {scopes: new Set(['memory:read']), projectIds: new Set(['other-project'])});

@@ -139,9 +139,9 @@ function toolRunner(router, memory, {acpExecutor, cliExecutor, readOnly = false,
   };
   const readCliPatch = async ({project_id, mission_id, task_id}, ctx) => {
     if (ctx.projectIds && !ctx.projectIds.has(project_id)) throw new ToolError('mission_not_found', 'Mission was not found'); if (task_id !== 'cli-patch') throw new ToolError('invalid_task_id', 'Only the CLI patch task artifact can be read');
-    const output = (await memory.getMission(project_id, mission_id))?.dag_state?.nodes?.[task_id]?.output;
+    const node = (await memory.getMission(project_id, mission_id))?.dag_state?.nodes?.[task_id]; const output = node?.output;
     if (typeof output !== 'string' || output.length > 64_000 || !/^\s*(?:diff --git |--- a\/)/m.test(output)) throw new ToolError('patch_not_available', 'A bounded CLI diff proposal is not available');
-    return {project_id, mission_id, task_id, content: output, chars: output.length, sha256: crypto.createHash('sha256').update(output).digest('hex')};
+    return {project_id, mission_id, task_id, content: output, author_cli_id: node?.provider === 'cli' ? node.model : undefined, chars: output.length, sha256: crypto.createHash('sha256').update(output).digest('hex')};
   };
   const withRequest = (args, ctx) => ({...args, request_id: ctx.requestId});
   const billable = (call, args, ctx) => withCallSignal(ctx.signal, router?.cfg?.delegateDeadlineMs,

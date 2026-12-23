@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AgentRuntimePanel, type RuntimeCli, type RuntimeMission, type RuntimeMissionReadiness, type RuntimeOperation, type RuntimeTool, type RuntimeWorkspace } from './components/AgentRuntimePanel'
+import { AgentRuntimePanel, type RuntimeCli, type RuntimeCliPatchArtifact, type RuntimeMission, type RuntimeMissionReadiness, type RuntimeOperation, type RuntimeTool, type RuntimeWorkspace } from './components/AgentRuntimePanel'
 import { ChatGPTWelcome } from './components/ChatGPTWelcome'
 import { CompareDialog } from './components/CompareDialog'
 import { Dz23Missions } from './components/Dz23Missions'
@@ -83,6 +83,7 @@ export default function App() {
   const [missionReadiness, setMissionReadiness] = useState<RuntimeMissionReadiness | null>(null)
   const [runtimeOperation, setRuntimeOperation] = useState<RuntimeOperation | null>(null)
   const [runtimeResult, setRuntimeResult] = useState<unknown>()
+  const [cliPatchArtifact, setCliPatchArtifact] = useState<RuntimeCliPatchArtifact | null>(null)
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
   const runtimeGeneration = useRef(0)
   useTheme()
@@ -339,10 +340,22 @@ export default function App() {
     try {
       const result = await api.callTool('cli_mission_patch_read', {project_id: workspace.projectId, mission_id: missionId, task_id: 'cli-patch'})
       if (!result.ok) throw new Error(result.error.message)
+      const artifact = result.value as {content?: unknown; author_cli_id?: unknown}
+      if (typeof artifact?.content !== 'string' || typeof artifact.author_cli_id !== 'string') throw new Error('O runtime não identificou a CLI autora do diff; não é possível verificar independência do auditor.')
+      setCliPatchArtifact({missionId, authorCliId: artifact.author_cli_id, content: artifact.content})
       setRuntimeResult(result.value)
     } catch (error) {
       setRuntimeError(error instanceof Error ? error.message : 'Não foi possível ler o diff proposto pela CLI.')
     } finally { setRuntimeOperation(null) }
+  }
+
+  const auditCliPatch = (artifact: RuntimeCliPatchArtifact, reviewerCliId: string) => {
+    if (reviewerCliId === artifact.authorCliId) {
+      setRuntimeError('A auditoria precisa usar uma CLI diferente da autora do diff.')
+      return
+    }
+    void startCliReview({cliId: reviewerCliId, goal: `Auditoria independente do patch da missão ${artifact.missionId}`,
+      prompt: `Audite este diff como revisora independente. Não presuma que ele foi aplicado ou testado. Informe achados com evidência textual, severidade e impacto.\n\nDiff proposto:\n${artifact.content}`})
   }
 
   const checkMissionReadiness = async () => {
@@ -396,6 +409,7 @@ export default function App() {
             missionStatus={missionStatus}
             missionReadiness={missionReadiness}
             cliReviewers={runtimeCliReviewers}
+            cliPatchArtifact={cliPatchArtifact}
             operation={runtimeOperation}
             result={runtimeResult}
             error={runtimeError}
@@ -408,6 +422,7 @@ export default function App() {
             onCheckMissionReadiness={() => void checkMissionReadiness()}
             onStartCliReview={(input) => void startCliReview(input)}
             onReadCliPatch={(missionId) => void readCliPatchProposal(missionId)}
+            onAuditCliPatch={auditCliPatch}
             onRefreshCliReviewers={() => void refreshCliReviewers()}
           />
         </main>
