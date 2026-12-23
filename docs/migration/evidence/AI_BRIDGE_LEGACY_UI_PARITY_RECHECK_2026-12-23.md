@@ -35,3 +35,9 @@ Read-only comparison of the legacy AI Bridge UI surface with the integrated Para
 The integrated Parallax panel is a substantive single-interface implementation of core AI Bridge provider, OAuth, gateway, and diagnostic operations. This inspection does not establish complete parity with the legacy UI. In particular, standalone window behavior and exact navigation/catalog-search interactions need an explicit requirement-to-control mapping and renderer-level interaction evidence. Preserve the legacy implementation until each user-visible behavior has a verified Parallax equivalent or is explicitly determined not to be a product function by the canonical matrix.
 
 This note does not promote a V4.1 requirement, change the progress denominator, or declare AI Bridge parity. No overall project percentage is inferred.
+
+## Follow-up: log path is intentionally withheld
+
+An independent review confirmed that the integrated service deliberately omits the sidecar filesystem path from `get_logs`: `integrations/provider-bridge/ai_bridge/parallax_service.py` reads recent events, comments “Do not reveal the sidecar's filesystem path to the renderer,” and returns only `ok`, `events`, and `count`. `integrations/provider-bridge/tests/test_parallax_service.py::test_get_logs_returns_sanitized_bounded_events_without_filesystem_path` asserts that `dir` is absent.
+
+The legacy pywebview UI displays the sidecar log directory, but copying that behavior into the renderer would violate the current privacy boundary. Keep the path withheld unless a reviewed design establishes a safe, owner-visible way to locate logs without exposing the sidecar path to renderer code. The existing event data remains available in the integrated panel.
