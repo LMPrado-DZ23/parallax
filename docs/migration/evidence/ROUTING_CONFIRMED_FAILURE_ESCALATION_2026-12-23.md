@@ -21,12 +21,13 @@ The GOAL V4.1 policy requires bounded retries and one automatic escalation per l
 - `node --check src/delegate.js` — PASS, exit 0.
 - `git diff --check` — PASS, exit 0.
 - `node --test --test-name-pattern="confirmed no-effect|ambiguous provider|ineligible escalation|budget denial prevents" test/router.test.js test/structured-output-escalation.test.js` — PASS, 5 tests, 0 failed, exit 0.
+- `node --test --test-name-pattern="persisted TaskState running task resumes as uncertain without redispatch" test/roadmap-420.test.js` — PASS, 1 test, 0 failed, exit 0. The persisted state includes a consumed escalation claim and one provider-dispatch reservation; resume preserves both, marks the task uncertain, and makes no provider call.
 - Coverage includes immediate escalation (`p1 → p3`), ambiguous/missing/invalid effects, an escalation target outside the authorized rotation, a cost-denied stronger target, and the existing three-dispatch structured-output flow.
 - Independent read-only review by Dalton found no concrete blocking defect in the diff. The review notes the deliberate tradeoff of skipping an internal retry on the first primary attempt when a stronger eligible route exists.
 
 ## Limits and unresolved items
 
-- Recovery after a durable escalation claim is consumed but the process crashes before provider submission remains `NOT_VERIFIED`. The conservative claim prevents a duplicate escalation, but may consume the one-use opportunity without a call.
+- A restored in-flight TaskState carrying `escalation_claimed: true` and one reserved provider dispatch is covered by `roadmap-420.test.js`: it resumes as `uncertain` and does not redispatch. A hard process kill at every persistence boundary and reconciliation of a consumed claim remain `NOT_VERIFIED`; the conservative checkpoint may consume the one-use opportunity without a call.
 - This does not prove route identity for live models, universal CLI/API selection, provider interoperability, or release readiness.
 - The full Agents Runtime CI for this code change had not yet run when this evidence was written. The previous green CI (`51373926528`) covers base `5b03bfe`'s parent state, not this change.
 - No providers were called and no external provider costs were incurred.

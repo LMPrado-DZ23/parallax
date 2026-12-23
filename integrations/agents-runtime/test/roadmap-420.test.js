@@ -713,7 +713,7 @@ test('a persisted TaskState running task resumes as uncertain without redispatch
   const normalized = validatePlan(plan);
   await s.memory.startMission('p', 'task-state-running', {goal: 'g'});
   await s.memory.updateMission('p', 'task-state-running', {task_state: {schema: 1, plan_hash: planHash(normalized),
-    tasks: {submitted: {state: 'running', attempts: 1, generation: 1}}}});
+    tasks: {submitted: {state: 'running', attempts: 1, generation: 1, escalation_claimed: true, provider_dispatches: 1}}}});
   const job = await s.tool('mission_start', {project_id: 'p', mission_id: 'task-state-running', goal: 'g', plan, resume_plan: true});
   await waitFor(async () => settled((await s.tool('mission_status_job', {job_id: job.job_id})).status));
   const state = await s.memory.getMission('p', 'task-state-running');
@@ -722,6 +722,8 @@ test('a persisted TaskState running task resumes as uncertain without redispatch
   assert.equal(state.task_state.tasks.submitted.state, 'uncertain');
   assert.equal(state.task_state.tasks.submitted.error, 'effect_outcome_unknown');
   assert.equal(state.task_state.tasks.submitted.generation, 1);
+  assert.equal(state.task_state.tasks.submitted.escalation_claimed, true);
+  assert.equal(state.task_state.tasks.submitted.provider_dispatches, 1);
 });
 
 for (const memoryStore of ['filesystem', 'sqlite-wal']) for (const resume_plan of [false, true]) test(
