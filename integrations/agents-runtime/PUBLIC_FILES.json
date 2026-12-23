@@ -752,7 +752,7 @@
     },
     {
       "path": "src/cli-providers.js",
-      "sha256": "2eb5c8e90936e83b50e0ebdd02b98eefb22981e4142f5b687e408f011194b239"
+      "sha256": "3f5cd585cb104b0180b03655de3cca4332f7047286bb14038a59f87a5dc1bb8d"
     },
     {
       "path": "src/cli-utils.js",
@@ -800,7 +800,7 @@
     },
     {
       "path": "src/delegate.js",
-      "sha256": "3522db259e8fe18eb2029e05000c61e4c1060243e7e0cd1e7e7c5e120c04f6bb"
+      "sha256": "0d1e47d1c28401c74d7e6f915cd7f03d33ceee7cb39e7e7cd747b42063328593"
     },
     {
       "path": "src/delegation-depth.js",
@@ -972,15 +972,15 @@
     },
     {
       "path": "src/mission-dag-support.js",
-      "sha256": "ed77575d10f1c3582818e89e5e2bd5733ff00e688a4917e946b106bc07ab0c1b"
+      "sha256": "2397f9defa1bc27db54ad8fff800a5531631f27bcc14ba9d1e0fcab6ac79cdff"
     },
     {
       "path": "src/mission-dag.d.ts",
-      "sha256": "a01bddff5b8a02c067c2241accec3e5221cf7645ffa5652c9c10bd102ced4162"
+      "sha256": "763c0f7e839c195c06ffca92e55d2a18f9cb435a9971911ff4aab35f1faf45a7"
     },
     {
       "path": "src/mission-dag.js",
-      "sha256": "1a3af31c011a3e30c7fadba39f60ad3f9f85fbda4a9c88511918b7bb6c10d194"
+      "sha256": "db0576abb9416a9ef9f57945a0aefd1511d40239278b059bfed1b9684664bb7b"
     },
     {
       "path": "src/mission-dlq-redrive.js",
@@ -1116,7 +1116,7 @@
     },
     {
       "path": "src/routing-complexity.js",
-      "sha256": "13f9a52476f7e0fd64f116395167049c545e0fa3eca5894a7a03bb5f1e1efaac"
+      "sha256": "83e4495ba67c205277f9ee5ff06004fe420cfddfd55a3b2a6b46d1120b5142b0"
     },
     {
       "path": "src/routing-stats.js",
@@ -1232,7 +1232,7 @@
     },
     {
       "path": "src/tools.js",
-      "sha256": "b69e9074b7bbc64928264d835fb3210f82b95b85e1f0aa61c6289057bc5ed778"
+      "sha256": "b51b4144d35a857e11590a13bf1307b3477d6528d6cd514ce90858b0a1a39c25"
     },
     {
       "path": "src/usage-private-metadata.js",
@@ -1404,7 +1404,7 @@
     },
     {
       "path": "test/capacity-escalation.test.js",
-      "sha256": "83e804720bd16ab721b8b8ed9d692e880a49d3038991c330977c76c736143938"
+      "sha256": "645ee06613de2c198d2e2f6ef3376ff674613201a727a3d0ac8471cb948347e2"
     },
     {
       "path": "test/cleanup-queue-timeout.test.js",
@@ -1420,7 +1420,7 @@
     },
     {
       "path": "test/cli-discovery.test.js",
-      "sha256": "6b66545a79b30594ff71c74ba79acf23eef315f095a3043c7d30f4c366383a77"
+      "sha256": "1e0140467cef767a1234db5111b0b5c01fe895c9b9d9b51f4abc2618870e041a"
     },
     {
       "path": "test/cli-egress-proxy.test.js",
@@ -1596,7 +1596,11 @@
     },
     {
       "path": "test/mission-acp-dispatch.test.js",
-      "sha256": "4c4d1f04c4b684485cb9a61952ebb717bece79a1711c909dec5e32d93589c984"
+      "sha256": "cc0f29c4b3975381f30f91c0da0d21a0f388dd0dbf6a989bcb5a31f3509d8b1c"
+    },
+    {
+      "path": "test/mission-cli-review-evidence.test.js",
+      "sha256": "ab2e054eb441384c0509d9481b35a6836ff4f2ea4ca3475695b0b66cc62f0312"
     },
     {
       "path": "test/mission-complexity-signals.test.js",
@@ -1676,15 +1680,15 @@
     },
     {
       "path": "test/roadmap-420.test.js",
-      "sha256": "a1580efbd443e46428ab64b4c15b2cd0608918088236c716ea4e3ed0ebd7272b"
+      "sha256": "99cb87fa3aa07510e2a5b02c8a40e25990f11e5ea0514c8073c453c842ddcedd"
     },
     {
       "path": "test/router.test.js",
-      "sha256": "40465f97949d904edf5781c16120571628eb0a6e077266c72ffbebc3201c3c34"
+      "sha256": "609cca4e7828d575638f10f72aa1b16ba264eeef12e55c07292805ae93ae8247"
     },
     {
       "path": "test/routing-complexity.test.js",
-      "sha256": "e02749888d0e317e79ea02ce435a1d822c1f33df4752671a7e0427b671d6526b"
+      "sha256": "ffc38e63b8d367afdbd345eb3cf89d34705bfaf48c283c080f2c841b280cc87f"
     },
     {
       "path": "test/routing.test.js",
@@ -1728,7 +1732,7 @@
     },
     {
       "path": "test/structured-output-escalation.test.js",
-      "sha256": "636f3392cfc160a06dc4e980e00974c2d6555ba11bbb579c4784748cb4d21967"
+      "sha256": "3880a54322dc6c71f113c36fa897e51a3aaa1b3a6084abf534ce3c5f2769718e"
     },
     {
       "path": "test/system-provider-attempts.test.js",
