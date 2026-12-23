@@ -1,0 +1,39 @@
+# G00 repository freeze — 2026-12-23
+
+## Scope
+
+Read-only reconciliation of the three public repository `main` refs, the active DZ23 owner worktree, and the Parallax integration branch. No source checkout was modified by this inspection. The worktree used for this report is `codex/v41-parallax-integration`.
+
+## Frozen repository revisions
+
+| Repository/state | Local checkout | Branch/ref | Commit | Tree | Worktree |
+|---|---|---|---|---|---|
+| Parallax public baseline | `work/source-parallax-main-clean` | `main` | `531cbf335d30c52bcfa5a916e218dae119d68a97` | `80e56f7e6a0f3908b5be872d98eceedb1f77e2fa` | 0 porcelain entries |
+| DZ23 public baseline | `work/source-dz23-current` | `main` | `57233db61b4317b9678e217c326d8f7db9fbdb5f` | `e57af3118057abea5895ce2ba11c075d3fc31009` | 0 porcelain entries |
+| AI Bridge public baseline | `work/source-ai-bridge-current` | `main` | `e5a76e0a767355bc8b3f4af5ddfae82f2a49228a` | `7bb64cbe8cd5fc94992ae0b141ad96cf35c10216` | 0 porcelain entries |
+| DZ23 owner active worktree | `C:\Users\lmpra\.codex\worktrees\goal-dz23\dz23-subagents-universal-mcp` | `codex/goal-v3.1-g03` | `2a2c8085b7e41a52154f54d48647158780845191` | `e07ced147666555ea5b920a7e738671191e7ef86` | 39 porcelain entries (tracked local changes, including staged additions) |
+| Parallax integration | `work/parallax-unification` | `codex/v41-parallax-integration` | `d48236af380a89d44eb6e2f77775f943edc66e30` | `75fea195685cf922fb899b496585c27af97634be` | 1 tracked modification plus untracked artifacts; the tracked G00 file predates this report and remains unstaged |
+
+The three `main` checkouts matched the corresponding remote `HEAD` and `refs/heads/main` returned by `git ls-remote`. The integration branch remote ref matched `d48236af380a89d44eb6e2f77775f943edc66e30` at inspection. Repository URLs were verified from each checkout's `origin`.
+
+## Preservation and parity status
+
+- The DZ23 active worktree is distinct from the clean public `main` baseline. Its 39 local paths are preserved; this report does not copy, reset, stage, or commit them.
+- The earlier `G00_DZ23_ACTIVE_WORKTREE_PARITY_RECHECK_2026-12-23.md` recorded a path comparison against Parallax commit `6c88674e6a450994137b7087d07c435bd0f94d49`: 23 byte-identical paths and 16 differing paths. That snapshot predates the current integration HEAD and is not a current parity proof. The source runtime files require re-comparison at the frozen SHAs before G00 can pass.
+- This freeze does not reconcile AI Bridge's function inventory or prove behavioral parity for any source function.
+- The worktree has many untracked artifacts. This report intentionally does not add them to Git; only its exact file path should be staged if committed.
+
+## Matrix status
+
+`Import-Csv -Delimiter ';'` against `outputs/PARALLAX_DZ23_MATRIZ_V4.1.csv` returned 132 rows, 132 unique IDs, and `NOT_VERIFIED=132`. No requirement is promoted by repository freeze alone. The matrix still needs an atomic function-to-requirement reconciliation and evidence references. Recorded verified progress remains `0/132`; product completion percentage and ETA are not derivable from this count.
+
+## Commands and results
+
+- `git branch --show-current; git rev-parse HEAD; git rev-parse 'HEAD^{tree}'; git status --porcelain=v1` in each listed checkout — values recorded above; exit 0.
+- `git ls-remote origin HEAD refs/heads/main` in the three public baseline checkouts — each local `HEAD`/`main` commit matched remote `HEAD` and `main`; exit 0.
+- `git ls-remote origin refs/heads/codex/v41-parallax-integration` in the integration checkout — matched `d48236af380a89d44eb6e2f77775f943edc66e30`; exit 0.
+- PowerShell `Import-Csv` matrix count — 132 rows, 132 unique IDs, all not verified; exit 0.
+
+## Disposition
+
+G00 is `PARTIAL`, not passed. Repository refs and the active DZ23 dirty worktree are now explicitly distinguished. Remaining G00 work includes current per-function inventories for all three baselines and active DZ23 changes, a current behavioral/contract parity mapping, clean reproducible baseline runs, atomic matrix links, and independent review. No merge, release, or deployment was performed.
