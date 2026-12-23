@@ -23,9 +23,19 @@ The three `main` checkouts matched the corresponding remote `HEAD` and `refs/hea
 - This freeze does not reconcile AI Bridge's function inventory or prove behavioral parity for any source function.
 - The worktree has many untracked artifacts. This report intentionally does not add them to Git; only its exact file path should be staged if committed.
 
+The per-file inventory `G00_MODULE_BYTE_PARITY_2026-12-23.csv` compares every tracked file at the three frozen public `main` commits with its current mapped Parallax path: Parallax paths at the root, DZ23 under `integrations/agents-runtime/`, and AI Bridge under `integrations/provider-bridge/`. It contains 381 rows: 243 byte-identical and 138 divergent; none are missing. A second pass recomputed the source and target SHA-256 values from disk and found 0 missing/hash mismatches and 0 duplicate source entries. Byte identity or path presence does not prove the function is wired into Parallax's sole user interface, that runtime behavior is equivalent, or that tests satisfy the V4.1 criterion. Each divergent path and each function still needs contract/behavior classification.
+
 ## Matrix status
 
 `Import-Csv -Delimiter ';'` against `outputs/PARALLAX_DZ23_MATRIZ_V4.1.csv` returned 132 rows, 132 unique IDs, and `NOT_VERIFIED=132`. No requirement is promoted by repository freeze alone. The matrix still needs an atomic function-to-requirement reconciliation and evidence references. Recorded verified progress remains `0/132`; product completion percentage and ETA are not derivable from this count.
+
+## Clean-source test baseline
+
+- DZ23 public `main`: `node --test` with provider/API-key/token environment variables removed in the child test process — 293 passed, 0 failed, 0 skipped, exit 0, 107.5 s. Before sanitization, one test inherited an operator credential and failed because the provider's explicit key correctly takes precedence over its alias. The focused test passed 1/1 with credential variables removed. The credential value is intentionally omitted from this record. No provider call was made.
+- AI Bridge public `main`: `python -m pytest -q --basetemp <unique-work-temp>` — 227 passed, exit 0, 20.42 s. Pytest emitted a non-blocking `pytest-asyncio` fixture-loop-scope deprecation warning. No external provider call was made.
+- Parallax public `main`: `npm test -- --maxWorkers=1` — could not start because `vitest` is not installed in this clean checkout (`vitest` was not recognized), exit 1, 0 tests collected. Dependencies were not installed. This baseline remains `NOT_RUN` until the dependencies are provided under an authorized reproducible setup.
+
+These results characterize the source checkouts; they do not prove integrated Parallax parity. The CI for integration commit `7d502fc3e7f8e01d7f826e1a14a8787d1383eaa4` independently passed on GitHub Actions run 51347926187.
 
 ## Commands and results
 
@@ -33,6 +43,10 @@ The three `main` checkouts matched the corresponding remote `HEAD` and `refs/hea
 - `git ls-remote origin HEAD refs/heads/main` in the three public baseline checkouts — each local `HEAD`/`main` commit matched remote `HEAD` and `main`; exit 0.
 - `git ls-remote origin refs/heads/codex/v41-parallax-integration` in the integration checkout — matched `d48236af380a89d44eb6e2f77775f943edc66e30`; exit 0.
 - PowerShell `Import-Csv` matrix count — 132 rows, 132 unique IDs, all not verified; exit 0.
+- PowerShell source-to-target inventory generator plus a second SHA-256/path validation pass — 381 rows; 243 byte-identical, 138 divergent, 0 missing, 0 hash mismatches, 0 duplicate entries; exit 0.
+- `node --test` in DZ23 baseline with credential variables removed — 293 passed; exit 0.
+- `python -m pytest -q --basetemp <unique-work-temp>` in AI Bridge baseline — 227 passed; exit 0.
+- `npm test -- --maxWorkers=1` in Parallax baseline — could not start (`vitest` unavailable); exit 1, 0 tests collected.
 
 ## Disposition
 
