@@ -216,8 +216,9 @@ function toolRunner(router, memory, {acpExecutor, cliExecutor, readOnly = false,
         return missionStart(missionDeps, {...args, fence_token: lease_token || crypto.randomUUID(), external_fence: Boolean(lease_token)});
       });
     },
-    cli_mission_review_start: async ({lease_token, project_id, mission_id, goal, prompt, cli_id, acceptance_criteria, idempotency_key}) => {
+    cli_mission_review_start: async ({lease_token, project_id, mission_id, goal, prompt, cli_id, acceptance_criteria, idempotency_key, evidence_paths}) => {
       if (typeof cliExecutor !== 'function') throw new ToolError('cli_executor_unavailable', 'No trusted local CLI reviewer is available');
+      if (evidence_paths?.length) throw new ToolError('evidence_requires_desktop_consent', 'Selected workspace evidence must be read and approved by the trusted desktop host before dispatch');
       const args = {project_id, mission_id, goal, acceptance_criteria: acceptance_criteria || [],
         ...(idempotency_key ? {idempotency_key} : {}),
         plan: {nodes: [{id: 'cli-review', title: 'Independent CLI review', role: 'reviewer', task_type: 'review',

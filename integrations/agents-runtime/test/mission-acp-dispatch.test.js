@@ -60,6 +60,18 @@ test('CLI review start is absent when no trusted CLI executor was injected', asy
   assert.equal((await s.rpc('tools/list')).result.tools.some(tool => tool.name === 'cli_mission_review_start'), false);
 });
 
+test('direct MCP CLI review cannot bypass desktop consent to include workspace evidence', async t => {
+  let calls = 0;
+  const s = await stack(t, {cliExecutor: async () => { calls++; return {status: 'completed', content: 'review'}; }});
+  await s.memory.initProject('project-cli-evidence', {workspace: s.root, repository: s.root});
+  await s.memory.startMission('project-cli-evidence', 'mission-cli-evidence', {goal: 'Independent review'});
+  const result = await s.tool('cli_mission_review_start', {
+    project_id: 'project-cli-evidence', mission_id: 'mission-cli-evidence', goal: 'Review', prompt: 'Check', cli_id: 'codex', evidence_paths: ['src/index.js'],
+  }, {scopes: new Set(['mission:control', 'memory:write', 'cli:execute']), projectIds: new Set(['project-cli-evidence'])});
+  assert.equal(result.error?.code, 'evidence_requires_desktop_consent');
+  assert.equal(calls, 0);
+});
+
 test('explicit ACP node invokes injected executor with task data only', async t => {
   const {s, job} = await makeJob(t, {nodes: [{id: 'acp-task', prompt: 'inspect safely', executor: 'acp'}]});
   let calls = 0;
