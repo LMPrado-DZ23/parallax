@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {missionCancel, missionShutdown, missionStart, missionStatus, startMissionQueueWorker} from '../src/mission-manager.js';
 import {createAcpDagExecutor} from '../src/acp-mission-executor.js';
+import {initialDagState, validatePlan} from '../src/mission-dag.js';
 import {stack, waitFor} from './helpers-410.js';
 
 const plan = executor => ({nodes: [{id: 'task-1', title: 'Bounded task', role: 'qa', prompt: 'Inspect this task',
@@ -71,6 +72,43 @@ test('persists bounded ACP fallback evidence separately from the logical DAG att
   assert.equal(task.attempts,1,'the DAG counts one logical task attempt');
   assert.equal(task.acp_route_attempt_count,2,'the trusted route evidence accounts for both ACP profiles');
   assert.equal(task.acp_route_escalation.fallback_attempt_id,`${task.attempt_id}:fallback`);
+});
+
+test('persists ordered ACP route-attempt transitions in the fenced task checkpoint', async t => {
+  const s=await stack(t);
+  const acpExecutor=async ({task})=>{
+    const routeHash='f'.repeat(64);
+    const primary=task.attempt_id, fallback=`${primary}:fallback`;
+    const record=(stage,state,attempt_id,profile_id,effect_outcome,failure_code)=>task.recordRouteAttempt({schema:1,stage,state,
+      attempt_id,profile_id,effect_outcome,route_decision_sha256:routeHash,...(failure_code?{failure_code}:{})});
+    await record('primary','prepared',primary,'primary-v1','none');
+    await record('primary','failed_before_effect',primary,'primary-v1','failed_before_effect','acp_runtime_unverified');
+    await record('fallback','prepared',fallback,'fallback-v1','none');
+    await record('fallback','result_received',fallback,'fallback-v1','result_received');
+    return {status:'completed',content:'fallback result'};
+  };
+  const started=await missionStart({router:s.router,memory:s.memory,acpExecutor},
+    {project_id:'manager-acp',mission_id:'persist-route-attempt-ledger',goal:'Run ACP task',plan:plan('acp')});
+  await waitFor(async()=>['awaiting_acceptance','completed','failed'].includes((await missionStatus(s.memory,{job_id:started.job_id})).status));
+  const status=await missionStatus(s.memory,{job_id:started.job_id});
+  const saved=await s.memory.getMission('manager-acp','persist-route-attempt-ledger');
+  assert.equal(status.status,'awaiting_acceptance',JSON.stringify(status));
+  assert.deepEqual(saved.task_state.tasks['task-1'].route_attempt_events.map(({stage,state,effect_outcome})=>[stage,state,effect_outcome]),[
+    ['primary','prepared','none'],['primary','failed_before_effect','failed_before_effect'],
+    ['fallback','prepared','none'],['fallback','result_received','result_received']]);
+  const restored=initialDagState(validatePlan(plan('acp')),saved.task_state,saved.task_state.plan_hash);
+  assert.deepEqual(restored['task-1'].route_attempt_events,saved.task_state.tasks['task-1'].route_attempt_events,
+    'the ordered route history survives task-state recovery');
+  const tampered=structuredClone(saved.task_state);
+  tampered.tasks['task-1'].route_attempt_events[2].route_decision_sha256='0'.repeat(64);
+  assert.throws(()=>initialDagState(validatePlan(plan('acp')),tampered,tampered.plan_hash),
+    error=>error.code==='acp_route_evidence_invalid');
+  const detached=structuredClone(saved.task_state);
+  detached.tasks['task-1'].route_attempt_events.forEach(event=>{
+    event.attempt_id=event.attempt_id.replace(saved.task_state.tasks['task-1'].attempt_id,'other-attempt');
+  });
+  assert.throws(()=>initialDagState(validatePlan(plan('acp')),detached,detached.plan_hash),
+    error=>error.code==='acp_route_evidence_invalid','recovery rejects a route chain detached from its recorded task-attempt binding');
 });
 
 test('rejects ACP fallback evidence that does not match the authorized route binding', async t => {

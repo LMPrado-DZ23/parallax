@@ -14,7 +14,7 @@ const CLI_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MAX_NODES = 30;
 const OUTPUT_CHARS = 4000;
 const CLI_PATCH_OUTPUT_CHARS = 64_000;
-import {missionTaskComplexitySignals, planHash, fullPlanHash, nodePrompt, safeDagRetryDelay, safeDagRetryFailure, waitForDagRetry, validateAcpRouteEscalation} from './mission-dag-support.js';
+import {missionTaskComplexitySignals, planHash, fullPlanHash, nodePrompt, safeDagRetryDelay, safeDagRetryFailure, waitForDagRetry, validateAcpRouteEscalation, validateRouteAttemptEvents, createRouteAttemptRecorder, assertAcpRouteEscalation} from './mission-dag-support.js';
 export {missionTaskComplexitySignals, planHash, fullPlanHash} from './mission-dag-support.js';
 export const TASK_ATTEMPT_LIMIT = 10_000;
 const DAG_TRANSITIONS = Object.freeze({
@@ -93,12 +93,6 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
   const {nodes} = job;
   const state = job.dag;
   const signal = job.controller.signal;
-  const verifyRouteEscalation = (node, entry, routeEscalation) => {
-    if (typeof acpExecutor?.validateRouteEscalation !== 'function'
-        || acpExecutor.validateRouteEscalation({job, task: {id: node.id, role: node.role, attempt: 1, attempt_id: entry.attempt_id}, routeEscalation}) !== true) {
-      throw new ToolError('acp_route_evidence_invalid', 'ACP escalation evidence does not match the authorized route binding');
-    }
-  };
   for (const node of nodes) {
     const entry = state[node.id];
     if (entry?.acp_route_escalation) {
@@ -106,7 +100,7 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
       if (routeEscalation.fallback_attempt_id !== `${entry.attempt_id}:fallback`) {
         throw new ToolError('acp_route_evidence_invalid', 'Persisted ACP fallback attempt ID does not match its parent DAG attempt');
       }
-      verifyRouteEscalation(node, entry, routeEscalation);
+      assertAcpRouteEscalation(acpExecutor, job, node, entry, routeEscalation);
     }
   }
   let persistence = Promise.resolve();
@@ -131,6 +125,8 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
         ...(entry.attempt_effect_outcome ? {attempt_effect_outcome: entry.attempt_effect_outcome} : {}),
         ...(entry.acp_route_escalation ? {acp_route_escalation: entry.acp_route_escalation} : {}),
         ...(entry.acp_route_escalation ? {acp_route_attempt_count: 2} : {}),
+        ...(entry.route_attempt_events?.length ? {route_attempt_events: validateRouteAttemptEvents(entry.route_attempt_events,
+          {expectedAttemptId: entry.route_attempt_binding_id}), route_attempt_binding_id: entry.route_attempt_binding_id} : {}),
         ...(entry.staged_changes !== undefined ? {staged_changes: entry.staged_changes} : {}),
         ...(entry.output !== undefined ? {output: entry.output} : {}), ...(entry.provider ? {provider: entry.provider} : {}),
         ...(entry.structured_output !== undefined ? {structured_output: entry.structured_output} : {}),
@@ -248,6 +244,7 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
             task: {id: node.id, title: node.title, role: node.role, task_type: node.task_type,
               prompt: nodePrompt(job.goal, node, nodes, state), attempt: entry.attempts, attempt_id: entry.attempt_id,
               generation: entry.generation, plan_hash: fullPlanHash(nodes),
+              recordRouteAttempt: createRouteAttemptRecorder(entry, persist),
               ...(node.executor === 'acp' && node.role === 'reviewer'
                 ? {review_changes: validateAcpStagedChanges(node.depends_on.flatMap(id => state[id].staged_changes || []))} : {})},
             // The trusted ACP composition binds runtime profiles to the complete, validated DAG.
@@ -261,7 +258,7 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
           if (routeEscalation && routeEscalation.fallback_attempt_id !== `${entry.attempt_id}:fallback`) {
             throw new ToolError('acp_route_evidence_invalid', 'ACP fallback attempt ID does not match its parent DAG attempt');
           }
-          if (routeEscalation) verifyRouteEscalation(node, entry, routeEscalation);
+          if (routeEscalation) assertAcpRouteEscalation(acpExecutor, job, node, entry, routeEscalation);
           if (node.role === 'reviewer' && stagedChanges?.length) {
             throw new ToolError('acp_capability_denied', 'Read-only ACP reviewer returned staged file changes');
           }
@@ -451,12 +448,15 @@ export function initialDagState(nodes, persisted, hash) {
     const providerDispatches = Number.isSafeInteger(old?.provider_dispatches) && old.provider_dispatches >= 0
       ? old.provider_dispatches : old && (old.attempts || old.attempt_count || 0) > 0 ? MAX_PROVIDER_DISPATCHES_PER_TASK : 0;
     const providerDispatchState = {provider_dispatches: providerDispatches};
+    const routeAttemptState = validateRouteAttemptEvents(old?.route_attempt_events, {expectedAttemptId: old?.route_attempt_binding_id});
+    const routeAttemptFields = routeAttemptState.length
+      ? {route_attempt_events: routeAttemptState, route_attempt_binding_id: old.route_attempt_binding_id} : {};
     const legacy = {done: 'succeeded', running: 'uncertain'};
     const oldStatus = old?.state === 'running' ? 'uncertain' : old?.state || legacy[old?.status] || old?.status;
     const succeeded = oldStatus === 'succeeded';
     if (succeeded) return [n.id, {title: n.title, role: n.role, depends_on: n.depends_on, status: 'done',
       attempts: old.attempts || old.attempt_count || 0, generation: old.generation || 1,
-      ...escalationClaim, ...providerDispatchState,
+      ...escalationClaim, ...providerDispatchState, ...routeAttemptFields,
       ...(old.staged_changes !== undefined ? {staged_changes: validateAcpStagedChanges(old.staged_changes)} : {}),
       ...(old.acp_route_escalation ? {acp_route_escalation: validateAcpRouteEscalation(old.acp_route_escalation)} : {}),
       ...(old.acp_route_escalation ? {acp_route_attempt_count: 2} : {}),
@@ -472,7 +472,7 @@ export function initialDagState(nodes, persisted, hash) {
         attempts: Number.isInteger(attempts) && attempts >= 0 ? attempts : 0, generation: old.generation || 1, ...escalationClaim, ...providerDispatchState, error: 'retry_evidence_invalid'}];
       return [n.id, {title: n.title, role: n.role, depends_on: n.depends_on, status: 'retry_wait',
         attempts, generation: old.generation || 1, attempt_id: old.attempt_id, attempt_status: old.attempt_status,
-        ...escalationClaim, ...providerDispatchState,
+        ...escalationClaim, ...providerDispatchState, ...routeAttemptFields,
         next_attempt_at: new Date(nextAttempt).toISOString(),
         ...(old.attempt_effect_outcome === 'failed_before_effect' ? {attempt_effect_outcome: old.attempt_effect_outcome} : {}),
         ...(old.error ? {error: old.error} : {})}];
@@ -480,12 +480,12 @@ export function initialDagState(nodes, persisted, hash) {
     const terminal = ['failed', 'skipped', 'uncertain', 'dead_letter', 'cancelled'].includes(oldStatus);
     if (terminal) return [n.id, {title: n.title, role: n.role, depends_on: n.depends_on, status: oldStatus,
       attempts: old.attempts || old.attempt_count || 0, generation: old.generation || 1,
-      ...escalationClaim, ...providerDispatchState,
+      ...escalationClaim, ...providerDispatchState, ...routeAttemptFields,
       ...(old.error ? {error: old.error} : oldStatus === 'uncertain' ? {error: 'effect_outcome_unknown'} : {}),
       ...(old.finished_at ? {finished_at: old.finished_at} : {})}];
     return [n.id, {title: n.title, role: n.role, depends_on: n.depends_on, status: 'pending',
       attempts: old ? (old.attempts || old.attempt_count || 0) : 0, generation: old?.generation || 1,
-      ...escalationClaim, ...providerDispatchState,
+      ...escalationClaim, ...providerDispatchState, ...routeAttemptFields,
       ...(old?.error ? {error: old.error} : {})}];
   }));
 }

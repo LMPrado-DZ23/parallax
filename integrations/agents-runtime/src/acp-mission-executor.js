@@ -343,10 +343,23 @@ export function createAcpDagExecutor({cfg, runtimeId, resolveWorkspace, budgetMs
         deadline: Date.now() + taskBudgetMs + 1000, budgetMs: taskBudgetMs,
         capabilities, ...(task.review_changes !== undefined ? {reviewChanges: task.review_changes} : {})
       }, {cfg, signal, resolveRuntime, verifyRuntime, startIsolatedProcess, createReader, createStagedFilesystem, now});
+      const record = async (stage, state, attemptId, profileId, effectOutcome, failureCode) => {
+        if (typeof task.recordRouteAttempt !== 'function' || !/^[a-f0-9]{64}$/.test(routeDecisionSha256 ?? '')) return;
+        await task.recordRouteAttempt({schema: 1, stage, state, attempt_id: attemptId,
+          route_decision_sha256: routeDecisionSha256, profile_id: profileId, effect_outcome: effectOutcome,
+          ...(failureCode ? {failure_code: String(failureCode).slice(0, 64)} : {})});
+      };
       let result;
+      await record('primary', 'prepared', task.attempt_id, selectedRuntimeId, 'none');
       try {
         result = await execute(selectedRuntimeId);
+        await record('primary', 'result_received', task.attempt_id, selectedRuntimeId, 'result_received');
       } catch (primaryError) {
+        if (primaryError?.effects === 'unknown' || primaryError?.code === 'acp_task_cancelled_or_uncertain'
+            || primaryError?.code === 'acp_task_failed_or_uncertain' || primaryError?.code === 'acp_cleanup_unconfirmed') {
+          await record('primary', 'unknown', task.attempt_id, selectedRuntimeId, 'unknown', primaryError?.code);
+        } else if (primaryError?.effects === 'none') await record('primary', 'failed_before_effect', task.attempt_id,
+          selectedRuntimeId, 'failed_before_effect', primaryError?.code);
         const retryablePrelaunch = !signal?.aborted && primaryError?.effects === 'none'
           && ['acp_runtime_unavailable','acp_runtime_unverified','acp_isolation_unavailable','acp_staging_unavailable',
             'acp_profile_unverified','acp_profile_not_found'].includes(primaryError?.code)
@@ -357,7 +370,18 @@ export function createAcpDagExecutor({cfg, runtimeId, resolveWorkspace, budgetMs
         catch { throw primaryError; }
         if (typeof fallbackRuntimeId !== 'string' || !ID.test(fallbackRuntimeId) || fallbackRuntimeId === selectedRuntimeId) throw primaryError;
         const fallbackAttemptId = `${task.attempt_id}:fallback`;
-        result = await execute(fallbackRuntimeId, fallbackAttemptId);
+        await record('fallback', 'prepared', fallbackAttemptId, fallbackRuntimeId, 'none');
+        try {
+          result = await execute(fallbackRuntimeId, fallbackAttemptId);
+          await record('fallback', 'result_received', fallbackAttemptId, fallbackRuntimeId, 'result_received');
+        } catch (fallbackError) {
+          if (fallbackError?.effects === 'unknown' || fallbackError?.code === 'acp_task_cancelled_or_uncertain'
+              || fallbackError?.code === 'acp_task_failed_or_uncertain' || fallbackError?.code === 'acp_cleanup_unconfirmed') {
+            await record('fallback', 'unknown', fallbackAttemptId, fallbackRuntimeId, 'unknown', fallbackError?.code);
+          } else if (fallbackError?.effects === 'none') await record('fallback', 'failed_before_effect', fallbackAttemptId,
+            fallbackRuntimeId, 'failed_before_effect', fallbackError?.code);
+          throw fallbackError;
+        }
         result = {...result, route_escalation:{primary_profile_id:selectedRuntimeId,primary_failure_code:primaryError.code,
           prior_effect_outcome:'failed_before_effect',fallback_profile_id:fallbackRuntimeId,fallback_attempt_id:fallbackAttemptId,
           route_decision_sha256:routeDecisionSha256}};

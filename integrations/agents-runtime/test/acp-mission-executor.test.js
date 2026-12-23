@@ -430,7 +430,7 @@ test('DAG executor adapter maps completed output and uncertain ACP errors to the
 });
 
 test('ACP adapter escalates once only after a verified no-effect prelaunch failure', async () => {
-  const launches=[];
+  const launches=[], events=[];
   const agent=fixtureAgent();
   const executor=createAcpDagExecutor({...dependencies(agent),runtimeId:'primary-v1',
     resolveWorkspace:()=>process.cwd(),
@@ -444,7 +444,8 @@ test('ACP adapter escalates once only after a verified no-effect prelaunch failu
     },
     createStagedFilesystem:async()=>({readTextFile:async()=>'',writeTextFile:async()=>true,listChanges:()=>[],discard:async()=>true}),
     startIsolatedProcess:async options=>{launches.push(options.runtime.id);return agent;}});
-  const result=await executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute'},
+  const result=await executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute',
+    recordRouteAttempt:async event=>events.push(event)},
     job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'},signal:new AbortController().signal});
   assert.deepEqual(launches,['fallback-v1']);
   assert.deepEqual(result.route_escalation,{primary_profile_id:'primary-v1',primary_failure_code:'acp_runtime_unverified',
@@ -452,6 +453,28 @@ test('ACP adapter escalates once only after a verified no-effect prelaunch failu
     route_decision_sha256:'f'.repeat(64)});
   assert.equal(result.model,'fallback-v1');
   assert.equal(result.correlation.attemptId,'attempt-1:fallback');
+  assert.deepEqual(events.map(event=>[event.stage,event.state,event.attempt_id]),[
+    ['primary','prepared','attempt-1'],['primary','failed_before_effect','attempt-1'],
+    ['fallback','prepared','attempt-1:fallback'],['fallback','result_received','attempt-1:fallback']]);
+});
+
+test('ACP adapter records route transitions before dispatch and stops if fallback evidence is not durable', async () => {
+  const launches=[], events=[];
+  const agent=fixtureAgent();
+  const executor=createAcpDagExecutor({...dependencies(agent),runtimeId:'primary-v1',resolveWorkspace:()=>process.cwd(),
+    routeDecisionSha256:'f'.repeat(64),resolveRuntimeId:({task})=>task.attempt===2?'fallback-v1':'primary-v1',
+    resolveRuntime:async id=>({...depsProfile(),id,agentWorkspace:'/workspace'}),
+    verifyRuntime:async runtime=>{if(runtime.id==='primary-v1') throw Object.assign(new Error('profile check failed'),
+      {code:'acp_runtime_unverified',effects:'none',retryAllowed:false});return {...runtime,verified:true};},
+    createStagedFilesystem:async()=>({readTextFile:async()=>'',writeTextFile:async()=>true,listChanges:()=>[],discard:async()=>true}),
+    startIsolatedProcess:async options=>{launches.push(options.runtime.id);return agent;}});
+  await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute',
+    recordRouteAttempt:async event=>{events.push(event);if(event.stage==='fallback'&&event.state==='prepared') throw new Error('checkpoint unavailable');}},
+    job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'},signal:new AbortController().signal}),
+    /checkpoint unavailable/);
+  assert.deepEqual(launches,[],'fallback process is not launched until its evidence is durably admitted');
+  assert.deepEqual(events.map(event=>[event.stage,event.state]),[
+    ['primary','prepared'],['primary','failed_before_effect'],['fallback','prepared']]);
 });
 
 test('ACP adapter never escalates after launch or an uncertain agent result', async () => {

@@ -1,6 +1,95 @@
 import crypto from 'node:crypto';
 import {ToolError} from './errors.js';
 
+const ROUTE_ATTEMPT_EVENT_LIMIT = 16;
+
+export function validateRouteAttemptEvents(value, {sequence = true, expectedAttemptId} = {}) {
+  if (value === undefined) {
+    if (expectedAttemptId !== undefined) throw new ToolError('acp_route_evidence_invalid', 'ACP route-attempt binding exists without ledger events');
+    return [];
+  }
+  if (!Array.isArray(value) || value.length > ROUTE_ATTEMPT_EVENT_LIMIT) {
+    throw new ToolError('acp_route_evidence_invalid', 'ACP route-attempt ledger is invalid or exceeds its fixed limit');
+  }
+  const events = value.map(event => {
+    const allowed = new Set(['schema','stage','state','attempt_id','route_decision_sha256','profile_id','effect_outcome','failure_code']);
+    if (!event || typeof event !== 'object' || Array.isArray(event) || Object.keys(event).some(key => !allowed.has(key))
+        || event.schema !== 1 || !['primary','fallback'].includes(event.stage)
+        || !['prepared','failed_before_effect','result_received','unknown'].includes(event.state)
+        || typeof event.attempt_id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(event.attempt_id)
+        || !/^[a-f0-9]{64}$/.test(event.route_decision_sha256 ?? '')
+        || typeof event.profile_id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(event.profile_id)
+        || !['none','failed_before_effect','result_received','unknown'].includes(event.effect_outcome)
+        || (event.failure_code !== undefined && (typeof event.failure_code !== 'string' || !/^[a-z0-9_]{1,64}$/.test(event.failure_code)))) {
+      throw new ToolError('acp_route_evidence_invalid', 'ACP route-attempt event is malformed');
+    }
+    if ((event.state === 'prepared' && event.effect_outcome !== 'none')
+        || (event.state === 'failed_before_effect' && event.effect_outcome !== 'failed_before_effect')
+        || (event.state === 'result_received' && event.effect_outcome !== 'result_received')
+        || (event.state === 'unknown' && event.effect_outcome !== 'unknown')
+        || ((event.state === 'failed_before_effect' || event.state === 'unknown') !== (event.failure_code !== undefined))) {
+      throw new ToolError('acp_route_evidence_invalid', 'ACP route-attempt state and effect evidence disagree');
+    }
+    return {...event};
+  });
+  if (!sequence) return events;
+  const chains = new Map();
+  for (const event of events) {
+    const parentAttemptId = event.stage === 'fallback' ? event.attempt_id.replace(/:fallback$/, '') : event.attempt_id;
+    const previous = chains.get(parentAttemptId);
+    let valid = false;
+    if (!previous) valid = event.stage === 'primary' && event.state === 'prepared' && event.attempt_id === parentAttemptId;
+    else if (previous.state === 'prepared') valid = event.stage === previous.stage && event.state !== 'prepared'
+      && event.route_decision_sha256 === previous.route_decision_sha256 && event.profile_id === previous.profile_id
+      && event.attempt_id === previous.attempt_id;
+    else if (previous.stage === 'primary' && previous.state === 'failed_before_effect') valid = event.stage === 'fallback'
+      && event.state === 'prepared' && event.attempt_id === `${parentAttemptId}:fallback`
+      && event.route_decision_sha256 === previous.route_decision_sha256 && event.profile_id !== previous.profile_id;
+    if (!valid) throw new ToolError('acp_route_evidence_invalid', 'ACP route-attempt ledger contains an invalid transition');
+    chains.set(parentAttemptId, event);
+  }
+  if (expectedAttemptId !== undefined && (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(expectedAttemptId)
+      || !chains.has(expectedAttemptId))) {
+    throw new ToolError('acp_route_evidence_invalid', 'ACP route-attempt ledger is not bound to its persisted task attempt');
+  }
+  return events;
+}
+
+export function appendRouteAttemptEvent(entry, value) {
+  const event = validateRouteAttemptEvents([value], {sequence: false})[0];
+  const events = validateRouteAttemptEvents(entry.route_attempt_events, {expectedAttemptId: entry.route_attempt_binding_id});
+  const parentAttemptId = event.stage === 'fallback' ? event.attempt_id.replace(/:fallback$/, '') : event.attempt_id;
+  const sameAttempt = events.filter(item => (item.stage === 'fallback' ? item.attempt_id.replace(/:fallback$/, '') : item.attempt_id) === parentAttemptId);
+  const previous = sameAttempt.at(-1);
+  let valid = false;
+  if (!previous) valid = event.stage === 'primary' && event.state === 'prepared' && event.attempt_id === entry.attempt_id;
+  else if (previous.state === 'prepared') valid = event.stage === previous.stage && event.route_decision_sha256 === previous.route_decision_sha256
+    && event.profile_id === previous.profile_id && ['failed_before_effect','result_received','unknown'].includes(event.state)
+    && event.attempt_id === previous.attempt_id;
+  else if (previous.stage === 'primary' && previous.state === 'failed_before_effect') valid = event.stage === 'fallback'
+    && event.state === 'prepared' && event.attempt_id === `${parentAttemptId}:fallback`
+    && event.route_decision_sha256 === previous.route_decision_sha256 && event.profile_id !== previous.profile_id;
+  if (!valid) throw new ToolError('acp_route_evidence_invalid', 'ACP route-attempt transition is not allowed');
+  if (events.length >= ROUTE_ATTEMPT_EVENT_LIMIT) throw new ToolError('acp_route_history_full', 'ACP route-attempt ledger reached its fixed capacity');
+  entry.route_attempt_events = [...events, event];
+  entry.route_attempt_binding_id = parentAttemptId;
+}
+
+export function createRouteAttemptRecorder(entry, persist) {
+  return async event => {
+    appendRouteAttemptEvent(entry, event);
+    try { await persist(); }
+    catch { throw new ToolError('provider_effect_unknown', 'ACP route-attempt evidence could not be durably checkpointed'); }
+  };
+}
+
+export function assertAcpRouteEscalation(executor, job, node, entry, routeEscalation) {
+  if (typeof executor?.validateRouteEscalation !== 'function'
+      || executor.validateRouteEscalation({job, task: {id: node.id, role: node.role, attempt: 1, attempt_id: entry.attempt_id}, routeEscalation}) !== true) {
+    throw new ToolError('acp_route_evidence_invalid', 'ACP escalation evidence does not match the authorized route binding');
+  }
+}
+
 export function validateAcpRouteEscalation(value) {
   if (value === undefined) return undefined;
   const keys = 'fallback_attempt_id,fallback_profile_id,primary_failure_code,primary_profile_id,prior_effect_outcome,route_decision_sha256';
