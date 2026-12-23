@@ -36,4 +36,3 @@ Não se infere ausência absoluta em todos os hosts ou caminhos dinâmicos a par
 ## Consequência para G00
 
 Esta evidência sustenta manter a lacuna de sessão nativa aberta e não marcar U04/U05/D04 como funcionalmente verificados. Ela não altera a matriz, o denominador, a classificação semântica `PARTIAL`/`ABSENT` do cruzamento documental nem qualquer estado de requisito. A reconciliação canônica ainda precisa aprovar o vínculo atômico e o destino de qualquer requisito novo sem apagar os 132 IDs V4.1 existentes.
-
