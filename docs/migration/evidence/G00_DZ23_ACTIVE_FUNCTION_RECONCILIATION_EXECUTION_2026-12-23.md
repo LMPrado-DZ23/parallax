@@ -42,11 +42,11 @@ Data: 2026-12-23. Escopo: comparar onze divergências por bytes do worktree ativ
 
 Esses treze caminhos continuam `DIVERGED` no inventário de hashes. A classificação acima é semântica e restrita às mudanças listadas; não altera a matriz. Nenhum estado `NOT_VERIFIED` foi promovido.
 
-### Duas divergências restantes do inventário
+### Dois caminhos restantes fora da tabela de 13 linhas
 
 - `src/server.js`: o delta ativo valida e injeta `acpExecutor` confiável no handler MCP e nas dependências do worker. O destino faz isso e também compõe `cliExecutor` e ACP por perfis em `integrations/agents-runtime/src/server.js:28-30,102-105,131`. SHA-256 do arquivo ativo: `305EF86176E20F75C5A92AB7FCCAB07E22D95D5EE1BC8990BC909FA7C2D1C117`; SHA-256 do destino: `4362615C7A965FBAD7EB2ADFF7F961CC9256C729CD75615C214251A9C98E229A`. Os hashes divergem porque o destino agrega funções adicionais.
 - `docs/GOAL_PROGRESS_STATUS.md`: são 305 linhas de diário V3.1/V3.2 com checkpoints ACP/testes de 2026-12-16, não código de produto. SHA-256 da versão ativa preservada: `ECC2F90F505D0F48703C81372D3E21C5A29AA3F98C3DB76F76EBF83A91F12183`. O crosswalk considera a matriz V4.1 a autoridade de estado atual e mantém o diário no worktree de origem, sem promover status históricos.
-- Com isso, os 16 caminhos divergentes têm classificação explícita: 15 deltas de código/teste/manifesto reconciliados funcionalmente no destino e uma divergência documental crosswalked e mantida na origem. Isto não equivale a aprovar requisitos V4.1.
+- Contagem reproduzível dos 16 caminhos byte-divergentes: 13 linhas da tabela acima + `PUBLIC_FILES.json` na seção de manifesto + `src/server.js` e `docs/GOAL_PROGRESS_STATUS.md` nesta seção. Quinze deltas de código/teste/manifesto têm comportamento correspondente no destino; o diário histórico recebe crosswalk, mas permanece no worktree de origem. Isso não equivale a aprovação de requisitos V4.1.
 
 ## Evidência executada
 
@@ -68,7 +68,7 @@ Esses treze caminhos continuam `DIVERGED` no inventário de hashes. A classifica
 
 ## Próximo estado de reconciliação
 
-Do inventário de 16 divergências, quatorze receberam reconciliação funcional, estática ou por gate. `src/server.js` e `docs/GOAL_PROGRESS_STATUS.md` continuam pendentes. A matriz externa V4.1 segue com 132 IDs únicos e 132 estados `NOT_VERIFIED`; o denominador atômico de progresso funcional não está aprovado, portanto esta evidência não produz percentual funcional.
+Do inventário de 16 divergências, quinze deltas de código/teste/manifesto receberam reconciliação funcional, estática ou por gate; o diário histórico foi crosswalked e permanece preservado na origem. A matriz externa V4.1 segue com 132 IDs únicos e 132 estados `NOT_VERIFIED`; o denominador atômico de progresso funcional não está aprovado, portanto esta evidência não promove progresso funcional.
 
 ## Reconciliação do manifesto público
 
@@ -76,3 +76,10 @@ Do inventário de 16 divergências, quatorze receberam reconciliação funcional
 - `npm run check:public` — `PUBLIC_FILES_AUDIT=PASS tracked=444 listed=443`; exit 0. `PUBLIC_FILES.json` é o único arquivo rastreado excluído da própria lista.
 - `npm run check:release` — `RELEASE_CHECK=PASS version=4.4.1 files=443; no matched secret patterns`; exit 0.
 - Isto reconcilia a divergência do manifesto. Não comprova paridade integral de origem, prontidão para release público ou conclusão de G00.
+
+## Revisão independente de G00
+
+- Auditor independente local Dalton revisou o estado do checkout em `8d978746338956a7f157bc2ac4bfcf1c8d763990` contra a matriz V4.1. Conclusão: **nenhuma das 132 linhas pode sair de `NOT_VERIFIED`** com a evidência disponível.
+- G00 permanece aberto: não foi demonstrada reprodução em cópias limpas; o congelamento completo de fontes, worktrees, scripts, artefatos e binários ainda é parcial; a reconciliação integral função→requisito→teste não está fechada; e falta auditoria independente que congele/aprove a matriz.
+- CI verde e testes focados provam somente os comandos/casos executados. Não provam, por si, G00 nem os critérios amplos de G01–G11. O checkout de integração contém artefatos não rastreados e um arquivo rastreado alterado que foram preservados; portanto, este diretório não é apresentado como cópia limpa.
+- Decisão: manter todos os estados V4.1 como `NOT_VERIFIED`. Pareceres de DeepSeek e Qwen sobre o GOAL/Plano continuam pendentes; nenhum foi simulado ou usado como aprovação.
