@@ -11,6 +11,8 @@ def stream_from_chat(lines, requested_model: str):
     created_at = int(time.time())
     text_parts = []
     tool_calls = {}
+    next_output_index = 0
+    text_output_index = None
     usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
     finish_reason = None
     saw_done = False
@@ -39,12 +41,12 @@ def stream_from_chat(lines, requested_model: str):
         item, part = output_item("incomplete")
         yield event("response.output_text.done", {
             "type": "response.output_text.done", "item_id": item_id,
-            "output_index": 0, "content_index": 0, "text": part["text"]})
+            "output_index": text_output_index, "content_index": 0, "text": part["text"]})
         yield event("response.content_part.done", {
             "type": "response.content_part.done", "item_id": item_id,
-            "output_index": 0, "content_index": 0, "part": part})
+            "output_index": text_output_index, "content_index": 0, "part": part})
         yield event("response.output_item.done", {
-            "type": "response.output_item.done", "output_index": 0, "item": item})
+            "type": "response.output_item.done", "output_index": text_output_index, "item": item})
         return item
 
     yield_error = False
@@ -109,13 +111,36 @@ def stream_from_chat(lines, requested_model: str):
                     raise RuntimeError("Upstream sent an invalid streaming tool call id")
                 if not isinstance(name_part, str) or not isinstance(arguments_part, str):
                     raise RuntimeError("Upstream sent invalid streaming function fragments")
-                call = tool_calls.setdefault(index, {"id": None, "name": "", "arguments": ""})
+                call = tool_calls.setdefault(index, {
+                    "id": None, "name": "", "arguments": "", "item_id": None,
+                    "output_index": None,
+                })
+                had_output_item = call["item_id"] is not None
                 if call_id is not None:
                     if call["id"] is not None and call["id"] != call_id:
                         raise RuntimeError("Upstream changed a streaming tool call id")
                     call["id"] = call_id
                 call["name"] += name_part
                 call["arguments"] += arguments_part
+                if call["id"] and call["name"] and not had_output_item:
+                    call["item_id"] = "fc_" + uuid.uuid4().hex
+                    call["output_index"] = next_output_index
+                    next_output_index += 1
+                    item = {"id": call["item_id"], "type": "function_call", "status": "in_progress",
+                            "call_id": call["id"], "name": call["name"], "arguments": ""}
+                    yield event("response.output_item.added", {
+                        "type": "response.output_item.added",
+                        "output_index": call["output_index"], "item": item})
+                    if call["arguments"]:
+                        yield event("response.function_call_arguments.delta", {
+                            "type": "response.function_call_arguments.delta",
+                            "item_id": call["item_id"], "output_index": call["output_index"],
+                            "delta": call["arguments"]})
+                elif had_output_item and arguments_part:
+                    yield event("response.function_call_arguments.delta", {
+                        "type": "response.function_call_arguments.delta",
+                        "item_id": call["item_id"], "output_index": call["output_index"],
+                        "delta": arguments_part})
             text = delta.get("content")
             if isinstance(text, list):
                 text = "".join(str(part.get("text", "")) for part in text if isinstance(part, dict))
@@ -126,18 +151,20 @@ def stream_from_chat(lines, requested_model: str):
             if text:
                 if not started:
                     started = True
+                    text_output_index = next_output_index
+                    next_output_index += 1
                     item = {"id": item_id, "type": "message", "status": "in_progress",
                             "role": "assistant", "content": []}
                     yield event("response.output_item.added", {
-                        "type": "response.output_item.added", "output_index": 0, "item": item})
+                        "type": "response.output_item.added", "output_index": text_output_index, "item": item})
                     yield event("response.content_part.added", {
                         "type": "response.content_part.added", "item_id": item_id,
-                        "output_index": 0, "content_index": 0,
+                        "output_index": text_output_index, "content_index": 0,
                         "part": {"type": "output_text", "text": "", "annotations": []}})
                 text_parts.append(text)
                 yield event("response.output_text.delta", {
                     "type": "response.output_text.delta", "item_id": item_id,
-                    "output_index": 0, "content_index": 0, "delta": text})
+                    "output_index": text_output_index, "content_index": 0, "delta": text})
         if not saw_done or finish_reason is None:
             raise RuntimeError("Upstream stream ended before a valid terminal marker")
     except Exception as exc:
@@ -165,29 +192,24 @@ def stream_from_chat(lines, requested_model: str):
             yield event("response.failed", {"type": "response.failed", "response": failed_response})
             return
     full_text = "".join(text_parts)
-    output = []
+    output_entries = []
     if started:
         item, part = output_item("completed")
         yield event("response.output_text.done", {
             "type": "response.output_text.done", "item_id": item_id,
-            "output_index": 0, "content_index": 0, "text": full_text})
+            "output_index": text_output_index, "content_index": 0, "text": full_text})
         yield event("response.content_part.done", {
             "type": "response.content_part.done", "item_id": item_id,
-            "output_index": 0, "content_index": 0, "part": part})
+            "output_index": text_output_index, "content_index": 0, "part": part})
         yield event("response.output_item.done", {
-            "type": "response.output_item.done", "output_index": 0, "item": item})
-        output.append(item)
+            "type": "response.output_item.done", "output_index": text_output_index, "item": item})
+        output_entries.append((text_output_index, item))
     for index in sorted(tool_calls):
         call = tool_calls[index]
-        output_index = len(output)
-        item_id = "fc_" + uuid.uuid4().hex
+        item_id = call["item_id"]
+        output_index = call["output_index"]
         item = {"id": item_id, "type": "function_call", "status": "in_progress",
                 "call_id": call["id"], "name": call["name"], "arguments": ""}
-        yield event("response.output_item.added", {
-            "type": "response.output_item.added", "output_index": output_index, "item": item})
-        yield event("response.function_call_arguments.delta", {
-            "type": "response.function_call_arguments.delta", "item_id": item_id,
-            "output_index": output_index, "delta": call["arguments"]})
         yield event("response.function_call_arguments.done", {
             "type": "response.function_call_arguments.done", "item_id": item_id,
             "output_index": output_index, "arguments": call["arguments"]})
@@ -195,7 +217,8 @@ def stream_from_chat(lines, requested_model: str):
         item["arguments"] = call["arguments"]
         yield event("response.output_item.done", {
             "type": "response.output_item.done", "output_index": output_index, "item": item})
-        output.append(item)
+        output_entries.append((output_index, item))
+    output = [item for _, item in sorted(output_entries, key=lambda entry: entry[0])]
     if finish_reason is None and not saw_done:
         raise RuntimeError("Upstream stream ended without a finish reason")
     incomplete = finish_reason in ("length", "content_filter")

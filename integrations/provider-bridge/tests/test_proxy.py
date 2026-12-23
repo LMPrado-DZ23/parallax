@@ -714,14 +714,15 @@ def test_responses_stream_accumulates_tool_call_fragments(client):
     assert event_types.index('response.function_call_arguments.done') < event_types.index('response.output_item.done')
     final_item = events[-1]['response']['output'][0]
     added_item = next(event['item'] for event in events if event['type'] == 'response.output_item.added')
-    delta_event = next(event for event in events if event['type'] == 'response.function_call_arguments.delta')
+    delta_events = [event for event in events if event['type'] == 'response.function_call_arguments.delta']
     done_event = next(event for event in events if event['type'] == 'response.function_call_arguments.done')
     assert final_item == {'id': added_item['id'], 'type': 'function_call', 'status': 'completed',
                           'call_id': 'call_weather', 'name': 'get_weather',
                           'arguments': '{"city":"Paris"}'}
-    assert delta_event['item_id'] == final_item['id']
-    assert delta_event['output_index'] == done_event['output_index'] == 0
-    assert delta_event['delta'] == done_event['arguments'] == '{"city":"Paris"}'
+    assert all(event['item_id'] == final_item['id'] for event in delta_events)
+    assert all(event['output_index'] == done_event['output_index'] == 0 for event in delta_events)
+    assert [event['delta'] for event in delta_events] == ['{"city":', '"Paris"}']
+    assert ''.join(event['delta'] for event in delta_events) == done_event['arguments'] == '{"city":"Paris"}'
     assert upstream.closed
 
 
@@ -745,10 +746,63 @@ def test_responses_stream_tool_call_id_change_fails_closed(client):
          patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
         resp = _stream_responses_request(client, upstream)
 
-    body = resp.get_data(as_text=True)
-    assert 'response.failed' in body
-    assert 'response.completed' not in body
-    assert 'call_first' not in body and 'call_conflict' not in body
+    events = [json.loads(line[6:]) for line in resp.get_data(as_text=True).splitlines()
+              if line.startswith('data: ')]
+    event_types = [event['type'] for event in events]
+    assert event_types[-1] == 'response.failed'
+    assert 'response.completed' not in event_types
+    assert any(event.get('item', {}).get('call_id') == 'call_first'
+               for event in events if event['type'] == 'response.output_item.added')
+    assert all(event.get('item', {}).get('call_id') != 'call_conflict'
+               for event in events if event['type'] == 'response.output_item.added')
+    assert 'response.function_call_arguments.done' not in event_types
+    assert not any(event['type'] == 'response.output_item.done'
+                   and event.get('item', {}).get('type') == 'function_call' for event in events)
+    assert upstream.closed
+
+
+def test_responses_stream_multiple_tool_calls_and_text_keep_stable_output_indexes(client):
+    class ToolStream(MockStreamCtx):
+        closed = False
+
+        def __exit__(self, *args):
+            self.closed = True
+
+    upstream = ToolStream(lines=[
+        'data: ' + json.dumps({'choices': [{'delta': {'tool_calls': [
+            {'index': 1, 'id': 'call_second', 'function': {'name': 'second', 'arguments': '{'}},
+            {'index': 0, 'id': 'call_first', 'function': {'name': 'first', 'arguments': '{'}},
+        ]}, 'finish_reason': None}]}),
+        'data: ' + json.dumps({'choices': [{'delta': {'content': 'between calls'},
+                                               'finish_reason': None}]}),
+        'data: ' + json.dumps({'choices': [{'delta': {'tool_calls': [
+            {'index': 0, 'function': {'arguments': '"a":1}'}},
+            {'index': 1, 'function': {'arguments': '"b":2}'}},
+        ]}, 'finish_reason': None}]}),
+        'data: ' + json.dumps({'choices': [{'delta': {}, 'finish_reason': 'tool_calls'}]}),
+        'data: [DONE]',
+    ])
+    with patch('ai_bridge.proxy.cfg.get_provider_for_model', return_value=FAKE_PROVIDER), \
+         patch('ai_bridge.proxy.cfg.get_model_id', return_value='test-model'), \
+         patch('ai_bridge.proxy.httpx.stream', return_value=upstream):
+        resp = _stream_responses_request(client, upstream)
+
+    events = [json.loads(line[6:]) for line in resp.get_data(as_text=True).splitlines()
+              if line.startswith('data: ')]
+    final_response = events[-1]['response']
+    added = {event['item']['id']: event['output_index'] for event in events
+             if event['type'] == 'response.output_item.added'}
+    assert len(set(added.values())) == 3
+    assert all(item['id'] in added and added[item['id']] == output_index
+               for output_index, item in enumerate(final_response['output']))
+    assert [(item['type'], item.get('call_id')) for item in final_response['output']] == [
+        ('function_call', 'call_second'), ('function_call', 'call_first'), ('message', None)]
+    call_deltas = [event for event in events if event['type'] == 'response.function_call_arguments.delta']
+    assert {event['output_index'] for event in call_deltas} == {0, 1}
+    final_by_index = {index: item for index, item in enumerate(final_response['output'])}
+    done_by_index = {event['output_index']: event['item'] for event in events
+                     if event['type'] == 'response.output_item.done'}
+    assert done_by_index == final_by_index
     assert upstream.closed
 
 
