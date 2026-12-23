@@ -498,7 +498,7 @@ const CLI_DEFINITION_OVERRIDES: CliDefinition[] = [
     vendor: 'OpenCode',
     binaries: ['opencode'],
     billing: 'Provedor configurado no OpenCode.',
-    unusableReason: 'O OpenCode carrega os servidores MCP e plugins configurados por você, e não há como desligá-los numa pergunta única.',
+    unusableReason: 'A contenção do OpenCode 1.19.6 ainda não foi comprovada: --pure e OPENCODE_DISABLE_PROJECT_CONFIG existem, mas a inspeção isolada ainda encontrou regras de skills globais. Não habilitar até verificar isolamento de configuração, MCPs, plugins e credenciais em uma execução limitada.',
   },
   {
     id: 'copilot',

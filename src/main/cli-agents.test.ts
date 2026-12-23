@@ -144,6 +144,12 @@ describe('argumentos de cada CLI usável', () => {
       expect(def.unusableReason).toBeTruthy()
     }
   })
+
+  it('mantém OpenCode indisponível enquanto a contenção completa não for comprovada', () => {
+    const def = definitionFor('opencode')!
+    expect(def.unusableReason).toContain('contenção do OpenCode 1.19.6 ainda não foi comprovada')
+    expect(def.unusableReason).toContain('MCPs, plugins e credenciais')
+  })
 })
 
 describe('parsers (fixtures gravadas das CLIs reais)', () => {
