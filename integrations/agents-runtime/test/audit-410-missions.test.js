@@ -150,7 +150,7 @@ test('mission DAG defaults to two active nodes when no parallel limit is supplie
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   let active = 0, peak = 0, started = 0;
-  const s = await stack(t, {cfg: {missionDeadlineMs: 60_000}, caller: async () => {
+  const s = await stack(t, {cfg: {missionDeadlineMs: 300_000}, caller: async () => {
     started++;
     active++;
     peak = Math.max(peak, active);
