@@ -31,7 +31,7 @@ for (const [label, targetRank, reason] of [
   });
 }
 
-test('provider failure uses ordinary failover without promoting to escalation target', async t => {
+test('confirmed no-effect provider failure promotes to the stronger escalation target', async t => {
   const s = await stack(t, {registry, cfg: {rotation, escalationTarget: 'p3:m', escalationTaskTypes: [],
     escalationCapabilities: {'p1:m': {general: 4}, 'p3:m': {general: 9}}},
     caller: async target => {
@@ -39,10 +39,12 @@ test('provider failure uses ordinary failover without promoting to escalation ta
       return {content: 'recovered'};
     }});
   const result = await s.router.delegate({project_id: 'p', mission_id: 'cap-failure-fallback', prompt: 'work'});
-  assert.equal(result.provider, 'p2');
-  assert.deepEqual(s.calls.map(call => call.target), ['p1:m', 'p2:m']);
+  assert.equal(result.provider, 'p3');
+  assert.deepEqual(s.calls.map(call => call.target), ['p1:m', 'p3:m']);
   const events = await s.memory.recentEvents('p', 'cap-failure-fallback', 20);
-  assert.equal(events.filter(item => item.type === 'delegation_escalation_started').length, 0);
+  const escalation = events.find(item => item.type === 'delegation_escalation_started');
+  assert.equal(escalation.payload.trigger, 'first_confirmed_pre_effect_failure');
+  assert.equal(escalation.payload.dispatch_stage, 'claim_admitted_pre_provider_call');
 });
 
 test('provider failure fallback remains separate and budget denial prevents escalation dispatch', async t => {
