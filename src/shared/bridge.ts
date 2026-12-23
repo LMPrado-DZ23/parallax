@@ -227,6 +227,16 @@ export interface Dz23CliInventoryEntry {
 export interface Dz23CliInventory {
   runtime: { nodeVersion: string; tools: string[] }
   discovered: Dz23CliInventoryEntry[]
+  desktop_task_adapters?: Array<{
+    id: string
+    name: string
+    installed: boolean
+    adapter_state: 'adapter_present' | 'not_detected' | 'detected_but_unavailable'
+    version: string | null
+    authentication_state: 'not_checked'
+    mission_execution_state: 'not_run'
+    supported_roles: Array<'reviewer' | 'worker'>
+  }>
 }
 
 export interface Dz23MissionList {

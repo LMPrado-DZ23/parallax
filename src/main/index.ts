@@ -48,7 +48,7 @@ import { ingestFile } from './attachments'
 import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
 import { CliAgents, childEnv, definitionFor, systemTool } from './cli-agents'
-import { createCliMissionExecutor } from './cli-mission-executor'
+import { createCliMissionExecutor, listCliMissionAdapterStatus } from './cli-mission-executor'
 import { runConsentedCliMissionPatch, runConsentedCliMissionReview, runConsentedCliPatchAudit, type CliPatchAuditRequest, type CliPatchStartRequest } from './cli-review-consent'
 import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
@@ -1152,6 +1152,7 @@ function registerIpc() {
       userData: app.getPath('userData'),
       providerAdapter: runtimeProvider,
       cliExecutor: createCliMissionExecutor(cliAgents),
+      cliInventory: () => listCliMissionAdapterStatus(cliAgents),
       // Only the explicit DZ23_SANDBOX_* allowlist is copied into the runtime; the process environment is never inherited wholesale.
       sandboxEnvironment:process.env,
       grants: {

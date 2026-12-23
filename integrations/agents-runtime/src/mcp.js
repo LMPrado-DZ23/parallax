@@ -87,8 +87,7 @@ export function summarizeSwarm(result) {
       ...(worker.schema_error !== undefined ? {schema_error: worker.schema_error} : {}),
       ...(worker.budget_denials ? {budget_denials: worker.budget_denials} : {}), ...(worker.memory_warnings ? {memory_warnings: worker.memory_warnings} : {})}
     : worker))};
-}
-/**
+  } /**
  * Runs a billable call with transport cancellation combined with the DZ23_DELEGATE_DEADLINE_MS deadline.
  * AbortSignal.timeout does not keep the event loop alive, so a call waiting only on the deadline could be
  * dropped; a regular timer, cleared when the call settles, is used instead.
@@ -127,7 +126,7 @@ function authorize(ctx, policy) {
 }
 const PROJECT_TOOLS = new Set(['project_init', 'mission_status', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'mission_cancel_local', 'memory_checkpoint', 'delegate', 'consensus', 'swarm_run', 'mission_start', 'cli_mission_review_start', 'cli_mission_patch_start', 'cli_mission_patch_read', 'mission_claim', 'mission_release', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_open', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_dlq_redrive', 'handoff_export', 'memory_erase_preview', 'memory_erase_confirm', 'budget_reservations_list']);
 function authorizeProject(ctx, projectId) { if (ctx.projectIds && (!projectId || !ctx.projectIds.has(projectId))) throw new ForbiddenError(['project:access']); }
-function toolRunner(router, memory, {acpExecutor, cliExecutor, readOnly = false, localMissionControl} = {}) { const missionDeps = {router, memory, ...(acpExecutor ? {acpExecutor} : {}), ...(cliExecutor ? {cliExecutor} : {})};
+function toolRunner(router, memory, {acpExecutor, cliExecutor, cliInventory, readOnly = false, localMissionControl} = {}) { const missionDeps = {router, memory, ...(acpExecutor ? {acpExecutor} : {}), ...(cliExecutor ? {cliExecutor} : {})};
   const erasureChallenges = new Map();
   const startCliMission = (id, title, role, task_type) => async ({lease_token, project_id, mission_id, goal, prompt, cli_id, acceptance_criteria, idempotency_key, evidence_paths}) => {
     if (typeof cliExecutor !== 'function') throw new ToolError('cli_executor_unavailable', 'No trusted local CLI executor is available'); if (evidence_paths?.length) throw new ToolError('evidence_requires_desktop_consent', 'Selected workspace evidence requires trusted desktop consent');
@@ -370,7 +369,7 @@ function toolRunner(router, memory, {acpExecutor, cliExecutor, readOnly = false,
     routing_explain: args => explainRouting(router, args),
     cost_estimate: args => estimateCost(router, args),
     account_status: args => accountStatus(router, args),
-    cli_inventory: () => ({discovered: cliDiscoverySummary()})
+    cli_inventory: async () => ({discovered: cliDiscoverySummary(), ...(typeof cliInventory === 'function' ? {desktop_task_adapters: await cliInventory()} : {})})
   };
 }
 /**
@@ -380,6 +379,7 @@ function toolRunner(router, memory, {acpExecutor, cliExecutor, readOnly = false,
 export function createMcpHandler(router, memory, options = {}) {
   if (options.acpExecutor !== undefined && typeof options.acpExecutor !== 'function') throw new TypeError('acpExecutor must be supplied by trusted server composition');
   if (options.cliExecutor !== undefined && typeof options.cliExecutor !== 'function') throw new TypeError('cliExecutor must be supplied by trusted server composition');
+  if (options.cliInventory !== undefined && typeof options.cliInventory !== 'function') throw new TypeError('cliInventory must be supplied by trusted server composition');
   if (options.readOnly !== undefined && typeof options.readOnly !== 'boolean') throw new TypeError('readOnly must be a boolean');
   const localMissionControl = validateLocalMissionControl(options.localMissionControl);
   if (options.toolAllowlist !== undefined && (!(options.toolAllowlist instanceof Set)

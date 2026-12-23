@@ -24,7 +24,7 @@ export type CliDagExecutor = (input: {
   job: { id: string; project_id: string; mission_id: string; nodes: Array<Record<string, unknown>> }
   signal: AbortSignal
 }) => Promise<{ status: 'completed'; content: string; provider: 'cli'; model: string }>
-export function createMcpHandler(router: Router, memory: any, options?: { acpExecutor?: AcpDagExecutor; cliExecutor?: CliDagExecutor }): any
+export function createMcpHandler(router: Router, memory: any, options?: { acpExecutor?: AcpDagExecutor; cliExecutor?: CliDagExecutor; cliInventory?: () => Promise<Array<{id:string;name:string;installed:boolean;adapter_state:'adapter_present'|'not_detected'|'detected_but_unavailable';version:string|null;authentication_state:'not_checked';mission_execution_state:'not_run';supported_roles:Array<'reviewer'|'worker'>}>> }): any
 export function createDefaultProviderAdapter(env?: Record<string, string>): any
 export const TOOL_POLICIES: Record<string, RuntimeToolPolicy>
 export function toolEnabled(name: string, cfg?: RuntimeConfig): boolean

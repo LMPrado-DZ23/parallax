@@ -5,7 +5,7 @@ import { createAgentRuntimeEnvironment, type AgentRuntimeRoutingEnvironment, typ
 import type { AcpDagExecutor, CliDagExecutor } from './agent-runtime-entry.js'
 
 type Grant = { scopes: string[]; projectIds?: string[]; workspaceRoots?: string[]; tools?: string[] }
-type Options = { userData: string; grants?: Record<string, Grant>; providerAdapter?: any; acpExecutor?: AcpDagExecutor; cliExecutor?: CliDagExecutor; routingEnvironment?: AgentRuntimeRoutingEnvironment; sandboxEnvironment?: AgentRuntimeSandboxEnvironment }
+type Options = { userData: string; grants?: Record<string, Grant>; providerAdapter?: any; acpExecutor?: AcpDagExecutor; cliExecutor?: CliDagExecutor; cliInventory?: () => Promise<Array<{id:string;name:string;installed:boolean;adapter_state:'adapter_present'|'not_detected'|'detected_but_unavailable';version:string|null;authentication_state:'not_checked';mission_execution_state:'not_run';supported_roles:Array<'reviewer'|'worker'>}>>; routingEnvironment?: AgentRuntimeRoutingEnvironment; sandboxEnvironment?: AgentRuntimeSandboxEnvironment }
 
 function principalForGrant(grantId: string): string {
   return `token:parallax-${createHash('sha256').update(grantId).digest('hex').slice(0, 24)}`
@@ -51,6 +51,7 @@ export function createAgentRuntimeHost(options: Options) {
       handler = createMcpHandler(runtimeRouter, memory, {
         ...(options.acpExecutor ? {acpExecutor: options.acpExecutor} : {}),
         ...(options.cliExecutor ? {cliExecutor: options.cliExecutor} : {}),
+        ...(options.cliInventory ? {cliInventory: options.cliInventory} : {}),
       })
     },
     listTools() {

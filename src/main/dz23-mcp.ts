@@ -107,7 +107,33 @@ export async function readDz23CliInventory(options: {
         next_check: entry.next_check as Dz23CliInventoryEntry['next_check'], status: entry.status as Dz23CliInventoryEntry['status']}
     })
     if (new Set(discovered.map(entry => entry.id)).size !== discovered.length) throw new Error('DZ23 returned duplicate CLI inventory IDs')
-    return {runtime: {nodeVersion: runtime.version, tools: toolNames.sort()}, discovered}
+    let desktopTaskAdapters: Dz23CliInventory['desktop_task_adapters']
+    if (data.desktop_task_adapters !== undefined) {
+      if (!Array.isArray(data.desktop_task_adapters) || data.desktop_task_adapters.length > 32) throw new Error('DZ23 returned an invalid desktop CLI task adapter inventory')
+      const adapterIds = new Set<string>()
+      desktopTaskAdapters = data.desktop_task_adapters.map(candidate => {
+        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw new Error('DZ23 returned an invalid desktop CLI task adapter entry')
+        const entry = candidate as unknown as Record<string, unknown>
+        const validVersion = entry.version === null || (typeof entry.version === 'string' && /^\d+\.\d+(?:\.\d+)?(?:[-.][0-9A-Za-z]+)?$/.test(entry.version))
+        if (typeof entry.id !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(entry.id) || adapterIds.has(entry.id)
+            || typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length > 128
+            || typeof entry.installed !== 'boolean' || !validVersion
+            || !['adapter_present', 'not_detected', 'detected_but_unavailable'].includes(String(entry.adapter_state))
+            || entry.adapter_state === 'adapter_present' && entry.installed !== true
+            || entry.adapter_state === 'not_detected' && entry.installed !== false
+            || entry.adapter_state === 'detected_but_unavailable' && entry.installed !== true
+            || entry.authentication_state !== 'not_checked' || entry.mission_execution_state !== 'not_run'
+            || !Array.isArray(entry.supported_roles) || entry.supported_roles.length !== 2
+            || new Set(entry.supported_roles).size !== 2 || !entry.supported_roles.includes('reviewer') || !entry.supported_roles.includes('worker')) {
+          throw new Error('DZ23 returned a desktop CLI task adapter entry outside the supported contract')
+        }
+        adapterIds.add(entry.id)
+        return {id: entry.id, name: entry.name, installed: entry.installed, adapter_state: entry.adapter_state as NonNullable<Dz23CliInventory['desktop_task_adapters']>[number]['adapter_state'],
+          version: entry.version as string | null, authentication_state: 'not_checked', mission_execution_state: 'not_run', supported_roles: ['reviewer', 'worker']}
+      })
+    }
+    return {runtime: {nodeVersion: runtime.version, tools: toolNames.sort()}, discovered,
+      ...(desktopTaskAdapters !== undefined ? {desktop_task_adapters: desktopTaskAdapters} : {})}
   } finally {
     try { await closeRuntimeProcess(transport, () => client.close()) }
     finally { await rm(stateDir, {recursive: true, force: true, maxRetries: 3, retryDelay: 50}).catch(() => undefined) }

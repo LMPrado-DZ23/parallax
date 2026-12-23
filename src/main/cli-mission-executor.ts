@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { CliAgentEvent, CliAgentTurn } from '../shared/bridge'
-import type { CliAgents } from './cli-agents'
+import { CLI_DEFINITIONS, type CliAgents } from './cli-agents'
 
 const CLI_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/i
 const MAX_RESULT_CHARS = 64_000
@@ -22,6 +22,33 @@ export type CliMissionExecutor = (input: {
   job: CliMissionJob
   signal: AbortSignal
 }) => Promise<{ status: 'completed'; content: string; provider: 'cli'; model: string }>
+
+export type CliMissionAdapterStatus = {
+  id: string
+  name: string
+  installed: boolean
+  adapter_state: 'adapter_present' | 'not_detected' | 'detected_but_unavailable'
+  version: string | null
+  authentication_state: 'not_checked'
+  mission_execution_state: 'not_run'
+  supported_roles: Array<'reviewer' | 'worker'>
+}
+
+/** Project only known desktop mission adapters; never returns paths or authentication details. */
+export async function listCliMissionAdapterStatus(cliAgents: Pick<CliAgents, 'scan'>): Promise<CliMissionAdapterStatus[]> {
+  const supported = new Map(CLI_DEFINITIONS.filter(def => !def.unusableReason && def.buildArgs && def.parse).map(def => [def.id, def.name]))
+  const scan = await cliAgents.scan()
+  return scan.filter(info => supported.has(info.id)).map(info => ({
+    id: info.id,
+    name: supported.get(info.id)!,
+    installed: info.installed,
+    adapter_state: info.installed ? info.usable ? 'adapter_present' : 'detected_but_unavailable' : 'not_detected',
+    version: info.version ?? null,
+    authentication_state: 'not_checked',
+    mission_execution_state: 'not_run',
+    supported_roles: ['reviewer', 'worker'],
+  }))
+}
 
 /**
  * Adapts the existing isolated, no-tools CLI seat to the durable mission DAG.

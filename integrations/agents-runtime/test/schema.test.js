@@ -126,6 +126,10 @@ test('cli_inventory reports cached CLI versions without granting login or task a
     task_adapter_state: 'unavailable', verification_state: 'not_run', next_check: 'task_adapter_and_policy_verification_required',
     status: 'cli_detected_task_execution_unavailable'};
   assert.deepEqual(validate(output, {discovered: [item]}), {discovered: [item]});
+  const desktop = {id: 'codex', name: 'Codex CLI', installed: true, adapter_state: 'adapter_present', version: '0.172.0',
+    authentication_state: 'not_checked', mission_execution_state: 'not_run', supported_roles: ['reviewer', 'worker']};
+  assert.deepEqual(validate(output, {discovered: [item], desktop_task_adapters: [desktop]}), {discovered: [item], desktop_task_adapters: [desktop]});
+  assert.throws(() => validate(output, {discovered: [item], desktop_task_adapters: [{...desktop, authentication_state: 'logged_in'}]}), ValidationError);
   assert.throws(() => validate(output, {discovered: [{...item, version: 'unknown'}]}), ValidationError);
   assert.throws(() => validate(output, {discovered: [{...item, agent_task_adapter: true}]}), ValidationError);
 });

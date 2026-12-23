@@ -145,9 +145,9 @@ const OUTPUT_SCHEMAS = {
     verification_state: {type: 'string', enum: ['not_run']},
     next_check: {type: 'string', enum: ['install_cli_then_refresh', 'desktop_cli_version_scan_required', 'check_cli_version_output', 'text_response_only_task_adapter_unavailable', 'task_adapter_and_policy_verification_required']},
     status: {type: 'string', enum: ['cli_not_detected', 'text_response_adapter_only', 'cli_detected_task_execution_unavailable']}
-  }, ['id', 'desktop_id', 'version', 'version_state', 'aliases', 'label', 'category', 'installed', 'matches', 'text_response_adapter', 'agent_task_adapter', 'capability', 'authentication_state', 'task_adapter_state', 'verification_state', 'next_check', 'status']))}, ['discovered'])
-};
-
+  }, ['id', 'desktop_id', 'version', 'version_state', 'aliases', 'label', 'category', 'installed', 'matches', 'text_response_adapter', 'agent_task_adapter', 'capability', 'authentication_state', 'task_adapter_state', 'verification_state', 'next_check', 'status'])),
+    desktop_task_adapters: outArrayOf(outObject({id: {type:'string'}, name: {type:'string'}, installed: {type:'boolean'}, adapter_state: {type:'string',enum:['adapter_present','not_detected','detected_but_unavailable']}, version: {type:['string','null']}, authentication_state: {type:'string',enum:['not_checked']}, mission_execution_state: {type:'string',enum:['not_run']}, supported_roles: outArrayOf({type:'string',enum:['reviewer','worker']})}, ['id','name','installed','adapter_state','version','authentication_state','mission_execution_state','supported_roles']))
+  }, ['discovered'])};
 export function buildTools(limits = toolLimits()) {
   const projectId = idField('Project memory identifier. Not an authorization boundary.');
   const missionId = idField('Mission identifier inside the project.');

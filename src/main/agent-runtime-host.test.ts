@@ -17,6 +17,20 @@ afterEach(async () => {
 })
 
 describe('Agent runtime host', () => {
+  it('reports desktop CLI mission adapter presence without claiming authentication or a completed mission', async () => {
+    const host = createAgentRuntimeHost({userData: await tempRoot(),
+      grants: {inventory: {scopes: ['provider:discover'], tools: ['cli_inventory']}},
+      cliInventory: async () => [{id: 'codex', name: 'Codex CLI', installed: true, adapter_state: 'adapter_present', version: '0.172.0',
+        authentication_state: 'not_checked', mission_execution_state: 'not_run', supported_roles: ['reviewer', 'worker']}]})
+    try {
+      await host.init()
+      const result = await host.executeTool('cli_inventory', {}, 'inventory')
+      expect(result.ok).toBe(true)
+      expect(result.value.desktop_task_adapters).toEqual([{id: 'codex', name: 'Codex CLI', installed: true, adapter_state: 'adapter_present',
+        version: '0.172.0', authentication_state: 'not_checked', mission_execution_state: 'not_run', supported_roles: ['reviewer', 'worker']}])
+    } finally { await host.shutdown() }
+  })
+
   it('exposes durable CLI review only with trusted injection and the dedicated CLI scope', async () => {
     const workspace = await tempRoot()
     const tools = ['cli_mission_review_start']

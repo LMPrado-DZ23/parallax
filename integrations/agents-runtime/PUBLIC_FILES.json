@@ -892,7 +892,7 @@
     },
     {
       "path": "src/mcp.js",
-      "sha256": "6db24ecbe30e5177789877b39d7a1d6166d605f035fb3f8a91f7a6756de88751"
+      "sha256": "a4b3d9c430e859db7efab50bb11ba0cd5386a37fac9f56d7b8867d6ebdd697e6"
     },
     {
       "path": "src/memory-backup-lock.js",
@@ -1232,7 +1232,7 @@
     },
     {
       "path": "src/tools.js",
-      "sha256": "b51b4144d35a857e11590a13bf1307b3477d6528d6cd514ce90858b0a1a39c25"
+      "sha256": "91f85f522bd196cfebdf1d5a9b10c1b1a27af31ad1432fbce3ccbe35b76589cc"
     },
     {
       "path": "src/usage-private-metadata.js",
@@ -1716,7 +1716,7 @@
     },
     {
       "path": "test/schema.test.js",
-      "sha256": "c313ced4b0a702f6bb5643186f71e9dbc970e8ebd620ceb4b9fe5e7cc3a5a675"
+      "sha256": "cb01fa427c98c3b47f6f3fa639a82f8ba9df319d7c9e1e8e258f9ebbfdf9912a"
     },
     {
       "path": "test/spec-2026-07-28.test.js",

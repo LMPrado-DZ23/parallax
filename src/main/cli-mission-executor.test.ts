@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CliAgentEvent, CliAgentTurn } from '../shared/bridge'
 import type { CliAgents } from './cli-agents'
-import { createCliMissionExecutor } from './cli-mission-executor'
+import { createCliMissionExecutor, listCliMissionAdapterStatus } from './cli-mission-executor'
 
 type CliStream = CliAgents['stream']
 
@@ -11,6 +11,25 @@ const input = {
 }
 
 describe('createCliMissionExecutor', () => {
+  it('lists only supported desktop CLI mission adapters without paths, authentication claims, or execution claims', async () => {
+    const scan = vi.fn(async () => [
+      {id: 'codex', name: 'Codex CLI', installed: true, usable: true, version: '0.172.0', canLogin: true, path: 'C:\\private\\codex.exe'},
+      {id: 'gemini', name: 'Gemini CLI', installed: true, usable: false, version: '3.2.1', canLogin: true, path: 'C:\\private\\gemini.cmd'},
+      {id: 'opencode', name: 'OpenCode', installed: true, usable: true, version: '1.2.3', canLogin: true, path: 'C:\\private\\opencode.exe'},
+      {id: 'qwen', name: 'Qwen Code', installed: false, usable: false, canLogin: false},
+    ])
+    const inventory = await listCliMissionAdapterStatus({scan} as never)
+    expect(scan).toHaveBeenCalledOnce()
+    expect(inventory.map(item => item.id)).toEqual(['codex', 'gemini', 'qwen'])
+    expect(inventory).toMatchObject([
+      {id: 'codex', installed: true, adapter_state: 'adapter_present', version: '0.172.0', authentication_state: 'not_checked', mission_execution_state: 'not_run'},
+      {id: 'gemini', installed: true, adapter_state: 'detected_but_unavailable', version: '3.2.1'},
+      {id: 'qwen', installed: false, adapter_state: 'not_detected', version: null},
+    ])
+    expect(JSON.stringify(inventory)).not.toContain('C:\\private')
+    expect(inventory.every(item => item.supported_roles.includes('reviewer') && item.supported_roles.includes('worker'))).toBe(true)
+  })
+
   it('runs an explicit reviewer CLI with only bounded text context and returns its completed output', async () => {
     const stream = vi.fn<CliStream>(async (_id, _cliId, turn, emit) => {
       expect(turn.seat).toBe('Parallax independent reviewer (codex)')
