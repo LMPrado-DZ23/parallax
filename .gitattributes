@@ -2,5 +2,8 @@
 *.png binary
 *.ico binary
 
+# Canonical user-provided V4.1 source snapshots are hashed as source bytes.
+docs/migration/specs/v4.1/* -text -eol
+
 # The plugin's bundled server is generated (npm run build:plugin); CI checks it is up to date.
 plugins/parallax/server/* -diff linguist-generated=true
