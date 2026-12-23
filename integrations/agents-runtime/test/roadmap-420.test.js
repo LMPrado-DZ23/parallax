@@ -305,8 +305,10 @@ test('DAG persists a one-use escalation claim before dispatch and carries it int
     plan_hash: hash, dag: initialDagState(nodes, null, hash), controller: new AbortController(), pauseRequested: false};
   let claimed;
   const result = await runDag(job, {memory: s.memory, router: {cfg: {}, delegate: async ({claimEscalation}) => {
-    assert.equal(await claimEscalation({}), true);
+    const claims = await Promise.all([claimEscalation({}), claimEscalation({})]);
+    assert.equal(claims.filter(Boolean).length, 1, 'concurrent contenders must produce exactly one escalation claim');
     claimed = (await s.memory.getMission('p', 'escalation-claim')).task_state.tasks.task.escalation_claimed;
+    assert.ok(claims.includes(false), 'the losing contender cannot dispatch an escalation');
     assert.equal(await claimEscalation({}), false, 'the same generation cannot reclaim the one-use escalation');
     return {content: 'complete'};
   }}, stopError: () => new ToolError('cancelled', 'cancelled')});
