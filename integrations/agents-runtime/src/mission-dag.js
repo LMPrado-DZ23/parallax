@@ -14,7 +14,7 @@ const CLI_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MAX_NODES = 30;
 const OUTPUT_CHARS = 4000;
 const CLI_PATCH_OUTPUT_CHARS = 64_000;
-import {missionTaskComplexitySignals, planHash, fullPlanHash, nodePrompt, safeDagRetryDelay, safeDagRetryFailure, waitForDagRetry, validateAcpRouteEscalation, validateRouteAttemptEvents, createRouteAttemptRecorder, assertAcpRouteEscalation} from './mission-dag-support.js';
+import {missionTaskComplexitySignals, planHash, fullPlanHash, nodePrompt, safeDagRetryDelay, safeDagRetryFailure, waitForDagRetry, validateAcpRouteEscalation, validateRouteAttemptEvents, createRouteAttemptRecorder, assertAcpRouteEscalation, validateCliReviewerDistinctCliId} from './mission-dag-support.js';
 export {missionTaskComplexitySignals, planHash, fullPlanHash} from './mission-dag-support.js';
 export const TASK_ATTEMPT_LIMIT = 10_000;
 const DAG_TRANSITIONS = Object.freeze({
@@ -82,6 +82,7 @@ export function validatePlan(plan) {
     for (const n of normalized) if (n.depends_on.includes(id)) { indegree.set(n.id, indegree.get(n.id) - 1); if (!indegree.get(n.id)) queue.push(n.id); }
   }
   if (visited !== normalized.length) throw new ToolError('invalid_plan', 'plan has a dependency cycle');
+  validateCliReviewerDistinctCliId(normalized);
   return normalized;
 }
 

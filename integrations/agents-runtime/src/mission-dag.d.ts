@@ -19,7 +19,7 @@ export interface MissionComplexitySignals {
 export interface CliMissionTask {
   id: string
   title: string
-  role: 'reviewer'
+  role: 'reviewer' | 'worker'
   task_type?: string
   prompt: string
   cli_id: string

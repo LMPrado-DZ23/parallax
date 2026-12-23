@@ -33,6 +33,26 @@ test('MCP mission_start schema accepts an explicit CLI reviewer node and rejects
   ]}}), {name: 'ValidationError'});
 });
 
+test('MCP mission_start contract represents CLI reviewer and worker roles with trusted injection and fail-closed semantics', () => {
+  const tool = buildTools().find(entry => entry.name === 'mission_start');
+  assert.ok(tool);
+  const nodeSchema = tool.inputSchema.properties.plan.properties.nodes.items;
+  const executorDescription = nodeSchema.properties.executor.description;
+  const cliIdDescription = nodeSchema.properties.cli_id.description;
+  assert.match(executorDescription, /reviewer and worker roles/);
+  assert.match(executorDescription, /trusted executor injected/);
+  assert.match(executorDescription, /fails closed and never falls back to inference/);
+  assert.match(cliIdDescription, /Required only for executor cli/);
+  assert.match(cliIdDescription, /worker or reviewer role/);
+  for (const role of ['reviewer', 'worker']) {
+    const plan = {nodes: [{id: `cli-${role}`, prompt: 'Task', role, executor: 'cli', cli_id: 'codex'}]};
+    assert.equal(validate(tool.inputSchema, {project_id: 'project', mission_id: 'mission', goal: 'test', plan}).plan.nodes[0].role, role);
+    const missingCliId = {nodes: [{id: `cli-${role}`, prompt: 'Task', role, executor: 'cli'}]};
+    assert.equal(validate(tool.inputSchema, {project_id: 'project', mission_id: 'mission', goal: 'test', plan: missingCliId}).plan.nodes[0].executor, 'cli');
+    assert.throws(() => validatePlan(missingCliId), {code: 'invalid_plan'});
+  }
+});
+
 test('CLI review start is hidden without trusted injection and dispatches only to the injected CLI executor', async t => {
   let calls = 0;
   const s = await stack(t, {cliExecutor: async ({task}) => {
@@ -174,7 +194,8 @@ test('CLI reviewer prompt excludes executor conclusions and staged paths unless 
   };
   const prompt = nodePrompt('Fix and independently review a defect', nodes[1], nodes, state);
   assert.match(prompt, /PATCH_EVIDENCE_71a2/);
-  assert.match(prompt, /dependency task responses and rationales are omitted/i);
+  assert.match(prompt, /dependency conclusions and rationales are omitted/i);
+  assert.match(prompt, /raw CLI worker patch may be supplied below as untrusted evidence/i);
   assert.doesNotMatch(prompt, /EXECUTOR_CONCLUSION_MUST_NOT_REACH_REVIEWER/);
   assert.doesNotMatch(prompt, /src\/private-staged-path\.ts/);
   assert.doesNotMatch(prompt, /Review artifact index/);

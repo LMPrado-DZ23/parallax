@@ -294,8 +294,8 @@ export function buildTools(limits = toolLimits()) {
           type: 'object', additionalProperties: false, required: ['id', 'prompt'], properties: {
             id: {type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$', description: 'Unique node id.'}, title: plain(200, 'Short title.'),
             role: {type: 'string', enum: ROLES, default: 'worker'}, prompt: text(limits.maxPromptChars, 'Task for this node.'),
-            executor: {type: 'string', enum: ['acp', 'cli'], description: 'Select only a trusted executor injected by server composition. CLI nodes are reviewer-only and require cli_id; if the selected executor is unavailable or fails, the node fails closed and never falls back to inference.'},
-            cli_id: {type: 'string', minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$', description: 'Required only for executor cli. A trusted host validates whether this exact local CLI can act as a read-only reviewer.'},
+            executor: {type: 'string', enum: ['acp', 'cli'], description: 'Select only a trusted executor injected by server composition. CLI nodes support reviewer and worker roles and require cli_id; if the selected executor is unavailable or fails, the node fails closed and never falls back to inference.'},
+            cli_id: {type: 'string', minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$', description: 'Required only for executor cli. A trusted host validates whether this exact local CLI can act in the selected worker or reviewer role.'},
             depends_on: {type: 'array', maxItems: 30, uniqueItems: true, items: {type: 'string', maxLength: 64}}, task_type: {type: 'string', enum: TASK_TYPES},
             output_schema: outputFields.output_schema,
             max_attempts: {type: 'integer', minimum: 1, maximum: 3, default: 2}}}}}},
