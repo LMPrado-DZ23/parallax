@@ -1069,7 +1069,7 @@ export function Dz23Missions() {
           {acpProfilesError && <p role="alert" className="mt-2 text-xs text-danger">{acpProfilesError}</p>}
           {acpProfileNotice && <p role="status" className="mt-2 text-xs text-muted">{acpProfileNotice}</p>}
           {acpProfiles.length > 0 && <ul aria-label="Perfis ACP cadastrados" className="mt-3 space-y-2">{acpProfiles.map(profile => <li key={profile.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line p-2 text-xs">
-            <span className="min-w-0 break-all text-fg">{profile.version} · {profile.image} · {profile.executable}</span>
+            <span className="min-w-0 break-all text-fg">{profile.cliAdapter ? `CLI declarado ${profile.cliAdapter.catalogId} v${profile.cliAdapter.version} · ` : ''}{profile.version} · {profile.image} · {profile.executable}</span>
             <Button type="button" size="sm" variant="secondary" disabled={acpProfileBusy} onClick={() => void removeAcpProfile(profile)}>Remover perfil</Button>
           </li>)}</ul>}
           <div className="mt-4 border-t border-line pt-4">
@@ -1091,7 +1091,7 @@ export function Dz23Missions() {
                 return <label key={profile.id} className={`flex gap-2 text-xs ${metadata?'text-fg':'text-muted'}`}>
                   <input type="checkbox" disabled={!metadata} checked={acpMissionForm.candidateProfileIds.includes(profile.id)} onChange={event=>setAcpMissionForm(form=>({...form,
                     candidateProfileIds:event.target.checked?[...new Set([...form.candidateProfileIds,profile.id])]:form.candidateProfileIds.filter(id=>id!==profile.id)}))} />
-                  <span className="min-w-0 break-all">{profile.version} · {metadata?`${metadata.declaredVendor}/${metadata.declaredModel}; tipos ${metadata.capabilities.join(', ')}; níveis ${metadata.supportedComplexity.join(', ')}; custo USD ${metadata.usdPerDispatch} (${metadata.costSource})`:'sem metadados de roteamento'}</span>
+                  <span className="min-w-0 break-all">{profile.cliAdapter ? `CLI declarado ${profile.cliAdapter.catalogId} v${profile.cliAdapter.version} · ` : ''}{profile.version} · {metadata?`${metadata.declaredVendor}/${metadata.declaredModel}; tipos ${metadata.capabilities.join(', ')}; níveis ${metadata.supportedComplexity.join(', ')}; custo USD ${metadata.usdPerDispatch} (${metadata.costSource})`:'sem metadados de roteamento'}</span>
                 </label>
               })}
               <p className="text-xs text-muted">Os metadados dos candidatos são declarações salvas e consentidas; eles não autenticam o modelo executado nem provam a cobrança real.</p>
@@ -1105,7 +1105,7 @@ export function Dz23Missions() {
             {acpMissionForm.routingMode === 'manual' && <div className="grid gap-3 md:grid-cols-2">
               {(['executorProfileId','reviewerProfileId'] as const).map((field,index)=><label key={field} className="block text-xs text-muted">{index===0?'Perfil executor':'Perfil revisor (somente leitura)'}
                 <select className="mt-1 h-9 w-full rounded-md border border-line bg-surface px-2 text-sm text-fg" value={acpMissionForm[field]} onChange={event=>setAcpMissionForm(form=>({...form,[field]:event.target.value}))}>
-                  {acpProfiles.map(profile=><option key={profile.id} value={profile.id} disabled={field==='reviewerProfileId'&&profile.id===acpMissionForm.executorProfileId||field==='executorProfileId'&&profile.id===acpMissionForm.reviewerProfileId}>{profile.version} · {profile.image}</option>)}
+                  {acpProfiles.map(profile=><option key={profile.id} value={profile.id} disabled={field==='reviewerProfileId'&&profile.id===acpMissionForm.executorProfileId||field==='executorProfileId'&&profile.id===acpMissionForm.reviewerProfileId}>{profile.cliAdapter ? `CLI ${profile.cliAdapter.catalogId} v${profile.cliAdapter.version} · ` : ''}{profile.version} · {profile.image}</option>)}
                 </select>
               </label>)}
             </div>}

@@ -284,7 +284,7 @@ export interface Dz23MissionStatus {
 }
 
 export interface Dz23PendingMissionStart { mission_id: string; created_at: string }
-export interface Dz23AcpProfileDto { id: string; version: string; image: string; executable: string }
+export interface Dz23AcpProfileDto { id: string; version: string; image: string; executable: string; cliAdapter?: { catalogId: string; version: string } }
 export type Dz23AcpRoutingCostSource = 'provider_price_table' | 'operator_declared' | 'local_execution' | 'subscription'
 export interface Dz23AcpRoutingMetadataDto {
   profileId: string

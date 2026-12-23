@@ -35,7 +35,9 @@ describe('Dz23AcpProfileCatalog',()=>{
       const catalog=new Dz23AcpProfileCatalog(join(d,'catalog.json'),profile=>(profile as Record<string,any>).cliAdapter?.catalogId==='claude-code',()=>`parallax-acp-${'4'.repeat(32)}`)
       const dto=await catalog.add(candidate,async review=>{consent=review;return true})
       expect(consent?.cliAdapter).toEqual(candidate.cliAdapter)
-      expect(dto).not.toHaveProperty('cliAdapter')
+      expect(dto.cliAdapter).toEqual({catalogId:'claude-code',version:'2.1.4'})
+      expect(dto.cliAdapter).not.toHaveProperty('binaryPath')
+      expect(dto.cliAdapter).not.toHaveProperty('binarySha256')
       expect((await catalog.resolve(dto.id)).cliAdapter).toEqual(candidate.cliAdapter)
       const stored=JSON.parse(await readFile(join(d,'catalog.json'),'utf8')).profiles[0]
       expect(stored.cliAdapter).toEqual(candidate.cliAdapter)
