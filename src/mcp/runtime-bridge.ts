@@ -21,6 +21,7 @@ export interface ParallaxRuntimeBridge {
   resumeMission(input: {project_id:string;mission_id:string},control?:RequestControl): Promise<unknown>
   cancelMission(input: {project_id:string;mission_id:string},control?:RequestControl): Promise<unknown>
   inspectAgentRuntimeTool?(input:{tool:'cost_estimate'|'routing_explain'|'mission_status_job'|'handoff_export'|'playbook_get'|'account_status'|'discover_models'|'mission_pause'|'mission_resume'|'mission_cancel'|'mission_claim'|'mission_release'|'mission_staged_proposals'|'mission_staged_proposals_discard'|'mission_staged_proposal_read'|'cli_mission_review_start'|'cli_mission_patch_start'|'cli_mission_patch_read'|'budget_reservations_list'|'mission_task_reconciliation_preview'|'mission_task_reconciliation_open'|'mission_task_reconciliation_decide'|'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive_preview'|'mission_task_dlq_redrive'|'memory_erase_preview'|'memory_erase_confirm'|'memory_checkpoint'|'budget_system_reservations_list'|'budget_system_reconcile'|'budget_system_reconcile_decide'|'patch_validate_approve'|'patch_validate'|'patch_validate_status'|'patch_validate_cancel';arguments:Record<string,unknown>},control?:RequestControl):Promise<unknown>
+  executeConsentedBillableTool?(input:{request_id:string;tool:'delegate'|'consensus'|'swarm_run';arguments:Record<string,unknown>},control?:RequestControl):Promise<unknown>
   inspectWorkspace?(input: {project_id:string; tool:'workspace_read'|'workspace_search'|'git_readonly'; arguments:Record<string,unknown>}): Promise<unknown>
   providerInventory(): Promise<unknown>
   listDesktopTargets(): Promise<unknown>
@@ -234,6 +235,12 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
             ||typeof args.evidence_kind!=='string'||!/^[a-z][a-z0-9_]{0,39}$/.test(args.evidence_kind)) throw new TypeError('invalid Parallax mission redrive request')
       }
       return request('runtime/inspect',input,control?.signal,input.tool==='patch_validate_approve'?300_000:10_000)
+    },
+    executeConsentedBillableTool(input,control) {
+      if (!input || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
+          || !['delegate','consensus','swarm_run'].includes(input.tool)
+          || !input.arguments || typeof input.arguments!=='object' || Array.isArray(input.arguments)) throw new TypeError('invalid Parallax consented runtime dispatch request')
+      return request('runtime/execute-consented',input,control?.signal,600_000)
     },
     startProviderMission(input,control) {
       if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)

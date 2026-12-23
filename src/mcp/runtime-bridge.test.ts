@@ -38,6 +38,19 @@ describe('Parallax MCP runtime bridge client', () => {
     expect(()=>bridge.inspectAgentRuntimeTool?.({tool:'patch_validate_approve',arguments:{patch,command:'npm test\nmalicious'}})).toThrow(/patch validation approval/i)
   })
 
+  it('forwards owner-consented agent dispatch through the authenticated local desktop bridge',async()=>{
+    const root=await mkdtemp(join(tmpdir(),'parallax-mcp-client-'))
+    roots.push(root)
+    await writeFile(join(root,'dz23-mcp-runtime.json'),JSON.stringify({version:1,url:'http://127.0.0.1:43210',token:'a'.repeat(64)}))
+    const calls:Array<{url:string;body:unknown}> = []
+    const fetchImpl:typeof fetch=async(input,init)=>{calls.push({url:String(input),body:JSON.parse(String(init?.body))});return new Response('{"value":{"ok":true,"provider_calls":0}}',{status:200})}
+    const bridge=createParallaxRuntimeBridge(root,fetchImpl)
+    const request={request_id:'123e4567-e89b-42d3-a456-426614174000',tool:'delegate' as const,arguments:{prompt:'offline contract test',idempotency_key:'test-key-0001'}}
+    await expect(bridge.executeConsentedBillableTool?.(request)).resolves.toEqual({value:{ok:true,provider_calls:0}})
+    expect(calls).toEqual([{url:'http://127.0.0.1:43210/v1/runtime/execute-consented',body:request}])
+    expect(()=>bridge.executeConsentedBillableTool?.({...request,tool:'health_check' as never})).toThrow(/consented runtime dispatch/i)
+  })
+
   it('routes patch execution and status/cancel controls through the local desktop bridge',async()=>{
     const root=await mkdtemp(join(tmpdir(),'parallax-mcp-client-'))
     roots.push(root)

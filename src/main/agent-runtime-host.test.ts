@@ -102,6 +102,45 @@ describe('Agent runtime host', () => {
     }
   })
 
+  it('keeps owner-consented dispatch closed when a priced candidate cannot be estimated', async () => {
+    const workspace=await tempRoot()
+    const host=createAgentRuntimeHost({userData:await tempRoot(),grants:{billable:{scopes:['workspace:read','git:read','memory:read','memory:write','mission:control','provider:discover','delegate:execute'],
+      projectIds:['project-workspace-a'],workspaceRoots:[workspace],tools:['delegate','consensus','swarm_run']}}})
+    let prompted=false
+    try {
+      await host.init()
+      await expect(host.executeConsentedBillableTool({request_id:'123e4567-e89b-42d3-a456-426614174000',tool:'delegate',
+        arguments:{project_id:'project-workspace-a',prompt:'No provider calls during this test'}},'billable',async()=>{prompted=true;return true}))
+        .rejects.toThrow(/cost is unknown/i)
+      expect(prompted).toBe(false)
+      expect(host.listTools().map((tool:{name:string})=>tool.name)).not.toContain('delegate')
+    } finally { await host.shutdown() }
+  })
+
+  it('rejects a priced dispatch above the consent cap before prompting or calling a provider', async () => {
+    let providerCalls=0
+    const adapter=createAgentRuntimeProvider([{name:'OpenAI',protocol:'openai',auth_type:'api_key',auth:{has_key:true},models:[{id:'gpt-test'}]}],async()=>{
+      providerCalls++
+      return {content:'provider stub must not run'}
+    })
+    const target=adapter.rotation[0]
+    expect(target).toBeTruthy()
+    const host=createAgentRuntimeHost({userData:await tempRoot(),providerAdapter:adapter,routingEnvironment:{DZ23_PRICES:JSON.stringify({
+      [target!]:{input_per_million_usd:100,output_per_million_usd:100},
+    })},grants:{billable:{scopes:['workspace:read','git:read','memory:read','memory:write','mission:control','provider:discover','delegate:execute'],
+      projectIds:['project-workspace-a'],workspaceRoots:[await tempRoot()],tools:['delegate','consensus','swarm_run']}}})
+    let prompted=false
+    try {
+      await host.init()
+      await expect(host.executeConsentedBillableTool({request_id:'123e4567-e89b-42d3-a456-426614174002',tool:'delegate',
+        arguments:{project_id:'project-workspace-a',prompt:'preflight only'}},'billable',async()=>{prompted=true;return true}))
+        .rejects.toThrow(/exceeds the US\$0\.10 consent cap/i)
+      expect(prompted).toBe(false)
+      expect(providerCalls).toBe(0)
+    } finally { await host.shutdown() }
+  })
+
+
   it('rejects workspace reads outside the root granted by trusted composition', async () => {
     const userData = await tempRoot()
     const workspace = await tempRoot()

@@ -10,6 +10,7 @@ const MAX_RESPONSE_BYTES = 1024 * 1024
 const MAX_IN_FLIGHT = 8
 const PROJECT_ID = /^parallax-[a-f0-9]{32}$/
 const MISSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/
+const REQUEST_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 type RequestControl = {signal:AbortSignal}
 
 export interface Dz23McpRuntimeBridgeOptions {
@@ -34,6 +35,7 @@ export interface Dz23McpRuntimeBridgeOptions {
   resumeMission(input: {project_id:string;mission_id:string},control:RequestControl): Promise<unknown>
   cancelMission(input: {project_id:string;mission_id:string},control:RequestControl): Promise<unknown>
   inspectAgentRuntimeTool?(input:{tool:'cost_estimate'|'routing_explain'|'mission_status_job'|'handoff_export'|'playbook_get'|'account_status'|'discover_models'|'mission_pause'|'mission_resume'|'mission_cancel'|'mission_claim'|'mission_release'|'mission_staged_proposals'|'mission_staged_proposals_discard'|'mission_staged_proposal_read'|'budget_reservations_list'|'mission_task_reconciliation_preview'|'mission_task_reconciliation_open'|'mission_task_reconciliation_decide'|'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive_preview'|'mission_task_dlq_redrive'|'memory_erase_preview'|'memory_erase_confirm'|'memory_checkpoint'|'budget_system_reservations_list'|'budget_system_reconcile'|'budget_system_reconcile_decide'|'patch_validate_approve'|'patch_validate'|'patch_validate_status'|'patch_validate_cancel';arguments:Record<string,unknown>},control:RequestControl):Promise<unknown>
+  executeConsentedBillableTool?(input:{request_id:string;tool:'delegate'|'consensus'|'swarm_run';arguments:Record<string,unknown>},control:RequestControl):Promise<unknown>
   inspectWorkspace?(input: {project_id:string;tool:'workspace_read'|'workspace_search'|'git_readonly';arguments:Record<string,unknown>}): Promise<unknown>
 }
 
@@ -479,8 +481,8 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
       if (req.method === 'GET' && req.url === '/v1/providers/desktop-targets') return send(res,200,publicDesktopTargets(await options.listDesktopTargets()))
       if (req.method === 'GET' && req.url === '/v1/providers/catalog') return send(res,200,publicProviderCatalog(await options.providerCatalog()))
       if (req.method === 'GET' && req.url === '/v1/providers/gateway-status') return send(res,200,publicProviderGatewayStatus(await options.providerGatewayStatus()))
-      if (req.method !== 'POST' || !['/v1/projects/initialize','/v1/missions/list','/v1/missions/status','/v1/missions/start-provider','/v1/missions/start-acp','/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel','/v1/workspace/inspect','/v1/runtime/inspect','/v1/providers/oauth/begin','/v1/providers/oauth/cancel','/v1/providers/desktop-target-action','/v1/providers/verify-model'].includes(req.url ?? '')) return send(res,404,{error:'not_found'})
-      const input = await readJson(req,req.url==='/v1/runtime/inspect'?MAX_RUNTIME_INSPECT_BYTES:MAX_REQUEST_BYTES)
+      if (req.method !== 'POST' || !['/v1/projects/initialize','/v1/missions/list','/v1/missions/status','/v1/missions/start-provider','/v1/missions/start-acp','/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel','/v1/workspace/inspect','/v1/runtime/inspect','/v1/runtime/execute-consented','/v1/providers/oauth/begin','/v1/providers/oauth/cancel','/v1/providers/desktop-target-action','/v1/providers/verify-model'].includes(req.url ?? '')) return send(res,404,{error:'not_found'})
+      const input = await readJson(req,req.url==='/v1/runtime/inspect'||req.url==='/v1/runtime/execute-consented'?MAX_RUNTIME_INSPECT_BYTES:MAX_REQUEST_BYTES)
       if (!input) return send(res,400,{error:'invalid_request'})
       if (controller.signal.aborted) throw new DOMException('MCP runtime request was cancelled','AbortError')
       if (req.url==='/v1/projects/initialize') {
@@ -652,6 +654,15 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
               ||(args.decision==='confirmed_not_applied'&&args.usage!==undefined)||systemUsageInvalid))) return send(res,400,{error:'invalid_request'})
         const result=await options.inspectAgentRuntimeTool({tool:input.tool as 'cost_estimate'|'routing_explain'|'mission_status_job'|'handoff_export'|'playbook_get'|'account_status'|'discover_models'|'mission_pause'|'mission_resume'|'mission_cancel'|'mission_claim'|'mission_release'|'mission_staged_proposals'|'mission_staged_proposals_discard'|'mission_staged_proposal_read'|'budget_reservations_list'|'mission_task_reconciliation_preview'|'mission_task_reconciliation_open'|'mission_task_reconciliation_decide'|'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive_preview'|'mission_task_dlq_redrive'|'memory_erase_preview'|'memory_erase_confirm'|'memory_checkpoint'|'budget_system_reservations_list'|'budget_system_reconcile'|'budget_system_reconcile_decide'|'patch_validate_approve'|'patch_validate'|'patch_validate_status'|'patch_validate_cancel',arguments:args},control)
         return send(res,200,{value:input.tool==='account_status'?publicAccountStatus(result):input.tool==='discover_models'?publicModelDiscovery(result):input.tool==='mission_cancel'?publicMissionJobCancel(result):input.tool==='mission_pause'?publicMissionJobPause(result):input.tool==='mission_resume'?publicMissionJobResume(result):result})
+      }
+      if (req.url==='/v1/runtime/execute-consented') {
+        const allowedTools=new Set(['delegate','consensus','swarm_run'])
+        if (!options.executeConsentedBillableTool || Object.keys(input).some(key=>!['request_id','tool','arguments'].includes(key))
+            || typeof input.request_id!=='string'||!REQUEST_ID.test(input.request_id)
+            || typeof input.tool!=='string'||!allowedTools.has(input.tool)
+            || !input.arguments||typeof input.arguments!=='object'||Array.isArray(input.arguments)) return send(res,400,{error:'invalid_request'})
+        const value=await options.executeConsentedBillableTool({request_id:input.request_id,tool:input.tool as 'delegate'|'consensus'|'swarm_run',arguments:input.arguments as Record<string,unknown>},control)
+        return send(res,200,{value})
       }
       if (['/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel'].includes(req.url ?? '')) {
         if (Object.keys(input).some(key=>!['project_id','mission_id'].includes(key)) || typeof input.project_id!=='string' || !PROJECT_ID.test(input.project_id)

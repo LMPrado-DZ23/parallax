@@ -392,6 +392,19 @@ describe('Parallax desktop runtime MCP bridge',()=>{
     }
   })
 
+  it('forwards only bounded, authenticated one-shot billable runtime tool requests',async()=>{
+    const calls:unknown[]=[]
+    const {descriptor}=await fixture({executeConsentedBillableTool:async input=>{calls.push(input);return {tool:input.tool,consent:'accepted'}}})
+    const request={request_id:'123e4567-e89b-42d3-a456-426614174000',tool:'delegate',arguments:{prompt:'Review this bounded task'}}
+    const result=await http(`${descriptor.url}/v1/runtime/execute-consented`,descriptor.token,request)
+    expect(result.status).toBe(200)
+    expect(result.body).toEqual({value:{tool:'delegate',consent:'accepted'}})
+    expect(calls).toEqual([request])
+    expect((await http(`${descriptor.url}/v1/runtime/execute-consented`,descriptor.token,{...request,tool:'health_check'})).status).toBe(400)
+    expect((await http(`${descriptor.url}/v1/runtime/execute-consented`,descriptor.token,{...request,unexpected:true})).status).toBe(400)
+    expect((await http(`${descriptor.url}/v1/runtime/execute-consented`,descriptor.token,{...request,request_id:'not-a-uuid'})).status).toBe(400)
+  })
+
   it('projects account status without gateway URLs or credential-shaped fields',async()=>{
     const raw={accounts:[{provider:'codex-cli',label:'OpenAI Codex',installed:true,logged_in:true,method:'chatgpt',policy_blocked:false,
       login:'codex login',verified_text_response_adapter:true,selected:true}],discovered:[],selection:'codex-cli',order:'local first',note:'No model calls.',

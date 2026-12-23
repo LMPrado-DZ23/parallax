@@ -1,6 +1,7 @@
 // The Parallax MCP server: lets Claude, Codex and other MCP hosts ask several
 // models at once or run a group discussion between them, with the user's own
 // API keys. It reuses the desktop app's provider adapters and prompt builders.
+import { randomUUID } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult, ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types.js'
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js'
@@ -162,6 +163,11 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
   async function inspectAgentRuntimeTool(input:{tool:'cost_estimate'|'routing_explain'|'mission_status_job'|'handoff_export'|'playbook_get'|'account_status'|'discover_models'|'mission_pause'|'mission_resume'|'mission_cancel'|'mission_claim'|'mission_release'|'mission_staged_proposals'|'mission_staged_proposals_discard'|'mission_staged_proposal_read'|'budget_reservations_list'|'mission_task_reconciliation_preview'|'mission_task_reconciliation_open'|'mission_task_reconciliation_decide'|'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive_preview'|'mission_task_dlq_redrive'|'memory_erase_preview'|'memory_erase_confirm'|'memory_checkpoint'|'budget_system_reservations_list'|'budget_system_reconcile'|'budget_system_reconcile_decide'|'patch_validate_approve'|'patch_validate'|'patch_validate_status'|'patch_validate_cancel';arguments:Record<string,unknown>},control?:{signal?:AbortSignal}):Promise<CallToolResult> {
     if (!runtimeBridge.inspectAgentRuntimeTool) return text('The selected Parallax desktop runtime does not expose this DZ23 tool.',true)
     return readRuntime(()=>runtimeBridge.inspectAgentRuntimeTool!(input,control),control?.signal)
+  }
+  async function dispatchConsentedRuntimeTool(tool:'delegate'|'consensus'|'swarm_run',arguments_:Record<string,unknown>,control?:{signal?:AbortSignal}):Promise<CallToolResult> {
+    if(!runtimeBridge.executeConsentedBillableTool) return text('The selected Parallax desktop runtime does not expose consented agent dispatch.',true)
+    const requestId=randomUUID()
+    return readRuntime(()=>runtimeBridge.executeConsentedBillableTool!({request_id:requestId,tool,arguments:arguments_},control),control?.signal)
   }
 
   server.registerTool('patch_validate_approve', {
@@ -452,6 +458,50 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     inputSchema:{name:z.string().max(64).optional(),arguments:z.record(z.string().max(64),z.string().max(8000)).optional()},
     annotations:{readOnlyHint:true,openWorldHint:false},
   }, async (input,extra)=>inspectAgentRuntimeTool({tool:'playbook_get',arguments:input},{signal:extra.signal}))
+
+  const runtimeWorkId=z.string().min(1).max(120).regex(/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/)
+  const runtimeContext=z.object({files:z.array(z.string().min(1).max(4096)).max(50).optional(),
+    search:z.object({query:z.string().min(1).max(2000).regex(/\S/),regex:z.boolean().default(false),max_results:z.number().int().min(1).max(100).default(50)}).strict().optional(),
+    git_diff:z.boolean().default(false)}).strict().optional()
+  const runtimeStructuredOutput=z.record(z.string(),z.unknown()).refine(value=>JSON.stringify(value).length<=16_384,'output_schema exceeds 16 KiB').optional()
+  const runtimeOutputFields={detail:z.enum(['brief','normal','full']).default('normal'),max_response_chars:z.number().int().min(256).max(200_000).optional(),
+    output_schema:runtimeStructuredOutput,privacy:z.enum(['auto','local_only','allow_cloud']).default('auto'),
+    idempotency_key:z.string().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/).optional(),lease_token:z.string().max(128).optional()}
+  const runtimeRouteFields=(strategy:'first'|'round_robin')=>({routing_strategy:z.enum(['first','round_robin','provider_diversity','model_diversity','cost_optimized','latency_optimized']).default(strategy),
+    min_distinct_providers:z.number().int().min(1).max(7).optional(),min_distinct_models:z.number().int().min(1).max(7).optional(),strict_diversity:z.boolean().default(false)})
+  const runtimeRole=z.enum(['architect','backend','frontend','security','qa','devops','reviewer'])
+  const runtimeTaskType=z.enum(['general','code','review','design','security','testing','ops','summary'])
+  const runtimeComplexitySignals=z.object({steps:z.number().int().min(0).max(1_000_000).optional(),toolCalls:z.number().int().min(0).max(1_000_000).optional(),
+    filesTouched:z.number().int().min(0).max(1_000_000).optional(),constraints:z.number().int().min(0).max(1_000_000).optional(),dependencies:z.number().int().min(0).max(1_000_000).optional(),
+    ambiguity:z.number().int().min(0).max(1_000_000).optional(),priorFailures:z.number().int().min(0).max(1_000_000).optional(),highRiskSignals:z.array(z.string().max(64)).max(64).optional()}).strict().optional()
+  const runtimeProjectMission={project_id:runtimeWorkId.optional(),mission_id:runtimeWorkId.optional()}
+  server.registerTool('delegate', {
+    title:'Delegate a task to an AI subagent',
+    description:'Runs one bounded subagent task through the DZ23 adaptive provider router. Parallax asks for native owner consent before dispatch. The runtime applies project scope, idempotency, privacy and a fail-closed US$0.10 estimated cost ceiling; unknown or higher estimated cost is refused and provider charges may differ.',
+    inputSchema:z.object({...runtimeProjectMission,goal:z.string().min(1).max(8000).regex(/\S/).optional(),prompt:z.string().min(1).max(32000).regex(/\S/),
+      role:z.enum(['worker','architect','backend','frontend','security','qa','devops','reviewer']).default('worker'),task_type:runtimeTaskType.optional(),
+      complexity_signals:runtimeComplexitySignals,
+      target:z.string().max(241).regex(/^(?:auto|[a-z0-9][a-z0-9_-]{0,39}(?::\S{1,200})?)$/).default('auto'),workspace:z.string().max(4096).optional(),context:runtimeContext,
+      ...runtimeOutputFields,cache:z.boolean().default(false)}).strict(),
+    annotations:{readOnlyHint:false,openWorldHint:true},
+  },async (input,extra)=>dispatchConsentedRuntimeTool('delegate',input,{signal:extra.signal}))
+
+  server.registerTool('consensus', {
+    title:'Obtain an independent multi-agent review',
+    description:'Requests independent subagent reviews using the DZ23 adaptive router. A native Parallax owner confirmation is required before any provider call; price-unknown or above the US$0.10 estimated cost ceiling is blocked.',
+    inputSchema:z.object({...runtimeProjectMission,prompt:z.string().min(1).max(32000).regex(/\S/),models:z.number().int().min(2).max(5).default(3),...runtimeRouteFields('round_robin'),
+      synthesis:z.enum(['none','heuristic','model']).default('heuristic'),workspace:z.string().max(4096).optional(),context:runtimeContext,...runtimeOutputFields}).strict(),
+    annotations:{readOnlyHint:false,openWorldHint:true},
+  },async (input,extra)=>dispatchConsentedRuntimeTool('consensus',input,{signal:extra.signal}))
+
+  server.registerTool('swarm_run', {
+    title:'Run a parallel specialist subagent swarm',
+    description:'Runs specialist agents in parallel and integrates their findings. Native Parallax consent is required; the DZ23 project budget, idempotency checks and US$0.10 estimated cost ceiling govern dispatch. Actual provider charges may differ.',
+    inputSchema:z.object({...runtimeProjectMission,goal:z.string().min(1).max(8000).regex(/\S/),roles:z.array(runtimeRole).min(1).max(7).default(['architect','backend','frontend','security','qa','devops','reviewer']),
+      max_agents:z.number().int().min(1).max(7).optional(),...runtimeRouteFields('first'),avoid_reviewer_target:z.boolean().default(false),response_mode:z.enum(['summary','full']).default('summary'),
+      workspace:z.string().max(4096).optional(),context:runtimeContext,...runtimeOutputFields}).strict(),
+    annotations:{readOnlyHint:false,openWorldHint:true},
+  },async (input,extra)=>dispatchConsentedRuntimeTool('swarm_run',input,{signal:extra.signal}))
 
   server.registerTool('cost_estimate', {
     title:'Estimate DZ23 agent call cost',

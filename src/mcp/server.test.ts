@@ -90,6 +90,7 @@ describe('Parallax MCP server', () => {
       providerCatalog:async()=>({providers:[{id:'openai',label:'OpenAI',auth_mode:'api_key',protocol:'chat',models:[{id:'gpt-test',label:'GPT Test'}]}]}),
       providerGatewayStatus:async()=>({running:false,requests:0,errors:0,average_latency_ms:0,uptime_seconds:0}),
       verifyModel:async input=>({status:'verified',inference_verified:true,provider:'openai',model:'gpt-test',verified_at:'2026-12-22T18:00:00.000Z',latency_ms:8,estimated_cost_usd:0.0001,expected_reply:true,request_id:input.request_id}),
+      executeConsentedBillableTool:async input=>({tool:input.tool,arguments:input.arguments,consent_required:true}),
       listDesktopTargets:async()=>({targets:[{id:'claude_code',name:'Claude Code',description:'Terminal e IDEs',protocol:'anthropic',installed:true,connected:false,gateway_running:false}]}),
       changeDesktopTarget:async input=>({status:input.action==='connect'?'connected':'disconnected',...input}),
       beginProviderOAuth:async input=>({status:'started',...input,source:'codex'}),
@@ -122,7 +123,22 @@ describe('Parallax MCP server', () => {
           : {operation:String(input.arguments.operation??'status'),output:' M src/file.ts'},
     }})
     const { tools } = await client.listTools()
-    expect(tools.map((t) => t.name).sort()).toEqual(['account_status', 'acp_profiles', 'ask_models', 'budget_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'budget_system_reservations_list', 'cli_inventory', 'configure_keys', 'cost_estimate', 'desktop_target_action', 'desktop_targets', 'discover_models', 'get_results', 'git_readonly', 'group_discussion', 'handoff_export', 'list_models', 'list_projects', 'memory_checkpoint', 'memory_erase_confirm', 'memory_erase_preview', 'mission_cancel', 'mission_claim', 'mission_list', 'mission_pause', 'mission_release', 'mission_resume', 'mission_staged_proposal_read', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'mission_start_acp', 'mission_start_provider', 'mission_status', 'mission_status_job', 'mission_task_dlq_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_open', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_redrive', 'patch_validate', 'patch_validate_approve', 'patch_validate_cancel', 'patch_validate_status', 'playbook_get', 'project_init', 'provider_catalog', 'provider_gateway_status', 'provider_inventory', 'provider_oauth_begin', 'provider_oauth_cancel', 'routing_explain', 'verify_model', 'workspace_read', 'workspace_search'])
+    expect(tools.map((t) => t.name).sort()).toEqual(['account_status', 'acp_profiles', 'ask_models', 'budget_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'budget_system_reservations_list', 'cli_inventory', 'configure_keys', 'consensus', 'cost_estimate', 'delegate', 'desktop_target_action', 'desktop_targets', 'discover_models', 'get_results', 'git_readonly', 'group_discussion', 'handoff_export', 'list_models', 'list_projects', 'memory_checkpoint', 'memory_erase_confirm', 'memory_erase_preview', 'mission_cancel', 'mission_claim', 'mission_list', 'mission_pause', 'mission_release', 'mission_resume', 'mission_staged_proposal_read', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'mission_start_acp', 'mission_start_provider', 'mission_status', 'mission_status_job', 'mission_task_dlq_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_open', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_redrive', 'patch_validate', 'patch_validate_approve', 'patch_validate_cancel', 'patch_validate_status', 'playbook_get', 'project_init', 'provider_catalog', 'provider_gateway_status', 'provider_inventory', 'provider_oauth_begin', 'provider_oauth_cancel', 'routing_explain', 'swarm_run', 'verify_model', 'workspace_read', 'workspace_search'])
+    const delegateTool=tools.find(t=>t.name==='delegate')!
+    expect(delegateTool.inputSchema.required).toContain('prompt')
+    type Dz23Tool={name:string;inputSchema:{properties?:Record<string,unknown>;required?:string[]}}
+    // @ts-expect-error The private runtime package is JavaScript and does not publish TS declarations.
+    const {buildTools:buildDz23Tools}=await import('../../integrations/agents-runtime/src/tools.js') as {buildTools:()=>Dz23Tool[]}
+    const dz23Tools=new Map(buildDz23Tools().map(tool=>[tool.name,tool]))
+    for(const name of ['delegate','consensus','swarm_run']) {
+      const publicSchema=tools.find(tool=>tool.name===name)?.inputSchema as {properties?:Record<string,unknown>;required?:string[]}
+      const sourceSchema=dz23Tools.get(name)?.inputSchema as {properties?:Record<string,unknown>;required?:string[]}
+      expect(Object.keys(publicSchema.properties??{}).sort(),`${name} property parity`).toEqual(Object.keys(sourceSchema.properties??{}).sort())
+      expect([...(publicSchema.required??[])].sort(),`${name} required-field parity`).toEqual([...(sourceSchema.required??[])].sort())
+    }
+    const dispatched=await call(client,'delegate',{prompt:'Review this change',project_id:'parallax-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',idempotency_key:'review-task-2026-01'})
+    expect(dispatched.isError).toBe(false)
+    expect(JSON.parse(dispatched.text)).toMatchObject({tool:'delegate',consent_required:true,arguments:{prompt:'Review this change',project_id:'parallax-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',idempotency_key:'review-task-2026-01'}})
     const oauthBeginTool=tools.find(t=>t.name==='provider_oauth_begin')!
     const oauthCancelTool=tools.find(t=>t.name==='provider_oauth_cancel')!
     expect(oauthBeginTool.inputSchema.required).toEqual(expect.arrayContaining(['request_id','provider_name']))

@@ -20,7 +20,7 @@ import { createAcpProfileVerifierProcess } from './dz23-acp-profile-verifier-pro
 import { saveStagedProposalReviewBundle } from './dz23-proposal-export'
 import { buildPortableContextHandoffFromWorkspace, HANDOFF_CONTEXT_ONLY, portableContextHandoffExportReceipt, selectedWorkspaceFiles, serializePortableContextHandoff } from './context-handoff'
 import { spawn } from 'node:child_process'
-import { basename, isAbsolute, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants as fsConstants, existsSync } from 'node:fs'
 import {
@@ -150,6 +150,7 @@ let agentRuntimeWorkspace: AgentRuntimeWorkspace | null = null
 let agentRuntimeBusy = false
 const patchValidationJobs = new Dz23PatchValidationJobs()
 const AGENT_RUNTIME_GRANT = 'workspace-review'
+const AGENT_RUNTIME_BILLABLE_GRANT = 'owner-consented-agent-dispatch'
 const AGENT_SYSTEM_INVENTORY_GRANT = 'system-budget-inventory'
 const AGENT_SYSTEM_RECONCILE_OPEN_GRANT = 'system-budget-review'
 const AGENT_SYSTEM_RECONCILE_DECIDE_GRANT = 'system-budget-approve'
@@ -1160,6 +1161,12 @@ function registerIpc() {
           workspaceRoots: [workspacePath],
           tools: AGENT_RUNTIME_TOOLS,
         },
+        [AGENT_RUNTIME_BILLABLE_GRANT]: {
+          scopes: ['workspace:read', 'git:read', 'memory:read', 'memory:write', 'mission:control', 'provider:discover', 'delegate:execute'],
+          projectIds: [projectId],
+          workspaceRoots: [workspacePath],
+          tools: ['delegate', 'consensus', 'swarm_run'],
+        },
         [AGENT_SYSTEM_INVENTORY_GRANT]: {
           scopes: ['admin:inventory'],
           projectIds: [],
@@ -2043,6 +2050,45 @@ if (!app.requestSingleInstanceLock()) {
         },
         beginProviderOAuth:(input,control)=>dz23McpProviderOAuth.begin(input,{signal:control.signal}),
         cancelProviderOAuth:(input,control)=>dz23McpProviderOAuth.cancel(input,{signal:control.signal}),
+        executeConsentedBillableTool:async (input,control) => {
+          control.signal.throwIfAborted()
+          const host=agentRuntimeHost
+          const selected=agentRuntimeWorkspace
+          if(!host||!selected||!mainWindow||mainWindow.isDestroyed()||agentRuntimeBusy) throw new Error('A trusted Parallax window and an idle selected project are required for a billable agent dispatch.')
+          if((input.tool!=='delegate'&&input.tool!=='consensus'&&input.tool!=='swarm_run')||!input.arguments||typeof input.arguments!=='object'||Array.isArray(input.arguments)) throw new Error('Invalid billable agent dispatch.')
+          const project=await dz23ProjectRegistry.resolve(selected.projectId)
+          const selectedPath=await realpath(selected.path)
+          const samePath=process.platform==='win32'
+            ? resolve(project.path).toLocaleLowerCase('en-US')===resolve(selectedPath).toLocaleLowerCase('en-US')
+            : resolve(project.path)===resolve(selectedPath)
+          if(!samePath) throw new Error('The selected project does not match the registered Parallax workspace.')
+          const args={...input.arguments}
+          if(args.project_id!==undefined&&args.project_id!==selected.projectId) throw new Error('The request project does not match the selected Parallax project.')
+          if(args.workspace!==undefined) {
+            if(typeof args.workspace!=='string') throw new Error('The requested workspace must be the selected Parallax project root.')
+            const requestedWorkspace=await realpath(args.workspace)
+            const workspaceRelative=relative(selectedPath,requestedWorkspace)
+            if(workspaceRelative==='..'||workspaceRelative.startsWith(`..${sep}`)||isAbsolute(workspaceRelative)) throw new Error('The requested agent workspace escapes the selected Parallax project root.')
+          }
+          args.project_id=selected.projectId
+          if(args.context!==undefined&&args.workspace===undefined) args.workspace=selected.path
+          agentRuntimeBusy=true
+          try {
+            control.signal.throwIfAborted()
+            const result=await host.executeConsentedBillableTool({request_id:input.request_id,tool:input.tool,arguments:args},AGENT_RUNTIME_BILLABLE_GRANT,async disclosure=>{
+              control.signal.throwIfAborted()
+              const rawIntent=typeof args.prompt==='string'?args.prompt:typeof args.goal==='string'?args.goal:''
+              const intent=[...rawIntent].filter(character=>{const codePoint=character.codePointAt(0)??0;return codePoint>=0x20&&codePoint!==0x7f}).join('').replace(/\s+/g,' ').trim().slice(0,240)
+              const consent=await dialog.showMessageBox(mainWindow!,{type:'warning',title:'Autorizar execução faturável de subagente',
+                message:`O Parallax solicita uma chamada de ${disclosure.tool} para o projeto selecionado.`,
+                detail:`Projeto: ${project.name}\nTarefa: ${intent||'sem prompt textual'}\nTeto de custo estimado: US$ 0,10 por chamada e no total diário/projeto/missão, sujeito a limite menor já configurado. Preço desconhecido ou estimativa acima do teto será bloqueado. O valor final cobrado pelo provedor pode divergir da estimativa e depende da conta conectada.`,
+                buttons:['Cancelar','Autorizar esta chamada'],defaultId:0,cancelId:0,noLink:true})
+              return consent.response===1
+            },control.signal)
+            control.signal.throwIfAborted()
+            return result
+          } finally { agentRuntimeBusy=false }
+        },
         inspectWorkspace:async input => {
           const project=await dz23ProjectRegistry.resolve(input.project_id)
           const selected=agentRuntimeWorkspace

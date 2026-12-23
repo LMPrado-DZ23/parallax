@@ -22,6 +22,7 @@ export function createAgentRuntimeHost(options: Options) {
   let runtimeRouter: any
   let memory: any
   let runtimeConfig: any
+  let consentedDispatchBusy = false
   let closed = false
   const grants = options.grants ?? {}
   const providerAdapter = options.providerAdapter ?? createDefaultProviderAdapter({})
@@ -115,6 +116,60 @@ export function createAgentRuntimeHost(options: Options) {
         workspaceRoots: (grant.workspaceRoots ?? []).map(root => path.resolve(root)),
         transport: 'owner-consented-local',
       })
+    },
+    /** Single-call advisory dispatch after trusted desktop consent. Never listed as a regular host tool. */
+    async executeConsentedBillableTool(input: {request_id:string;tool:'delegate'|'consensus'|'swarm_run';arguments:Record<string,unknown>}, grantId: string,
+      confirm:(disclosure:{tool:'delegate'|'consensus'|'swarm_run';project_id:string;max_cost_usd:0.1})=>Promise<boolean>,signal?:AbortSignal) {
+      if (!handler || closed) throw new Error('Host unavailable')
+      signal?.throwIfAborted()
+      if (consentedDispatchBusy) throw new Error('A consented billable dispatch is already in progress')
+      if (!input || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
+          || !['delegate','consensus','swarm_run'].includes(input.tool) || !input.arguments || typeof input.arguments!=='object' || Array.isArray(input.arguments)) {
+        throw new TypeError('Invalid consented billable dispatch request')
+      }
+      const grant=grants[grantId]
+      if (!grant || !grant.scopes.includes('delegate:execute') || !grant.scopes.includes('mission:control') || !grant.tools?.includes(input.tool)
+          || grant.projectIds?.length!==1 || !grant.projectIds[0]) throw new Error('Consented billable dispatch is not authorized')
+      const args={...input.arguments}
+      if (args.idempotency_key!==undefined && (typeof args.idempotency_key!=='string'||args.idempotency_key.length<8||args.idempotency_key.length>128||!/^[A-Za-z0-9._:-]+$/.test(args.idempotency_key))) throw new Error('Invalid dispatch idempotency key')
+      if(args.idempotency_key===undefined) args.idempotency_key=input.request_id
+      const projectId=typeof args.project_id==='string'?args.project_id:grant.projectIds[0]
+      if (projectId!==grant.projectIds[0]) throw new Error('Consented billable dispatch is not authorized for this project')
+      // The persisted BudgetLedger remains authoritative. Clamp its estimated-cost reservation
+      // ceilings for this consent window; unknown prices remain denied by deny_unknown_cost.
+      const budget=runtimeConfig?.budget
+      const ledgerLimits=runtimeRouter?.budget?.limits
+      if (!budget || typeof budget!=='object' || budget.policy!=='deny_unknown_cost'||!ledgerLimits||typeof ledgerLimits!=='object'||ledgerLimits.policy!=='deny_unknown_cost') throw new Error('Billable dispatch requires a fail-closed runtime cost policy')
+      const old={allowPaid:runtimeConfig.allowPaid,missionCostUsd:budget.missionCostUsd,projectCostUsd:budget.projectCostUsd,dailyCostUsd:budget.dailyCostUsd,callCostUsd:budget.callCostUsd,
+        ledgerMissionCostUsd:ledgerLimits.missionCostUsd,ledgerProjectCostUsd:ledgerLimits.projectCostUsd,ledgerDailyCostUsd:ledgerLimits.dailyCostUsd,ledgerCallCostUsd:ledgerLimits.callCostUsd}
+      const cap=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)&&value>0?Math.min(value,0.1):0.1
+      consentedDispatchBusy=true
+      try {
+        budget.missionCostUsd=cap(old.missionCostUsd);budget.projectCostUsd=cap(old.projectCostUsd)
+        budget.dailyCostUsd=cap(old.dailyCostUsd);budget.callCostUsd=cap(old.callCostUsd)
+        ledgerLimits.missionCostUsd=cap(old.ledgerMissionCostUsd);ledgerLimits.projectCostUsd=cap(old.ledgerProjectCostUsd)
+        ledgerLimits.dailyCostUsd=cap(old.ledgerDailyCostUsd);ledgerLimits.callCostUsd=cap(old.ledgerCallCostUsd)
+        // Cost estimation needs the same eligible paid targets the confirmed call would see.
+        // Only the local cost_estimate tool runs before consent; the host remains single-flight.
+        runtimeConfig.allowPaid=true
+        const estimate=await handler.executeTool('cost_estimate',{tool:input.tool,...(typeof args.prompt==='string'?{prompt:args.prompt}:typeof args.goal==='string'?{prompt:args.goal}:{}),
+          ...(typeof args.models==='number'?{models:args.models}:{}),...(typeof args.max_agents==='number'?{max_agents:args.max_agents}:{}),
+          ...(Array.isArray(args.roles)?{roles:args.roles}:{}),...(typeof args.synthesis==='string'?{synthesis:args.synthesis}:{})},
+          {scopes:new Set(grant.scopes),projectIds:new Set(grant.projectIds),workspaceRoots:(grant.workspaceRoots??[]).map(root=>path.resolve(root))})
+        signal?.throwIfAborted()
+        const estimateValue=estimate?.ok===true?estimate.value:undefined
+        if (typeof estimateValue?.max_total_cost_usd!=='number'||!Number.isFinite(estimateValue.max_total_cost_usd)
+            || estimateValue.max_total_cost_usd<0||estimateValue.max_total_cost_usd>0.1) throw new Error('Dispatch cost is unknown or exceeds the US$0.10 consent cap')
+        if (await confirm({tool:input.tool,project_id:projectId,max_cost_usd:0.1})!==true) return {ok:false,error:{code:'owner_denied'}}
+        signal?.throwIfAborted()
+        return await handler.executeTool(input.tool,args,{authenticated:true,identity:principalForGrant(grantId),transport:'owner-consented-local',
+          scopes:new Set(grant.scopes),projectIds:new Set(grant.projectIds),workspaceRoots:(grant.workspaceRoots??[]).map(root=>path.resolve(root)),...(signal?{signal}:{})})
+      } finally {
+        runtimeConfig.allowPaid=old.allowPaid;budget.missionCostUsd=old.missionCostUsd;budget.projectCostUsd=old.projectCostUsd
+        budget.dailyCostUsd=old.dailyCostUsd;budget.callCostUsd=old.callCostUsd
+        ledgerLimits.missionCostUsd=old.ledgerMissionCostUsd;ledgerLimits.projectCostUsd=old.ledgerProjectCostUsd
+        ledgerLimits.dailyCostUsd=old.ledgerDailyCostUsd;ledgerLimits.callCostUsd=old.ledgerCallCostUsd;consentedDispatchBusy=false
+      }
     },
     /** One-shot billable task redrive after native owner consent. Never listed in executeTool. */
     async executeConsentedMissionTaskRedrive(tool: 'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive', args: Record<string, unknown>, grantId: string) {

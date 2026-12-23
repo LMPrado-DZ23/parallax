@@ -10,6 +10,8 @@ describe('createAgentRuntimeEnvironment', () => {
         DZ23_INFERENCE_CAPABILITIES: '{"bridge:model":{"code":[2,3]}}',
         DZ23_ESCALATION_TARGET: 'bridge:strong-model',
         DZ23_ESCALATION_TASK_TYPES: 'code,review',
+        DZ23_PRICES: '{"prices":{"bridge:model":{"input_per_million_usd":1,"output_per_million_usd":2}}}',
+        DZ23_MAX_DAILY_COST_USD: '0.05',
         DZ23_ALLOW_PAID: 'true',
         OPENAI_API_KEY: 'must-not-cross',
         DZ23_OPENAI_API_KEY: 'must-not-cross-either',
@@ -23,6 +25,8 @@ describe('createAgentRuntimeEnvironment', () => {
       DZ23_INFERENCE_CAPABILITIES: '{"bridge:model":{"code":[2,3]}}',
       DZ23_ESCALATION_TARGET: 'bridge:strong-model',
       DZ23_ESCALATION_TASK_TYPES: 'code,review',
+      DZ23_PRICES: '{"prices":{"bridge:model":{"input_per_million_usd":1,"output_per_million_usd":2}}}',
+      DZ23_MAX_DAILY_COST_USD: '0.05',
     })
     expect(env.OPENAI_API_KEY).toBeUndefined()
     expect(env.DZ23_OPENAI_API_KEY).toBeUndefined()
