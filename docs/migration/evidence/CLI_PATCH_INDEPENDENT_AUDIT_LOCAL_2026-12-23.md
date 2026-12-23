@@ -9,14 +9,24 @@
 
 ## Verification
 
-- `node --test test/mission-acp-dispatch.test.js` in `integrations/agents-runtime`: PASS, 18 tests.
-- `npm test -- --run src/renderer/src/components/AgentRuntimePanel.test.ts`: PASS, 9 tests.
+- `npm test -- --run src/main/cli-review-consent.test.ts src/main/cli-mission-executor.test.ts src/renderer/src/components/AgentRuntimePanel.test.ts`: PASS, 25 tests.
+- `node --test integrations/agents-runtime/test/mission-acp-dispatch.test.js`: PASS, 19 tests.
 - `npm run typecheck`: PASS.
 - `npm run lint`: PASS.
+- `npm run check:agents-runtime-bundle`: PASS; 40 runtime tools discovered and no mission dispatched by the smoke check.
+- `npm run build`: PASS (typecheck, Vite production renderer, Electron bundles).
 - `git diff --check`: PASS.
+
+## Independent review remediation
+
+- The renderer now checks project, source mission, task ID, author, length, and SHA-256 before showing a patch artifact.
+- The main process re-reads the persisted source artifact at audit start, checks its scope and digest, and rejects the source CLI as reviewer before asking for consent. The review mission is bound to source mission ID and digest; it sends the complete bounded diff and fails rather than truncating it.
+- CLI output collection stops retaining deltas after the configured cap and requests cancellation. The DAG rejects worker output above its persistence cap; exact-boundary output remains readable, while oversized output is failed instead of truncated into a seemingly complete artifact.
+- Focused tests cover source binding, digest mismatch, same-author rejection, exact/over-limit DAG persistence, and cancellation after oversized streamed output.
+- Independent re-review found no remaining high/medium issue in the corrected diff. It noted a low evidence gap: local tests do not execute a real CLI to independently confirm the selected reviewer identity; provider-level execution remains NOT_VERIFIED.
 
 ## Limits
 
 - No real CLI execution or paid inference call was made. Provider-level auditor independence remains NOT_VERIFIED.
-- A diff larger than the review prompt bound is rejected by the existing consent/runtime input validation; it is not silently truncated.
+- A diff larger than the review prompt bound (30,000 characters) is rejected; it is not silently truncated.
 - Full sandbox validation and application of the diff remain a separate next integration step.

@@ -73,10 +73,17 @@ export function createCliMissionExecutor(cliAgents: Pick<CliAgents, 'stream' | '
     try {
       await cliAgents.stream(id, task.cli_id, turn, (event: CliAgentEvent) => {
         if (event.type === 'delta') {
+          if (failure) return
+          const remaining = MAX_RESULT_CHARS - output.length
+          if (event.text.length > remaining) {
+            output += event.text.slice(0, Math.max(0, remaining))
+            failure = Object.assign(new Error('CLI mission output exceeded its limit'), { code: 'cli_output_too_large' })
+            cliAgents.cancel(id)
+            return
+          }
           output += event.text
-          if (output.length > MAX_RESULT_CHARS) failure = Object.assign(new Error('CLI mission output exceeded its limit'), { code: 'cli_output_too_large' })
         } else if (event.type === 'error') {
-          failure = Object.assign(new Error(event.message || 'CLI mission failed'), { code: 'cli_execution_failed' })
+          if (!failure) failure = Object.assign(new Error(event.message || 'CLI mission failed'), { code: 'cli_execution_failed' })
         } else if (event.type === 'done') {
           done = true
         }

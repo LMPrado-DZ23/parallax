@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import type {CliAgents} from './cli-agents'
-import {runConsentedCliMissionReview} from './cli-review-consent'
+import {runConsentedCliMissionReview,runConsentedCliPatchAudit} from './cli-review-consent'
 
 const workspace = {path:'C:\\work\\project', displayName:'Project', projectId:'parallax-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}
 const request = {project_id:workspace.projectId, mission_id:'review-1', goal:'Review the change', prompt:'Only supplied evidence', cli_id:'codex'}
@@ -11,6 +11,42 @@ type TestScanner = Pick<CliAgents, 'scan'>
 const cliAgents:TestScanner = {scan:vi.fn(async()=>[cliInfo])}
 
 describe('consented CLI mission review',()=>{
+  it('binds patch audit to the persisted digest and rejects the author CLI before consent',async()=>{
+    const content='diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n'
+    const digest=await import('node:crypto').then(({createHash})=>createHash('sha256').update(content).digest('hex'))
+    const source={project_id:workspace.projectId,mission_id:'patch-1',task_id:'cli-patch',content,author_cli_id:'codex',sha256:digest,chars:content.length}
+    const runtime=host({executeTool:vi.fn(async(name:string)=>name==='cli_mission_patch_read'?({ok:true,value:source}):({ok:true,value:{job_id:'audit-job'}}))})
+    const confirm=vi.fn(async()=>true)
+    const result=await runConsentedCliPatchAudit({host:runtime as never,cliAgents:{scan:vi.fn(async()=>[{...cliInfo,id:'claude',name:'Claude Code'}])} as never,
+      workspace,grantId:'runtime',request:{project_id:workspace.projectId,mission_id:'audit-1',source_mission_id:'patch-1',source_sha256:digest,goal:'Audit',cli_id:'claude'},confirm,isWorkspaceCurrent:()=>true})
+    expect(result).toMatchObject({ok:true,value:{job_id:'audit-job'}})
+    expect(runtime.executeTool).toHaveBeenNthCalledWith(1,'cli_mission_patch_read',{project_id:workspace.projectId,mission_id:'patch-1',task_id:'cli-patch'},'runtime')
+    expect(runtime.executeTool).toHaveBeenNthCalledWith(2,'cli_mission_review_start',expect.objectContaining({mission_id:'audit-1',cli_id:'claude',prompt:expect.stringContaining(content),acceptance_criteria:expect.arrayContaining([expect.stringContaining(digest),expect.stringContaining('autora do diff: codex')])}),'runtime')
+    const sameAuthor=host({executeTool:vi.fn(async()=>({ok:true,value:source}))})
+    const denied=vi.fn(async()=>true)
+    await expect(runConsentedCliPatchAudit({host:sameAuthor as never,cliAgents,workspace,grantId:'runtime',
+      request:{project_id:workspace.projectId,mission_id:'audit-2',source_mission_id:'patch-1',source_sha256:digest,goal:'Audit',cli_id:'codex'},confirm:denied,isWorkspaceCurrent:()=>true})).rejects.toThrow('CLI autora')
+    expect(denied).not.toHaveBeenCalled()
+    expect(sameAuthor.executeTool).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a patch artifact whose content does not match its declared digest',async()=>{
+    const runtime=host({executeTool:vi.fn(async()=>({ok:true,value:{project_id:workspace.projectId,mission_id:'patch-1',task_id:'cli-patch',content:'diff --git a/a b/a',author_cli_id:'codex',sha256:'0'.repeat(64)}}))})
+    await expect(runConsentedCliPatchAudit({host:runtime as never,cliAgents:{scan:vi.fn(async()=>[{...cliInfo,id:'claude'}])} as never,
+      workspace,grantId:'runtime',request:{project_id:workspace.projectId,mission_id:'audit-1',source_mission_id:'patch-1',source_sha256:'0'.repeat(64),goal:'Audit',cli_id:'claude'},confirm:async()=>true,isWorkspaceCurrent:()=>true}))
+      .rejects.toThrow('vincular o diff completo')
+    expect(runtime.executeTool).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a persisted patch changed after the renderer loaded it',async()=>{
+    const content='diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n'
+    const digest=await import('node:crypto').then(({createHash})=>createHash('sha256').update(content).digest('hex'))
+    const runtime=host({executeTool:vi.fn(async()=>({ok:true,value:{project_id:workspace.projectId,mission_id:'patch-1',task_id:'cli-patch',content,author_cli_id:'codex',sha256:digest,chars:content.length}}))})
+    await expect(runConsentedCliPatchAudit({host:runtime as never,cliAgents:{scan:vi.fn(async()=>[{...cliInfo,id:'claude'}])} as never,
+      workspace,grantId:'runtime',request:{project_id:workspace.projectId,mission_id:'audit-1',source_mission_id:'patch-1',source_sha256:'f'.repeat(64),goal:'Audit',cli_id:'claude'},confirm:async()=>true,isWorkspaceCurrent:()=>true}))
+      .rejects.toThrow('mudou desde que foi carregado')
+    expect(runtime.executeTool).toHaveBeenCalledTimes(1)
+  })
   it('discloses the exact prompt identity and dispatches only after owner consent',async()=>{
     const runtime=host()
     const confirm=vi.fn(async()=>true)

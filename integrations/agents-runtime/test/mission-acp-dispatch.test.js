@@ -82,6 +82,22 @@ test('CLI patch start persists a worker proposal and patch read returns only the
   assert.ok(denied.error || denied.rpcError);
 });
 
+test('CLI worker output over the persistence bound fails instead of truncating a readable patch', async t => {
+  const exact=await makeJob(t,{nodes:[{id:'cli-patch',prompt:'patch',role:'worker',executor:'cli',cli_id:'codex'}]});
+  const prefix='diff --git a/a b/a\n';
+  const exactContent=prefix+'x'.repeat(64_000-prefix.length);
+  const exactResult=await runDag(exact.job,{memory:exact.s.memory,router:{cfg:{},delegate:async()=>assert.fail('CLI must not fall back')},
+    cliExecutor:async()=>({status:'completed',content:exactContent}),stopError});
+  assert.equal(exactResult.status,'nodes_completed');
+  assert.equal(exact.job.dag['cli-patch'].output.length,64_000);
+  const {s, job} = await makeJob(t, {nodes: [{id: 'cli-patch', prompt: 'patch', role: 'worker', executor: 'cli', cli_id: 'codex'}]});
+  const result=await runDag(job,{memory:s.memory,router:{cfg:{},delegate:async()=>assert.fail('CLI must not fall back')},
+    cliExecutor:async()=>({status:'completed',content:`diff --git a/a b/a\n${'x'.repeat(64_000)}`}),stopError});
+  assert.equal(result.status,'failed');
+  assert.equal(job.dag['cli-patch'].status,'failed');
+  assert.equal(job.dag['cli-patch'].output,undefined);
+});
+
 test('direct MCP CLI patch start cannot bypass desktop consent for workspace evidence', async t => {
   let calls = 0;
   const s = await stack(t, {cliExecutor: async () => { calls++; return {status: 'completed', content: 'diff --git a/a b/a'}; }});

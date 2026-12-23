@@ -49,7 +49,7 @@ import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
 import { CliAgents, childEnv, definitionFor, systemTool } from './cli-agents'
 import { createCliMissionExecutor } from './cli-mission-executor'
-import { runConsentedCliMissionPatch, runConsentedCliMissionReview, type CliPatchStartRequest } from './cli-review-consent'
+import { runConsentedCliMissionPatch, runConsentedCliMissionReview, runConsentedCliPatchAudit, type CliPatchAuditRequest, type CliPatchStartRequest } from './cli-review-consent'
 import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
@@ -1234,19 +1234,20 @@ function registerIpc() {
   handle('agent-runtime:call-tool', async (_event, name: string, args: Record<string, unknown>): Promise<AgentRuntimeCallResult> => {
     if (!agentRuntimeHost || !agentRuntimeWorkspace) throw new Error('Selecione um workspace antes de executar ferramentas.')
     if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
-    if (name === 'cli_mission_review_start' || name === 'cli_mission_patch_start') {
+    if (name === 'cli_mission_review_start' || name === 'cli_mission_patch_start' || name === 'cli_mission_patch_audit_start') {
       const patchMode = name === 'cli_mission_patch_start'
+      const patchAuditMode = name === 'cli_mission_patch_audit_start'
       const host = agentRuntimeHost
       const selected = agentRuntimeWorkspace
       if (!args || typeof args !== 'object' || Array.isArray(args) || !mainWindow || mainWindow.isDestroyed()) throw new Error('A solicitação CLI não está disponível.')
       agentRuntimeBusy = true
       try {
-        const consentedStart = patchMode ? runConsentedCliMissionPatch : runConsentedCliMissionReview
+        const consentedStart = patchMode ? runConsentedCliMissionPatch : patchAuditMode ? runConsentedCliPatchAudit : runConsentedCliMissionReview
         return await consentedStart({host,cliAgents,workspace:selected,grantId:AGENT_RUNTIME_GRANT,
-          request:args as unknown as CliPatchStartRequest,
+          request:args as unknown as CliPatchStartRequest & CliPatchAuditRequest,
           confirm:async disclosure=>{
-            const consent=await dialog.showMessageBox(mainWindow!,{type:'warning',title:patchMode?'Autorizar proposta de patch por CLI':'Autorizar revisão independente por CLI',
-              message:patchMode?`Enviar a tarefa e as evidências selecionadas para ${disclosure.cliName} gerar uma proposta de diff?`:`Enviar o texto desta revisão para ${disclosure.cliName}?`,
+            const consent=await dialog.showMessageBox(mainWindow!,{type:'warning',title:patchMode?'Autorizar proposta de patch por CLI':patchAuditMode?'Autorizar auditoria independente do diff':'Autorizar revisão independente por CLI',
+              message:patchMode?`Enviar a tarefa e as evidências selecionadas para ${disclosure.cliName} gerar uma proposta de diff?`:patchAuditMode?`Enviar o diff vinculado à missão de origem para ${disclosure.cliName} auditar?`:`Enviar o texto desta revisão para ${disclosure.cliName}?`,
               detail:`Projeto: ${disclosure.projectName}\nMissão: ${disclosure.missionId}\nCLI local: ${disclosure.cliName} (${disclosure.cliId})${disclosure.version ? ` ${disclosure.version}` : ''}\nTexto enviado: ${disclosure.promptChars} caracteres\nSHA-256 do texto: ${disclosure.promptSha256}\n\nO adaptador Parallax fornece somente o texto informado e os arquivos explicitamente selecionados; não fornece caminho do workspace nem ferramentas de escrita. A CLI retorna uma proposta textual de diff; o runtime deverá validá-la separadamente em sandbox antes de qualquer integração. O processo CLI ainda executa com as permissões normais do usuário do sistema operacional. A CLI usa a própria sessão local, que pode consumir cota ou gerar cobrança conforme a conta/CLI. Nenhum fallback para API/OAuth será feito.`,
               buttons:['Cancelar','Enviar uma vez'],defaultId:0,cancelId:0,noLink:true})
             return consent.response===1

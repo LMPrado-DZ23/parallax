@@ -272,7 +272,7 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
             ...(result.model ? {model: String(result.model).slice(0, 100)} : {}),
             ...(node.role !== 'reviewer' && stagedChanges !== undefined ? {staged_changes: stagedChanges} : {}),
             ...(routeEscalation ? {acp_route_escalation: routeEscalation} : {}),
-            output: result.content.slice(0, node.role === 'worker' ? CLI_PATCH_OUTPUT_CHARS : OUTPUT_CHARS), finished_at: new Date().toISOString()});
+            output: result.content.slice(0, OUTPUT_CHARS), finished_at: new Date().toISOString()});
           delete entry.error;
           await persist();
           return;
@@ -289,9 +289,10 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
             throw new ToolError('cli_effect_unknown', 'CLI reviewer outcome is unknown or unrecognized');
           }
           if (signal.aborted || entry.status !== 'running' || entry.attempts !== attempt) return;
+          if (node.role === 'worker' && result.content.length > CLI_PATCH_OUTPUT_CHARS) throw new ToolError('cli_output_too_large', 'CLI patch proposal exceeded its persisted output limit');
           entry.attempt_status = 'returned';
           setDagStatus(entry, 'done', {provider: 'cli', model: node.cli_id,
-            output: result.content.slice(0, OUTPUT_CHARS), finished_at: new Date().toISOString()});
+            output: result.content.slice(0, node.role === 'worker' ? CLI_PATCH_OUTPUT_CHARS : OUTPUT_CHARS), finished_at: new Date().toISOString()});
           delete entry.error;
           await persist();
           return;

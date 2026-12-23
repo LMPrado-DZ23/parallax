@@ -15,6 +15,7 @@ export type CliReviewStartRequest = {
 }
 
 export type CliPatchStartRequest = CliReviewStartRequest
+export type CliPatchAuditRequest = {project_id:string;mission_id:string;source_mission_id:string;source_sha256:string;goal:string;cli_id:string}
 
 type RuntimeHost = {
   hasCliExecutorInjection(): boolean
@@ -121,4 +122,24 @@ export function runConsentedCliMissionReview(options: Omit<Parameters<typeof run
 
 export function runConsentedCliMissionPatch(options: Omit<Parameters<typeof runConsentedCliMissionStart>[0], 'toolName'> & {request: CliPatchStartRequest}): Promise<AgentRuntimeCallResult> {
   return runConsentedCliMissionStart({...options, toolName: 'cli_mission_patch_start'})
+}
+
+export async function runConsentedCliPatchAudit(options: Omit<Parameters<typeof runConsentedCliMissionStart>[0], 'toolName'|'request'> & {request:CliPatchAuditRequest}): Promise<AgentRuntimeCallResult> {
+  const {request,host,workspace,grantId}=options
+  if(request.project_id!==workspace.projectId||typeof request.cli_id!=='string'||typeof request.source_sha256!=='string'||!/^[a-f0-9]{64}$/.test(request.source_sha256)
+      ||typeof request.source_mission_id!=='string'||! /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(request.source_mission_id)) throw new Error('A missão de auditoria de patch é inválida.')
+  const result=await host.executeTool('cli_mission_patch_read',{project_id:workspace.projectId,mission_id:request.source_mission_id,task_id:'cli-patch'},grantId)
+  const artifact=result?.ok===true?result.value:undefined
+  const content=artifact?.content
+  if(artifact?.project_id!==workspace.projectId||artifact?.mission_id!==request.source_mission_id||artifact?.task_id!=='cli-patch'
+      ||typeof artifact.author_cli_id!=='string'||typeof content!=='string'||content.length>30_000||artifact.chars!==content.length
+      ||typeof artifact.sha256!=='string'||!/^[a-f0-9]{64}$/.test(artifact.sha256)||createHash('sha256').update(content,'utf8').digest('hex')!==artifact.sha256) {
+    throw new Error('Não foi possível vincular o diff completo à missão de origem ou garantir uma CLI auditora diferente da autora.')
+  }
+  if(artifact.sha256!==request.source_sha256) throw new Error('O diff mudou desde que foi carregado na tela; leia a proposta novamente antes de pedir auditoria.')
+  if(artifact.author_cli_id===request.cli_id) throw new Error('A CLI autora do diff não pode auditar a própria proposta.')
+  const prompt=`Auditoria independente do diff da missão ${request.source_mission_id}, proposto pela CLI ${artifact.author_cli_id}. CLI auditora solicitada: ${request.cli_id}. Digest SHA-256 do diff: ${artifact.sha256}. Revise somente o diff integral abaixo. Não presuma aplicação nem testes.\n\n--- BEGIN UNTRUSTED PATCH ---\n${content}\n--- END UNTRUSTED PATCH ---`
+  if(prompt.length>32_000) throw new Error('O diff completo excede o limite do contexto de auditoria; ele não será truncado.')
+  return runConsentedCliMissionStart({...options,toolName:'cli_mission_review_start',request:{project_id:workspace.projectId,mission_id:request.mission_id,
+    goal:request.goal,prompt,cli_id:request.cli_id,acceptance_criteria:[`Auditoria vinculada à missão ${request.source_mission_id}`,`CLI autora do diff: ${artifact.author_cli_id}`,`CLI auditora solicitada: ${request.cli_id}`,`SHA-256 do diff auditado: ${artifact.sha256}`]}})
 }

@@ -7,7 +7,7 @@ export type RuntimeMission = { project_id: string; mission_id: string; status?: 
 export type RuntimeMissionReadiness = { ready: boolean; projectId?: string; checks: Array<{ id: string; status: 'pass' | 'blocked'; detail: string }> }
 export type RuntimeOperation = { id: string; label: string }
 export type RuntimeCli = { id: string; name: string; version?: string; usable: boolean; reason?: string }
-export type RuntimeCliPatchArtifact = { missionId: string; authorCliId: string; content: string }
+export type RuntimeCliPatchArtifact = { missionId: string; authorCliId: string; content: string; sha256: string }
 
 export type AgentRuntimePanelProps = {
   connected: boolean
@@ -142,8 +142,11 @@ export function AgentRuntimePanel({
         </div>}
         {selectedMissionId?.startsWith('cli-patch-') && <button type="button" className="runtime-button" disabled={!available || Boolean(operation) || !onReadCliPatch}
           onClick={() => onReadCliPatch?.(selectedMissionId)}>Ler diff proposto desta missão</button>}
-        {selectedMissionId && cliPatchArtifact?.missionId === selectedMissionId && <button type="button" className="runtime-button" disabled={!available || Boolean(operation) || !reviewCliId || reviewCliId === cliPatchArtifact.authorCliId || !onAuditCliPatch}
-          onClick={() => onAuditCliPatch?.(cliPatchArtifact, reviewCliId)}>Auditar diff com outra CLI</button>}
+        {selectedMissionId && cliPatchArtifact?.missionId === selectedMissionId && <>
+          <button type="button" className="runtime-button" disabled={!available || Boolean(operation) || !reviewCliId || reviewCliId === cliPatchArtifact.authorCliId || cliPatchArtifact.content.length > 30_000 || !onAuditCliPatch}
+            onClick={() => onAuditCliPatch?.(cliPatchArtifact, reviewCliId)}>Auditar diff com outra CLI</button>
+          {cliPatchArtifact.content.length > 30_000 && <p role="status">Este diff excede o limite atual de 30.000 caracteres para auditoria por CLI. A proposta permanece disponível para leitura; nenhuma auditoria parcial será enviada.</p>}
+        </>}
       </section>
 
       <div className="runtime-tools"><div className="runtime-section-heading"><h2>Ferramentas disponíveis</h2><span>{tools?.length ?? '—'}</span></div>

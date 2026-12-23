@@ -106,7 +106,7 @@ describe('AgentRuntimePanel', () => {
   it('offers patch audit with a different CLI than the recorded author', () => {
     const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {connected:true,
       workspace:{path:'C:\\work\\demo',displayName:'Demo',projectId:'parallax_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
-      selectedMissionId:'cli-patch-123',cliPatchArtifact:{missionId:'cli-patch-123',authorCliId:'codex',content:'diff --git a/x b/x'},
+      selectedMissionId:'cli-patch-123',cliPatchArtifact:{missionId:'cli-patch-123',authorCliId:'codex',content:'diff --git a/x b/x',sha256:'a'.repeat(64)},
       cliReviewers:[{id:'codex',name:'Codex CLI',usable:true},{id:'claude',name:'Claude Code',usable:true}],onAuditCliPatch:()=>{}}))
     expect(html).toContain('Auditar diff com outra CLI')
     expect(html).not.toContain('<option value="codex">')

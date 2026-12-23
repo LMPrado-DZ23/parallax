@@ -56,6 +56,17 @@ describe('createCliMissionExecutor', () => {
       .rejects.toMatchObject({ code: 'cli_invalid_patch' })
   })
 
+  it('stops retaining and cancels an oversized CLI output stream', async () => {
+    const cancel=vi.fn()
+    const run=createCliMissionExecutor({stream:async(_id:string,_cliId:string,_turn:CliAgentTurn,emit:(event:CliAgentEvent)=>void)=>{
+      emit({type:'delta',text:'x'.repeat(64_001)})
+      emit({type:'delta',text:'z'.repeat(5_000_000)})
+      emit({type:'done'})
+    },cancel,whenClean:async()=>undefined} as never)
+    await expect(run({...input,signal:new AbortController().signal})).rejects.toMatchObject({code:'cli_output_too_large'})
+    expect(cancel).toHaveBeenCalledOnce()
+  })
+
   it('rejects executor roles, malformed CLI IDs, and oversized task input before launching', async () => {
     const stream = vi.fn()
     const run = createCliMissionExecutor({ stream, cancel: vi.fn(), whenClean: vi.fn() } as never)

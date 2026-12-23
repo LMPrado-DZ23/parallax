@@ -340,22 +340,39 @@ export default function App() {
     try {
       const result = await api.callTool('cli_mission_patch_read', {project_id: workspace.projectId, mission_id: missionId, task_id: 'cli-patch'})
       if (!result.ok) throw new Error(result.error.message)
-      const artifact = result.value as {content?: unknown; author_cli_id?: unknown}
-      if (typeof artifact?.content !== 'string' || typeof artifact.author_cli_id !== 'string') throw new Error('O runtime não identificou a CLI autora do diff; não é possível verificar independência do auditor.')
-      setCliPatchArtifact({missionId, authorCliId: artifact.author_cli_id, content: artifact.content})
+      const artifact = result.value as {project_id?:unknown;mission_id?:unknown;task_id?:unknown;content?:unknown;author_cli_id?:unknown;sha256?:unknown;chars?:unknown}
+      if (artifact?.project_id!==workspace.projectId||artifact.mission_id!==missionId||artifact.task_id!=='cli-patch'||typeof artifact.content!=='string'||artifact.content.length>64_000
+          ||typeof artifact.author_cli_id!=='string'||typeof artifact.sha256!=='string'||!/^[a-f0-9]{64}$/.test(artifact.sha256)||artifact.chars!==artifact.content.length) throw new Error('O runtime não vinculou o diff completo à missão e à CLI autora.')
+      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(artifact.content))
+      const digest=Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('')
+      if(digest!==artifact.sha256) throw new Error('O diff retornado não confere com o SHA-256 da missão.')
+      setCliPatchArtifact({missionId,authorCliId:artifact.author_cli_id,content:artifact.content,sha256:digest})
       setRuntimeResult(result.value)
     } catch (error) {
       setRuntimeError(error instanceof Error ? error.message : 'Não foi possível ler o diff proposto pela CLI.')
     } finally { setRuntimeOperation(null) }
   }
 
-  const auditCliPatch = (artifact: RuntimeCliPatchArtifact, reviewerCliId: string) => {
+  const auditCliPatch = async (artifact: RuntimeCliPatchArtifact, reviewerCliId: string) => {
     if (reviewerCliId === artifact.authorCliId) {
       setRuntimeError('A auditoria precisa usar uma CLI diferente da autora do diff.')
       return
     }
-    void startCliReview({cliId: reviewerCliId, goal: `Auditoria independente do patch da missão ${artifact.missionId}`,
-      prompt: `Audite este diff como revisora independente. Não presuma que ele foi aplicado ou testado. Informe achados com evidência textual, severidade e impacto.\n\nDiff proposto:\n${artifact.content}`})
+    const api=window.parallax?.agentRuntime
+    const workspace=runtimeWorkspace
+    if(!api||!workspace||runtimeOperation)return
+    const missionId=`cli-audit-${crypto.randomUUID()}`
+    setRuntimeOperation({id:missionId,label:'Aguardando autorização para auditoria independente do patch'})
+    setRuntimeError(null);setRuntimeResult(undefined)
+    try {
+      const result=await api.callTool('cli_mission_patch_audit_start',{project_id:workspace.projectId,mission_id:missionId,
+        source_mission_id:artifact.missionId,source_sha256:artifact.sha256,goal:`Auditoria independente do patch da missão ${artifact.missionId}`,cli_id:reviewerCliId})
+      if(!result.ok)throw new Error(result.error.message)
+      setRuntimeResult(result.value);setSelectedMissionId(missionId)
+      const missions=await api.missions()
+      if(missions.ok){const value=missions.value as {missions?:unknown};setRuntimeMissions(Array.isArray(value.missions)?value.missions as RuntimeMission[]:[])}
+    } catch(error) {setRuntimeError(error instanceof Error?error.message:'Não foi possível iniciar a auditoria independente do diff.')}
+    finally {setRuntimeOperation(null)}
   }
 
   const checkMissionReadiness = async () => {
