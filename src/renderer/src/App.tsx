@@ -330,6 +330,21 @@ export default function App() {
     } finally {setRuntimeOperation(null)}
   }
 
+  const readCliPatchProposal = async (missionId: string) => {
+    const api = window.parallax?.agentRuntime
+    const workspace = runtimeWorkspace
+    if (!api || !workspace || runtimeOperation || !missionId.startsWith('cli-patch-')) return
+    setRuntimeOperation({id: missionId, label: 'Lendo diff proposto pela CLI'})
+    setRuntimeError(null)
+    try {
+      const result = await api.callTool('cli_mission_patch_read', {project_id: workspace.projectId, mission_id: missionId, task_id: 'cli-patch'})
+      if (!result.ok) throw new Error(result.error.message)
+      setRuntimeResult(result.value)
+    } catch (error) {
+      setRuntimeError(error instanceof Error ? error.message : 'Não foi possível ler o diff proposto pela CLI.')
+    } finally { setRuntimeOperation(null) }
+  }
+
   const checkMissionReadiness = async () => {
     const api = window.parallax?.agentRuntime
     if (!api || !runtimeWorkspace || runtimeOperation) return
@@ -392,6 +407,7 @@ export default function App() {
             onCancelMission={(jobId) => void controlMission('cancel', jobId)}
             onCheckMissionReadiness={() => void checkMissionReadiness()}
             onStartCliReview={(input) => void startCliReview(input)}
+            onReadCliPatch={(missionId) => void readCliPatchProposal(missionId)}
             onRefreshCliReviewers={() => void refreshCliReviewers()}
           />
         </main>

@@ -95,4 +95,11 @@ describe('AgentRuntimePanel', () => {
     expect(html).toContain('Atualizar CLIs')
     expect(html).not.toContain('Claude Code ·')
   })
+
+  it('offers to read a CLI patch artifact only for a selected CLI patch mission', () => {
+    const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {connected:true,
+      workspace:{path:'C:\\work\\demo',displayName:'Demo',projectId:'parallax_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
+      selectedMissionId:'cli-patch-123',onReadCliPatch:()=>{}}))
+    expect(html).toContain('Ler diff proposto desta missão')
+  })
 })

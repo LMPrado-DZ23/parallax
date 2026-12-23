@@ -28,6 +28,7 @@ export type AgentRuntimePanelProps = {
   onCancelMission?: (jobId: string) => void
   onCheckMissionReadiness?: () => void
   onStartCliReview?: (input: { cliId: string; goal: string; prompt: string; mode?: 'review' | 'patch' }) => void
+  onReadCliPatch?: (missionId: string) => void
   onRefreshCliReviewers?: () => void
   onCancel?: (id: string) => void
 }
@@ -43,7 +44,7 @@ export function submitRuntimeTool(name: string, text: string, callback?: AgentRu
 
 export function AgentRuntimePanel({
   connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, missionReadiness, cliReviewers = [], error,
-  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onStartCliReview, onRefreshCliReviewers, onCancel,
+  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onStartCliReview, onReadCliPatch, onRefreshCliReviewers, onCancel,
 }: AgentRuntimePanelProps) {
   const [argumentsText, setArgumentsText] = useState<Record<string, string>>({})
   const [argumentErrors, setArgumentErrors] = useState<Record<string, string>>({})
@@ -136,6 +137,8 @@ export function AgentRuntimePanel({
           <button type="button" className="runtime-button runtime-run" disabled={!available || Boolean(operation) || !onStartCliReview || !reviewCliId || !reviewGoal.trim() || !reviewPrompt.trim()}
             onClick={() => onStartCliReview?.({cliId: reviewCliId, goal: reviewGoal.trim(), prompt: reviewPrompt, mode: cliMissionMode})}>{cliMissionMode === 'review' ? 'Iniciar revisão CLI' : 'Gerar proposta de patch'}</button>
         </div>}
+        {selectedMissionId?.startsWith('cli-patch-') && <button type="button" className="runtime-button" disabled={!available || Boolean(operation) || !onReadCliPatch}
+          onClick={() => onReadCliPatch?.(selectedMissionId)}>Ler diff proposto desta missão</button>}
       </section>
 
       <div className="runtime-tools"><div className="runtime-section-heading"><h2>Ferramentas disponíveis</h2><span>{tools?.length ?? '—'}</span></div>
