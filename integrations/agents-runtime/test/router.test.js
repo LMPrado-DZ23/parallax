@@ -36,7 +36,7 @@ test('quota failover preserves mission context and continues on next provider', 
   assert.equal(state.last_output,'continued successfully');
 });
 
-test('generic provider failure uses ordinary failover and does not trigger escalation', async t => {
+test('confirmed no-effect failure escalates immediately to the stronger configured target', async t => {
   const memory = new ProjectMemory(await tmp());
   t.after(() => fs.rm(memory.root, {recursive: true, force: true}));
   const calls = [];
@@ -48,24 +48,77 @@ test('generic provider failure uses ordinary failover and does not trigger escal
     }, registry
   });
   const result = await router.delegate({project_id: 'p', mission_id: 'escalate-once', prompt: 'ordinary task'});
-  assert.equal(result.provider, 'p2');
-  assert.deepEqual(calls, ['p1', 'p2']);
+  assert.equal(result.provider, 'p3');
+  assert.deepEqual(calls, ['p1', 'p3']);
   const events = await memory.recentEvents('p', 'escalate-once', 20);
-  assert.equal(events.filter(event => event.type === 'delegation_escalation_started').length, 0);
+  const escalation = events.find(event => event.type === 'delegation_escalation_started');
+  assert.equal(escalation.payload.trigger, 'first_confirmed_pre_effect_failure');
+  assert.equal(escalation.payload.baseline_target, 'p1:m1');
+  assert.equal(escalation.payload.dispatch_stage, 'claim_admitted_pre_provider_call');
 });
 
-test('generic provider failures never dispatch the configured escalation target', async t => {
+test('ambiguous provider outcome never dispatches the configured escalation target', async t => {
+  for (const [index, effectOutcome] of [undefined, 'unknown', 'maybe'].entries()) {
+    const memory = new ProjectMemory(await tmp());
+    t.after(() => fs.rm(memory.root, {recursive: true, force: true}));
+    const calls = [];
+    const router = new Router({...baseCfg, maxRetries: 3, rotation: ['p1:m1', 'p2:m2', 'p3:m3'], escalationTarget: 'p3:m3', escalationTaskTypes: []}, memory, {
+      caller: async target => {
+        calls.push(target.name);
+        const error = new Error('response timed out after dispatch');
+        error.kind = 'provider_timeout';
+        if (effectOutcome !== undefined) error.effectOutcome = effectOutcome;
+        throw error;
+      }, registry
+    });
+    const mission_id = `escalate-ambiguous-${index}`;
+    await assert.rejects(() => router.delegate({project_id: 'p', mission_id, prompt: 'ordinary task'}), error => error.code === 'provider_effect_unknown');
+    assert.deepEqual(calls, ['p1']);
+    const events = await memory.recentEvents('p', mission_id, 30);
+    assert.equal(events.filter(event => event.type === 'delegation_escalation_started').length, 0);
+    assert.equal(events.filter(event => event.type === 'delegation_escalation_failed').length, 0);
+  }
+});
+
+test('a configured but ineligible escalation target is not added outside the authorized rotation', async t => {
   const memory = new ProjectMemory(await tmp());
   t.after(() => fs.rm(memory.root, {recursive: true, force: true}));
   const calls = [];
-  const router = new Router({...baseCfg, maxRetries: 3, rotation: ['p1:m1', 'p2:m2', 'p3:m3'], escalationTarget: 'p3:m3', escalationTaskTypes: []}, memory, {
-    caller: async target => { calls.push(target.name); const error = new Error('temporary failure'); error.kind = 'provider_unavailable'; error.effectOutcome = 'failed_before_effect'; throw error; }, registry
+  const router = new Router({...baseCfg, rotation: ['p1:m1', 'p2:m2'], escalationTarget: 'p3:m3', escalationTaskTypes: []}, memory, {
+    caller: async target => {
+      calls.push(target.name);
+      if (target.name === 'p1') { const error = new Error('temporary failure'); error.kind = 'provider_unavailable'; error.effectOutcome = 'failed_before_effect'; throw error; }
+      return {content: 'authorized ordinary failover'};
+    }, registry
   });
-  await assert.rejects(() => router.delegate({project_id: 'p', mission_id: 'escalate-exact', prompt: 'ordinary task'}), error => error.code === 'provider_dispatch_limit_exceeded');
-  assert.deepEqual(calls, ['p1', 'p1', 'p2']);
-  const events = await memory.recentEvents('p', 'escalate-exact', 30);
+  const result = await router.delegate({project_id: 'p', mission_id: 'ineligible-escalation', prompt: 'ordinary task'});
+  assert.equal(result.provider, 'p2');
+  assert.deepEqual(calls, ['p1', 'p1', 'p2'], 'without an eligible stronger route, the normal bounded retry/failover policy remains active');
+  const events = await memory.recentEvents('p', 'ineligible-escalation', 20);
   assert.equal(events.filter(event => event.type === 'delegation_escalation_started').length, 0);
-  assert.equal(events.filter(event => event.type === 'delegation_escalation_failed').length, 0);
+});
+
+test('budget denial prevents a paid escalation dispatch and ordinary zero-cost failover remains available', async t => {
+  const memory = new ProjectMemory(await tmp());
+  t.after(() => fs.rm(memory.root, {recursive: true, force: true}));
+  const calls = [];
+  const router = new Router({...baseCfg, rotation: ['p1:m1', 'p2:m2', 'p3:m3'], escalationTarget: 'p3:m3', escalationTaskTypes: [],
+    budget: {callCostUsd: 0.000001, prices: {'p1:*': {input_per_million_usd: 0, output_per_million_usd: 0},
+      'p2:*': {input_per_million_usd: 0, output_per_million_usd: 0},
+      'p3:*': {input_per_million_usd: 1_000_000, output_per_million_usd: 1_000_000}}}}, memory, {
+    caller: async target => {
+      calls.push(target.name);
+      if (target.name === 'p1') { const error = new Error('temporary failure'); error.kind = 'provider_unavailable'; error.effectOutcome = 'failed_before_effect'; throw error; }
+      return {content: 'completed within the remaining budget'};
+    }, registry
+  });
+  const result = await router.delegate({project_id: 'p', mission_id: 'budgeted-escalation', prompt: 'ordinary task'});
+  assert.equal(result.provider, 'p2');
+  assert.deepEqual(calls, ['p1', 'p2']);
+  assert.equal(result.budget_denials[0].target, 'p3:m3');
+  const events = await memory.recentEvents('p', 'budgeted-escalation', 20);
+  assert.equal(events.filter(event => event.type === 'delegation_escalation_started').length, 0,
+    'a denied candidate is not recorded as dispatched');
 });
 
 test('configured target already selected as the sole or explicit primary is never reinserted as a second escalation', async t => {

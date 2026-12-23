@@ -102,7 +102,7 @@ test('a structured repair retry to the configured high-risk primary does not cla
   assert.equal(events.filter(event => event.type === 'delegation_escalation_started').length, 1);
 });
 
-test('generic provider failover and structured retries share the dispatch ceiling without promoting on provider failure', async t => {
+test('confirmed no-effect failure escalates before ordinary failover and shares the dispatch ceiling with structured retries', async t => {
   const outputs = ['failure', 'not json', 'failure'];
   const s = await stack(t, {registry, cfg: {rotation: ['p1:m', 'p2:m', 'p3:m'], escalationTarget: 'p3:m', escalationTaskTypes: [], escalationCapabilities: {'p1:m': {general: 1}, 'p3:m': {general: 2}}, delegateDeadlineMs: 60_000},
     caller: async target => {
@@ -120,5 +120,9 @@ test('generic provider failover and structured retries share the dispatch ceilin
 
   assert.equal(result.error.code, 'all_providers_failed', 'three no-effect provider failures exhaust the configured candidates before any fourth dispatch is attempted');
   assert.equal(s.calls.length, 3);
-  assert.deepEqual(s.calls.map(call => call.target), ['p1:m', 'p2:m', 'p2:m']);
+  assert.deepEqual(s.calls.map(call => call.target), ['p1:m', 'p3:m', 'p2:m']);
+  const events = await s.memory.recentEvents('p', 'structured-dispatch-cap', 30);
+  const escalations = events.filter(event => event.type === 'delegation_escalation_started');
+  assert.equal(escalations.length, 1);
+  assert.equal(escalations[0].payload.trigger, 'first_confirmed_pre_effect_failure');
 });

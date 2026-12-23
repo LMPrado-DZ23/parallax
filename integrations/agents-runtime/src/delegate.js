@@ -149,6 +149,11 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
       throw new ToolError('escalation_target_unavailable', 'The operator-selected escalation target is not currently eligible for this task type');
     }
     const requiresEscalationTarget = target === 'auto' && Boolean(router.cfg.escalationTarget) && router.cfg.escalationTaskTypes?.includes(taskType);
+    // A confirmed pre-effect inference failure can justify one immediate
+    // capability escalation. Unknown outcomes remain fail-closed above; this
+    // path is admitted only for an operator-declared strictly stronger target.
+    const automaticFailureEscalation = target === 'auto' && Boolean(escalationTarget) &&
+      escalationCapability.ok && !requiresEscalationTarget && !forceEscalation;
     if (escalationTarget && (forceEscalation || requiresEscalationTarget) && !escalationCapability.ok) {
       await router.memory.appendEvent(project_id, mission_id, 'delegation_escalation_rejected', {
         target: targetKey(escalationTarget), baseline_target: baselineTarget ? targetKey(baselineTarget) : null,
@@ -170,6 +175,7 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
     if (escalationTarget) {
       for (let i = candidates.length - 1; i >= 0; i--) if (targetKey(candidates[i]) === router.cfg.escalationTarget) candidates.splice(i, 1);
       if (prioritizeEscalation || escalationWasExplicitlySelected) candidates.unshift(escalationTarget);
+      else if (automaticFailureEscalation) candidates.push(escalationTarget);
       else if (!candidates.length) candidates.push(escalationTarget);
     }
     if (!candidates.length) {
@@ -208,13 +214,17 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
           }
           await router.memory.appendEvent(project_id, mission_id, 'delegation_escalation_started', {
             target: targetKey(candidate), task_type: taskType,
-            trigger: escalationTrigger || (prioritizeEscalation ? 'operator_task_type_policy' : 'first_provider_failure'), automatic: true,
+            trigger: escalationTrigger || (prioritizeEscalation ? 'operator_task_type_policy'
+              : automaticFailureEscalation ? 'first_confirmed_pre_effect_failure' : 'first_provider_failure'), automatic: true,
+            dispatch_stage: 'claim_admitted_pre_provider_call',
             baseline_target: baselineTarget ? targetKey(baselineTarget) : null,
             baseline_rank: escalationCapability.baseline_rank, escalation_rank: escalationCapability.escalation_rank,
             capability_source: 'operator_declared'
           }, {fence});
         }} : {}),
-        ...(escalationTarget && !isEscalationTarget ? {maxRetriesOverride: Math.min(router.retry.maxRetries, 1)} : {})});
+        ...(escalationTarget && !isEscalationTarget
+          ? {maxRetriesOverride: Math.min(router.retry.maxRetries, automaticFailureEscalation && !escalationAttempted ? 0 : 1)}
+          : {})});
       attempts.push(...outcome.attempts);
       if (outcome.denied) {
         denials.push(outcome.denied);
@@ -237,10 +247,14 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
         }, {fence});
         break;
       }
-      // Provider transport failures may use ordinary failover, but do not by
-      // themselves justify promotion to a more capable/costly escalation model.
-      // Escalation is reserved for explicit high-risk policy or structured-output
-      // repair after two invalid responses (forceEscalation from delegateStructured).
+      if (automaticFailureEscalation && !escalationAttempted && outcome.error.effectOutcome === 'failed_before_effect') {
+        // Move the stronger route directly after the first confirmed no-effect
+        // failure. The durable one-use claim, per-dispatch budget admission and
+        // three-dispatch task cap still gate the actual call.
+        const queuedIndex = candidates.indexOf(escalationTarget, index + 1);
+        if (queuedIndex >= 0) candidates.splice(queuedIndex, 1);
+        candidates.splice(index + 1, 0, escalationTarget);
+      }
       context = await router.contextFor(project_id, mission_id, contextOptions);
     }
     if (!attempts.length && denials.length) {
