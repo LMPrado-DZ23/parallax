@@ -33,6 +33,17 @@ type BridgeMetrics = { requests: number; errors: number; avg_ms: number; uptime_
 type DiscoveredModel = { id: string; label: string; free: boolean }
 type DshProvider = { name: string; display: string; base_url: string; env_key: string; env_available: boolean; already: boolean; model_count: number; models: Array<{ id: string; label: string }> }
 
+export function searchBridgeCatalog(entries: BridgeCatalogEntry[], query: string): BridgeCatalogEntry[] {
+  const normalized = query.trim().toLocaleLowerCase()
+  return entries.filter((entry) =>
+    !normalized || `${entry.label} ${entry.description ?? ''} ${entry.source ?? ''}`.toLocaleLowerCase().includes(normalized),
+  )
+}
+
+export function hasVisibleBridgeCatalogSelection(entries: BridgeCatalogEntry[], query: string, source: string): boolean {
+  return Boolean(source) && searchBridgeCatalog(entries, query).some((entry) => entry.source === source)
+}
+
 function useBridgeCall() {
   return async <T,>(method: ProviderBridgeMethod, ...args: unknown[]): Promise<T> => {
     if (!bridge?.providerBridge) throw new Error('O gateway local só está disponível no aplicativo desktop Parallax.')
@@ -50,6 +61,7 @@ export function ProviderBridgePanel() {
   const [state, setState] = useState<BridgeState | null>(null)
   const [desktopSettings, setDesktopSettings] = useState<BridgeDesktopSettings | null>(null)
   const [catalog, setCatalog] = useState<BridgeCatalogEntry[]>([])
+  const [catalogSearch, setCatalogSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -76,6 +88,8 @@ export function ProviderBridgePanel() {
   const [selectedDshProviders, setSelectedDshProviders] = useState<string[]>([])
   const [dshMessage, setDshMessage] = useState('')
   const canProbeProvider = editingAuth === 'api_key' ? Boolean(apiKey) : editingAuth === 'cookie' && Boolean(apiKey || editingName)
+  const oauthCatalog = catalog.filter((entry) => entry.kind === 'oauth' && entry.source)
+  const filteredOauthCatalog = searchBridgeCatalog(oauthCatalog, catalogSearch)
 
   const openCookieEditor = async () => {
     try {
@@ -195,6 +209,10 @@ export function ProviderBridgePanel() {
 
   const addProvider = async (event: FormEvent) => {
     event.preventDefault()
+    if (!editingName && editingAuth === 'oauth' && !hasVisibleBridgeCatalogSelection(oauthCatalog, catalogSearch, oauthSource)) {
+      setError('Selecione uma fonte OAuth visível no catálogo antes de salvar.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -660,7 +678,9 @@ export function ProviderBridgePanel() {
           {editingName && <p className="text-xs text-muted">O método de autenticação é preservado. A credencial nunca é mostrada; deixe o campo secreto vazio para mantê-la.</p>}
           {!editingName && <label className="block space-y-1 text-sm">Autenticação<select value={editingAuth} onChange={(event) => { const nextAuth = event.target.value; const firstOAuth = catalog.find((entry) => entry.kind === 'oauth' && entry.source); setEditingAuth(nextAuth); setApiKey(''); if (nextAuth === 'oauth' && firstOAuth) { setOauthSource(firstOAuth.source ?? ''); setName(firstOAuth.label); setBaseUrl(firstOAuth.base_url ?? ''); setProtocol(firstOAuth.protocol ?? 'chat'); setModels(firstOAuth.models ?? '') } setDiscoveredModels([]); setDiscoveryMessage(''); setConnectionMessage('') }} className={inputClass}><option value="api_key">Chave de API</option><option value="cookie">Cookie de sessão</option><option value="oauth">Sessão OAuth da CLI</option></select></label>}
           {!editingName && editingAuth === 'oauth' && <>
-            <label className="block space-y-1 text-sm">Fonte OAuth<select required value={oauthSource} onChange={(event) => { const entry = catalog.find((item) => item.kind === 'oauth' && item.source === event.target.value); setOauthSource(event.target.value); if (entry) { setName(entry.label); setBaseUrl(entry.base_url ?? ''); setProtocol(entry.protocol ?? 'chat'); setModels(entry.models ?? '') } }} className={inputClass}>{catalog.filter((entry) => entry.kind === 'oauth' && entry.source).map((entry) => <option key={entry.id} value={entry.source}>{entry.label}</option>)}</select></label>
+            <label className="block space-y-1 text-sm">Buscar fonte no catálogo<input type="search" value={catalogSearch} onChange={(event) => { const query = event.target.value; setCatalogSearch(query); if (!hasVisibleBridgeCatalogSelection(oauthCatalog, query, oauthSource)) setOauthSource('') }} placeholder="Nome, descrição ou fonte" autoComplete="off" className={inputClass} /></label>
+            <label className="block space-y-1 text-sm">Fonte OAuth<select required value={oauthSource} onChange={(event) => { const entry = oauthCatalog.find((item) => item.source === event.target.value); setOauthSource(event.target.value); if (entry) { setName(entry.label); setBaseUrl(entry.base_url ?? ''); setProtocol(entry.protocol ?? 'chat'); setModels(entry.models ?? '') } }} className={inputClass}><option value="">Selecione uma fonte</option>{filteredOauthCatalog.map((entry) => <option key={entry.id} value={entry.source}>{entry.label}</option>)}</select></label>
+            {filteredOauthCatalog.length === 0 && <p role="status" className="text-xs text-muted">Nenhuma fonte OAuth corresponde à busca. Limpe o campo para ver todas as fontes.</p>}
             <p className="text-xs text-muted">A sessão local só será lida depois de salvar o perfil e autorizar essa fonte. Para fontes que exigem URL ou modelos específicos, preencha os campos abaixo. Nenhuma credencial OAuth é copiada para o Parallax durante a criação.</p>
           </>}
           <label className="block space-y-1 text-sm">Nome<input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} /></label>
