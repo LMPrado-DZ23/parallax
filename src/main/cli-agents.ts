@@ -401,7 +401,7 @@ const CLI_DEFINITION_OVERRIDES: CliDefinition[] = [
     name: 'Gemini CLI',
     vendor: 'Google',
     binaries: ['gemini'],
-    billing: 'Login Google da própria CLI (cota gratuita ou plano da conta).',
+    billing: 'Login Google da própria CLI; GEMINI_API_KEY do ambiente também é repassada e pode usar cobrança de API. O Parallax não confirma qual modalidade será usada.',
     loginArgs: [],
     envKeep: /^(GEMINI_|GOOGLE_)/,
     historyRoots: (home) => [join(home, '.gemini', 'tmp'), join(home, '.gemini', 'history')],

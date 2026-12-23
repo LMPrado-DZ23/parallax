@@ -145,6 +145,12 @@ describe('argumentos de cada CLI usável', () => {
     }
   })
 
+  it('avisa que a CLI Gemini recebe GEMINI_API_KEY e pode cobrar por API', () => {
+    const billing = definitionFor('gemini')!.billing
+    expect(billing).toContain('GEMINI_API_KEY do ambiente também é repassada')
+    expect(billing).toContain('não confirma qual modalidade será usada')
+  })
+
   it('mantém OpenCode indisponível enquanto a contenção completa não for comprovada', () => {
     const def = definitionFor('opencode')!
     expect(def.unusableReason).toContain('contenção do OpenCode 1.19.6 ainda não foi comprovada')
