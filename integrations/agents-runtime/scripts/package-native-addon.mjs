@@ -44,7 +44,7 @@ export function resolveNativeBuildArtifact(artifact, rustTarget) {
   return selected;
 }
 
-function readNativeHeader(sourcePath, size, format) {
+export function readNativeHeader(sourcePath, size, format) {
   const fd = fs.openSync(sourcePath, 'r');
   try {
     const initialLength = Math.min(size, 64);
