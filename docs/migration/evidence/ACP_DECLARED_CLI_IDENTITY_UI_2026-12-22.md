@@ -10,6 +10,9 @@ Agents runtime and Windows Job Object).
 Follow-up regression commit: `56b8631944717d8bd146d2f8f5f5cbc5564ae1f8`.
 CI run [51205757929](https://github.com/LMPrado-DZ23/parallax/actions/runs/51205757929)
 also passed all four jobs, including the Windows Job Object runtime gate.
+Documentation follow-up: `309ed7f5fb778d8047e53c4787553361dd0de538`.
+CI run [51207201682](https://github.com/LMPrado-DZ23/parallax/actions/runs/51207201682)
+passed all four jobs.
 
 ## Change
 
@@ -36,6 +39,10 @@ adapter and does not prove any provider/CLI execution.
   the same opaque MCP projection when an ACP profile includes a declared CLI ID
   and version; the focused file passed 16 tests, exit 0. CI run 51205757929 passed
   Desktop application, Provider bridge, Agents runtime, and Windows Job Object.
+- `npx vitest run src/main/cli-mission-executor.test.ts src/main/cli-agents.test.ts --maxWorkers=1`
+  — PASS, 2 files, 90 tests passed and 1 skipped, exit 0 (65.52 s). These are local
+  tests of contracts and fixtures; they do not prove a real vendor CLI reviewed a
+  repository or completed a mission.
 - `npm run typecheck` — PASS, exit 0.
 - `npm run lint` — PASS, exit 0.
 - `npm run build` — PASS, exit 0 (renderer, Electron main, server and preload).
