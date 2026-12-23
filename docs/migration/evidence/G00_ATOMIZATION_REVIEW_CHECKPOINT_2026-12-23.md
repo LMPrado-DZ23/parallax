@@ -8,6 +8,7 @@
 - Worktree branch before this checkpoint: `codex/v41-parallax-integration`.
 - HEAD before this checkpoint: `271fbfb18654bbddd95a7d05df404313a165234d`.
 - The external canonical matrix is `outputs/PARALLAX_DZ23_MATRIZ_V4.1.csv`, SHA-256 `03CFD5A2EBF4BB935A7AE97ECC014F2B96FF232AEBF6B593E2EBA8803C959704`.
+- Branch commit `ee53529bec2671c1d7c8e751f5edfccf4b2827a6` passed Parallax CI run `51414913986` (all four jobs: desktop, Windows runtime, provider bridge, integration/runtime gate). A later docs-only correction is being prepared and will trigger its own CI.
 
 ## Source-parity evidence
 
@@ -26,19 +27,21 @@ Independent read-only review: **PARTIAL; not usable as semantic-denominator evid
 
 ### Plan V3.1 §10 criterion crosswalk
 
-`G00_PLAN10_CRITERIA_TO_V41_CROSSWALK_DRAFT_2026-12-23.md` SHA-256 after audit-driven wording correction and draft-ledger spot-check: `DEED29723C323BEA9F2138D8049B0CCC8193D777A65C72650F75BFB92F06AA22`.
+`G00_PLAN10_CRITERIA_TO_V41_CROSSWALK_DRAFT_2026-12-23.md` current SHA-256: `4BD5B2A59E7BC854DD2DE322EB7C1FF4ADDFF5C2850958D51D26DA890698EE87`.
 
-The draft records 18 rows (`PLAN10-01`–`PLAN10-18`), all `NOT_VERIFIED`; the author reports 18 unique rows and clean `git diff --check`. Independent verification of its source quotations, line references and mapping quality is pending. Its listed acceptance probes are future verification proposals, not executed test evidence.
+The draft records 18 rows (`PLAN10-01`–`PLAN10-18`), all `NOT_VERIFIED`; direct checks confirm 18 unique rows and clean `git diff --check`. Its listed acceptance probes are future verification proposals, not executed test evidence.
 
 Independent read-only review completed after drafting:
 
 - Source quotation and line checks: **CONFIRMED** for all 18 numbered acceptance items at source lines 1018–1035. They are one numbered list under the Plan's 10/10 acceptance matrix.
 - Crosswalk verdict: **PARTIAL** as a traceability/gap map; not implementation evidence, atomic approval, or denominator evidence.
-- Candidate mappings and absence claims remain unverified because cited candidate text was not fully compared. Treat `ABSENT` as “none located in the documented search,” not proof none exists in V4.1.
+- Candidate mappings remain draft-only; candidate records are not canonical atomic links. The first review correctly warned that `ABSENT` labels lacked a demonstrated exhaustive search.
 - The proposed probes are appropriately useful when read as future tests, but details such as restart paths, malformed contracts, all log sinks, corrupt backups, holdout leakage and matching all artifact hashes are not literal requirements of the cited one-line criteria. Keep literal source obligations separate from test design.
-- Rows PLAN10-03, 12, 15 and 16 are the rows labeled `ABSENT`; PLAN10-14 is `RELATED_ONLY` and must not be described as absent. The draft's additive-scope list preserves that set, but this distinction must stay explicit in future summaries.
-- Following the review, the section title and wording were narrowed from “scope required” to potential additive scope based only on the documented search; it now explicitly says the search does not prove absence across V4.1 materials.
-- A follow-up local parse of the semicolon-delimited V3.2/V4.1 **draft** candidate ledger verified the existence and exact recorded fields for the 11 V32 candidate IDs cited for PLAN10 rows 04–13. Their ledger states are `PARTIAL`, `NOT_VERIFIED`, and `NOT_LINKED_G00`; this confirms draft-ledger records only, not canonical mapping. The spot-check and its input hash are captured in the updated crosswalk. Candidate-search completeness and the other `V31:P:G00:*`/index leads remain unverified.
+- The first crosswalk draft's `ABSENT` labels for PLAN10-03, 12, 15 and 16 were removed after relevant draft-ledger records were found. They are now `PARTIAL`; PLAN10-12 still has a precise command-policy gap. No `ABSENT` claim is currently used to assert global absence.
+- Candidate records now listed for PLAN10-01/03/12/14/15/16/17/18 have been checked directly in the draft ledger. A second reviewer independently confirmed the added records associated with PLAN10-03/12/15/16 and then rechecked PLAN10-01/14/17/18; no corrections were found. The reviewer confirmed that the aggregate `PARTIAL` labels remain cautious because textual overlap is not canonical coverage or functional verification. All candidate rows remain `NOT_VERIFIED` and `NOT_LINKED_G00`.
+- A follow-up local parse of the semicolon-delimited V3.2/V4.1 **draft** candidate ledger found records for Plan10 03, 12, 14, 15, 16, 17 and 18, and additional candidates for 01. The earlier `ABSENT` labels for 03, 12, 15 and 16 were incorrect; they are now `PARTIAL`. Candidate-ledger records are draft relations only (`PARTIAL` or `TEXTUALLY_COVERED`), with functional state `NOT_VERIFIED` and canonical links `NOT_LINKED_G00`; they do not prove canonical mapping or implementation. Candidate-search completeness and some `V31:P:G00:*`/index leads remain unverified.
+- The canonical matrix file at its external V4.1 path was read directly for G08/H13/H15/G10/U14/H16/U24. Each has `Estado V4=NOT_VERIFIED`, empty `ID atômico vinculado`, and `Vínculo atômico=PENDENTE_G00`. This is direct status evidence for those rows, not semantic approval of any candidate mapping.
+- A second read-only reviewer independently rechecked crosswalk hash `4BD5B2A5…0698EE87` and ledger hash `D468A97A…B1B8`, confirmed candidate IDs/locators/states for rows 01/03/12/14/15/16/17/18, and found no correction. The review explicitly limited its confirmation to draft-ledger presence/transcription and cautious overlap labels, not canonical status, implementation, or search completeness.
 - No source row was verified as implemented.
 
 ## Other independent G00 findings
