@@ -262,7 +262,9 @@ export interface Dz23MemoryErasureReceipt {
 export type Dz23MemoryErasureResult = {status:'cancelled'} | {status:'blocked'; preview:Dz23MemoryErasurePreview} | {status:'erased'; receipt:Dz23MemoryErasureReceipt}
 
 export type Dz23ContextHandoffFormat = 'v1' | 'v2'
-export type Dz23ContextHandoffExportResult = {status:'cancelled'} | {status:'saved'; path:string; sha256:string; files:number; diff_truncated:boolean; schema:'ai_bridge.handoff/v1'|'ai_bridge.handoff/v2'; handoff_mode:'HANDOFF_CONTEXT_ONLY'}
+export type Dz23ContextHandoffExportReceipt = {status:'saved'; path:string; sha256:string; files:number; diff_truncated:boolean}
+  & ({schema:'ai_bridge.handoff/v1'} | {schema:'ai_bridge.handoff/v2'; handoff_mode:'HANDOFF_CONTEXT_ONLY'})
+export type Dz23ContextHandoffExportResult = {status:'cancelled'} | Dz23ContextHandoffExportReceipt
 
 export interface Dz23MissionStatus {
   project_id: string

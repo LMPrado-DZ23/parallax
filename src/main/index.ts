@@ -18,7 +18,7 @@ import { deriveDz23McpAcpMissionId, validateDz23AcpMissionStartRequest } from '.
 import { selectAcpAdaptiveMissionRoutes, type AcpAdaptiveCandidateInput } from './dz23-acp-adaptive-route'
 import { createAcpProfileVerifierProcess } from './dz23-acp-profile-verifier-process'
 import { saveStagedProposalReviewBundle } from './dz23-proposal-export'
-import { buildPortableContextHandoffFromWorkspace, CONTEXT_HANDOFF_SCHEMA, CONTEXT_ONLY_HANDOFF_SCHEMA, HANDOFF_CONTEXT_ONLY, selectedWorkspaceFiles, serializePortableContextHandoff } from './context-handoff'
+import { buildPortableContextHandoffFromWorkspace, HANDOFF_CONTEXT_ONLY, portableContextHandoffExportReceipt, selectedWorkspaceFiles, serializePortableContextHandoff } from './context-handoff'
 import { spawn } from 'node:child_process'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
@@ -875,7 +875,7 @@ function registerIpc() {
     const confirmation = {
       type: 'warning' as const, title: 'Revisar pacote de contexto portátil',
       message: `Exportar contexto da missão ${missionId} para um arquivo local?`,
-      detail: `${payload.allowed_files.length} arquivo(s) selecionado(s); esquema ${payload.schema}; modo ${HANDOFF_CONTEXT_ONLY}; nenhuma sessão/transcrição nativa é transferida; diff${payload.diff_truncated ? ' truncado explicitamente em 128 KiB' : ''}; hash SHA-256 ${payload.sha256}. O pacote não será enviado para nenhum agente ou provedor. A redação de credenciais é heurística: revise o arquivo antes de compartilhá-lo.`,
+      detail: `${payload.allowed_files.length} arquivo(s) selecionado(s); esquema ${payload.schema}; ${format === 'v2' ? `modo ${HANDOFF_CONTEXT_ONLY}` : 'formato legado V1, sem marcador explícito de modo no JSON'}; nenhuma sessão/transcrição nativa é transferida; diff${payload.diff_truncated ? ' truncado explicitamente em 128 KiB' : ''}; hash SHA-256 ${payload.sha256}. O pacote não será enviado para nenhum agente ou provedor. A redação de credenciais é heurística: revise o arquivo antes de compartilhá-lo.`,
       buttons: ['Cancelar','Salvar pacote JSON'], defaultId: 0, cancelId: 0, noLink: true,
     } satisfies MessageBoxOptions
     const consent = window ? await dialog.showMessageBox(window, confirmation) : await dialog.showMessageBox(confirmation)
@@ -887,8 +887,7 @@ function registerIpc() {
     const choice = window ? await dialog.showSaveDialog(window, saveOptions) : await dialog.showSaveDialog(saveOptions)
     if (choice.canceled || !choice.filePath) return {status:'cancelled' as const}
     await writeFile(choice.filePath, serializePortableContextHandoff(payload), 'utf8')
-    return {status:'saved' as const,path:choice.filePath,sha256:payload.sha256,files:payload.allowed_files.length,diff_truncated:payload.diff_truncated,
-      schema:format === 'v2' ? CONTEXT_ONLY_HANDOFF_SCHEMA : CONTEXT_HANDOFF_SCHEMA,handoff_mode:HANDOFF_CONTEXT_ONLY}
+    return portableContextHandoffExportReceipt({path:choice.filePath,payload,files:payload.allowed_files.length,diffTruncated:payload.diff_truncated})
   })
   handle('dz23:missions:export-proposals', async (event, projectId: string, missionId: string, expectedDigest: string) => {
     const project = await dz23ProjectRegistry.resolve(projectId)

@@ -6,6 +6,7 @@ import {isAbsolute, relative, resolve, sep} from 'node:path'
 import {promisify} from 'node:util'
 import {createTwoFilesPatch} from 'diff'
 import {redactSecrets} from '../shared/redact'
+import type {Dz23ContextHandoffExportReceipt} from '../shared/bridge'
 
 export const CONTEXT_HANDOFF_SCHEMA = 'ai_bridge.handoff/v1'
 export const CONTEXT_ONLY_HANDOFF_SCHEMA = 'ai_bridge.handoff/v2'
@@ -168,6 +169,18 @@ export function setPortableHandoffDestination(
 
 export function serializePortableContextHandoff(value: PortableContextHandoff): string {
   return JSON.stringify(validatePortableContextHandoff(value), null, 2)
+}
+
+export function portableContextHandoffExportReceipt(input: {
+  path: string
+  payload: PortableContextHandoff
+  files: number
+  diffTruncated: boolean
+}): Dz23ContextHandoffExportReceipt {
+  const common = {status:'saved' as const,path:input.path,sha256:input.payload.sha256,files:input.files,diff_truncated:input.diffTruncated}
+  return input.payload.schema === CONTEXT_ONLY_HANDOFF_SCHEMA
+    ? {...common,schema:CONTEXT_ONLY_HANDOFF_SCHEMA,handoff_mode:HANDOFF_CONTEXT_ONLY}
+    : {...common,schema:CONTEXT_HANDOFF_SCHEMA}
 }
 
 export function selectedWorkspaceFiles(workspaceRoot: string, selectedPaths: string[]): string[] {

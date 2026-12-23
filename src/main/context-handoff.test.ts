@@ -8,7 +8,7 @@ import {describe, expect, it} from 'vitest'
 import {
   buildPortableContextHandoff, buildPortableContextHandoffFromWorkspace, CONTEXT_HANDOFF_MAX_BYTES, CONTEXT_HANDOFF_MAX_DIFF_BYTES,
   CONTEXT_HANDOFF_SCHEMA, CONTEXT_ONLY_HANDOFF_SCHEMA, HANDOFF_CONTEXT_ONLY, selectedWorkspaceFiles, serializePortableContextHandoff,
-  setPortableHandoffDestination, validatePortableContextHandoff,
+  portableContextHandoffExportReceipt, setPortableHandoffDestination, validatePortableContextHandoff,
 } from './context-handoff'
 
 const SHA = 'a'.repeat(40)
@@ -32,12 +32,18 @@ describe('portable AI Bridge context handoff', () => {
     expect(legacy.schema).toBe(CONTEXT_HANDOFF_SCHEMA)
     expect(legacy).not.toHaveProperty('handoff_mode')
     expect(validatePortableContextHandoff(JSON.parse(serializePortableContextHandoff(legacy)))).toEqual(legacy)
+    const legacyReceipt = portableContextHandoffExportReceipt({path:'legacy.json',payload:legacy,files:1,diffTruncated:false})
+    expect(legacyReceipt.schema).toBe(CONTEXT_HANDOFF_SCHEMA)
+    expect(legacyReceipt).not.toHaveProperty('handoff_mode')
 
     const contextOnly = buildPortableContextHandoff({objective:'continue from portable context',baseSha:SHA,handoffMode:HANDOFF_CONTEXT_ONLY})
     expect(contextOnly.schema).toBe(CONTEXT_ONLY_HANDOFF_SCHEMA)
     expect(contextOnly.handoff_mode).toBe(HANDOFF_CONTEXT_ONLY)
     expect(validatePortableContextHandoff(JSON.parse(serializePortableContextHandoff(contextOnly)))).toEqual(contextOnly)
     expect(() => validatePortableContextHandoff({...contextOnly,handoff_mode:'NATIVE_SESSION'})).toThrow(/schema is invalid/)
+    const contextReceipt = portableContextHandoffExportReceipt({path:'context-v2.json',payload:contextOnly,files:1,diffTruncated:false})
+    expect(contextReceipt.schema).toBe(CONTEXT_ONLY_HANDOFF_SCHEMA)
+    expect(contextReceipt).toHaveProperty('handoff_mode',HANDOFF_CONTEXT_ONLY)
   })
 
   it('redacts credentials and home paths before hashing', () => {

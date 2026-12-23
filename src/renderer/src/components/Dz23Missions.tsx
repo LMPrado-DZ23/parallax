@@ -380,7 +380,7 @@ export function Dz23Missions() {
       const result = await bridge.dz23Missions.exportPortableContext(projectId, missionId, 'v2')
       if (selectedProjectRef.current !== projectId || expandedMissionId !== missionId) return
       setContextNotice(result.status === 'saved'
-        ? `${result.handoff_mode} · ${result.schema}: pacote salvo em ${result.path} · ${result.files} arquivo(s) · SHA-256 ${result.sha256}${result.diff_truncated ? ' · diff truncado' : ''}. Nenhuma sessão ou transcrição nativa foi transferida; nenhum agente recebeu o pacote.`
+        ? `${result.schema === 'ai_bridge.handoff/v2' ? result.handoff_mode : 'V1 legado sem marcador de modo'} · ${result.schema}: pacote salvo em ${result.path} · ${result.files} arquivo(s) · SHA-256 ${result.sha256}${result.diff_truncated ? ' · diff truncado' : ''}. Nenhuma sessão ou transcrição nativa foi transferida; nenhum agente recebeu o pacote.`
         : 'Exportação cancelada; nenhum arquivo foi salvo.')
     } catch (cause) {
       if (selectedProjectRef.current !== projectId || expandedMissionId !== missionId) return
