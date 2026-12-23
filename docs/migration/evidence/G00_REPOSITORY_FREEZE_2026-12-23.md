@@ -25,6 +25,8 @@ The three `main` checkouts matched the corresponding remote `HEAD` and `refs/hea
 
 The per-file inventory `G00_MODULE_BYTE_PARITY_2026-12-23.csv` compares every tracked file at the three frozen public `main` commits with its current mapped Parallax path: Parallax paths at the root, DZ23 under `integrations/agents-runtime/`, and AI Bridge under `integrations/provider-bridge/`. It contains 381 rows: 243 byte-identical and 138 divergent; none are missing. A second pass recomputed the source and target SHA-256 values from disk and found 0 missing/hash mismatches and 0 duplicate source entries. Byte identity or path presence does not prove the function is wired into Parallax's sole user interface, that runtime behavior is equivalent, or that tests satisfy the V4.1 criterion. Each divergent path and each function still needs contract/behavior classification.
 
+The active DZ23 owner worktree delta is separately inventoried in `G00_DZ23_ACTIVE_DELTA_PARITY_2026-12-23.csv` against target commit `6b68343856007b3b08ad3a166423cbedeb216657`. All 39 tracked local changes have a corresponding target path; 23 hashes match, 16 diverge, and a second hash pass found 0 mismatches. The 16 divergences remain blocked for function-level contract and regression reconciliation; neither worktree was overwritten. These active-worktree bytes are distinct from the public `main` baseline in the previous CSV.
+
 ## Matrix status
 
 `Import-Csv -Delimiter ';'` against `outputs/PARALLAX_DZ23_MATRIZ_V4.1.csv` returned 132 rows, 132 unique IDs, and `NOT_VERIFIED=132`. No requirement is promoted by repository freeze alone. The matrix still needs an atomic function-to-requirement reconciliation and evidence references. Recorded verified progress remains `0/132`; product completion percentage and ETA are not derivable from this count.
@@ -44,9 +46,17 @@ These results characterize the source checkouts; they do not prove integrated Pa
 - `git ls-remote origin refs/heads/codex/v41-parallax-integration` in the integration checkout — matched `d48236af380a89d44eb6e2f77775f943edc66e30`; exit 0.
 - PowerShell `Import-Csv` matrix count — 132 rows, 132 unique IDs, all not verified; exit 0.
 - PowerShell source-to-target inventory generator plus a second SHA-256/path validation pass — 381 rows; 243 byte-identical, 138 divergent, 0 missing, 0 hash mismatches, 0 duplicate entries; exit 0.
+- PowerShell active-DZ23 delta inventory plus a second SHA-256/status validation pass — 39 tracked changes; 23 byte-identical, 16 divergent, 0 hash/status mismatches; exit 0.
 - `node --test` in DZ23 baseline with credential variables removed — 293 passed; exit 0.
 - `python -m pytest -q --basetemp <unique-work-temp>` in AI Bridge baseline — 227 passed; exit 0.
 - `npm test -- --maxWorkers=1` in Parallax baseline — could not start (`vitest` unavailable); exit 1, 0 tests collected.
+
+## Targeted runtime recheck
+
+- `node --test integrations/agents-runtime/test/audit-410-missions.test.js` — 42 passed, 0 failed; exit 0. The active DZ23 source lifecycle counterpart also passed 42/42.
+- The target ACP suite was first run concurrently with other Node suites and reported one mission-admission shutdown assertion failure. Re-running the exact test alone with `node --test --test-name-pattern="shutdown closes mission admission and settles a mission already inside admission" integrations/agents-runtime/test/mission-manager-acp-executor.test.js` passed 1/1; treat the concurrent result as load-sensitive pending a serialized full-suite run.
+- Active DZ23 source ACP suite — 27 passed, 1 failed. The failing case configures a 300 ms deadline and a 300 ms budget, so setup/validation time can consume the full deadline before launch. The mapped Parallax target test uses a 5 s deadline and a 300 ms budget. This discrepancy requires contract review and regression reconciliation; it is not evidence of parity. The owner worktree remains unchanged.
+- This targeted recheck does not replace a serialized full runtime suite, complete destination integration tests, UI/build verification, or the V4.1 requirement-level evidence mapping.
 
 ## Disposition
 
