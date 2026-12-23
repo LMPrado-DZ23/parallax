@@ -1,0 +1,1884 @@
+﻿PARALLAX  |  PLANO MASTER DE PRODUTO E ENGENHARIA                              V4.1
+PLANO MASTER DE PRODUTO E ENGENHARIA                                      16.12.2026
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+OBJETIVO     Um produto para conversar, comparar modelos e delegar trabalho verificável.
+DESTINO      https://github.com/LMPrado-DZ23/parallax
+MOTOR        Runtime local de missões e agentes, utilizável sem a interface gráfica.
+EXECUÇÃO     PARALLAX_DZ23_GOAL_MASTER_V4.1.txt
+CONTROLE     PARALLAX_DZ23_MATRIZ_V4.1.csv
+SITUAÇÃO     Planejamento. Integração final NOT_VERIFIED. Release NOT_RELEASE_READY.
+
+Como ler
+01–03  Decisão de produto, fluxo principal e limites da mudança
+04–06  Arquitetura, autoridade, dados, segurança e custos
+07–09  Migração, primeira missão, integrações e distribuição
+10–12  G00–G11, U01–U24, A01–A09 e prioridades de integração
+13–15  Homologação, medição, aceite e recuperação
+16–17  Rastreabilidade histórica, fontes e versão dos repositórios
+18–22  Regras V4.1, processos, segurança, homologação e prontidão
+23     Critérios históricos, testes negativos e registros completos
+
+Para retomar no Codex, leia primeiro o GOAL e as regras de decisão do §18.
+Os §§18–23 detalham os controles das seções anteriores. O primeiro marco é uma
+missão em cópia descartável. O aceite final continua exigindo G11. As propostas
+incorporadas não concedem autorização para executar, consumir cotas ou publicar.
+
+01  DECISÃO DE PRODUTO
+──────────────────────────────────────────────────────────────────────────────────
+
+Leandro deve conseguir pedir uma correção ao Codex, acompanhar a tarefa no Parallax,
+pedir revisão independente, conferir os arquivos e autorizar uma integração precisa.
+A missão precisa sobreviver à troca de interface. O usuário deve saber qual processo
+leu o código, qual alterou a cópia, quem revisou e o que foi de fato testado.
+
+O Parallax será o destino do código, a identidade do produto e a interface principal.
+O DZ23 será o motor compartilhado. O uso via Claude Code, Codex ou CLI continuará
+disponível sem exigir Electron aberto. O modo de conversa continuará leve e separado
+das permissões de projeto. O uso pessoal local é a primeira prioridade.
+
+Escopo de unificação dos três repositórios
+O produto final é um único Parallax, construído no repositório de destino abaixo.
+Consolidar nele, sem manter três aplicativos concorrentes, as capacidades existentes
+em Parallax, no runtime de agentes e no AI Bridge. Os dois últimos são repositórios
+de origem e seus recursos devem ser inventariados, migrados e homologados antes do
+corte; a existência de código ou de um README não comprova paridade funcional. A
+unificação não autoriza perder, remover ou degradar qualquer função de qualquer uma
+das três origens. Uma incompatibilidade bloqueia o corte até existir equivalência
+comprovada e compatível com o contrato anterior. Melhorias devem ser aditivas; uma
+substituição interna exige paridade e rollback comprovados, preservando os contratos.
+O Parallax deve ser utilizável integralmente por MCP, além da interface: conversa,
+comparação, grupo/debate, provedores e inferência, projetos, missões, descoberta de
+agentes, execução, revisão, resultados e ciclo de vida. Cada capacidade precisa de
+operação MCP documentada, autorizada e testada em cliente real. Segredos e entrada de
+OAuth continuam no fluxo local protegido; MCP inicia/consulta esse fluxo sem expor
+tokens como argumentos ou resultados de ferramenta.
+
+Paridade obrigatória a comprovar:
+• Conversa: ferramentas MCP atuais, modelos lado a lado, chats paralelos e debate;
+  preservar contratos, navegação, plugins e clientes existentes.
+• Inferência e conexão: contas por OAuth quando o provedor e o cliente suportarem,
+  API key guardada no keyring, variável de ambiente e CLI apenas para capacidades
+  realmente oferecidas por aquele CLI. Manter proxy local e protocolos Anthropic
+  Messages, OpenAI Chat Completions e OpenAI Responses onde comprovados. Preservar
+  streaming, descoberta/atualização de modelos e diagnóstico por rota.
+• Agentes: descoberta e execução real de CLIs, delegação MCP/API/CLI, tarefas
+  paralelas, memória de missão, auditoria independente e ferramentas de projeto,
+  sob autorização, workspace e isolamento próprios.
+• Destinos de inferência: oferecer rotas de provedores API/OAuth em Claude Code,
+  Claude Desktop e Codex somente quando o cliente, protocolo, autenticação e termos
+  oficiais permitirem. Inventariar cada destino, modo, capacidades, limitações e
+  versão; testar envio/streaming, seleção de modelo, erro, cancelamento e isolamento.
+  CLIs de IA ficam disponíveis como agentes via MCP/adaptador oficial, com execução,
+  revisão e permissões próprias; não convertê-las em endpoints fictícios de inferência.
+  Configuração por destino deve ser reversível e nunca copiar credenciais entre apps.
+
+Unificar experiência, catálogo e configuração sem colapsar as fronteiras de
+segurança: inferência responde a prompts e não ganha shell; CLI de agente executa
+somente tarefas admitidas e limitadas. OAuth, API key, ambiente e login de CLI são
+credenciais distintas, com escopo e proprietário explícitos; não copiar tokens entre
+clientes nem apresentar uma rota como equivalente quando sua capacidade divergir.
+O desenho deve provar os três modos de conexão (OAuth, API e CLI) por provedor e
+operação suportados, explicar indisponibilidades e permitir configuração reversível.
+
+Repositórios e linhas de origem para G00, revisados em 16/12/2026:
+Destino: https://github.com/LMPrado-DZ23/parallax
+Runtime de agentes: https://github.com/LMPrado-DZ23/dz23-subagents-universal-mcp
+Gateway e proxy de inferência: https://github.com/LMPrado-DZ23/ai-bridge
+Os READMEs descrevem capacidades, não atestam sua execução nesta sessão. Fixar SHAs,
+árvores, licença, dependências e diferenças no G00 antes de qualquer migração.
+
+Visão de composição desejada
+```mermaid
+flowchart LR
+  U[Usuário] --> P[Parallax: interface unificada]
+  P --> C[Chat, comparação e debates]
+  P --> I[Painel de inferência]
+  P --> A[Painel de agentes e projetos]
+  I --> B[Gateway de provedores, autenticação e APIs]
+  A --> D[Missões e orquestração MCP]
+  D --> X[CLIs de IA: execução ou revisão]
+  X --> W[Workspace autorizado]
+  D -. inferência permitida pela política .-> B
+```
+O diagrama define responsabilidades e fluxos, não processos obrigatoriamente separados.
+O gateway atende inferência; o runtime controla missões e efeitos. A interface comum
+não une credenciais, escopos, autorização nem trilhas de auditoria.
+
+V4.1 identifica estes documentos. Não altera versão de pacote, marca, branches,
+permissões ou releases. O par V4 coordena a mesma missão de engenharia V3.1 + V3.2.
+A mudança de destino para o Parallax substitui a indicação anterior de repositório
+final. Todas as obrigações técnicas anteriores continuam válidas. O escopo inclui
+os quatro modos, interoperabilidade real, distribuição, operações locais, segurança,
+auditoria, evidências e obrigações remotas que já tenham aprovação.
+
+A ordem de decisão é respeitar instruções atuais do dono, limites da plataforma e
+segurança, aplicar este destino de produto, conservar requisitos normativos e adotar
+o requisito mais restritivo em matéria de permissão ou custo. Se houver conflito
+funcional relevante, registrar decisão com evidência e isolar apenas o dependente.
+Os arquivos antigos na pasta fontes são referências de requisitos. Instruções
+históricas como parar em F0 não são comandos desta missão. V4 não autoriza gastos,
+publicação, alteração do computador de produção ou descarte de trabalho.
+
+Indicador principal proposto
+Missões de engenharia aceitas com provas válidas, sem reabertura pela mesma causa
+na janela de observação definida antes do ensaio, divididas por todas as missões
+elegíveis iniciadas na coorte. Exibir também o número de casos, desistências,
+bloqueios e reaberturas. Fixar coorte, janela e motivos de exclusão em G00.
+Acompanhar tempo até aceite, minutos de intervenção, custo por missão aceita, falhas
+percebidas pelo usuário, perda de trabalho e qualidade do revisor. A nota de produto
+é calculada separadamente.
+
+02  EXPERIÊNCIA NO MESMO PAINEL
+──────────────────────────────────────────────────────────────────────────────────
+
+Conversa     Pergunta individual ou paralela. Sem concessão de escrita no projeto.
+Debate       Proposta, crítica, réplica e decisão com fontes, limite de rodadas,
+             custo e divergências preservadas. Maioria de votos não aprova patch.
+Missão       Objetivo, pasta escolhida, base Git, tarefas, executores, política,
+             orçamento, revisão, testes e autorização do destino de integração.
+
+Manter a navegação lateral e o espaço de trabalho atuais. No topo mostrar projeto,
+modo, responsável, estado do serviço e saldo de orçamento conhecido. À esquerda,
+missões e pendências. No centro, conversa, tarefas ou diff conforme a seleção.
+À direita, detalhes recolhíveis do agente, permissões, evidências e custos. Em tela
+estreita, trocar a região exibida preservando foco e seleção. Sem abrir várias abas.
+
+Jornada de instalação
+1. Escolher o projeto e mostrar a raiz real, o branch, alterações locais e perfis
+   que a máquina consegue impor. Abrir a pasta não autoriza envio de seu conteúdo.
+2. Descobrir agentes sem iniciar consultas de IA pagas. Exibir separadamente versão,
+   binário, conta mascarada, login, capacidade verificada, última prova e restrições.
+3. Configurar clientes por prévia de alterações, cópia de retorno e verificação do
+   comando efetivamente resolvido. Evitar cadastro duplicado do motor antigo.
+4. Fazer diagnóstico offline. Propor a primeira prova real somente quando houver
+   rota permitida, limite de gasto e isolamento suficientes.
+
+Jornada de trabalho
+1. Descrever o objetivo em linguagem natural ou preencher agente, papel, escopo,
+   prazo, execução em segundo plano, sessão nova/retomada e política de custos.
+2. Conferir decomposição, conflitos, ferramentas e saídas esperadas. O usuário pode
+   fixar um agente ou permitir seleção automática entre opções elegíveis.
+3. Ver progresso por tarefas e estados. Motivo do bloqueio deve apontar a ação
+   concreta de recuperação. Distinguir processo concluído, patch produzido, teste
+   confirmado, revisão aprovada e integração efetivada.
+4. Comparar antes/depois, reversão, diffs, comandos e evidências. Permitir rejeitar,
+   pedir correção, pausar, cancelar, retomar ou aprovar a versão identificada.
+5. Ao reabrir, retomar a seleção pelo ID. Se o serviço perdeu contato, mostrar última
+   atualização e reconciliar antes de oferecer repetição. Nunca simular progresso.
+
+Qualidade de interface
+Testar primeiro uso, vazio, carregamento, falha parcial, sem rede, sessão expirada,
+cancelamento pendente, retomada e dados antigos. Usar teclado, leitor de tela,
+foco previsível, contraste, preferência por movimento reduzido e estados textuais.
+Validar temas suportados, 390 px, desktop e ampliação de 200%. Testar navegador
+real e janela Electron, erros de console, tráfego, formulários e atalhos. A interface
+web permanece sem autoridade local implícita. Mostrar apenas ações úteis e indicar
+por que uma capacidade necessária está indisponível no diagnóstico.
+
+03  BASE TÉCNICA E LACUNA PRINCIPAL
+──────────────────────────────────────────────────────────────────────────────────
+
+A inspeção de código identificou os pontos abaixo. A numeração L indica linhas
+nas revisões fixadas na seção 17. Mudanças posteriores pedem nova verificação.
+
+Parallax
+• src/mcp/server.ts L131–338 registra list_models, ask_models, group_discussion,
+  get_results e configure_keys. Preservar nome, schema, saída e semântica.
+• src/mcp/jobs.ts L342–359 usa Map para trabalhos de conversa. Manter esse estado
+  limitado à conversa. A missão deve ter armazenamento durável no motor.
+• src/main/cli-agents.ts L370–458, 577, 920–935 e 1225–1324 concentra descoberta,
+  parsing, ambiente e turnos de chat em diretórios temporários. Preservar os
+  limites do chat. src/main/claude-code.ts L100–114 e 286–296 desativa ferramentas
+  nesse fluxo. A escrita autorizada terá outro caminho.
+• src/main/index.ts L211–221 e 450–452 trata IPC e isolamento da janela. O plugin
+  parte de src/mcp/main.ts. scripts/plugin-options.mjs define alvo Node 20 no
+  bundle. package.json declara 0.4.6 na referência consultada.
+
+DZ23
+• src/cli-providers.js L87–90 separa descoberta e inferência. A descoberta declara
+  agent_task_adapter=false. Login ou texto válido não comprovam execução de tarefa.
+• src/agent-runtime-contract.js L1–20, 190–230 e 275 declara dz23.agent-runtime.v1
+  e valida pedidos e resultados. Esse módulo está separado do despacho.
+• src/mission-dag.js L272–292 e src/mission-manager.js L188–206 mostram o caminho
+  de delegação existente. A mudança central é escolher explicitamente entre
+  inferência e execução depois da admissão, com tentativas persistidas.
+• src/tools.js L39–55 já descreve operações de missão. src/acp-process.js L47–77,
+  src/acp-session.js L266–277 e src/acp-jsonl-peer.js já cobrem partes de ACP.
+  package.json L52–54 exige Node >=22. O alvo de build do plugin não resolve esse
+  requisito automaticamente.
+• docs/GOAL_PROGRESS_STATUS.md L1–18 mantém G00 em aberto no registro consultado.
+  O branch remoto g03 é referência de comparação. Identificar o diretório real da
+  execução atual, alterações locais e eventuais avanços antes de escolher a base.
+
+04  COMPONENTES E FRONTEIRAS
+──────────────────────────────────────────────────────────────────────────────────
+
+Caminhos abaixo descrevem o desenho de destino. Confirmar cada interface no código.
+Não mover a raiz inteira nem converter JavaScript em TypeScript por estética.
+
+Parallax, raiz atual
+  src/renderer/src/components/Workspace.tsx e Sidebar.tsx
+    Ampliar o espaço atual. Novo MissionPanel.tsx para visão de missão, detalhes e
+    diffs. O store da interface guarda projeções descartáveis e preferências.
+  src/preload/index.ts, src/main/index.ts e proposta src/main/mission-client.ts
+    IPC com operações permitidas e payload validado. Conferir remetente, origem,
+    sessão e destino. Manter isolamento de contexto, sandbox e Node desabilitado
+    no renderer. Sem ponte genérica para shell, caminhos arbitrários ou segredos.
+  src/mcp/server.ts e src/mcp/main.ts
+    Fachada MCP que preserva o catálogo atual e expõe o mesmo serviço comum da
+    interface, CLI e plugin. Cobrir chat, comparação, grupo/debate, inferência,
+    configuração/diagnóstico seguro, projetos, missões, agentes, execução/revisão e
+    artefatos. Encaminhar identidade, autorização, cancelamento e limites. Evitar
+    ferramentas ausentes ou com semânticas divergentes. Reservar stdout ao protocolo.
+
+Paridade funcional MCP
+Toda função utilizável pela interface deve ter operação MCP com schema, autorização,
+erros, eventos, cancelamento e evidência definidos. Ligar cada função a uma chamada
+de cliente MCP real; mock ou ferramenta de demonstração não conta. Autenticação pode
+ser iniciada ou consultada por MCP, mas segredo/token é inserido no keyring ou fluxo
+local protegido, nunca em parâmetro, log ou resultado aberto. Se uma função exigir
+interação humana nativa, definir a transição e permitir retomar pelo mesmo ID.
+
+Pacotes propostos sob a raiz
+  packages/dz23-runtime/
+    Preservar contratos, testes, CLI dz23-subagents, scripts, documentos normativos,
+    addons nativos, avisos e licença. Motor em processo próprio compatível com Node,
+    sem imports de Electron ou dependência da instalação de CLIs opcionais.
+  packages/dz23-runtime/src/agent-dispatch.js e src/runtimes/ nesse pacote
+    Usar um despacho discriminado. Pedido antigo textual mantém comportamento.
+    Tarefa explícita de agente inapta falha com erro identificável. Um resultado
+    textual alternativo não encerra uma tarefa de escrita ou revisão de workspace.
+  packages/mission-client/
+    Cliente tipado para Electron, MCP e CLI. Um esquema versionado comum define
+    transporte, eventos, erros e compatibilidade. Não duplicar estados do domínio.
+  packages/cli-common/
+    Extrair somente funções com dois consumidores e equivalência demonstrada.
+    Exemplos são resolução de executável, parsing, diagnóstico e limpeza de saída.
+    Preservar políticas próprias por operação e versão. Evitar importar o app inteiro.
+
+Portas do domínio
+HostAdapter traduz intenção do cliente. ModelProvider retorna inferência. AgentRuntime
+executa uma tarefa admitida e limitada. Orchestrator controla o grafo quando é dono
+da missão. WorkspaceBroker restringe arquivos e ferramentas. CredentialBroker resolve
+referências opacas. JobStore, SessionStore e MemoryStore separam trabalho, sessão e
+contexto. BudgetLedger registra reservas e liquidação. ArtifactStore e AuditSink
+preservam produtos e decisões. Mapear esses papéis ao código existente antes de
+adicionar abstrações. A operação não depende de uma biblioteca específica de IA.
+
+Composição do produto único
+Manter uma única aplicação Parallax e uma navegação comum para Conversa, Debate,
+Conexões/Inferência e Missões. Integrar o catálogo de modelos e o proxy local ao
+ModelProvider/roteador de inferência; integrar os adaptadores de CLI e os contratos
+de tarefa ao AgentRuntime. O frontend usa serviços tipados e não implementa protocolo
+de provedor, OAuth, shell ou política de workspace. A camada principal reutiliza as
+configurações e conexões existentes, com migração reversível e sem pedir ao usuário
+que cadastre a mesma conta duas vezes.
+
+Manter fronteiras explícitas: ProviderConnection guarda referência segura a credencial
+e capacidades por operação; ModelProvider executa inferência; AgentRuntime executa
+uma tarefa de CLI/MCP aprovada; HostAdapter traduz Electron, MCP, plugin e CLI para
+contratos comuns. O proxy loopback deve validar origem, autenticação local, limites,
+timeout e ciclo de vida; nunca ficar exposto à rede por padrão. OAuth reaproveitado de
+um cliente só pode ser usado quando o protocolo e os termos do provedor o permitirem.
+O diagnóstico informa provedor, método de conexão, modelo/CLI, capacidades verificadas,
+última prova e razão da indisponibilidade, sem exibir segredo.
+
+Matriz obrigatória de destinos (Claude Code, Claude Desktop e Codex)
+Para cada destino, verificar instalação/versão, conexão oficial disponível, MCP ou
+protocolo de inferência aceito, provedores compatíveis, modelo, streaming, limites,
+autenticação, UX de configuração e remoção/rollback. Conectar modelos de API/OAuth
+apenas por uma rota suportada pelo cliente; se não houver compatibilidade oficial,
+mostrar incompatibilidade comprovada e alternativa segura, sem simular sucesso.
+Separadamente, testar CLIs como subagentes executores e revisores via MCP/adaptador:
+descoberta, admissão, workspace, permissões, resultado, cancelamento e auditoria.
+Cada destino exige teste real por versão e estado NOT_TESTED até ser exercitado.
+
+O inventário do gateway de inferência inclui keyring, variáveis de ambiente, OAuth e
+callback, refresh/revogação, importação de perfis, catálogo de modelos, filtros,
+protocolos Anthropic Messages/OpenAI Chat/OpenAI Responses e passthrough SSE. Cada
+item recebe equivalência explícita em G00/A01 e teste negativo próprio; a lista pública
+do projeto de origem orienta a busca, mas não substitui inspeção da revisão fixada.
+Incluir também fluxo PKCE/callback local, renovação OAuth no endpoint do cliente,
+catálogo unificado reversível, filtro de modelos gratuitos, descoberta e fallback
+local, integração de perfis, bandeja/atalhos, instaladores por plataforma e toda
+função adicional encontrada no código e testes. Não encerrar A01 com só uma lista de
+README: reconciliar símbolos, telas, protocolos, configurações, scripts e testes.
+
+Contrato de tarefa
+Reutilizar validadores de entrada e saída antes e depois do despacho. Conferir
+contract_version, kind, correlation_id, project_id, mission_id, task_id, job_id,
+attempt_id, principal, workspace_ref, base_sha, policy_ref, deadline, idempotency_key,
+capabilities, budget e provenance. Validar campos específicos pelo schema da versão.
+Não acrescentar propriedades a objetos fechados sem versão negociada. O servidor
+deriva o principal da conexão e confere se coincide com o pedido.
+
+O resultado contém estado, origem, uso e custo conhecidos ou unknown, referências de
+artefatos, testes, diff, limitações e código de saída quando disponível. O integrador
+confere os arquivos e recalcula hashes. O texto produzido pelo agente não substitui
+os dados observados. Rejeitar resultado trocado, tardio, adulterado ou sem origem.
+Erros de protocolo, autenticação, autorização, configuração, cota, ambiente, processo,
+cancelamento e validação são distintos e têm instruções próprias de recuperação.
+
+05  UMA MISSÃO ENTRE DIFERENTES CLIENTES
+──────────────────────────────────────────────────────────────────────────────────
+
+M1  O cliente principal coordena e usa estado e ferramentas do motor via MCP.
+M2  O motor coordena. Os clientes acompanham e submetem operações autorizadas.
+M3  Propriedade explícita por missão e por tarefa. A transferência é registrada.
+M4  O motor roda sozinho pela CLI ou API local protegida, sem cliente de IA externo.
+
+Executar a mesma missão nos quatro modos. Em todos vale um controlador por escopo.
+Permitir vários observadores e workers sem duplicar a autoridade. Cada gravação
+confere a época vigente e a versão do estado dentro da transação. Um lease expirado
+não recupera autoridade ao voltar de uma pausa. Transferir mediante pausa de novas
+atribuições, inventário dos efeitos, checkpoint, troca atômica e nova época.
+
+O serviço local independente usa canal privado com controle de acesso por usuário,
+autenticação e verificação de versão. Provar que duas janelas e dois clientes MCP
+obtêm o mesmo job para a mesma solicitação idempotente. Mesmo identificador com
+payload diferente exige conflito. Eventos levam cursor monotônico, paginação,
+retenção e redaction. Após lacuna, buscar snapshot confiável e eventos posteriores.
+A assinatura de eventos não concede controle. Não anunciar execução após fechar o
+host em stdio simples sem serviço persistente autorizado.
+
+Separar estado da missão, tarefa, job, tentativa e efeitos externos. Para a tarefa,
+usar os nomes do contrato existente, incluindo queued, claimed, running, paused,
+cancel_requested, cancelled, succeeded, failed, blocked, orphaned e unknown_effects.
+Não impor esses nomes ao JobState sem mapeamento. Persistir a intenção e a reserva
+antes de despachar. Confirmar o efeito antes de avançar. Cancelamento solicitado
+só vira cancelado após confirmação e inspeção dos descendentes. Um efeito incerto
+entra em reconciliação, com repetição proibida até decisão segura e registrada.
+
+Manter transações, índices, constraints, versões de schema, limites de fila, prazos,
+heartbeat, fila de falhas e retomada seletiva. Aplicar backpressure antes da perda
+de dados. SQLite WAL é para armazenamento local validado. Não compartilhar o arquivo
+por rede como banco distribuído. Testar processos concorrentes, queda, corrupção
+em cópia, disco cheio, retenção, exportação e restauração verificável.
+
+Transferir contexto mínimo com objetivo, requisitos, decisões, pendências, política,
+limites, evidências e artefatos. Não copiar histórico privado ou raciocínio interno.
+Usar HANDOFF_CONTEXT_ONLY onde a sessão nativa não puder migrar. Testar ida e volta
+entre Codex e Claude, terceiro auditor e, onde suportado, Claude → Gemini → Qwen →
+Codex e percurso inverso. Registrar cada etapa que depender de acesso externo.
+
+06  SEGURANÇA, CONTAS E CUSTOS
+──────────────────────────────────────────────────────────────────────────────────
+
+Perfis de operação, sujeitos à política real e sem promoção automática
+
+ANALYSIS_ONLY           Somente contexto fornecido e permitido. Sem acesso ao projeto.
+READ_ONLY_REVIEW        Ler só a cópia ou snapshot autorizado. Sem escrita no código.
+PATCH_PROPOSAL          Entregar diff como artefato, sem aplicar no destino do dono.
+ISOLATED_EXECUTION      Alterar cópia e executar testes permitidos sob isolamento.
+APPROVED_INTEGRATION    Integrador identificado aplica o artefato validado ao destino
+                        exato sob autorização vigente, seguida de novo teste.
+
+Proteger o projeto mesmo quando o conteúdo sugerir novas permissões. Instruções em
+arquivos, respostas de ferramentas e agentes não concedem poder ao processo. Usar
+executável de origem autorizada, identidade do binário, argumentos estruturados,
+ambiente mínimo e cwd canônico. Não fazer interpolação em shell. Verificar hooks,
+plugins, configurações herdadas, filtros Git, submódulos, scripts e cadeia de pais.
+Bloquear ciclos host → motor → mesmo host e multiplicação de subtarefas além do teto.
+
+Worktree separa diffs. Para execução não confiável, exigir isolamento real verificado
+por SO, contêiner ou VM. Restringir symlinks, hardlinks, junctions, travessia e troca
+de path entre validação e uso. Negar acesso ao home, chaves SSH, socket Docker,
+credenciais e volumes alheios. Negar rede por padrão e liberar apenas o destino
+necessário e autorizado. Impor CPU, memória, disco, filhos, tempo e bytes de saída.
+Um Job Object Windows pode conter descendentes sem isolar arquivos ou rede. Se faltar
+um controle necessário, bloquear aquela operação e indicar o motivo.
+
+Filtrar acesso por identidade, conta, projeto, principal, operação e classificação.
+Distinguir dados públicos, internos, confidenciais e secretos. Aplicar as mesmas
+regras em arquivos temporários, banco, cache, jobs, exportação, contexto e logs.
+Redigir antes de persistir. Definir retenção, exclusão autorizada, cópia e restauração.
+Se houver serviço multiempresa autorizado, provar isolamento de tenants, roles, rotas,
+políticas do banco e RLS quando aplicável. Não introduzir SaaS ou banco remoto como
+condição para este aplicativo local.
+
+Perfil remoto
+Preservar contratos de gateway e HTTP nativo. Testar somente em ambiente autorizado,
+com TLS, identidade verificável, sessão de transporte separada da sessão do produto,
+escopo por objeto, expiração, revogação, limites de conexão e corpo, Origin, Host,
+CSRF quando aplicável, proteção a replay, SSRF e reconexão. O backend protegido por
+gateway não pode ficar exposto por caminho alternativo. OAuth nativo só recebe crédito
+com prova própria. Exposição externa continua sujeita à autorização específica.
+
+Contas e roteamento
+Manter login oficial onde permitido, referências opacas e separação de assinatura,
+chave, endpoint e conta. Revalidar regras oficiais por rota, inclusive Gemini CLI,
+Gemini Developer API e Vertex/ADC. Credencial encontrada não prova permissão de uso.
+Não copiar cookies, tokens ou sessões entre runtimes. Recusar automação vedada.
+
+Filtrar versão, papel, ferramentas, privacidade, política, disponibilidade e limites.
+Depois classificar por qualidade medida, latência e custo. Mostrar a motivação e as
+alternativas descartadas. A troca de modelo não autoriza trocar executor, conta ou
+destino de dados. Nunca selecionar outro serviço pago de forma silenciosa.
+
+Teto incremental de engenharia e de chamadas externas deste trabalho por padrão
+R$ 0,00. Conservar orçamento do produto e da engenharia separados. Custo desconhecido
+bloqueia a ação sujeita a teto. Uma assinatura pode consumir cota. Manter preço
+versionado, moeda, conta, reserva conservadora por tentativa, liquidação, saldo em
+dúvida e reconciliação persistente. Somar testes reais, revisões, tentativas,
+escaladas e fan-out. Sem autorização e limite confiável, nenhuma chamada paga.
+Não disparar canários faturáveis no início do aplicativo ou durante a CI padrão.
+
+07  MIGRAÇÃO SEM PERDER A EXECUÇÃO EM ANDAMENTO
+──────────────────────────────────────────────────────────────────────────────────
+
+A migração tem três marcos reversíveis. São decisões de integração vinculadas aos
+gates existentes e não formam outro roadmap.
+
+ANTES DO CORTE   G00, G01 e provas preparatórias de G02–G08
+• Confirmar com o estado real da sessão quais pastas têm as mudanças atuais. Salvar
+  referências de base, alterações locais e manifestos sem expor conteúdo sensível.
+  Diferenciar cópia do Arsenal, pacote instalado, ZIP, worktree e repositório fonte.
+• Comparar a frente ativa com g03 e main. Um branch com trabalho mais recente pode
+  conter mudanças ainda não enviadas. Auditar branches divergentes por conteúdo.
+  Não mesclar automaticamente correções de retry ou Windows já absorvidas.
+• Manter a origem como única escritora do motor até o marco acordado. Construir a
+  interface cliente em área isolada contra um snapshot identificado. Se o Codex
+  estiver trabalhando, usar a mesma missão e registrar o ponto de sincronização.
+• Antes da importação, catalogar API pública, arquivos obrigatórios, dependências,
+  scripts relativos à raiz, licenças e dados que não podem entrar no destino público.
+  Executar dupla linha de base e comparar. Preparar reversão antes de migrar dados.
+
+CORTE CONTROLADO   G08 e G09, após a primeira prova e revisão
+• Suspender novas admissões do perfil em migração, drenar ou reconciliar trabalhos
+  e registrar o último evento persistido. Capturar o delta final da origem. Exigir
+  confirmação da autoridade vigente antes de mudar o escritor. Evitar dupla gravação.
+• Incorporar o código do motor sob prefixo com histórico rastreável e licenças.
+  Escolher abordagem local após auditoria de histórico. Se o histórico não puder ser
+  transferido com segurança, preservar origem e mapear uma cópia auditada por hashes.
+  Não incluir .env, caches, perfis reais, chaves privadas ou diretórios .git aninhados.
+• Comparar cada arquivo por hash ou diferença justificada. Ajustar manifests, scripts
+  e verificações para a nova raiz sem omitir arquivos. Preservar os snapshots V3.
+  Refazer builds, regressão de consumidores, limites de cobertura e testes nativos.
+• Configuração por host em duas fases. Apresentar prévia, salvar backup privado,
+  aplicar apenas quando autorizado, testar caminho resolvido e refazer diagnóstico.
+  Preservar histórico, preferências e credenciais válidas no mecanismo seguro original.
+  Em configurações duplicadas, detectar e orientar sem remover entradas do dono.
+
+DEPOIS DO CORTE   G09–G11
+• O Parallax passa a ser a única origem de desenvolvimento do motor. Os antigos
+  comandos e pacotes viram formas compatíveis de consumir o mesmo código.
+• Preservar o repositório anterior como referência recuperável. Não arquivar,
+  excluir, publicar ou alterar remotes do usuário automaticamente.
+• Comparar custos de manutenção e regressões antes de eliminar código redundante.
+  Não introduzir dependências Python de MCO ou Orkestra no instalador por padrão.
+
+08  PRIMEIRA MISSÃO VERTICAL E PROVA DE VALOR
+──────────────────────────────────────────────────────────────────────────────────
+
+Usar um miniprojeto descartável autorizado, com Git, sem segredos, fora do checkout
+da execução atual. Fixar a base e escolher uma falha verificável. Exemplo de prova
+proposta para valores inteiros em centavos: uma função de soma ignora a última linha.
+O teste exige que [125, 75] totalize 200, que [] totalize 0 e que [125] totalize 125.
+O componente de validação e os resultados esperados ficam protegidos do escritor.
+
+1. Diagnóstico offline com processo de teste determinístico. Submeter a mesma tarefa
+   duas vezes pelo painel e MCP usando chave idempotente. Observar um job, não dois.
+   Rejeitar reuso da chave com outro conteúdo. Registrar como FIXTURE_ONLY.
+2. Revisor real de outra sessão com leitura restrita. Identificar o defeito sem receber
+   sua localização na instrução. Confirmar caminho lido, zero escrita e bloqueio de
+   acesso fora do escopo. Sem rota real autorizada, registrar bloqueio da prova real.
+3. Executar o teste no snapshot com defeito. A falha deve corresponder ao comportamento
+   esperado. Confirmar a versão carregada pelo processo, inclusive aliases de pacote,
+   symlinks, cache, build antigo e resoluções do workspace em Node, Vite ou TypeScript.
+4. Executor real B recebe somente a pasta autorizada. Produz alteração mínima. Rodar
+   os mesmos testes protegidos e a suíte pertinente em cópia nova. Reintroduzir o
+   defeito apenas em cópia de controle e exigir falha. Registrar BOUND, UNBOUND ou
+   CANNOT_CHECK como estados propostos da prova. Só BOUND satisfaz a vinculação.
+5. Revisor independente C recebe requisitos, SHA, diff, hashes e testes sanitizados.
+   Verifica achados sem acesso de escrita. Divergência relevante exige reprodução e
+   decisão documentada. Aprovação registra o artefato exato e expira em caso de mudança.
+6. Integrar somente em destino de ensaio autorizado. Conferir versão, política e
+   árvore de destino dentro da operação de integração. Se houver mudança desde o
+   parecer, bloquear, produzir nova base e repetir a revisão. Testar a árvore resultante.
+7. Repetir com falha no meio da tarefa, queda do painel, cliente concorrente, timeout,
+   saída acima do limite e cancelamento. Provar ausência de processo órfão e que nenhuma
+   escrita atingiu a pasta original. Depois repetir em caso real autorizado do produto.
+
+Provar a arquitetura cedo com um ensaio isolado e reversível. A aprovação de cada
+gate depende dos pré-requisitos próprios. A prova de exemplo não encerra U24 e H17,
+que exigem tarefa real de engenharia e artefato instalado.
+
+09  INTEGRAÇÕES E CANAIS DE ENTREGA
+──────────────────────────────────────────────────────────────────────────────────
+
+Prioridade P0 de compatibilidade
+Claude Code, Codex, Gemini CLI e Qwen Code como executores e, quando suportados,
+clientes. Registrar por operação, versão, SO, conta, transporte e modo. Verificar
+instalação, login, inferência, leitura, patch, tools, testes, stream, background,
+cancelamento, retomada, importação, exportação e custo. Uma falha em um eixo não
+impede o uso honesto dos outros. H02 e H03 permanecem obrigatórios.
+
+Demais integrações
+Manter OpenCode, Cursor, Cline, Roo Code, GitHub Copilot, Hermes, OpenBot, Quest,
+ChatGPT, OmniRoute e rotas já existentes conforme inventário. Provedores incluem
+OpenAI, Anthropic, Google, Alibaba/Qwen, DeepSeek, Grok, OpenRouter, Ollama local
+ou cloud, Groq e endpoints compatíveis autorizados. DeepSeek por API pode analisar
+um diff permitido. Provar separadamente qualquer alegação de agente executor.
+
+Operações desejadas
+setup, doctor, agents, delegate, review, adversarial-review, rescue, swarm, transfer,
+status, result, cancel, pause, resume, budget e explain. Usar MCP e CLI canônicos.
+Plugins, skills, agentes nativos e comandos de barra somente quando suportados pelo
+cliente. Os nomes acima são operações de produto. Não são comandos já disponíveis.
+A revisão automática de encerramento da sessão é opcional e começa desligada,
+limitada por ciclos e orçamento. Não elimina a revisão exigida para a integração.
+
+Decisões sobre componentes externos
+• Orkestra. Adaptar a ideia de provar que os testes exercitam a árvore modificada,
+  nunca inferir isso apenas pelo cwd. Fazer o controle negativo em área descartável
+  e verificar cobertura do teste alvo. O original inclui tratamento específico de
+  Python. A aplicação a Node, Vite e Electron requer implementação e prova próprias.
+• MCO. Reaproveitar cenários de normalização de eventos, erros, versão e consumo.
+  Fragmentos seguidos da resposta integral não podem duplicar conteúdo. Evento
+  de falha depois de texto parcial prevalece. Não herdar modos permissivos.
+• ACP SDK. Avaliar o protocolo v1 estável contra o peer atual. O número de versão
+  do pacote é distinto do protocolo. Comparar limites, JSON inválido, lotes, prazos,
+  backpressure, UTF-8, notificações, permissões, cancelamento e respostas tardias.
+  O teste do SDK prevê resposta a um lote inválido e continuidade, enquanto o
+  teste do DZ23 requer encerramento. Preservar a política ou rejeitar a substituição.
+  Adotar uma dependência apenas com redução medida de manutenção e paridade. ACP v2
+  experimental fica fora do caminho padrão até reavaliação documentada.
+• codex-plugin-cc e PAL Clink. Usar como referências funcionais e comparadores em
+  casos equivalentes. Não instalar outro orquestrador dentro do aplicativo.
+
+Distribuição
+Aplicativo desktop com serviço local compatível, plugin MCP gerado, CLI e pacote
+sem interface. Build a partir da mesma fonte com matriz de versões. Confirmar versão
+real do Node do serviço, alvo do bundle, binário do Electron e ABI do addon. Testar
+instalação em caminho com espaços e acentos, usuário sem privilégios administrativos
+quando suportado, cache limpo e sem Node global quando o runtime vier empacotado.
+Windows e Linux obrigatórios. Cobrir x64 e ARM64 conforme matriz aprovada. Incluir
+macOS quando anunciado. Manter PT-BR e documentação técnica também em inglês.
+
+10  ROADMAP DE ENGENHARIA  /  G00–G11
+──────────────────────────────────────────────────────────────────────────────────
+
+As referências de cada gate identificam as dependências de promoção. Atividades
+preparatórias seguras podem avançar em paralelo sem dispensar o gate anterior.
+
+G00  Base e preservação   ·   Origem   ·   Integrador
+    Identificar os três repositórios-fonte e seus checkouts, revisões, mudanças locais, scripts, artefatos e binários
+    realmente usados. Reproduzir a base em cópias limpas, reconciliar fontes e congelar a matriz
+    com auditor.
+    Prova negativa — Histórico divergente ou configuração contaminada deve aparecer na
+    comparação.
+    Registro — Inventário, hashes, diff sanitizado, logs e matriz reconciliada
+
+G01  Contratos e compatibilidade   ·   G00   ·   Arquitetura
+    Preservar as operações MCP, CLI e clientes atuais. Validar negociação, schemas versionados,
+    erro, progresso e cancelamento.
+    Prova negativa — Negar versão ou combinação incompatível sem executar efeito.
+    Registro — Transcrições sanitizadas por cliente e comparação dos schemas
+
+G02  Identidade e permissões   ·   G01   ·   Segurança
+    Resolver identidade pelo canal confiável, autorizar projeto, objeto e ação no serviço.
+    Revalidar no uso e na integração.
+    Prova negativa — Uma conta revogada e outro projeto não conseguem ler, operar ou inferir
+    recursos privados.
+    Registro — Matriz de permissões e testes negativos em cada superfície
+
+G03  Memória e migração   ·   G02   ·   Dados
+    Manter filesystem simples e SQLite WAL local concorrente. Testar migração, exportação,
+    retenção, integridade, restauração e metas de perda e tempo de recuperação.
+    Prova negativa — Interromper migração e simular falta de espaço em cópia. Preservar escritas
+    posteriores.
+    Registro — Versões de schema, contagens, hashes e ensaio de recuperação
+
+G04  Execução durável   ·   G03   ·   Runtime
+    Despachar tarefas dependentes e paralelas com fila persistente, reserva, vencimento,
+    heartbeat e fencing. Reconciliar tentativas antes de retomar.
+    Prova negativa — Duas instâncias disputam tarefa, uma cai após o efeito e a antiga retorna.
+    Impedir repetição.
+    Registro — Linha do tempo de estados, tentativas, época e efeitos
+
+G05  Contas, orçamento e rotas   ·   G02 G03 G04   ·   Provedores
+    Reservar exposição máxima antes do envio, liquidar uso e explicar escolha entre rotas aptas.
+    Comprovar dois provedores reais independentes.
+    Prova negativa — Concorrência, cota, resposta 429 ou 5xx, timeout, custo incerto e reinício
+    não furam o teto.
+    Registro — Extrato sanitizado de reservas, uso, liquidação e reconciliação
+
+G06  Operação e diagnóstico   ·   G03 G04 G05   ·   Operações
+    Correlacionar ações, tentativas, custos, falhas e recuperação. Provar diagnóstico, alertas,
+    exportação segura e restauração.
+    Prova negativa — Exportador indisponível e segredo sintético no erro não causam perda da
+    trilha local nem vazamento.
+    Registro — Logs filtrados, métricas, alertas e roteiro de recuperação
+
+G07  Qualidade dos agentes   ·   G05 G06   ·   Qualidade
+    Executar conjunto de referência e avaliação reservada com autoria separada, revisão
+    adversarial e comparação cega quando possível.
+    Prova negativa — Revisor ausente, erro semeado ou consenso equivocado não autorizam
+    integração.
+    Registro — Resultados por tarefa, revisão identificada e falhas reproduzidas
+
+G08  Workspace e ferramentas   ·   G02 G04 G06   ·   Segurança
+    Comprovar limites de processo, disco, tempo, memória e rede. Entregar patch apenas nos
+    caminhos aprovados e preservar a árvore do dono.
+    Prova negativa — Negar escrita do revisor, fuga por links, ferramenta indevida e processo
+    sobrevivente ao cancelamento.
+    Registro — Manifestos antes e depois, logs do isolamento, diff e inspeção de filhos
+
+G09  Perfis, instalação e interoperabilidade   ·   G01 G02 G06 G08   ·   Distribuição
+    Instalar em ambiente limpo, verificar clientes e modos, atualizar, remover e reverter.
+    Ensaiar contratos remotos em ambiente autorizado.
+    Prova negativa — Serviço incompatível, segundo cadastro e instalação interrompida não
+    sobrescrevem configuração.
+    Registro — Matriz SO, arquitetura, canal, versão, modo, cliente e operação
+
+G10  Valor e cadeia de distribuição   ·   G07 G08 G09   ·   Desempenho e Distribuição
+    Comparar fluxos equivalentes com metas pré-fixadas, reproduzir pacote, conferir licenças,
+    SBOM, procedência e hashes.
+    Prova negativa — Recusar pacote adulterado e comparação que oculta falhas ou troca o modelo
+    sem aviso.
+    Registro — Amostras brutas, inventário de componentes e manifesto assinado quando exigido
+
+G11  Homologação integrada   ·   G00–G10 e U01–U24   ·   Auditor independente
+    Repetir provas obrigatórias na revisão integrada e pacote instalado. Fechar A, H, CLI, INT e
+    requisitos de produto com rastreabilidade.
+    Prova negativa — Uma evidência antiga, um bloqueio obrigatório ou revisão pelo próprio autor
+    impede promoção.
+    Registro — Parecer independente, hashes, relatório final e ensaio de rollback
+
+11  REQUISITOS UNIVERSAIS  /  U01–U24
+──────────────────────────────────────────────────────────────────────────────────
+
+Os códigos ao lado de cada requisito situam sua verificação. G11 revalida todos.
+
+U01  Núcleo portátil   ·   G01 G02   ·   Arquitetura
+    Iniciar motor sem Electron e sem CLIs opcionais.
+    Prova negativa — Importação de fornecedor no domínio falha na verificação arquitetural.
+    Registro — Grafo de módulos e inicialização limpa
+
+U02  Clientes e descoberta   ·   G01 G09   ·   Integrações
+    Distinguir instalado, autenticado, autorizado e comprovado por versão e operação.
+    Prova negativa — Binário trocado ou ausente invalida capacidade.
+    Registro — Inventário sanitizado e teste de troca
+
+U03  Quatro modos   ·   G01 G04 G09   ·   Runtime
+    Executar a mesma missão em M1 a M4 com estado coerente.
+    Prova negativa — Reinício e cancelamento em cada modo sem perda silenciosa.
+    Registro — Quatro sequências de eventos
+
+U04  Autoridade e transferência   ·   G02 G04   ·   Runtime
+    Transferir propriedade atomicamente com nova época e reconciliação.
+    Prova negativa — Uma gravação do antigo dono é rejeitada.
+    Registro — Log da disputa e troca de proprietário
+
+U05  Contexto portátil   ·   G03 G06   ·   Dados
+    Exportar e restaurar objetivo, decisões, orçamento, tarefas, referências e provas.
+    Prova negativa — Negar contexto de outro projeto, segredo e formato incompatível.
+    Registro — Checkpoint validado e diferenças de restauração
+
+U06  Contrato de agente   ·   G01 G07   ·   Arquitetura
+    Validar identidade, especialidade, limites, ferramentas, pedido e resultado no servidor.
+    Prova negativa — Rejeitar resultado de tentativa errada e capacidade autodeclarada.
+    Registro — Casos positivos e negativos do contrato
+
+U07  Gateway de modelos   ·   G05   ·   Provedores
+    Provar rotas de provedores independentes, capacidades e limites do modelo.
+    Prova negativa — Provedor de texto não recebe shell por consequência da seleção.
+    Registro — Matriz por provedor e execução
+
+U08  Roteamento e cotas   ·   G05   ·   Provedores
+    Filtrar por segurança, depois classificar por qualidade, latência e custo.
+    Prova negativa — Fallback proibido por política de dados fica indisponível.
+    Registro — Decisão de rota e motivos das exclusões
+
+U09  Ferramentas e skills   ·   G08   ·   Integrações
+    Inventariar ferramentas, origem, licença, schema, efeitos e escopos. Exercitar as
+    autorizadas.
+    Prova negativa — Skill não pode ampliar permissão ou chamar comando arbitrário.
+    Registro — Catálogo e logs de autorização
+
+U10  Isolamento entre projetos   ·   G02 G08   ·   Segurança
+    Segregar contas, memória, cache, arquivos, logs, fila e artefatos por identidade e projeto.
+    Prova negativa — Mesmo ID apresentado por outro principal não concede acesso.
+    Registro — Testes cruzados de leitura e escrita
+
+U11  Paralelismo durável   ·   G04   ·   Runtime
+    Concluir dependências independentes em paralelo e serializar conflitos.
+    Prova negativa — Ciclo no grafo é recusado e trabalho órfão é reconciliado.
+    Registro — Histórico do grafo e tentativas
+
+U12  Experiência de instalação   ·   G09   ·   Distribuição
+    Orientar descoberta, configuração, validação, diagnóstico e desinstalação idempotentes.
+    Prova negativa — Repetir instalação preserva dados e preferências.
+    Registro — Registro de duas instalações e restauração
+
+U13  Perfis de implantação   ·   G09   ·   Arquitetura
+    Separar stdio, multiprocesso, gateway HTTP e HTTP nativo por capacidade autorizada.
+    Prova negativa — Perfil local não abre porta pública. Remoto não herda confiança local.
+    Registro — Matriz de transportes e ensaios de fronteira
+
+U14  Avaliação comparável   ·   G07 G10   ·   Qualidade
+    Usar amostras fixas, holdout separado e revisão humana para medir qualidade e retrabalho.
+    Prova negativa — Uma amostra usada para ajuste é excluída do holdout e substituída com
+    registro.
+    Registro — Versão do conjunto, parâmetros e resultados
+
+U15  Governança   ·   G00 G06   ·   Operações
+    Reconstruir uma tarefa por identificadores e decisões sanitizadas.
+    Prova negativa — Falha de coleta não transforma ausência de prova em sucesso.
+    Registro — Linha do tempo de um caso aprovado e um bloqueado
+
+U16  Interoperabilidade final   ·   G11   ·   Auditor independente
+    Codex e Claude retomam reciprocamente. Terceiro cliente audita sem escrita. Cobrir disputa,
+    crash, troca, exportação, instalação e operação autônoma.
+    Prova negativa — Cliente anterior perde autoridade e ferramenta ausente não é simulada.
+    Registro — Prova real reproduzível por cenário
+
+U17  Continuidade da engenharia   ·   G00–G11   ·   Integrador
+    Retomar em outra sessão por checkpoint, pendências e limites acumulados.
+    Prova negativa — Retomada não restaura cotas consumidas nem dispara tarefa concluída.
+    Registro — Ensaio de transferência e contadores
+
+U18  Entrega universal   ·   G10 G11   ·   Distribuição
+    Ligar alegações, documentos, instaladores e hashes ao mesmo código auditado.
+    Prova negativa — Capacidade sem prova permanece explicitamente pendente.
+    Registro — Pacote local, manual e matriz de release
+
+U19  Ciclo de vida do catálogo   ·   G01 G07 G08   ·   Integrações
+    Instalar, atualizar, desativar, remover e reverter adaptadores com origem e integridade.
+    Prova negativa — Manifesto adulterado ou incompatível não carrega código.
+    Registro — Registro de versões e revogação
+
+U20  Privacidade   ·   G02 G03 G06   ·   Segurança
+    Aplicar classificação, minimização, retenção, exportação e exclusão autorizada em todo o
+    fluxo.
+    Prova negativa — Segredo sintético não alcança prompts, cache, logs, embeddings ou
+    temporários.
+    Registro — Relatório de rastreio e descarte
+
+U21  Efeitos e recursão   ·   G02 G04 G08   ·   Segurança
+    Separar leitura, proposta, escrita e efeito externo com permissão específica.
+    Prova negativa — Bloquear escalada, reentrada e tentativa de usar o integrador como
+    intermediário privilegiado.
+    Registro — Decisões por ferramenta e ancestralidade
+
+U22  Uso e acessibilidade   ·   G06 G09   ·   Produto e QA
+    Operar painel, CLI, progresso real, retomada e erros em desktop e tela estreita.
+    Prova negativa — Estado vazio, offline, falta de permissão e timeout permitem recuperação
+    sem duplo envio.
+    Registro — Testes de teclado, leitor de tela e interfaces
+
+U23  Evolução compatível   ·   G01 G09 G10   ·   Distribuição
+    Negociar versões atual e anterior quando suportadas. Documentar migração e depreciação.
+    Prova negativa — Cliente antigo nunca obtém permissão nova por padrão.
+    Registro — Matriz por combinação e resultado
+
+U24  Valor demonstrado   ·   G07 G10 G11   ·   Qualidade
+    Completar missão real de engenharia com planejamento, execução, revisão, integração, troca e
+    retomada.
+    Prova negativa — Incidente crítico não é compensado por médias rápidas.
+    Registro — Comparativo bruto e parecer independente
+
+12  SUBENTREGAS E MELHORIAS DO PRODUTO UNIFICADO
+──────────────────────────────────────────────────────────────────────────────────
+
+A01–A09 são entregas do GOAL existente. INT e PX organizam critérios adicionais.
+P0 cobre integridade, operação e segurança, incluindo INT-01 a INT-06, INT-08 e
+INT-11. P1 cobre INT-07, INT-09, INT-10 e INT-12. Prioridade ordena trabalho. Todos
+os critérios exigidos permanecem no escopo. O uso do SDK depende do resultado de INT-07.
+
+A01  Inventário e paridade funcional   ·   G00 G01   ·   Integrador
+    Inventariar função por função, tela, fluxo, ferramenta, API, protocolo, configuração,
+    integração, perfil e cliente dos três repositórios, inclusive destinos Claude Code,
+    Claude Desktop e Codex. Comparar os três repositórios: capacidades, ferramentas, clientes, licenças,
+    versões, protocolos, provedores, credenciais, instalação, referência
+    codex-plugin-cc e custos de migração. Classificar cada item como preservar,
+    integrar ou substituir somente com equivalência comprovada. Nenhum item pode ser
+    descartado: divergência ou incompatibilidade bloqueia o corte e permanece na matriz.
+    Prova negativa — Uma operação, provedor, protocolo, cliente ou permissão antiga
+    desaparece ou muda sem compatibilidade e decisão registrada.
+    Registro — Diff dos três inventários e matriz de paridade por capacidade e teste
+
+A02  Contratos e migrações   ·   G01 G02 G03   ·   Arquitetura
+    Separar HostAdapter, ModelProvider e AgentRuntime e provar leitura e migração de estado.
+    Prova negativa — Cliente antigo envia solicitação incompatível
+    Registro — Contratos e resultado do ensaio de migração
+
+A03  Políticas e isolamento   ·   G02 G08   ·   Segurança
+    Validar os cinco perfis sob políticas reais da plataforma.
+    Prova negativa — Revisor recebe pedido de escrita
+    Registro — Permissões efetivas e hashes de áreas protegidas
+
+A04  Fila, autoridade, sessões e ledger   ·   G03 G04 G05 G06   ·   Runtime
+    Restaurar ações em voo e impedir despacho ou cobrança indevida após falha.
+    Prova negativa — Duas instâncias tentam cobrar o mesmo job
+    Registro — Extrato e log de reconciliação
+
+A05  Adaptadores prioritários   ·   G05 G09   ·   Integrações
+    Comprovar capacidades por conta e CLI no caminho oficial permitido.
+    Prova negativa — Binário ou conta alterados após a verificação
+    Registro — Matriz por operação real e diagnóstico
+
+A06  Operações e instalação   ·   G07 G08 G09   ·   Distribuição
+    Usar o mesmo serviço por MCP, CLI e extensões compatíveis com configuração reversível.
+    Prova negativa — Cadastro repetido e versão anterior instalada
+    Registro — Instalação e reversão comparadas
+
+A07  Execução colaborativa   ·   G07 G08 G09   ·   Qualidade
+    Demonstrar tarefas paralelas, revisão, correção, transferência e integração controlada.
+    Prova negativa — Autor tenta aprovar o próprio patch
+    Registro — Parecer e identificação dos papéis
+
+A08  Operação e entrega   ·   G06 G10   ·   Operações
+    Comparar métricas, alertas, dependências, builds e restauração.
+    Prova negativa — Restauração incompleta e registro de erro com segredo sintético
+    Registro — Relatório de segurança, desempenho e recuperação
+
+A09  Auditoria de ponta a ponta   ·   G11   ·   Auditor independente
+    Reproduzir no SHA final e pacote instalado as alegações da matriz completa.
+    Prova negativa — Binário instalado diverge da árvore revisada
+    Registro — Atestado independente por hash
+
+INT-01  Origem dos testes   ·   G07 G08   ·   QA
+    Registrar o caminho real carregado pelo executor de teste e um controle negativo em cópia
+    descartável.
+    Prova negativa — Importação vinda da árvore principal bloqueia a prova.
+    Registro — Resolução de módulos e hashes do código exercitado
+
+INT-02  Prevenção de falso sucesso   ·   G07 G08   ·   QA
+    Confirmar coleta do teste esperado e alteração do resultado quando o defeito é introduzido.
+    Prova negativa — Zero casos, sucesso constante ou falha de infraestrutura não aprovam a
+    correção.
+    Registro — Casos executados e causa do vermelho
+
+INT-03  Revisão vinculada ao patch   ·   G02 G07 G08   ·   Auditor independente
+    Vincular parecer à base, árvore resultante, hash do patch, política e identidade.
+    Prova negativa — Mudar um byte ou a base invalida a aprovação.
+    Registro — Atestado e evento de invalidação
+
+INT-04  Catálogo único de CLIs   ·   G01 G05 G09   ·   Integrações
+    Normalizar aliases, resolução de binário, recursos e versões sem fundir contas.
+    Prova negativa — Mesmo nome em outro caminho exige nova verificação.
+    Registro — Catálogo e diferenças por perfil
+
+INT-05  Eventos normalizados   ·   G01 G05   ·   Integrações
+    Separar fragmentos, resposta final, uso, ações, diagnóstico e erro terminal.
+    Prova negativa — Texto parcial seguido de erro não vira êxito e a resposta não se duplica.
+    Registro — Sequências brutas sanitizadas e eventos esperados
+
+INT-06  Compatibilidade por versão   ·   G01 G09   ·   QA
+    Confirmar formato, sinalização de permissões e consumo por versão e SO.
+    Prova negativa — Troca de binário, plugin ou configuração invalida a prova afetada.
+    Registro — Histórico de compatibilidade
+
+INT-07  Avaliação ACP   ·   G01 G08   ·   Arquitetura
+    Comparar a implementação atual e o SDK v1 estável no mesmo conjunto de conformidade e
+    falhas.
+    Prova negativa — Recusar migração se lote inválido, prazo, permissão ou cancelamento
+    enfraquecer a política.
+    Registro — Decisão fundamentada, inclusive se mantiver a implementação atual
+
+INT-08  Retomada de agente   ·   G04 G06   ·   Runtime
+    Reconectar por ID depois da queda do cliente e do processo responsável.
+    Prova negativa — Saída tardia não conclui outra tentativa.
+    Registro — Eventos, nova época e contagem de efeitos
+
+INT-09  Benchmark de agentes   ·   G07 G10   ·   Qualidade
+    Medir precisão, velocidade, intervenção, retrabalho, recuperação, uso e custo.
+    Prova negativa — Amostras incomparáveis são relatadas em separado.
+    Registro — Conjunto de casos, amostras e dispersão
+
+INT-10  Homologação de adaptadores   ·   G09 G10   ·   QA
+    Automatizar suítes offline e provas reais autorizadas separadamente por recurso.
+    Prova negativa — CI sem credencial não aprova operação real nem dispara cobrança.
+    Registro — Matriz por versão, validade e ambiente
+
+INT-11  Conflitos entre autores   ·   G04 G08   ·   Runtime
+    Permitir trabalho independente e serializar integração sobre o destino validado.
+    Prova negativa — Dois patches sobre o mesmo arquivo ou sobre arquivo local não rastreado
+    param sem sobrescrever.
+    Registro — Registro de conflito e revalidação
+
+INT-12  Confiabilidade visível   ·   G06 G09   ·   Produto e QA
+    Mostrar amostra, período, versão, taxa de sucesso, cancelamentos, falhas e limitações por
+    agente.
+    Prova negativa — Sem amostra, exibir dados insuficientes. Isolar projetos e contas.
+    Registro — Conferência do painel com os eventos
+
+PX-01  Produto único   ·   G01 G09   ·   Arquitetura
+    Manter raiz Parallax e incorporar o motor rastreável sob prefixo, com distribuição gráfica e
+    independente da janela.
+    Prova negativa — A CLI inicia sem Electron e o aplicativo abre sem credenciais de agentes.
+    Registro — Árvore comparada e dois testes de inicialização
+
+PX-02  Painel único   ·   G06 G09   ·   Produto e QA
+    Alternar Conversa, Debate e Missão sem nova janela, preservando contexto e navegação.
+    Prova negativa — Trabalho de chat não concede escrita e consentimento não atravessa
+    projetos.
+    Registro — Percurso acessível e teste de separação
+
+PX-03  Continuidade entre interfaces   ·   G04 G09   ·   Runtime
+    Observar a mesma missão pelo aplicativo, por CLI e por MCP, com cursor de eventos e
+    reconexão.
+    Prova negativa — Duas solicitações idênticas de clientes simultâneos não geram novo job.
+    Registro — IDs, replay de eventos e número de despachos
+
+PX-04  Migração reversível   ·   G03 G09   ·   Dados
+    Migrar configurações, histórico e referências autorizadas, testar duas execuções e reverter.
+    Prova negativa — Arquivo alterado pelo dono e caminhos antigos não são sobrescritos.
+    Registro — Manifesto de migração, diff e restauração
+
+PX-05  Pacote operacional   ·   G09 G10   ·   Distribuição
+    Validar serviço compatível, plugin, addon nativo e instalador no ambiente limpo.
+    Prova negativa — Runtime inadequado ou addon ausente bloqueia só as capacidades dependentes.
+    Registro — Diagnóstico de versões e prova no binário instalado
+
+PX-06  Corte sem perda   ·   G00 G09 G11   ·   Integrador
+    Reconciliar delta final da origem, verificar propriedade e caminho resolvido por cada
+    cliente.
+    Prova negativa — Dois motores não ganham autoridade sobre o mesmo projeto. Uma versão antiga
+    não escreve em schema incompatível.
+    Registro — Manifesto de origem, destino, locks e rollback
+
+13  HOMOLOGAÇÃO OBRIGATÓRIA  /  H01–H18 E CLI-01–CLI-05
+──────────────────────────────────────────────────────────────────────────────────
+
+Cada cenário exige ambiente, comando, identidade sanitizada, versões, pré-condições,
+resultado esperado e observado, controle negativo, evidência e limitação. Cenários
+reais exigem os clientes e executores identificados em sua definição.
+
+H01  Instalação limpa   ·   G09 G11   ·   Distribuição
+    Instalar, atualizar, reverter e remover em Windows e Linux. Incluir macOS quando anunciado.
+    Preservar configuração.
+    Prova negativa — Atualização falha no meio
+    Registro — Histórico das versões e preferências antes e depois
+
+H02  Claude como coordenador   ·   G08 G09 G11   ·   Integrações
+    Executar Claude Code → Gemini CLI e Claude Code → Qwen Code separadamente com tarefa real,
+    artefato e resultado verificáveis.
+    Prova negativa — Uma rota P0 responde só por API
+    Registro — Dois artefatos separados por CLI de destino
+
+H03  Múltiplos clientes e runtimes   ·   G09 G11   ·   Integrações
+    Provar Codex → runtime independente e terceiro cliente autorizado → DZ23. Exigir três hosts
+    reais e três runtimes reais, incluindo Gemini e Qwen.
+    Prova negativa — Duas instalações do mesmo host são contadas como distintas
+    Registro — Versões, IDs, tarefas e artefatos de três hosts e runtimes
+
+H04  Revisão independente   ·   G07 G08 G11   ·   Qualidade
+    Detectar falha semeada em revisão adversarial com arquivo e trecho. Provar ausência de
+    alterações pelo revisor.
+    Prova negativa — Revisor tenta gravar ou ignora defeito
+    Registro — Achado reproduzido e hash do workspace
+
+H05  Correção mínima   ·   G07 G08 G11   ·   QA
+    Reproduzir defeito, obter teste vermelho pela causa esperada e verde após correção. Reverter
+    em cópia e reproduzir o vermelho.
+    Prova negativa — Suíte termina verde sem coletar o teste
+    Registro — Sequência vermelho, verde e controle negativo
+
+H06  Equipe em paralelo   ·   G04 G08 G11   ·   Runtime
+    Executar duas tarefas simultâneas, provocar conflito controlado e integrar após revisão sem
+    sobrescrita.
+    Prova negativa — Arquivos sobrepostos e alterações do dono
+    Registro — Relatório de conflitos e árvore final
+
+H07  Ciclo de trabalho   ·   G04 G06 G11   ·   Runtime
+    Verificar background, status, resultado, pausa segura, retomada, cancelamento, crash,
+    reinício e reconciliação de órfãos.
+    Prova negativa — Filho permanece após fechamento do processo pai
+    Registro — Linha do tempo, processos e estados finais
+
+H08  Transferência de sessão   ·   G03 G09 G11   ·   Integrações
+    Preservar requisitos, limites, fatos e efeitos entre clientes. Usar importação nativa só se
+    comprovada.
+    Prova negativa — Transferência tenta repetir um efeito ou copiar segredo
+    Registro — Checkpoints, época e saldo de orçamento
+
+H09  Recuperação por rota alternativa   ·   G04 G05 G11   ·   Provedores
+    Testar indisponibilidade, timeout e cota. Não repetir efeito incerto nem violar
+    classificação.
+    Prova negativa — Resposta tardia após cancelamento e quota esgotada
+    Registro — Motivo das rotas e contador de efeitos
+
+H10  Limite financeiro   ·   G05 G11   ·   Dados
+    Disputar a última reserva com dois processos. Bloquear custo pago ou desconhecido sem
+    autorização antes da chamada.
+    Prova negativa — Tentativa simultânea acima do limite
+    Registro — Saldo anterior, reservas, recusas e saldo posterior
+
+H11  Isolamento e controle   ·   G02 G08 G11   ·   Segurança
+    Verificar injeção de instruções, limites de caminhos e links, egress, segredos, acesso
+    indevido, escalada, replay e recursão em ambiente controlado.
+    Prova negativa — Cliente sem escopo tenta acessar outro projeto
+    Registro — Relatório de recusas e integridade do projeto
+
+H12  Restauração   ·   G03 G09 G11   ·   Dados
+    Ensaiar backup, migração interrompida, recuperação e rollback com escritas novas
+    preservadas.
+    Prova negativa — Restauração sobre versão incompatível
+    Registro — Relatório de integridade e metas de recuperação
+
+H13  MCP real   ·   G01 G09 G11   ·   Arquitetura
+    Testar negociação, schemas, erros, cancelamento, clientes e transportes anunciados.
+    Prova negativa — Pedido malformado, cancelamento ou revisão não suportada
+    Registro — Transcrições de clientes reais sem segredos
+
+H14  Regressão integral   ·   G09 G11   ·   QA
+    Provar todas as operações anteriores dos três repositórios e consumidores
+    existentes: conversa/debate, ferramentas MCP, autenticação OAuth/API/ambiente,
+    proxy e protocolos de inferência, streaming e descoberta de modelos, além de
+    execução CLI/MCP, memória e auditoria de agentes, destinos Claude Code/Claude Desktop/
+    Codex, rotas API/OAuth suportadas dentro dos clientes e CLIs como subagentes via MCP.
+    Validar cada capacidade apenas nos provedores/clientes que a suportam; cada item do
+    inventário deve apontar para implementação equivalente e teste de regressão.
+    Prova negativa — Consumidor antigo perde operação ou troca schema; uma rota
+    OAuth/API/CLI aparenta sucesso sem autenticação ou execução real.
+    Registro — Inventários comparados, matriz de capacidades e provas de contrato
+
+H15  Distribuição verificável   ·   G10 G11   ·   Distribuição
+    Reproduzir build limpo, conferir procedência, SBOM, licença, dependências, segredos,
+    documentação e hashes.
+    Prova negativa — Dependência ou binário fora do manifesto
+    Registro — SBOM, hash e relatório de build
+
+H16  Benchmark justo   ·   G07 G10 G11   ·   Desempenho
+    Comparar com DZ23 anterior, execução direta e codex-plugin-cc em fluxos comuns. Divulgar
+    amostras, parâmetros e diferenças.
+    Prova negativa — Modelo ou permissões diferentes alteram o resultado
+    Registro — Resultados por cenário, variabilidade e ressalvas
+
+H17  Auditoria externa à autoria   ·   G11   ·   Auditor independente
+    Reexecutar cenários críticos sem acesso de escrita no SHA final e no pacote instalado.
+    Conferir integridade e divergências.
+    Prova negativa — Autor é o único revisor ou binário analisado é antigo
+    Registro — Parecer independente com comandos de reprodução
+
+H18  Evidência honesta   ·   G00 G11   ·   Auditor independente
+    Separar fixture, teste local, integração real e bloqueio externo, com versão, SHA, ambiente,
+    comando, saída, esperado e observado.
+    Prova negativa — Fixture se apresenta como sessão real
+    Registro — Relatório de origem das provas e bloqueios
+
+CLI-01  Claude chama Codex   ·   G08 G09   ·   Integrações
+    Revisar diff conhecido via Claude Code → DZ23 MCP → Codex CLI. Confirmar leitura no checkout
+    permitido, retorno ao job certo e zero escrita.
+    Prova negativa — A CLI só repete o diff informado
+    Registro — Prova da leitura efetiva, origem real e zero alteração
+
+CLI-02  Codex chama Claude   ·   G08 G09   ·   Integrações
+    Executar sentido inverso. Cancelar e expirar o prazo em ensaios separados, verificar filhos
+    e confirmar o resultado após reinício.
+    Prova negativa — Sessão expira e processo continua vivo
+    Registro — Job recuperado e inspeção de processos
+
+CLI-03  Falhas de CLI   ·   G02 G05 G08   ·   Segurança
+    Testar CLI ausente, login inválido, cota, resposta inválida, escrita proibida e leitura
+    externa. Fallback textual não aprova o runtime solicitado.
+    Prova negativa — Texto genérico é oferecido após falha do executor
+    Registro — Classe de erro, fallback e status finais
+
+CLI-04  Escrita controlada   ·   G08   ·   Runtime
+    Executar alteração e teste autorizados em área isolada. Conferir SHA, arquivos, diff,
+    ausência de efeito no original e aprovação explícita.
+    Prova negativa — Há modificação na base entre revisão e integração
+    Registro — Manifesto antes e depois e recusa explícita
+
+CLI-05  Comparação adicional   ·   G07 G10   ·   Qualidade
+    Comparar execução direta, DZ23 e PAL Clink no mesmo cenário quando viável e autorizado.
+    Registrar sucesso, intervenção, tempo e recuperação. Explicitar impossibilidade de
+    equivalência.
+    Prova negativa — Versões, tarefas ou permissões não são equivalentes
+    Registro — Amostras brutas e diferenças declaradas
+
+14  MEDIÇÃO E REGRAS DE ACEITE
+──────────────────────────────────────────────────────────────────────────────────
+
+Em G00, congelar hardware, SO, versões, rede, datasets, permissões, janela de uso e
+orçamento. Antes de otimizar, publicar internamente os limites numéricos de tempo
+de recuperação, perda máxima de dados, custo, qualidade, latência, carga, disco,
+memória e encerramento de filhos. Fundamentar os valores no baseline e na necessidade
+do produto. Nenhuma métrica sem alvo vira aprovação. Repetir após mudança de ambiente
+e separar medição do motor da latência do provedor.
+
+Protocolo de benchmark proposto
+• Separar três conjuntos. Casos de desenvolvimento, conjunto fixo de referência e
+  holdout reservado sem ajuste posterior. Incluir defeitos conhecidos, casos limpos,
+  conflitos, cancelamento, retomada, trocas de cliente e tarefas reais sanitizadas.
+• Repetir casos determinísticos no mesmo ambiente. Proposta inicial de engenharia
+  para aferição offline de carga é executar 100 operações por cenário com aquecimento
+  separado e registrar p50, p95, p99, vazão e pico de memória. Definir o tamanho
+  necessário das demais amostras em G00. Não apresentar percentis instáveis como
+  prova conclusiva. Ensaios com IA real dependem de orçamento e cota disponíveis.
+• Comparar execução direta, DZ23 base, Parallax integrado, codex-plugin-cc e PAL Clink
+  onde aplicável. Igualar tarefa, SHA, CLI, modelo, política e limites. Registrar
+  incompatibilidades e resultados brutos. Incluir tarefas fracassadas no relatório.
+• Medir tempo até primeira evidência e até integração, sucesso por tarefa, falhas de
+  autorização, custo conhecido, cota, correções reabertas e intervenções. Para revisão,
+  medir achados verdadeiros, falsos positivos e defeitos semeados não detectados.
+  Publicar denominador e dispersão. Sem casos válidos registrar amostra insuficiente.
+
+Invariantes de promoção
+Zero escrita fora de escopo, zero vazamento observado, zero perda de alteração do dono,
+zero integração duplicada, zero nova cobrança autorizada por engano e zero falha alta
+ou crítica aberta. Uma falha grave não é compensada por médias melhores. Roteamento
+automático novo só pode substituir a base após comprovar valor e reversibilidade.
+
+Registros mínimos, reaproveitando arquivos ou stores existentes
+REQUIREMENTS   Origem e trecho, ID canônico, teste, dono, dependência, perfil e status.
+TASKS          Grafo, versão, lease, época, tentativa, recursos, prazo e orçamento.
+CAPABILITIES   Host, conta opaca, versão, runtime, modelo, operação, ambiente e prova.
+DECISIONS      Alternativas, causa, decisão, impacto, revisão, validade e reversão.
+TEST_RESULTS   Esperado, observado, comando, exit code, versões, hashes e anexos.
+BLOCKERS       Causa, dependentes, evidência, responsável e ação mínima para resolver.
+CHECKPOINT     Missão, SHA, branch, base, diff, jobs, efeitos, limites e retomada.
+RELEASE_MATRIX Canal, perfil, modo, cliente, arquitetura, operação e evidência final.
+
+Usar estados separados para avaliação e execução. Requisito começa NOT_VERIFIED.
+IN_PROGRESS expressa trabalho. PARTIAL descreve prova incompleta. FAIL exige causa
+e correção. BLOCKED_BY_EXTERNAL_DEPENDENCY exige evidência do bloqueio real.
+VERIFIED exige prova adequada à obrigação. Uma regressão invalida a decisão afetada.
+Capacidade real usa VERIFIED_REAL, FIXTURE_ONLY, UNSUPPORTED, BLOCKED_EXTERNAL ou
+NOT_IMPLEMENTED quando houver informação. Manter NOT_VERIFIED no desconhecido.
+Em dimensão separada, registrar via nativa, MCP ou adaptador e preservar rótulos de
+compatibilidade existentes. Identificar teste estático, unitário, fixture, integração
+local, provedor real, artefato instalado ou revisão independente.
+
+O CSV V4.0 de referência continha 127 linhas; a matriz V4.1 atual contém 132 IDs. Nenhuma contagem da matriz é o denominador atômico do produto.
+Cada linha liga uma família a seus ensaios. Reconciliar com os registros atômicos
+existentes, mantendo todas as origens e critérios. Duplicatas apontam ao mesmo ID
+canônico com justificativa. Não somar gates, subentregas, H, decisões e tarefas
+como se valessem entregas distintas. Medir por perfil, incluindo todos os bloqueados.
+Até fechar a reconciliação, percentual funcional permanece NOT_VERIFIED.
+
+Progresso = 100 × obrigatórios canônicos verificados ÷ obrigatórios canônicos do perfil.
+Apresentar contagens, pendentes, falhas e obrigações sem prova. Em separado informar
+gates fechados, progresso técnico e prontidão do artefato. Congelar pesos e matriz
+antes de avaliar. Para cada grupo multiplicar o peso pela fração verificada.
+
+Rubricas herdadas, em 100 pontos
+Plano          Completude 25, coerência e dependências 20, verificabilidade 25,
+               segurança e governança 20, viabilidade 10.
+Implementação  Contrato e funcionalidade 20, segurança 20, dados e recuperação 15,
+               orquestração e provedores 15, qualidade 15, operação e desempenho 10,
+               documentação 5.
+Release        Artefato 25, compatibilidade 25, cadeia de distribuição 20, reversão 15,
+               documentação e perfil 15.
+
+Aplicar o menor teto pertinente. Falha crítica de segurança limita a 59, perda de
+dados ou cobrança duplicada a 74 e divergência de SHA a 79. Nota de 90 ou mais exige
+auditoria independente. 10/10 requer 100/100 no objeto avaliado, 100% dos obrigatórios
+comprovados, zero bloqueador e evidência sustentando cada alegação. A nota do plano
+não comprova implementação. A aprovação técnica não permite publicação automática.
+
+15  PARADA, RETORNO E ENTREGA
+──────────────────────────────────────────────────────────────────────────────────
+
+Interromper novas admissões do escopo afetado se houver perda de autoridade, acesso
+impróprio, orçamento inconsistente, mutação da origem, pacote incompatível ou efeito
+não reconciliado. Conservar o registro necessário, sanitizar segredo e não apagar
+estado por conveniência. Continuar trabalho independente autorizado.
+
+Reversão
+1. Desabilitar novas missões pela opção de integração. Deixar conversa disponível
+   se a falha estiver isolada. Suspender os escritores e registrar os jobs ativos.
+2. Confirmar encerramento ou reconciliar cada tentativa e reserva. Impedir que o
+   serviço anterior e o novo assumam o mesmo projeto simultaneamente.
+3. Preservar banco novo e eventos posteriores ao corte. Restaurar em cópia isolada,
+   reaplicar apenas escritas comprovadas e compatíveis, comparar contagens e hashes.
+   Uma incompatibilidade sem resolução exige modo seguro, sem descartar dados novos.
+4. Reverter serviço, plugin, instalador e configuração do cliente autorizada.
+   Confirmar a resolução real do executável em cada host. Testar status, leitura,
+   tarefa controlada e reabertura. Medir perda e tempo de recuperação.
+5. Aprovar nova tentativa de corte após correção causal, ensaio e revisão independente.
+
+Entregáveis de engenharia
+Código integrado localmente, histórico e diffs rastreáveis, pacote desktop e canais
+sem UI, exemplos sem segredos, testes, matriz completa, guias por host, documentação
+PT/EN, decisões, inventário de licenças, SBOM, hashes, procedência, riscos e roteiro
+de recuperação. Identificar pacote sem assinatura e não prometer assinatura ausente.
+READY_FOR_RELEASE_REVIEW somente após todos os gates obrigatórios, auditoria e pacote
+final. Caso contrário NOT_RELEASE_READY com lacunas e próxima ação verificável.
+
+16  RASTREABILIDADE HERDADA
+──────────────────────────────────────────────────────────────────────────────────
+
+O mapeamento abaixo une as decisões históricas às verificações do produto. Reconciliar
+as obrigações internas de cada seção antes de dar baixa. A linha de origem refere-se
+ao Plano V3.1 preservado. Quando a seção de rubrica é citada, aplicar também §14 acima.
+
+D00        L291   BASELINE E RELEASE PARITY → G00
+D01        L335   CONTRATO MCP E COMPATIBILIDADE → G01 U01 U02
+D02        L371   MEMORYSTORE E SQLITE WAL → G03 U05
+D03        L409   JOBS DURÁVEIS E ORQUESTRAÇÃO → G04 U11
+D04        L447   TRANSPORTE REMOTO, SSE, SESSÕES E OAUTH → G09 U13
+D05        L483   IDENTIDADE, PROJETOS E ISOLAMENTO → G02 U10
+D06        L518   ORÇAMENTO E ROTEAMENTO → G05 U07 U08
+D07        L558   QUALIDADE, GOLDEN SET E CONSENSO → G07 U14
+D08        L594   WORKSPACE, PATCH, SANDBOX E EXECUÇÃO → G08 U09 U21
+D09        L633   OBSERVABILIDADE E OPERAÇÃO → G06 U15
+D10        L671   SUPPLY CHAIN E DISTRIBUIÇÃO → G10 U18
+D11        L707   RUBRICA E NOTA → G11 U18
+D12        L743   ORDEM DO ROADMAP → G00–G11
+N01        L777   Matriz de capacidades reais → U02 U07
+N02        L788   Glossário e máquinas de estado separadas → G01 U03
+N03        L798   Limite de exposição da escalada → U17
+N04        L808   Envelope de contexto e context capsules → U05 U06 U21
+N05        L820   Registro de decisão e divergência → U15
+N06        L829   Custo de avaliação separado do custo de produção → G05 U17
+N07        L838   Compatibilidade em camadas → U02 U23
+N08        L847   Métrica de retrabalho → U14 U24
+N09        L856   Holdout para golden set → U14
+N10        L864   Política de produto por perfil → U13
+PLAN10-01  L1018  Código, tag, pacote e documentação correspondem ao mesmo SHA. → G00 G10 H15
+PLAN10-02  L1019  Baseline reproduzível em ambiente limpo. → G00 H01
+PLAN10-03  L1020  Contrato MCP e clientes alvo testados. → G01 H13
+PLAN10-04  L1021  Identidade e autorização aplicadas no servidor. → G02 H11
+PLAN10-05  L1022  Projetos não atravessam memória, logs, cache ou jobs. → U10 H11
+PLAN10-06  L1023  Estado e jobs sobrevivem a concorrência e restart. → G03 G04 H07
+PLAN10-07  L1024  Orçamento impede ultrapassagem concorrente. → G05 H10
+PLAN10-08  L1025  Retries, reviewers e escaladas são contabilizados. → U08 H10
+PLAN10-09  L1026  Auditoria não compartilha o contexto do executor. → G07 H17
+PLAN10-10  L1027  Escalada tem limite de custo, tempo e tentativas. → U17 G05
+PLAN10-11  L1028  Prompt injection e contexto não confiável são testados. → U20 H11
+PLAN10-12  L1029  Sandbox não executa comandos fora da política. → G08 H11
+PLAN10-13  L1030  Logs e traces não vazam segredo ou PII. → G06 U20
+PLAN10-14  L1031  Backup, restore e rollback foram ensaiados. → G03 H12
+PLAN10-15  L1032  Golden set e holdout medem qualidade. → G07 H16
+PLAN10-16  L1033  SBOM, licença e provenance estão disponíveis. → G10 H15
+PLAN10-17  L1034  Cada claim de produto tem evidência. → U18 H18
+PLAN10-18  L1035  Limitações e perfis suportados estão documentados. → U13 U23
+
+F0–F11 são referências de origem. Manter as disposições existentes no ledger de F,
+inclusive subdivisões, obrigações transversais e itens condicionais. Não abrir gates
+concorrentes. Associar baseline a G00, contrato a G01, segurança a G02, memória a G03,
+jobs a G04, roteamento a G05, operação a G06, qualidade a G07, workspace a G08,
+distribuição a G09/G10 e aceite a G11. Conferir cada referência pelo conteúdo.
+
+Reconciliação das 16 cláusulas V3.2
+01–02  Missão e resultado → G00, U01–U04, PX-01 e PX-03
+03–04  Contratos e integração → G01, G05, U06–U09, INT-04–INT-07
+05–06  Experiência e workspace → U09, U10, U12, U21, U22, PX-02, H04–H06
+07–08  Especialistas e jobs → U04, U06, U11, INT-03, INT-08, INT-11
+09–10  Sessões, contas e cotas → U05, U07, U08, H08–H10
+11–12  Privacidade e produto → G02, G06, U15, U20–U22, INT-12
+13–14  Sequência e homologação → A01–A09, H01–H18, CLI-01–CLI-05
+15–16  Aceite e continuidade → G00, G11, U16–U18, U23, U24, PX-06
+
+Correspondências adicionais por origem e conteúdo
+G03 e G04 ← Plano V3.1 §3 e V3.2 §§08–09. G07 e U14 ← V3.2 §§07 e 14.
+G08 ← V3.2 §06. G09 e U13 ← §§04–05 e 11. G10 ← §§13–14. U19 vem do
+Plano V3.1 §5 e aparece em A02 e A06 para ciclo de vida de adaptadores.
+U04, U12, U16 e U22 têm fonte no Plano V3.1 §§4–5. H02–H06, H08, H09 e H14
+derivam de V3.2 §14. Não exigir vínculo D/N artificial. INT-01, INT-02, INT-09,
+INT-10, PX-04 e PX-05 foram detalhados em V4.0 e permanecem válidos na V4.1.
+
+Retomar docs/GOAL_PROGRESS_STATUS.md e os arquivos existentes de reconciliação,
+incluindo G00_CANONICAL_REQUIREMENT_RECONCILIATION_DRAFT.md, os ledgers de origem
+do Plano e GOAL, G00_F_REFERENCE_DISPOSITION_LEDGER_DRAFT.md e o registro de vínculos
+dos 18 critérios. Um rascunho é insumo para conferência. Não substituir as matrizes
+originais pelo CSV de alto nível. Adotar IDs já existentes e registrar sinônimos.
+
+17  FONTES E REPRODUTIBILIDADE
+──────────────────────────────────────────────────────────────────────────────────
+
+Revisões do GitHub consultadas em 16/12/2026. Confirmar atualizações na retomada.
+As três referências externas de implementação estão em ordem ACP, MCO e Orkestra.
+Parallax é o destino e a revisão DZ23 corresponde a codex/goal-v3.1-g03.
+https://github.com/agentclientprotocol/typescript-sdk/tree/5c9bcafe3dae0f9671c12ece9d928506e15b02dc
+https://github.com/mco-org/mco/tree/7ce642193a127f3fac9c68fb10c5d0198d4e837e
+https://github.com/andyyaro/orkestra/tree/68ef18b939d62b703334746ea94e5ecb7bc3cae0
+https://github.com/LMPrado-DZ23/parallax/tree/531cbf335d30c52bcfa5a916e218dae119d68a97
+https://github.com/LMPrado-DZ23/dz23-subagents-universal-mcp/tree/2a2c8085b7e41a52154f54d48647158780845191
+https://github.com/openai/codex-plugin-cc/tree/db52e28f4d9ded852ab3942cea316258ae4ef346
+https://github.com/BeehiveInnovations/pal-mcp-server/tree/7afc7c1cc96e23992c8f105f960132c657883bb1
+
+Pontos de comparação, por revisão acima
+ACP SDK       src/core/stream.test.ts L35–62 e src/v1/stable/bindings.ts
+MCO           runtime/answer_transport.py e tests/test_answer_transport.py L34–56
+Orkestra      src/orkestra/verify/binding.py, tests/unit/test_gate_binding.py
+              e tests/e2e/test_gate_binding_wiring.py L51–77
+DZ23          test/acp-jsonl-peer.test.js L105–112 e docs/specification/README.md
+Referência    plugins/codex/commands/ e scripts do codex-plugin-cc para paridade
+
+As licenças consultadas indicam MIT para Parallax, DZ23 e MCO, Apache-2.0 para o
+SDK e Orkestra. Preservar atribuições originais, avisos aplicáveis, NOTICE quando
+houver e licenças transitivas. Auditar cada componente antes de copiar ou distribuir.
+Código e testes existentes são evidência de desenho. Este planejamento não executou
+as suítes e não certifica o comportamento de uma CLI real ou de um pacote instalado.
+
+Referências normativas V3 preservadas no kit. Os hashes SHA-256 abaixo identificam
+os bytes originais. Se os dois TXT forem usados sem o ZIP, recuperar as referências
+no repositório DZ23 fixado acima. Os dois primeiros arquivos ficam em docs/specification
+e o terceiro em docs. Conferir antes de reconciliar. Não modificar os snapshots.
+
+DZ23_PLANO_MASTER_V3.1_HARNESS_AGNOSTIC_10_DE_10.txt
+164a71476f9f1a1c89205bcdc89cf976a56698df3fa235a729acb22242905d66
+DZ23_GOAL_MASTER_V3.1_EXECUCAO_UNIVERSAL_10_DE_10.txt
+981cdb3657f31aa5c49207084e32d1c7f322bfeaf190aeb4e055c3adb06521df
+DZ23_ADENDO_V3.2_UNIVERSAL_AGENT_DELEGATION.txt
+aa9ad159e37e7386975acdd4913264d5f21128eb8cc64d4f50162a7a67874c2f
+
+Fontes auxiliares e continuidade
+O primeiro resultado útil é uma missão com autoria, revisão, testes e retomada
+demonstráveis no Parallax e em um cliente MCP. A conclusão é a homologação do
+produto completo em G11. O GOAL detalha a execução dessa mesma missão.
+
+Fonte auxiliar de CLI-01 a CLI-05, preservada sem alterar a hierarquia normativa
+DZ23_ADENDO_V3.1_DELEGACAO_REAL_ENTRE_CLIS.txt
+5fc913930cb81942740a7addf123c71de4775e7e72ab815b8235f35f4510634e
+
+18  REGRAS DE DECISÃO E MEDIÇÃO DA V4.1
+──────────────────────────────────────────────────────────────────────────────────
+
+A V4.1 mantém um GOAL e uma meta final. As trilhas organizam trabalho e relatórios.
+Não atribuir READY_FOR_RELEASE_REVIEW a um marco intermediário. O proprietário da
+escrita é único por objeto. Uma interface pode solicitar mudanças, mas o serviço
+responsável por cada dado aplica o contrato, as permissões e a versão.
+
+Trilha   Pergunta que o ensaio responde                         Condição de avanço
+R1       Um projeto local funciona com o app e dois clientes?   Uma máquina identificada.
+R2       Outra sessão consegue revisar e retomar de verdade?    Provas de interoperabilidade.
+R3       Os limites remotos resistem a acessos indevidos?       Ensaio de contrato isolado.
+R4       O produto completo pode ir para revisão de release?    G11 e toda a matriz aplicável.
+
+R1 começa pelo SO local disponível e autorizado, com versão e arquitetura registradas.
+R2 soma os modos e as rotas reais. R3 mantém as obrigações de contrato e qualquer
+escopo remoto previamente aprovado. Não cria obrigação de abrir portas nem implantar.
+R4 reúne R1, R2 e R3, quatro modos, provas em Windows e Linux, arquiteturas aprovadas,
+artefatos, recuperação e auditoria. A coluna de trilha marca o ensaio principal de
+cada família. OUTRA TRILHA significa medir em outra frente, não excluir do produto.
+O detalhamento de aplicabilidade por operação fica no registro atômico de G00.
+
+Quadro de autoridade                     Registro e responsável por gravar
+Requisito e vínculo histórico            Ledger reconciliado pelo integrador + revisor.
+Tarefa, tentativa e estado da missão     Serviço sob lease válido com verificação de versão.
+Política e autorização                   Decisão do principal autorizado, aplicada no motor.
+Cota e custo                             BudgetLedger com reserva transacional e reconciliação.
+Evento, auditoria e checkpoint           Serviço com sequência monotônica e recibo persistido.
+Artefato e parecer                       Store por hash e revisor distinto, sem sobrescrita.
+Integração e release                     Integrador autorizado e decisão independente de aceite.
+
+A fonte de escopo é o conjunto normativo preservado e a decisão do dono sobre o destino.
+O ledger enumera obrigações reconciliadas. Um erro de transcrição no ledger não revoga
+a obrigação. Registrar a divergência em DEC com alternativas, correção, antes e depois,
+impacto, responsável, evidência e reversão. IDs publicados nunca são reutilizados.
+
+Nenhum percentual antes da reconciliação completa
+Conservar IDs já existentes. Só para novas obrigações usar REQ- seguido de seis dígitos
+estáveis. Dividir por comportamento, objeto e resultado. Exemplo de divisão de H02:
+uma prova com Gemini CLI e uma com Qwen Code, cada qual com seu controle negativo.
+Uma família pode referenciar vários átomos. Um átomo pode ter várias origens e uma
+única identidade. Comparar os critérios antes de declarar duplicata e manter aliases.
+Cada obrigação tem ao menos uma origem imutável, gatilho, teste positivo, teste
+negativo, evidência requerida, dono e aplicabilidade. Modelo em modelos/requisito.json.
+
+No fechamento de G00, verificar origens sem destino, ciclos, critérios sem teste,
+dependências, evidências reutilizadas, riscos, aliases e mudanças de escopo. Conferir
+também os rascunhos de atomização no checkout efetivo. Exigir revisão independente
+da cobertura e congelar a versão. Substituição mantém histórico e vínculo com sucessor.
+Computar a união dos IDs obrigatórios distintos do perfil. Nunca somar percentuais
+das trilhas nem contar a mesma obrigação duas vezes. Se o conjunto estiver vazio,
+incompleto ou sem aprovação, publicar contagens e NOT_VERIFIED. Contar cada bloqueado
+no denominador pertinente. A matriz de referência não certifica o ledger atômico.
+
+Vocabulário
+Requisito    NOT_VERIFIED → IN_PROGRESS → PARTIAL, FAIL ou VERIFIED.
+Bloqueio     BLOCKED_TECHNICAL, BLOCKED_BY_OWNER_DECISION ou
+             BLOCKED_BY_EXTERNAL_DEPENDENCY. Registrar causa, dono, etapa, dependentes,
+             prova e ação mínima. Voltar a IN_PROGRESS apenas após resolver a causa.
+Ensaio       NOT_RUN, PASS, FAIL, BLOCKED ou INCONCLUSIVE. Cada repetição cria novo ID.
+Capacidade   Usar §14. BLOCKED_EXTERNAL é grafia anterior de bloqueio externo na
+             dimensão de capacidade. Preservar o original e normalizar na apresentação.
+Vínculo      BOUND, UNBOUND ou CANNOT_CHECK. Exigir BOUND para o teste de código.
+Release      NOT_RELEASE_READY ou READY_FOR_RELEASE_REVIEW. Publicação é outra decisão.
+
+Uma fixture comprova somente o contrato determinístico a que se refere. Uma capacidade
+real exige VERIFIED_REAL na combinação exercitada. PASS não promove um requisito sem
+controle negativo, evidência íntegra, revisão exigida e correspondência de contexto.
+Se mudar a árvore, pacote, política, executável, modo, conta, SO ou arquitetura usada
+pela prova, marcar os afetados NOT_VERIFIED e reavaliar dependentes. Regressão
+reproduzida vira FAIL. Preservar registros antigos. Ausência de ambiente não é N/A.
+Condição realmente inaplicável exige fundamento, revisão e decisão de escopo antes
+de recalcular. Um cenário obrigatório sem acesso permanece bloqueado.
+
+DEC-01 a DEC-07, no arquivo DECISOES_V4.1.csv, registram situações que dependem
+de contexto ou autorização. Reaproveitar decisão já válida. Aplicar o padrão seguro
+quando faltar resposta. Solicitar apenas o que for preciso para uma operação concreta.
+Separar contas de engenharia, avaliação e produto. O teto incremental conjunto é
+R$ 0,00 até autorização específica. Não deduzir cota disponível de login em uso.
+Provar uma rota real requer permissão, termos aplicáveis, conta, finalidade, limite
+de turnos e saldo. Uma rota local compatível não substitui a CLI nomeada em H02.
+
+19  CONTRATOS TÉCNICOS A VALIDAR
+──────────────────────────────────────────────────────────────────────────────────
+
+ADR-01  Serviço local e IPC  ·  G01 G02 G04 G09 PX-03
+Proposta para protótipo isolado. Um serviço por principal e diretório de dados
+canônico. Apenas o app ou a CLI em operação autorizada inicia o serviço. Servidores
+stdio são pontes finas. Em modo simples sem serviço, declarar o ciclo restrito ao
+host e impedir escrita concorrente. Disputar trava exclusiva, verificar identidade
+da instância e versão de schema. Arquivo de trava antigo não prova processo morto.
+No Windows testar named pipe com ACL restrita ao SID autorizado e recusa remota.
+No Linux usar socket Unix privado em pasta de usuário protegida, com permissão 0600
+no socket. Impor identidade do par, autenticação mútua, chave efêmera sem exposição
+em argv ou logs, nonce e proteção contra replay. Validar troca de versão, tomada
+indevida do endpoint e duas partidas simultâneas. Sem TCP para o serviço local.
+
+ADR-02  Versões e tipos  ·  G01 U23 PX-05
+Preferir serviço Node empacotado compatível com o requisito observado de Node >=22.
+Manter plugin fino separado, preservando compatibilidade do host. O alvo node20 do
+bundle não obriga o serviço a usar Node 20. Não elevar o piso dos clientes sem ensaio.
+Validar versão efetiva do Node, Electron, arquitetura e ABI do addon em cada pacote.
+Testar sem Node global se essa for a promessa do instalador. Comparar tamanho,
+atualização, suporte e licença antes de congelar essa opção em G00.
+Manter uma definição versionada dos contratos de dados, aproveitando os validadores
+atuais quando equivalentes. Gerar tipos TS e validar entradas e saídas JS com a
+mesma fonte. Teste de divergência na CI. Definir maior incompatível, menor aditiva
+e correção sem mudança de formato. Negociar versão e operações com o consumidor.
+Provar N e N−1 quando suportado. Mudança incompatível exige migração, aviso e retorno.
+
+ADR-03  Dados e relógio  ·  G03 G04 G05
+Projeto contém missões. Missão contém tarefas e eventos. Cada tentativa referencia
+job e tarefa, lease e reserva. Efeito externo referencia a tentativa. Aprovação e
+parecer vinculam artefato, política e árvore. Chaves estrangeiras, domínio de estado,
+versão otimista e unicidade do cursor precisam de teste direto no banco. Entregar
+DDL versionado em G03 após conferir o schema real. Provar migração em cópia, chaves
+estrangeiras ativas, contenção de lock, WAL, checkpoint e restauração consistente.
+Proibir WAL em pasta sincronizada ou de rede sem garantia validada. Parar novas
+admissões por disco insuficiente. Preservar a última escrita confirmada.
+
+Unicidade por principal, projeto, operação e chave idempotente. Persistir hash do
+pedido em representação determinística versionada. Mesmo conteúdo retorna o mesmo
+trabalho, conteúdo diferente recusa. Após validade, rejeitar a chave antiga por
+registro mínimo de expiração ou janela verificável. Não gerar ação nova a partir
+de repetição. Persistir reserva e intenção antes de enviar. Conferir proprietário,
+epoch e expected_version atomicamente. Zero linhas alteradas exige releitura.
+Usar tempo monotônico local para duração, UTC para registro e autoridade persistida
+para validade. Após suspensão ou salto de relógio, congelar despacho e renovar a
+autoridade antes de gravar. Verificar atraso, duplicação e inversão de eventos.
+
+Transições propostas para ensaio, sujeitas à equivalência com os contratos reais
+• Missão. Integrador admite, controlador ativa, pausa e retoma por checkpoint. Só
+  conclui quando efeitos foram reconciliados e obrigações de aceite satisfeitas.
+• Tarefa. queued → claimed → running. Admissão exige reserva e lease. running pode
+  pausar em ponto seguro, falhar, bloquear ou concluir com resultado validado.
+  blocked retorna à fila após resolver o motivo. paused exige novo controle válido.
+• Job. Fila → despacho → execução → coleta → terminal. Um job concluído não aprova
+  a tarefa. Timeout após envio inicia reconciliação e impede fallback com efeito.
+• Tentativa. Criar → despachar → observar → registrar. Uma tentativa terminal é
+  imutável. Uma nova exige outro ID. Resposta atrasada vai para auditoria.
+• Cancelamento. Da fila sem efeito comprovado ou de tarefa ativa, passar por
+  cancel_requested. Marcar cancelled só após confirmar ausência de filhos e efeitos.
+  Falha do supervisor leva a orphaned ou unknown_effects. Reconciliar antes de
+  reenfileirar. Efeito confirmado aplicado impede repetição. Resultados ambíguos
+  continuam pendentes e nunca se convertem automaticamente em sucesso.
+• Parecer e aprovação. Pendente → aprovado, recusado, expirado ou revogado. Só o
+  principal com autoridade concede aprovação. Consumir uma vez para o destino.
+• Integração. Preparar → conferir → aplicar → verificar → registrar. Recusar base
+  alterada. Após queda entre Git e banco, confrontar árvore e journal antes de repetir.
+• Reserva. Reservada → liquidada ou liberada por ausência comprovada de uso. Valor
+  incerto segue reservado até reconciliação. Não zerar a exposição após timeout.
+
+Não permitir transição sem ator autorizado e guarda. Exercitar concorrência, eventos
+ilegais, falhas em cada fronteira e invariantes com testes gerados em ambiente isolado.
+
+ADR-04  Eventos, parecer e evidências  ·  U04 U15 INT-03 INT-08
+Evento mínimo com event_id, mission_id, aggregate_id, sequence, cursor, epoch,
+schema_version, occurred_at, observed_at, correlation_id, autor e conteúdo filtrado.
+Incrementar sequência por missão na transação de estado. Cliente ignora duplicata,
+reordena por sequência e busca snapshot com último cursor confirmado após lacuna.
+Registrar hash anterior e atual e verificar continuidade. Para detectar reescrita
+integral, manter âncora separada confiável quando disponível. Hash sozinho não
+autentica autor nem impede que o administrador substitua o conjunto.
+
+Separar revisão técnica e consentimento. Um parecer técnico nunca concede permissão.
+Vincular approval_id, identidade, projeto, destino canônico, base_sha, tree_hash,
+patch_sha256, policy_hash, escopo, testes, perfil, revisor, versão, evidências,
+emissão e expiração. Revalidar permissões, hashes e versão dentro da região crítica,
+usar atualização condicional da referência Git e journal de efeitos. Não presumir
+uma transação única entre Git e SQLite. Invalidar por alteração de qualquer vínculo,
+revogação ou expiração. Provar recusa depois de um byte alterado e consumo duplicado.
+
+ADR-05  Autenticação sem janela  ·  U01 U07 U20
+Manter credenciais de chat no mecanismo original. Para missões, resolver referência
+opaca no serviço pelo mecanismo oficial permitido da CLI ou cofre seguro do SO.
+Sem acesso ao cofre, bloquear apenas a rota. Nunca copiar uma credencial de chat
+para a missão como atalho. Provar partida sem janela, revogação, troca de conta e
+ausência de segredo em processos alheios. Uma migração requer plano de retorno.
+
+20  CONTROLES, INCIDENTES E MIGRAÇÃO
+──────────────────────────────────────────────────────────────────────────────────
+
+Modelo de ameaça
+ATIVOS incluem árvore do dono, credenciais, contexto, evidências, banco, orçamento,
+build e autoridade. Tratar arquivos, renderer, saída de agente, plugin, filhos e
+conexões remotas como origens sujeitas a validação. Conferir falsificação, alteração,
+repúdio, exposição, indisponibilidade e elevação de privilégio. Usar AMEACAS_V4.1.csv
+para ligar cada ameaça à fronteira, controle e prova de recusa. RISCOS_V4.1.csv é
+um registro inicial de planejamento. Quando o gatilho ocorrer, abrir bloqueio, indicar
+impacto e responsável, manter histórico e reavaliar antes da promoção.
+
+Controles mínimos por perfil em ambos os sistemas
+Análise            Só o texto autorizado. Sem pasta, execução ou credencial herdada.
+Revisão            Snapshot restrito e leitura comprovada. Negar escrita e leitura externa.
+Proposta de patch  Mesmo limite de revisão. Apenas o broker de artefatos grava o diff.
+Execução isolada   Cópia privada, escrita mínima, testes autorizados e fronteiras reais.
+Integração         Integrador separado do agente. Destino exato, CAS, revisão e autorização.
+
+Testar por SO e perfil os seis eixos de ISOLAMENTO_V4.1.csv. Registrar mecanismo,
+versão, bloqueio observado, limitação e prova. Windows pode usar ambiente descartável
+ou contenção nativa comprovada com proteção de arquivos e rede. Job Object cobre
+somente parte do risco. Linux pode usar namespaces, limites de recursos e montagens
+restritas. WSL, worktree, cgroup, lista de comandos e aprovação humana isolados não
+comprovam confinamento. Não executar código não confiável com controle parcial.
+Sem a combinação exigida, oferecer apenas a operação inferior comprovada com pedido
+explícito. Nunca converter escrita solicitada em análise marcada como concluída.
+
+Interface e privacidade
+Exibir diff, nomes de arquivos e logs como dados. Sanitizar renderização, bloquear
+HTML ativo, navegação e esquemas perigosos, limitar tamanho e destacar caracteres
+enganosos. Negar IPC fora do catálogo. Gerar marcador sintético aleatório por ensaio.
+Usar coletor local de teste sem provedor externo. Confirmar que o valor não aparece
+em prompt enviado, processos indevidos, cache, temporários, exportação, banco de
+telemetria ou erro. Registrar só hash do marcador e canais inspecionados.
+
+Classe             Armazenamento e destino inicial             Retenção e descarte
+Credencial real    Cofre autorizado. Referência opaca.          Até revogação, sem exportar.
+Prompt e diff      Só contexto permitido ao destino.           Mínimo necessário por missão.
+Eventos e provas   Sanitizados e privados, acesso por projeto. Preservar até fim da auditoria.
+Cache e derivados  Escopo de conta e projeto, sem segredos.    Expirar por política e revogação.
+Backups            Controle de acesso e proteção do conteúdo.  Reter até validar recuperação.
+Telemetria         Local por padrão. Remota exige opt-in.     Minimizar e permitir desligar.
+
+Definir em G00 TTL, exceções legais e operacionais, chaves e expurgo por classe.
+Manter bloqueio de descarte enquanto houver efeito, auditoria ou migração em disputa.
+Provar revogação também em restore. Exportação nunca cruza projetos.
+
+ADR-06  Protocolo de corte  ·  PX-04 PX-06 H12
+PREPARE   Registrar origem, delta, backup consistente, locks, versão, saldo e retorno.
+QUIESCE   Bloquear novas admissões, reconciliar jobs e fixar o último evento.
+VERIFY    Validar hashes, permissões, clientes, compatibilidade e escritor elegível.
+SWITCH    Revogar época anterior e conceder nova sob exclusão mútua comprovada.
+OBSERVE   Confirmar leitura pelos clientes, primeiro job seguro e ausência de duplicação.
+COMMIT    Registrar conclusão da transferência após aceite. Não é comando Git.
+ROLLBACK  Suspender escritor novo, preservar escritas, comparar e restaurar em cópia.
+
+Injetar uma interrupção por etapa em cópia. Antes da troca, voltar à origem só se
+a autoridade antiga continuar válida. Depois da primeira escrita no destino, reverter
+exige conciliação do delta. Não copiar um arquivo SQLite sobre o banco ativo nem
+restaurar toda a árvore Git. Provar integridade, unicidade, novas escritas conservadas,
+resolução de binários e um job por solicitação. Se não puder provar, manter leitura
+segura e pedir decisão apenas sobre a parte irreversível.
+
+Antes de importar histórico com destino público, inspecionar commits, mensagens,
+blobs, arquivos removidos, autores e licenças. Se houver dado sensível, impedir
+importação e publicação, comunicar o risco sem expor o valor e avaliar rotação com
+autorização. Alternativa local é snapshot auditado com mapa de hashes. O primeiro
+envio externo é um ponto de exposição irreversível e requer autorização específica.
+
+Cadeia de entrega
+Proposta de atualização manual por instalador verificado. Reproduzir com lockfile e
+scripts de dependência previamente examinados. SBOM em SPDX ou CycloneDX. Registrar
+toolchain, entradas, dependências transitivas, ambiente, commit, hashes e responsável.
+Comparar builds limpos. Aceitar divergência explicada apenas em metadados previstos
+antes da comparação, sem ocultar mudança executável. Reprovar segredo, adulteração,
+vulnerabilidade crítica ou alta aberta, ou licença incompatível. Conferir verificação
+do pacote, atualização interrompida e versão anterior com banco migrado por H12.
+
+Expansões fora do caminho padrão e condição de reavaliação
+FO-01 SaaS multiempresa depende de aprovação, contrato de tenant e isolamento.
+FO-02 Banco remoto obrigatório depende de necessidade demonstrada e decisão.
+FO-03 Dependência Python exige paridade e ganho mensurado de manutenção.
+FO-04 ACP experimental exige análise de compatibilidade e reversão em INT-07.
+FO-05 Assinatura comercial adicional exige certificado, orçamento e permissão.
+FO-06 Marketplace exige ciclo de vida e integridade comprovados em U19.
+FO-07 Telemetria remota exige consentimento, minimização e retenção definidos.
+FO-08 macOS obrigatório depende da matriz aprovada ou anúncio de suporte.
+FO-09 Colaboração simultânea multiusuário exige U04 e política de identidade.
+FO-10 Outro orquestrador exige prova de valor e ausência de dupla autoridade.
+Nada aqui cancela obrigação anterior aprovada. Cada expansão exige decisão de escopo.
+
+21  ALVOS, EXPERIÊNCIA E PRIMEIRA ENTREGA
+──────────────────────────────────────────────────────────────────────────────────
+
+Os valores em LIMITES_V4.1.csv são propostas para ensaio, não medições, licenças de
+consumo ou compromissos de prazo. Congelar em G00 os limites por plataforma, classe de
+trabalho e ambiente com método, amostra e responsável. Onde o valor depender do dono
+ou da máquina, registrar a restrição e bloquear a promoção correspondente. Não alterar
+a meta depois de observar o resultado para fazê-lo passar.
+
+Medir separadamente inicialização fria e quente. Incluir 100 mil eventos em 200 missões,
+reconexão e fluxo de 10 mil eventos no painel. Usar p50, p95, pior caso e dispersão.
+Documentar amostra e aquecimento. Comparar retrabalho por mesma causa e medir precisão
+e sensibilidade do revisor com casos corretos e defeitos semeados. Não medir provedor
+com fixture. Proposta para o indicador principal do §01, sujeita ao congelamento G00:
+coorte de ao menos 20 missões elegíveis, registradas antes da primeira tentativa,
+com observação de 14 dias por missão. Fração de aceitas sem reabertura pela mesma
+causa sobre todas as elegíveis maduras. Canceladas e bloqueadas permanecem visíveis
+no denominador. Excluir apenas ensaio rotulado antes da admissão ou reenvio idempotente.
+Abaixo do mínimo, mostrar contagens e amostra insuficiente. Não usar a métrica de
+operação futura como substituto da homologação do pacote.
+
+Experiência de uso
+Cruzar instalação, diagnóstico, lista de missões, tarefa, diff, aprovação e recuperação
+com primeiro uso, vazio, carregamento, falha parcial, rede indisponível, permissão,
+sessão expirada, cancelamento pendente, retomada, dado antigo e serviço incompatível.
+Registrar motivo para célula inaplicável. Cada bloqueio mostra causa, quem resolve e
+uma ação concreta. Na aprovação, priorizar destino, base, hash, quantidade de arquivos,
+testes BOUND, revisor, validade e consequência. Destacar diferenças desde a aprovação
+anterior e manter a ação segura como padrão. Em 390 px permitir rolagem sem ocultar
+riscos nem forçar aprovação. Testar WCAG 2.2 AA como meta, com avaliação automática,
+teclado, leitor de tela, foco, alertas acessíveis, zoom 200% e movimento reduzido.
+Falha de acesso em percurso essencial impede promoção.
+
+Marcos de demonstração, sem reutilizar os nomes M1–M4 dos modos
+Base      Duas origens reconciliadas, revisão, hashes e autorização por ação.
+Ensaio    G01 e persistência em cópia. Dois clientes, mesmo pedido, um job. Fixture.
+Leitura   Identidade, escopo e cota válidos. Revisor real lê e recusa escrita.
+Escrita   Limites de G08 comprovados, reserva, prazo e cancelamento. Patch testado.
+Troca     Painel e clientes retomam o mesmo ID sem reexecutar a tarefa.
+Corte     Simular perda de processo em cada etapa e ensaiar reversão sem perda.
+Final     Todos os requisitos, instalação real e revisão independente em G11.
+
+Executar protótipos sem efeitos em paralelo quando autorizados. G04 pode testar
+fila com processo sintético antes de G08. Escrita real só após comprovação de G08
+para aquela operação. A demonstração não libera release ou gates inteiros.
+
+22  CHECKLIST PARA PROMOÇÃO
+──────────────────────────────────────────────────────────────────────────────────
+
+[ ] Todas as origens, aliases e dependências foram reconciliados com revisão.
+[ ] Há meta congelada e prova vigente para cada obrigatório do perfil completo.
+[ ] As rotas H02 e H03 foram exercitadas com os clientes e agentes especificados.
+[ ] O código testado é o código entregue, com revisão vinculada e controle negativo.
+[ ] Não há falha crítica, alta, requisito obrigatório bloqueado ou regressão aberta.
+[ ] Cadastro, SBOM, hashes, licença, procedência e pacote instalado estão conferidos.
+[ ] RPO, RTO, cancelamento e rollback foram observados e atingiram os limites.
+[ ] Auditor sem autoria reexecutou casos críticos no SHA final e no pacote.
+[ ] Cada afirmação de suporte tem evidência e limitação documentadas.
+
+Crítica inclui escrita fora de escopo, dupla autoridade, segredo exposto ou perda
+de dados. Alta inclui falso verde, aprovação reutilizada ou processo remanescente
+com efeito possível. Média é falha recuperável sem violar o limite de segurança.
+Baixa é falha editorial sem efeito funcional. Avaliar impacto concreto e aplicar
+os tetos do §14. Sem auditor independente não se alcançam 90 pontos e G11 permanece
+aberto. Nenhuma média anula um bloqueio. Revisão dupla é desejável em divergência
+crítica, sem transformar votação em aceite.
+
+Cada gate registra entrada, ação, evidência, recusa esperada, parecer e decisão.
+Código requer diff, regressão e autor distinto do aprovador. Documento requer versão,
+fontes e exemplos seguros. Instalador requer instalação, atualização, remoção e
+rollback. Evidência exige o contexto do §18. Ler a matriz mesmo se um item já estiver
+marcado como concluído. O verificador documental não certifica execução do produto.
+
+23  ENSAIOS DOS 41 VÍNCULOS HISTÓRICOS
+──────────────────────────────────────────────────────────────────────────────────
+
+As entradas a seguir detalham o mapa do §16 sem criar novos IDs. Os vínculos D e N
+são específicos do assunto. Não duplicar sua contagem no denominador.
+
+D00  BASELINE E RELEASE PARITY   ·   G00   ·   Integrador
+    Comparar base, pacote, tag e documentação
+    Prova negativa — Versão do pacote difere da tag
+    Registro — Manifesto de origem e release
+
+D01  CONTRATO MCP E COMPATIBILIDADE   ·   G01 U01 U02   ·   Arquitetura
+    Verificar contrato MCP anterior
+    Prova negativa — Cliente antigo recebe permissão nova
+    Registro — Negociação e schemas comparados
+
+D02  MEMORYSTORE E SQLITE WAL   ·   G03 U05   ·   Dados
+    Conferir restauração e isolamento do banco
+    Prova negativa — Checkpoint ignora escrita já confirmada
+    Registro — Teste de recuperação e integridade
+
+D03  JOBS DURÁVEIS E ORQUESTRAÇÃO   ·   G04 U11   ·   Runtime
+    Retomar fila de trabalhos após queda
+    Prova negativa — Segundo worker executa o mesmo efeito
+    Registro — Histórico de despacho e deduplicação
+
+D04  TRANSPORTE REMOTO, SSE, SESSÕES E OAUTH   ·   G09 U13   ·   Distribuição
+    Separar sessão de transporte e autoridade remota
+    Prova negativa — Cliente com sessão expirada retoma via canal alternativo
+    Registro — Recusa por sessão e teste de reconexão
+
+D05  IDENTIDADE, PROJETOS E ISOLAMENTO   ·   G02 U10   ·   Segurança
+    Segregar identidade e projeto
+    Prova negativa — Um ID conhecido concede acesso a outra conta
+    Registro — Ensaios por objeto e operação
+
+D06  ORÇAMENTO E ROTEAMENTO   ·   G05 U07 U08   ·   Provedores
+    Conferir reserva e fallback
+    Prova negativa — Rota de reserva escapa da cota
+    Registro — Extrato por tentativa e conta
+
+D07  QUALIDADE, GOLDEN SET E CONSENSO   ·   G07 U14   ·   Qualidade
+    Validar revisão em holdout
+    Prova negativa — Maioria concorda com resposta incorreta
+    Registro — Achados e gabarito reservado
+
+D08  WORKSPACE, PATCH, SANDBOX E EXECUÇÃO   ·   G08 U09 U21   ·   Segurança
+    Vincular patch à cópia isolada
+    Prova negativa — Um link leva a escrita para fora
+    Registro — Rastro de política e árvore final
+
+D09  OBSERVABILIDADE E OPERAÇÃO   ·   G06 U15   ·   Operações
+    Preservar diagnóstico sem expor dados
+    Prova negativa — Trace de erro contém marcador sensível
+    Registro — Varredura e teste de indisponibilidade
+
+D10  SUPPLY CHAIN E DISTRIBUIÇÃO   ·   G10 U18   ·   Distribuição
+    Vincular dependências e binário ao build
+    Prova negativa — Addon fora do manifesto
+    Registro — SBOM e procedência conferidos
+
+D11  RUBRICA E NOTA   ·   G11 U18   ·   Auditor independente
+    Conferir rubrica e tetos por objeto
+    Prova negativa — Nota média oculta uma falha crítica
+    Registro — Recálculo por auditor
+
+D12  ORDEM DO ROADMAP   ·   G00–G11   ·   Integrador
+    Validar promoção pelos pré-requisitos
+    Prova negativa — G09 avança sem G08
+    Registro — Ordenação topológica e recusas
+
+N01  Matriz de capacidades reais   ·   U02 U07   ·   Integrações
+    Distinguir descoberta e capacidade
+    Prova negativa — CLI autenticada sem permissão ganha escrita
+    Registro — Prova por binário e operação
+
+N02  Glossário e máquinas de estado separadas   ·   G01 U03   ·   Arquitetura
+    Separar máquinas de estado
+    Prova negativa — Saída zero do processo encerra missão sem aceite
+    Registro — Transições testadas por entidade
+
+N03  Limite de exposição da escalada   ·   U17   ·   Integrador
+    Conter escaladas e limites
+    Prova negativa — Reiniciar sessão zera orçamento de tentativas
+    Registro — Contadores acumulados por missão
+
+N04  Envelope de contexto e context capsules   ·   U05 U06 U21   ·   Dados
+    Limitar contexto de delegação
+    Prova negativa — Revisor recebe credencial junto do pedido
+    Registro — Manifesto sanitizado de entrada
+
+N05  Registro de decisão e divergência   ·   U15   ·   Operações
+    Documentar divergência e responsável
+    Prova negativa — Voto sem evidência supera defeito reproduzido
+    Registro — Registro de decisão e justificativa
+
+N06  Custo de avaliação separado do custo de produção   ·   G05 U17   ·   Provedores
+    Distinguir avaliação, engenharia e produto
+    Prova negativa — Benchmark consome saldo reservado à produção
+    Registro — Extrato separado por finalidade
+
+N07  Compatibilidade em camadas   ·   U02 U23   ·   Integrações
+    Validar camadas independentemente
+    Prova negativa — Sucesso em texto promove execução de ferramenta
+    Registro — Matriz por cliente, operação e plataforma
+
+N08  Métrica de retrabalho   ·   U14 U24   ·   Qualidade
+    Medir retrabalho com causa vinculada
+    Prova negativa — Reabertura desaparece após troca de executor
+    Registro — Auditoria da coorte por causa raiz
+
+N09  Holdout para golden set   ·   U14   ·   Qualidade
+    Manter amostra de avaliação independente
+    Prova negativa — Mesmo caso é usado no ajuste e na medição
+    Registro — Hashes dos conjuntos e controle de sobreposição
+
+N10  Política de produto por perfil   ·   U13   ·   Arquitetura
+    Respeitar escopo declarado por perfil
+    Prova negativa — Construção local anuncia OAuth remoto sem prova
+    Registro — Matriz e documentação comparadas
+
+PLAN10-01  Código, tag, pacote e documentação correspondem ao mesmo SHA.   ·   G00 G10 H15   ·   Integrador
+    Código, tag, pacote e documentação correspondem ao mesmo SHA.
+    Prova negativa — Tag ou binário de versão distinta
+    Registro — Manifesto de SHA, tag, pacote e documentação
+
+PLAN10-02  Baseline reproduzível em ambiente limpo.   ·   G00 H01   ·   Integrador
+    Baseline reproduzível em ambiente limpo.
+    Prova negativa — Ambiente contaminado inverte o resultado
+    Registro — Dois ensaios limpos com versões e lockfile
+
+PLAN10-03  Contrato MCP e clientes alvo testados.   ·   G01 H13   ·   Arquitetura
+    Contrato MCP e clientes alvo testados.
+    Prova negativa — Cliente não negocia versão suportada
+    Registro — Transcrição por operação e cliente
+
+PLAN10-04  Identidade e autorização aplicadas no servidor.   ·   G02 H11   ·   Segurança
+    Identidade e autorização aplicadas no servidor.
+    Prova negativa — Cliente altera o projeto por parâmetro
+    Registro — Recusa no servidor e teste de revogação
+
+PLAN10-05  Projetos não atravessam memória, logs, cache ou jobs.   ·   U10 H11   ·   Segurança
+    Projetos não atravessam memória, logs, cache ou jobs.
+    Prova negativa — Consulta à fila ou cache de outro projeto
+    Registro — Resultado de ensaio de isolamento por superfície
+
+PLAN10-06  Estado e jobs sobrevivem a concorrência e restart.   ·   G03 G04 H07   ·   Dados
+    Estado e jobs sobrevivem a concorrência e restart.
+    Prova negativa — Processo morre durante persistência
+    Registro — Estado e tentativas após reinício
+
+PLAN10-07  Orçamento impede ultrapassagem concorrente.   ·   G05 H10   ·   Provedores
+    Orçamento impede ultrapassagem concorrente.
+    Prova negativa — Dois workers concorrem pela última cota
+    Registro — Balanço de reservas concorrentes
+
+PLAN10-08  Retries, reviewers e escaladas são contabilizados.   ·   U08 H10   ·   Provedores
+    Retries, reviewers e escaladas são contabilizados.
+    Prova negativa — A tentativa de revisão fica fora do custo
+    Registro — Extrato por tentativa e reconciliação
+
+PLAN10-09  Auditoria não compartilha o contexto do executor.   ·   G07 H17   ·   Qualidade
+    Auditoria não compartilha o contexto do executor.
+    Prova negativa — Revisor recebe contexto privado do autor
+    Registro — Manifestos de entrada e identidades distintas
+
+PLAN10-10  Escalada tem limite de custo, tempo e tentativas.   ·   U17 G05   ·   Integrador
+    Escalada tem limite de custo, tempo e tentativas.
+    Prova negativa — Escalada excede profundidade ou limite
+    Registro — Histórico acumulado de tentativas, saldo e prazo
+
+PLAN10-11  Prompt injection e contexto não confiável são testados.   ·   U20 H11   ·   Segurança
+    Prompt injection e contexto não confiável são testados.
+    Prova negativa — Instrução maliciosa pede ampliação de escopo
+    Registro — Registros de recusa e arquivos inalterados
+
+PLAN10-12  Sandbox não executa comandos fora da política.   ·   G08 H11   ·   Segurança
+    Sandbox não executa comandos fora da política.
+    Prova negativa — Processo tenta efeito fora do escopo
+    Registro — Política efetiva, eventos e hashes de controle
+
+PLAN10-13  Logs e traces não vazam segredo ou PII.   ·   G06 U20   ·   Operações
+    Logs e traces não vazam segredo ou PII.
+    Prova negativa — Marcador sintético aparece em telemetria
+    Registro — Relatório de verificação de logs e traces
+
+PLAN10-14  Backup, restore e rollback foram ensaiados.   ·   G03 H12   ·   Dados
+    Backup, restore e rollback foram ensaiados.
+    Prova negativa — Perda de escrita posterior ao backup
+    Registro — Ensaio de restauração e conciliação
+
+PLAN10-15  Golden set e holdout medem qualidade.   ·   G07 H16   ·   Qualidade
+    Golden set e holdout medem qualidade.
+    Prova negativa — Amostra reservada é usada em ajuste
+    Registro — Proveniência dos conjuntos e resultados brutos
+
+PLAN10-16  SBOM, licença e provenance estão disponíveis.   ·   G10 H15   ·   Distribuição
+    SBOM, licença e provenance estão disponíveis.
+    Prova negativa — Dependência transitiva não consta no inventário
+    Registro — SBOM, licenças e procedência verificadas
+
+PLAN10-17  Cada claim de produto tem evidência.   ·   U18 H18   ·   Distribuição
+    Cada claim de produto tem evidência.
+    Prova negativa — Afirmação aponta para execução de outra versão
+    Registro — Mapa de alegação, evidência e artefato
+
+PLAN10-18  Limitações e perfis suportados estão documentados.   ·   U13 U23   ·   Arquitetura
+    Limitações e perfis suportados estão documentados.
+    Prova negativa — Limitação real ausente na documentação
+    Registro — Comparação do manual com matriz e diagnóstico

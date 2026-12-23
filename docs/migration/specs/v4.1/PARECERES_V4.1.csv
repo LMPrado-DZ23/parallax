@@ -1,0 +1,112 @@
+﻿Entrada;Referência;Ponto principal;Tratamento documental;Destino
+A;X-01;Perfis de release com obrigatoriedade explícita;ADAPTADA;§18 e matriz R1–R4
+A;X-02;Dicionário único de estados e transições;ADAPTADA;§18
+A;X-03;Registro de decisões do dono antes da execução;INCORPORADA;DECISOES
+A;X-04;Tornar o Plano autossuficiente ou tornar o CSV obrigatório;INCORPORADA;§§10–13 e 23
+A;X-05;Manifesto do kit e verificador mecânico;ADAPTADA;verificar_kit.py
+A;X-06;Validade de evidência;INCORPORADA;§18 e GOAL 08-A
+A;X-07;Origem das linhas CLI;INCORPORADA;§17 e fontes
+A;PM-01;Topologia de processos e ciclo de vida do serviço local;INCORPORADA;ADR-01
+A;PM-02;Mecanismo do canal local;INCORPORADA;ADR-01
+A;PM-03;Matriz perfil de operação × sistema × mecanismo de isolamento;INCORPORADA;§20 e ISOLAMENTO
+A;PM-04;Modelo de dados mínimo e regras de idempotência;INCORPORADA;ADR-03
+A;PM-05;Tempo, suspensão e relógio;INCORPORADA;ADR-03
+A;PM-06;Formato do atestado de revisão e trilha resistente a adulteração;INCORPORADA;ADR-04
+A;PM-07;Credenciais quando o motor roda sem Electron;INCORPORADA;ADR-05
+A;PM-08;Decisão de runtime: Node, Electron e addon nativo;INCORPORADA;ADR-02
+A;PM-09;Modelo de ameaças e saída de agente como conteúdo hostil na interface;INCORPORADA;T-25 e §20
+A;PM-10;Importação de histórico para repositório público é irreversível;INCORPORADA;ADR-06 e DEC-04
+A;PM-11;Tabela de limites numéricos;ADAPTADA;§21 e LIMITES
+A;PM-12;Fatia vertical com pré-condições mínimas nomeadas;INCORPORADA;§21
+A;PM-13;Especificação de interface da Missão;INCORPORADA;§21
+A;PM-14;Registro de riscos;INCORPORADA;RISCOS
+A;PM-15;Âncoras de código por símbolo;ADAPTADA;GOAL 02-A
+A;PM-16;Cadeia de distribuição com formato e atualização definidos;INCORPORADA;§20 e G10
+A;PM-17;Telemetria e observabilidade;INCORPORADA;DADOS e §20
+A;PM-18;Operação do SQLite local;INCORPORADA;ADR-03
+A;PM-19;Conformidade de rota com evidência datada;ADAPTADA;§06 e DEC-01/02
+A;PM-20;Indicador principal com amostra mínima;INCORPORADA;§21
+A;PM-21;Fechar a rastreabilidade do §16;INCORPORADA;§16
+A;GM-01;Encerramento por perfil e fila de decisões;ADAPTADA;GOAL 04 e 10
+A;GM-02;Local, formato e validação das evidências;INCORPORADA;GOAL 08-A
+A;GM-03;Checkpoint com nome e campos fixos;INCORPORADA;GOAL 09
+A;GM-04;Limites globais e termos definidos;ADAPTADA;GOAL 03-A
+A;GM-05;Complementos à primeira ação;INCORPORADA;GOAL 02-A
+A;GM-06;Comandos de teste condicionais e sem efeito externo;INCORPORADA;GOAL 08-A
+A;GM-07;Modelos de delegação e de parecer;INCORPORADA;modelos/ e GOAL 03-A
+A;GM-08;Protocolo de pergunta ao dono;INCORPORADA;GOAL 01-A
+A;GM-09;Lista de saída por gate e ordem G04 e G08 explícita;INCORPORADA;GOAL 04 e §21
+A;GM-10;Regra de reaproveitamento de avanço anterior;INCORPORADA;GOAL 08-A
+A;GM-11;Cenários a acrescentar ao primeiro fluxo;INCORPORADA;GOAL 05-A
+A;GM-12;Relatório final alinhado ao dicionário;INCORPORADA;GOAL 10
+A;MX-01;Colunas novas;INCORPORADA;Matriz colunas 22–36
+A;MX-02;Uma coluna, dois significados;INCORPORADA;Matriz colunas 22–24
+A;MX-03;Casos negativos herdados nas linhas históricas;INCORPORADA;§23
+A;MX-04;Responsável sugerido;INCORPORADA;G10 D10 PLAN10-16
+A;MX-05;Formato do arquivo;INCORPORADA;LEIA_PRIMEIRO.txt
+A;MX-06;ID atômico vinculado;ADAPTADA;§18 e modelos/requisito.json
+B;B-02;NOVO §00-A REGISTRO CANONICO DE REQUISITOS;ADAPTADA;§18 e modelos/requisito.json
+B;B-03;NOVO §00-B GLOSSARIO NORMATIVO;ADAPTADA;§§04–05 e 18
+B;B-04;NOVO §00-C MODELO DE AMEACAS;INCORPORADA;AMEACAS
+B;B-05;NOVO §00-D REGISTRO DE RISCOS;INCORPORADA;RISCOS
+B;B-06;NOVO §00-E FORA DE ESCOPO E REENTRADA;INCORPORADA;FO-01–FO-10
+B;B-07;NOVO §00-F ORCAMENTO DE ENGENHARIA, TIMEBOX E STOP-LOSS;ADAPTADA;§18 e GOAL 03-A
+B;B-08;NOVO §00-G GOVERNANCA DE ID E CHANGE CONTROL;INCORPORADA;§18
+B;B-09;AMENDAR §04 — ESTADOS, LEASE E ERROS;ADAPTADA;ADR-03 e GOAL 09
+B;B-10;NOVO §04-B MODELO DE DADOS LOGICO;ADAPTADA;ADR-03
+B;B-11;NOVO §05-A ESQUEMA DE EVENTOS;INCORPORADA;ADR-04
+B;B-12;AMENDAR §06 — ISOLAMENTO POR SO;ADAPTADA;§20
+B;B-13;NOVO §06-A SLO DO PROPRIO PRODUTO;INCORPORADA;LIMITES
+B;B-14;AMENDAR §02 — ACESSIBILIDADE COM ALVO;INCORPORADA;§21
+B;B-15;NOVO §09-A DEPENDENCIAS, LICENCAS E CVE;INCORPORADA;§20
+B;B-16;AMENDAR §12 — VERSIONAMENTO DE CONTRATO;INCORPORADA;ADR-02
+B;B-17;AMENDAR §13 — DEFINICAO DE PRONTO E AUDITOR;INCORPORADA;§22
+B;B-18;AMENDAR §14 — PROTOCOLO DE PONTUACAO E SEVERIDADE;ADAPTADA;§14 e §22
+B;B-19;NOVO §14-G INDICADOR PRIMARIO OPERACIONALIZADO;ADAPTADA;§21
+B;B-20;NOVO §16-A CHANGE LOG E MAPA DE IDS;INCORPORADA;CHANGELOG
+B;B-21;ANEXO A — DICIONARIO E VALIDADOR DO CSV;ADAPTADA;verificar_kit.py e LEIA_PRIMEIRO
+B;B-22;CHECKLIST DE FECHAMENTO DO PLANO 10/10;INCORPORADA;§22
+C;Q-1.1;Reforço na Verificabilidade (Seção 14 - Medição e Regras de Aceite);INCORPORADA;§22
+C;Q-1.2;Detalhamento de Segurança e Governança (Seção 06 e 15);ADAPTADA;§20 e ADR-06
+C;Q-1.3;Viabilidade e Limites de Recursos (Seção 01 e 14);ADAPTADA;LIMITES
+C;Q-2.1;Template de Evidência Padronizado (Seção 08 - Testes e Evidências);ADAPTADA;modelos/evidencia.json
+C;Q-2.2;"Regra de ""Circuit Breaker"" para Falhas (Seção 09 - Como Continuar Quando Algo Falhar)";ADAPTADA;GOAL 03-A
+C;Q-2.3;Reforço na Primeira Ação do Codex (Seção 02);ADAPTADA;GOAL 02-A
+D;P-01;CONTRATO UNICO DE VERDADE E PRECEDENCIA;INCORPORADA;§18
+D;P-02;FECHAR A RECONCILIACAO ATOMICA SEM INFLAR PROGRESSO;ADAPTADA;§18 e modelos/requisito.json
+D;P-03;DEFINIR UM MVP VERTICAL E UM RELEASE COMPLETO SEM CONFUNDI-LOS;ADAPTADA;§21
+D;P-04;FORMALIZAR MAQUINAS DE ESTADO E INVARIANTES;ADAPTADA;ADR-03
+D;P-05;ESPECIFICAR A AUTORIZACAO DA INTEGRACAO COMO OBJETO IMUTAVEL;INCORPORADA;ADR-04
+D;P-06;EVIDENCE MANIFEST REPRODUZIVEL E VERIFICADOR AUTOMATICO;ADAPTADA;GOAL 08-A e verificar_kit.py
+D;P-07;THREAT MODEL E MATRIZ DE CONTROLES POR SO;ADAPTADA;T-01–T-25
+D;P-08;RESOLVER O CONTRATO DE VERSAO DO NODE E EMPACOTAMENTO;INCORPORADA;ADR-02
+D;P-09;CUSTO ZERO COM PROVAS REAIS;INCORPORADA;DECISOES
+D;P-10;CORTE DE MIGRACAO COM PROTOCOLO DE COMMIT;INCORPORADA;ADR-06
+D;P-11;CONTRATO DE EVENTOS E REPLAY;INCORPORADA;ADR-04
+D;P-12;CONTRATO DE CAPABILITIES;INCORPORADA;U02 e INT-06
+D;P-13;SLO E RTO/RPO;INCORPORADA;LIMITES
+D;P-14;QUALIDADE DE REVISAO;INCORPORADA;§22 e U14
+D;P-15;UX COM CRITERIOS MENSURAVEIS;INCORPORADA;§21
+D;P-16;SUPPLY CHAIN;INCORPORADA;§20
+D;P-17;POLITICA DE DADOS;INCORPORADA;DADOS
+D;P-18;MATRIZ DE FALHAS;INCORPORADA;GOAL 09
+D;P-19;BENCHMARK ANTI-VIES;INCORPORADA;§14 e §21
+D;P-20;DOCUMENTACAO OPERACIONAL;INCORPORADA;GOAL 10
+D;P-21;ADRs obrigatorias para trocar SDK ACP, fundir parsers, alterar formato de banco ou criar dependencia de producao. Exigir benchmark de paridade e plano de reversao.;INCORPORADA;ADR-01 a 06 e INT-07
+D;P-22;"Testes de propriedades para idempotencia, fencing, budget ledger e isolamento entre projetos; fuzz de payloads MCP/ACP e eventos, sem trafego externo na CI padrao.";ADAPTADA;ADR-03 e H11
+D;P-23;CI em camadas;INCORPORADA;GOAL 08-A
+D;P-24;Relatorio de riscos residuais por release;INCORPORADA;RISCOS
+E;L-1;CONFLITO DE VERSÃO DE NODE.JS (NODE 20 vs NODE >= 22);ADAPTADA;ADR-02
+E;L-2;AUSÊNCIA DE CONTRATO DE IPC E TRANSPORTES LOCAIS (WINDOWS vs UNIX);INCORPORADA;ADR-01
+E;L-3;ESPECIFICAÇÃO INCOMPLETA DE ISOLAMENTO REAL NO WINDOWS;ADAPTADA;§20
+E;L-4;SINCRONIZAÇÃO DE SCHEMA ENTRE JS (DZ23) E TS (PARALLAX);INCORPORADA;ADR-02
+E;L-5;"DEFINIÇÃO DE ""ORÇAMENTO DE ASSINATURA / COTA"" vs ""CUSTO R$ 0,00""";ADAPTADA;DEC-01 e §18
+E;L-6;PROTOCOLO DE CHECKPOINT E HANDOFF ENTRE SESSÕES DO ORQUESTRADOR;INCORPORADA;GOAL 09
+E;L-7;TRATAMENTO DA MATRIZ CSV AUSENTE OU DESSINCRONIZADA;ADAPTADA;LEIA_PRIMEIRO e §§10–13, 23
+F;USR-01;"Unificar os três repositórios em um único Parallax: interface comum para conversa/debate, inferência e missões/agentes; gateway de inferência e orquestrador/runtime com contratos e permissões distintos; paridade funcional e migração reversível.";INCORPORADA;"Plano §§01, 04, 12; GOAL Missão/G00/G01/G05/G09/G11; matriz A01, A02, A05, H14, G11"
+F;USR-02;"Preservar todas as funções dos três produtos durante a unificação; sem remoção ou degradação, com equivalência comprovada e bloqueio do corte quando houver incompatibilidade.";INCORPORADA;"Plano §01 e A01; GOAL Missão; matriz A01 e H14"
+F;USR-03;Usar todas as funções do Parallax e do runtime integrado por MCP em clientes MCP, preservando paridade com a interface e sem deixar funções do gateway de inferência de fora.;INCORPORADA;"Plano §01, §04, Paridade MCP; GOAL Missão/G00/G01/G09/G11; matriz U03, U07, U16, A06, H13, H14, G11"
+F;REV-01;Pareceres independentes DeepSeek e Qwen sobre Plano e GOAL V4.1 antes da execução;PENDENTE_NOT_EXECUTADA;"GOAL Missão; VALIDACAO_DOCUMENTAL V4.1"
+F;USR-04;"Nenhuma função de qualquer origem pode desaparecer ou ficar sem funcionar na unificação; rastreio função→implementação→teste e bloqueio G11.";"INCORPORADA — requisito obrigatório, sem função excluída; compatibilidade pendente de prova no código integrado.";"Plano §01/§12; GOAL G00/G09/G11; matriz A01/H14/DEST-01…04"
+F;USR-05;"Destinos de inferência Claude Code, Claude Desktop e Codex; separar provedores API/OAuth de CLIs delegadas como agentes.";"INCORPORADA COM LIMITE — somente capacidades suportadas oficialmente e verificadas por versão; status NOT_VERIFIED até ensaio real.";"Plano §01/§12; GOAL G09; matriz DEST-01…04"
+F;USR-06;"Codex deve executar e orquestrador deve delegar construção aos agentes disponíveis; não basta atualizar documentos.";"PENDENTE_DE_EXECUCAO — esta atualização prepara handoff; execução e revisões independentes devem ocorrer no thread principal com os agentes realmente disponíveis.";Handoff enviado ao orquestrador após esta revisão

@@ -1,0 +1,95 @@
+﻿PARALLAX   •   16/12/2026   •   V4.1
+
+Resultado da conferência documental
+✓ A matriz V4.0 avulsa coincide com os bytes dentro do ZIP de origem.
+✓ V4.0 com 127 IDs, 21 colunas e zero vínculos atômicos preenchidos no índice.
+✓ 54 famílias operacionais tinham caso negativo e registro também no Plano.
+  As 32 restantes foram completadas com o conteúdo do CSV.
+✓ V4.1 preserva os 127 IDs originais e acrescenta DEST-01…DEST-04: 131 IDs únicos, 36 colunas.
+✓ Texto e CSV conferidos nos 127 títulos, referências, papéis, critérios,
+  controles negativos e evidências esperadas. D00–D12 e N01–N10 revisados.
+✓ 104 pontos principais dos cinco textos mapeados por origem.
+  71 incorporados à documentação, 33 adaptados. Há sobreposição entre autores.
+✓ Plano com 23 seções. GOAL atualizado e abaixo do limite de 32.768 caracteres; ver contagem reproduzida ao final.
+✓ Quatro fontes preservadas, sendo três normativas e uma auxiliar de CLI.
+✓ Verificados os vínculos de G11 com G00–G10 e U01–U24 e a ausência de ciclos
+  nas dependências de promoção de gates.
+✓ O verificador recusa seis mutações da matriz em memória, uma de cada vez.
+  ID duplicado, ciclo, VERIFIED indevido, gate inexistente, caso negativo divergente
+  e perfil vazio. Nenhuma dessas mutações é uma alteração no produto.
+
+Reprodução
+Na raiz de uma cópia extraída, executar python verificar_kit.py em Python 3.10+.
+Exigir código de saída zero. O script valida apenas o pacote documental congelado.
+O manifesto de hashes só tem valor de integridade contra uma referência confiável.
+
+Não demonstrado nesta etapa
+O registro atômico do checkout ativo não foi reconciliado. Os percentuais funcionais,
+limites de máquina, execução de CLIs, isolamento por SO, ensaios de falha do serviço,
+G11 e instalação real continuam sem certificação aqui. Nenhuma chamada paga,
+alteração em repositório ou aprovação de release. Sem atribuição de nota 10/10.
+
+Aditamento documental V4.1 — unificação das três origens
+• Paridade MCP adicionada para todas as capacidades funcionais: interface, clientes MCP reais, autorização, schemas, erros, eventos e ciclo de vida.
+• Inventário do gateway de inferência ampliado para reconciliar todas as funções em código/testes; nenhuma função será omitida por se basear apenas no README.
+• Regra de não perda registrada: não remover nem degradar funções; incompatibilidade bloqueia o corte.
+• Escopo consolidado: uma aplicação e identidade Parallax; áreas de conversa/debate,
+  inferência e agentes/projetos; gateway e runtime com responsabilidades separadas.
+• Critérios afetados: U02, U07, A01, A02, A05, G11 e H14. A matriz mantém 127 IDs,
+  36 colunas e todos os estados de execução não verificada.
+• A arquitetura e o catálogo de requisitos foram atualizados para autenticação OAuth,
+  API/ambiente e CLI quando suportados, protocolos de inferência, proxy local, catálogo
+  de modelos, execução de agentes e migração reversível.
+• Referências consultadas em 16/12/2026: READMEs públicos dos três repositórios
+  indicados no Plano §01. Não houve checkout nem fixação de SHA nesta conferência.
+• NOT_VERIFIED: paridade funcional, licenças/dependências por SHA, migração, fluxo real,
+  segurança, builds, testes do produto e compatibilidade no código integrado.
+• Parecer DeepSeek: PENDENTE_NOT_EXECUTADA. Parecer Qwen: PENDENTE_NOT_EXECUTADA.
+  A revisão independente não foi simulada nem substituída por esta conferência.
+• Nenhum código alterado, gasto efetuado, repositório remoto modificado ou push feito.
+
+
+Atualização de preservação funcional e destinos (revisão atual)
+- Matriz ampliada em quatro requisitos atômicos: DEST-01…DEST-04.
+- A01/H14/G00/G09/G11 reforçam paridade função→implementação→teste e o bloqueio de corte/release quando houver função ausente ou não verificada.
+- Cobertura alvo: destinos Claude Code, Claude Desktop e Codex Desktop; rotas API/OAuth quando suportadas; CLIs como agentes MCP/adaptador em trilha separada.
+- Confirmar abaixo os totais documentais após a gravação: linhas de requisito, IDs únicos e 36 colunas; GOAL abaixo de 32.768 caracteres.
+- Estado funcional dos destinos: NOT_VERIFIED; cartões da UI são apenas base visual, não integração operacional.
+- DeepSeek/Qwen: pareceres independentes ainda pendentes; nenhum aval foi fabricado.
+
+CONTAGEM REPRODUZIDA NESTA ATUALIZAÇÃO
+
+Validação de estrutura/contagem documental executada; provas funcionais dos destinos e pareceres DeepSeek/Qwen permanecem NOT_VERIFIED/PENDENTE.
+GOAL: 32591 caracteres normalizados, 33793 bytes UTF-8. Matriz: 131 requisitos, 131 IDs únicos, 36 colunas.
+
+
+CORREÇÃO DE ESCOPO DO G00 — 2026-12-20
+- O critério G00 foi corrigido de ‘dois checkouts’ para ‘três repositórios (Parallax, DZ23 Subagents e AI Bridge)’, alinhando a matriz ao objetivo e ao §01 do Plano V4.1. Nenhum ID, coluna, status, critério de teste ou denominador foi alterado além dessa correção textual.
+- A branch DZ23 codex/goal-v3.1-g03 foi inspecionada em snapshot limpo no commit 2a2c8085b7e41a52154f54d48647158780845191; como o clone é shallow e não contém base histórica suficiente, o diff contra main não foi verificado e não é alegado.
+- Esta correção melhora o critério documental; não prova inventário funcional nem fecha G00. Revisão independente continua pendente.
+
+
+ADENDO DO PROPRIETÁRIO — ROTEAMENTO ADAPTATIVO — 2026-12-20
+- Acrescentado ROUTE-01 como novo requisito MUST, preservando os 131 IDs anteriores. Escopo: classificação explicável, opção menos cara que satisfaz capacidade, escalada limitada e auditável, inferência API/OAuth e execução/revisão CLI com controles separados.
+- Especificação complementar: PARALLAX_V41_ADENDO_ROTEAMENTO_COMPLEXIDADE.txt. Sem modelo/provider fixo: usar apenas catálogo, versão, capacidade e custo verificáveis.
+- RTK é ferramenta local de redução de saída/contexto; não foi integrado ao produto e não se alega economia de tokens cobrados sem medição.
+- Estado documental revalidado: 132 requisitos, IDs únicos, 36 colunas; todos NOT_VERIFIED. ROUTE-01 não foi implementado nem homologado.
+
+
+REVISÃO INDEPENDENTE DE ROUTE-01 — 2026-12-20
+- Revisor classificou o critério como PARTIAL: faltavam faixas/limiares, tratamento de dado ausente, orçamento/escalada, casos por adaptador, identidade/contexto do auditor e medida separada de RTK. A revisão foi registrada como achado técnico e os critérios foram ampliados; não equivale a aprovação funcional.
+- A fórmula e testes mínimos foram explicitados no critério/adendo. Implementação atual é somente o primitivo puro de classificação/seleção; despacho real API/OAuth e ACP CLI ainda não foi integrado.
+
+
+ROUTE-01 — correção após parecer independente (2026-12-20)
+- Parecer PARTIAL encontrou critérios sem limiar verificável. O critério foi reformulado com sete dimensões, pesos, faixas, sinal ausente, truncamento de risco, base USD/dispatch, fonte de custo e tie-break ordinal; a cópia antiga da linha foi removida de forma controlada.
+- CSV validado pelo TextFieldParser: 132 registros, 132 IDs únicos, 36 campos em todos os registros, 0 linhas com largura incorreta. ROUTE-01 segue NOT_VERIFIED.
+- Hash atual da matriz: 03CFD5A2EBF4BB935A7AE97ECC014F2B96FF232AEBF6B593E2EBA8803C959704.
+
+
+RECONCILIAÇÃO DO CHECKOUT E ÍNDICE — 2026-12-22
+- Matriz externa atual: 132 registros de requisito, 132 IDs únicos e 36 colunas; todos os 132 estados são NOT_VERIFIED. Hash SHA-256: 03CFD5A2EBF4BB935A7AE97ECC014F2B96FF232AEBF6B593E2EBA8803C959704.
+- As contagens anteriores de 127 e 131 descrevem snapshots/documentos anteriores à inclusão de DEST-01…04 e ROUTE-01; não descrevem o CSV atual.
+- A matriz é índice. Como o ledger atômico não foi reconciliado/aprovado, o progresso oficial e a previsão permanecem NOT_VERIFIED; não publicar 0/132 como percentual do produto.
+- O critério G00 exige inventário dos três repositórios. Foi corrigida a frase divergente “dois checkouts” no Plano; isso é correção documental, não fechamento do G00.
+- Nenhum requisito foi promovido. SHA-256 atualizado de GOAL/Plano consta no checkpoint do checkout; V4.1 permanece não homologado.
