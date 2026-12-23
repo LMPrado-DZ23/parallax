@@ -25,7 +25,7 @@ The three `main` checkouts matched the corresponding remote `HEAD` and `refs/hea
 
 The per-file inventory `G00_MODULE_BYTE_PARITY_2026-12-23.csv` compares every tracked file at the three frozen public `main` commits with its current mapped Parallax path: Parallax paths at the root, DZ23 under `integrations/agents-runtime/`, and AI Bridge under `integrations/provider-bridge/`. It contains 381 rows: 243 byte-identical and 138 divergent; none are missing. A second pass recomputed the source and target SHA-256 values from disk and found 0 missing/hash mismatches and 0 duplicate source entries. Byte identity or path presence does not prove the function is wired into Parallax's sole user interface, that runtime behavior is equivalent, or that tests satisfy the V4.1 criterion. Each divergent path and each function still needs contract/behavior classification.
 
-The active DZ23 owner worktree delta is separately inventoried in `G00_DZ23_ACTIVE_DELTA_PARITY_2026-12-23.csv` against target commit `6b68343856007b3b08ad3a166423cbedeb216657`. All 39 tracked local changes have a corresponding target path; 23 hashes match, 16 diverge, and a second hash pass found 0 mismatches. The 16 divergences remain blocked for function-level contract and regression reconciliation; neither worktree was overwritten. These active-worktree bytes are distinct from the public `main` baseline in the previous CSV.
+The active DZ23 owner worktree delta is separately inventoried in `G00_DZ23_ACTIVE_DELTA_PARITY_2026-12-23.csv` against target commit `6b68343856007b3b08ad3a166423cbedeb216657`. All 39 tracked local changes have a corresponding target path; 23 hashes match and 16 diverge. A second hash pass found 0 mismatches. Follow-up evidence in `G00_DZ23_ACTIVE_FUNCTION_RECONCILIATION_MISSION_2026-12-23.md` reconciles two divergent paths (`src/mission-manager.js` and `test/mission-manager-acp-executor.test.js`) at the behavior/test level; 14 divergent paths still require function-level reconciliation. Neither worktree was overwritten. These active-worktree bytes are distinct from the public `main` baseline in the previous CSV.
 
 ## Matrix status
 
@@ -54,9 +54,11 @@ These results characterize the source checkouts; they do not prove integrated Pa
 ## Targeted runtime recheck
 
 - `node --test integrations/agents-runtime/test/audit-410-missions.test.js` — 42 passed, 0 failed; exit 0. The active DZ23 source lifecycle counterpart also passed 42/42.
+- `node --test integrations/agents-runtime/test/mission-manager-acp-executor.test.js` — 15 passed, 0 failed; exit 0. It contains the four corresponding ACP execution/cancellation cases found in the active DZ23 test file plus additional fallback, CLI reviewer, shutdown and recovery assertions. This is targeted evidence, not a complete source/worktree parity proof.
 - The target ACP suite was first run concurrently with other Node suites and reported one mission-admission shutdown assertion failure. Re-running the exact test alone with `node --test --test-name-pattern="shutdown closes mission admission and settles a mission already inside admission" integrations/agents-runtime/test/mission-manager-acp-executor.test.js` passed 1/1; treat the concurrent result as load-sensitive pending a serialized full-suite run.
 - Active DZ23 source ACP suite — 27 passed, 1 failed. The failing case configures a 300 ms deadline and a 300 ms budget, so setup/validation time can consume the full deadline before launch. The mapped Parallax target test uses a 5 s deadline and a 300 ms budget. This discrepancy requires contract review and regression reconciliation; it is not evidence of parity. The owner worktree remains unchanged.
 - This targeted recheck does not replace a serialized full runtime suite, complete destination integration tests, UI/build verification, or the V4.1 requirement-level evidence mapping.
+- GitHub Actions run `51356092061` for commit `c942f9f506edd44e0621094a4e5d5ecdd5b9e538` — completed success across Desktop application, Provider bridge, Agents runtime, and Agents runtime (Windows Job Object).
 
 ## Disposition
 
