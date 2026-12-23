@@ -7,7 +7,7 @@
 - ETA: **NOT_VERIFIED**; remaining work has not been bounded by an approved denominator.
 - Worktree branch before this checkpoint: `codex/v41-parallax-integration`.
 - HEAD before this checkpoint: `271fbfb18654bbddd95a7d05df404313a165234d`.
-- The external canonical matrix is `outputs/PARALLAX_DZ23_MATRIZ_V4.1.csv`, SHA-256 `03CFD5A2EBF4BB935A7AE97ECC014F2B96FF232AEBF6B593E2EBA8803C959704`.
+- The external canonical matrix is `outputs/PARALLAX_DZ23_MATRIZ_V4.1.csv`. After the H14 evidence-index synchronization recorded below, its SHA-256 is `3A09D22E5758BFC5B172F7A725F8632489558D9C09EBEF7B29F5C22E9D030124`.
 - Prior branch commit `ee53529bec2671c1d7c8e751f5edfccf4b2827a6` passed Parallax CI run `51414913986` (all four jobs). Current branch head at this checkpoint, `9c4a7bb5a318c7c709d9d281c7ac8e0717c55b0d`, also passed CI run `51417221144`: Desktop, Agents runtime, Provider bridge, and Windows Job Object jobs all `success`.
 - Shared memory vault check: `Test-Path D:\IA-Workspace\Memoria-Compartilhada` returned `False`; `INDICE.md`, `PROTOCOLO.md`, `AGENTES.md`, project README/state and decisions could not be read. No memory sync or external write was attempted. This remains unavailable, not a project-completion blocker.
 - RTK guide was read from `C:\Users\lmpra\.codex\RTK.md`; `rtk --version` returned `rtk 1.3.0` with exit code 0. Tool is available for future command-output condensation.
@@ -64,7 +64,7 @@ Independent read-only review completed after drafting:
 4. Continue the remaining source clauses with exact source line/hash references and independent review; keep the CLI crosswalk as a draft and resolve its remaining execution and atomic-link evidence.
 5. Only propose atomic backlinks after source reconciliation, candidate relation analysis, applicability/profile treatment, and independent approval. Then rerun parity and source-integrity checks before any matrix update.
 
-No product code, source requirement, GOAL, Plan or canonical matrix was changed by this checkpoint.
+At the original checkpoint, no product code, source requirement, GOAL, Plan or canonical matrix was changed. The later evidence-index-only matrix synchronization is recorded below.
 
 ## Verification after commit `43059f2`
 
@@ -73,3 +73,12 @@ No product code, source requirement, GOAL, Plan or canonical matrix was changed 
 - Three Parallax tests that had reported failures during concurrent local runs passed individually: `agent-runtime-host.test.ts` selected case 1/1; `dz23-mission-runtime-session.test.ts` selected `project_init` case 1/1; and selected uncertain-start-receipt case 1/1. No product code changed.
 - Two agents-runtime cases that had reported failures during concurrent local runs also passed individually: filesystem `mission_start` idempotency/restart 1/1 and default two-node DAG concurrency 1/1. The broad local Parallax and runtime test processes were stopped after extended contention; their interrupted runs are **not** counted as full local-suite passes. The CI results above are the completed full-suite evidence for this SHA.
 - This verification raises no V4.1 matrix status. G00 remains open; official functional progress and ETA remain `NOT_VERIFIED` because the canonical semantic denominator and atomic links are still unapproved.
+
+## Canonical matrix synchronization and additional G00 checks — 2026-12-23
+
+- Compared the external canonical matrix with the versioned checkout copy before editing: both had 132 rows, 132 unique IDs, and the same 36 columns. There was exactly one field difference: H14 `Registro de evidência`. The checkout copy already referenced `H14_RESPONSES_STREAMING_CHAT_UPSTREAM_2026-12-23.md`, added in code commit `e636c5b`; that evidence file exists locally (SHA-256 `C6519347489D69671712A18D969AFA323BC7CE652612611BA426A9F1E2635725`).
+- Synchronized that single evidence-index cell in the external canonical matrix. Canonical and checkout matrices now have identical parsed records (`row_count=132`, `record_field_differences=0`) and identical SHA-256 `3A09D22E5758BFC5B172F7A725F8632489558D9C09EBEF7B29F5C22E9D030124`. No criteria, IDs, atomic links, or states changed; all 132 remain `NOT_VERIFIED`.
+- Re-ran `node integrations/agents-runtime/scripts/verify-g00-atomization-parity.mjs 'C:\Users\lmpra\Documents\Codex\2026-12-09\pre\outputs'` — PASS, exit 0: `source_ids=823`, `missing=0`, `unexpected=0`, `recommendation_mismatches=0`, `schemas=4`, `remaining_candidates=86`, `independent_audit_candidates=271`, `independent_sha256=verified`. This establishes structural parity only, not semantic approval.
+- Re-ran `npm run check:goal-sources --prefix integrations/agents-runtime` — PASS, exit 0: 3 source snapshots checked, 0 mismatches.
+- Re-ran `node --test test/acp-session.test.js` from `integrations/agents-runtime` — PASS, 37/37. The focused suite proves the ACP peer's advertised `session/load` and bounded opaque string handling. It does not prove binding to principal/account/project for a host-native session handle, nor real host persistence. V3.2 session-handle coverage therefore remains a draft `PARTIAL` relation with an explicit residual; the older candidate-ledger `ABSENT` label describes the uncovered core but conflicts with the later combined relation. No canonical link is approved.
+- A read-only §03–§07 audit confirmed its exact file access but could not complete obligation-level mapping because of output truncation and has no verdict. A separate §13–§16/CLI audit confirmed the existing per-ID CLI crosswalk and its functional limits; this corrects the earlier stale claim that the crosswalk was absent. Neither audit promoted matrix links.
