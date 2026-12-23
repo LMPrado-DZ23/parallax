@@ -62,12 +62,20 @@ export function selectLeastCostCandidate({request, candidates} = {}) {
   if (!Array.isArray(candidates) || candidates.length > MAX_CANDIDATES) {
     return {selected: null, eligible: [], exclusions: [{index: null, id: null, reason: 'invalid_candidates'}]};
   }
+  const idCounts = new Map();
+  for (const candidate of candidates) {
+    if (candidate && typeof candidate === 'object' && !Array.isArray(candidate) &&
+        typeof candidate.id === 'string' && candidate.id) {
+      idCounts.set(candidate.id, (idCounts.get(candidate.id) || 0) + 1);
+    }
+  }
   const eligible = [];
   candidates.forEach((candidate, index) => {
     const reasons = [];
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) reasons.push('invalid_candidate');
     else {
       if (typeof candidate.id !== 'string' || !candidate.id || candidate.id.length > 128) reasons.push('invalid_id');
+      else if (idCounts.get(candidate.id) > 1) reasons.push('duplicate_id');
       if (candidate.kind !== request.kind) reasons.push('kind_mismatch');
       if (!Array.isArray(candidate.capabilities) || !candidate.capabilities.includes(request.capability)) reasons.push('capability_missing');
       if (!Array.isArray(candidate.complexityLevels) || !candidate.complexityLevels.includes(request.complexityLevel)) reasons.push('complexity_unsupported');

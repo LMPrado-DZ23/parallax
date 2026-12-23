@@ -117,6 +117,18 @@ test('cost ceiling is inclusive and no eligible candidate returns null with reas
   assert.equal(selectLeastCostCandidate({request: req(), candidates: []}).selected, null);
 });
 
+test('duplicate candidate IDs are excluded so equal-cost routing is independent of discovery order', () => {
+  const first = candidate('duplicate', {costUsdPerDispatch: 1});
+  const second = candidate('duplicate', {costUsdPerDispatch: 1});
+  const fallback = candidate('fallback', {costUsdPerDispatch: 2});
+
+  for (const ordered of [[first, second, fallback], [second, first, fallback]]) {
+    const result = selectLeastCostCandidate({request: req(), candidates: ordered});
+    assert.equal(result.selected, fallback);
+    assert.deepEqual(result.exclusions.slice(0, 2).map(item => item.reasons), [['duplicate_id'], ['duplicate_id']]);
+  }
+});
+
 test('agent and inference candidates remain distinct kinds', () => {
   const agent = candidate('agent', {kind: 'agent'});
   assert.equal(selectLeastCostCandidate({request: req(), candidates: [agent]}).exclusions[0].reasons[0], 'kind_mismatch');
