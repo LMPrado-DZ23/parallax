@@ -624,7 +624,7 @@
     },
     {
       "path": "scripts/release-check.mjs",
-      "sha256": "2648fb6ccc49eecf43e9dae154c4a85682275a0bdc7d2ada56d9c5a5fc3dde40"
+      "sha256": "ea6b2fd2f41276924d27483542b6f6823f34abfe95164b0b0d200ba953d4c531"
     },
     {
       "path": "scripts/smoke-codex-app-server.mjs",
@@ -1668,7 +1668,7 @@
     },
     {
       "path": "test/release.test.js",
-      "sha256": "02f280bc879c5c739df6d7971287d3e486f606d39ec14dfb93c276d9d4ec4c36"
+      "sha256": "d2b578957ce67b1d2fcb1d831ec50c3bb918a509a8b983fc5f16d580118502e6"
     },
     {
       "path": "test/roadmap-420.test.js",

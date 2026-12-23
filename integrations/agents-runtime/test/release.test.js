@@ -40,5 +40,7 @@ test('native binary secret scan checks ASCII and UTF-16 strings without flagging
   assert.equal(releaseDataContainsSecret(Buffer.from([0xff,0x00,0xfe,0x01]),true),false);
   assert.equal(releaseDataContainsSecret(Buffer.from('sk-'+'x'.repeat(40),'ascii'),true),true);
   assert.equal(releaseDataContainsSecret(Buffer.from(('hf_'+'y'.repeat(30)).split('').map(char=>[char.charCodeAt(0),0]).flat()),true),true);
+  assert.equal(releaseDataContainsSecret(Buffer.concat([Buffer.from([0xff]),Buffer.from(('ghp_'+'z'.repeat(24)).split('').map(char=>[char.charCodeAt(0),0]).flat())]),true),true);
+  assert.equal(releaseDataContainsSecret(Buffer.concat([Buffer.from('sk-','ascii'),Buffer.from([0]),Buffer.from('x'.repeat(40),'ascii')]),true),false);
   assert.equal(releaseDataContainsSecret(Buffer.from('sk-'+'x'.repeat(40),'ascii')),true);
 });

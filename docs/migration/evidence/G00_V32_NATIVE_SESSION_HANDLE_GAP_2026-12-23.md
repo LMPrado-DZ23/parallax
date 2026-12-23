@@ -9,12 +9,12 @@ Status: `PARTIAL`; this note records a source-to-matrix gap and a proposed atomi
 |---|---|---|
 | DZ23 source worktree | `codex/goal-v3.1-g03` at `2a2c8085b7e41a52154f54d48647158780845191` | Read-only checkout; no source files changed. |
 | `docs/DZ23_ADENDO_V3.2_UNIVERSAL_AGENT_DELEGATION.txt` | SHA-256 `AA9AD159E37E7386975ACDD4913264D5F21128EB8CC64D4F50162A7A67874C2F` | §09, physical line 30 (heading at line 29). |
-| `outputs/PARALLAX_DZ23_MATRIZ_V4.1.csv` | SHA-256 `03CFD5A2EBF4BB935A7AE97ECC014F2B96FF232AEBF6B593E2EBA8803C959704` | 132 data rows, 132 unique IDs, 36 columns; source freeze `G00_SOURCE_REF_FREEZE_2026-12-23.md`. |
+| `C:\Users\lmpra\Documents\Codex\2026-12-09\pre\outputs\PARALLAX_DZ23_MATRIZ_V4.1.csv` | SHA-256 `03CFD5A2EBF4BB935A7AE97ECC014F2B96FF232AEBF6B593E2EBA8803C959704` | 132 data rows, 132 unique IDs, 36 columns; source freeze `G00_SOURCE_REF_FREEZE_2026-12-23.md`. This file is outside the Parallax checkout and was read without modification. |
 | V3.2 §09 source crosswalk | same source worktree SHA above | `docs/G00_V32_CLAUSE09_SESSIONS_HANDOFF_CROSSWALK_DRAFT.md`, line 17. |
 
 ## Source obligation
 
-V3.2 §09 says: “Sessão nativa do runtime é referência opaca e vinculada ao principal/conta/projeto.” The same clause requires context-only labeling when native import is unavailable and forbids simulating full session continuity. The source crosswalk explicitly says no V3.1 candidate proves the native handle’s full identity binding, expiry, revocation, or segregated storage (`G00_V32_CLAUSE09_SESSIONS_HANDOFF_CROSSWALK_DRAFT.md:17,23`).
+V3.2 §09 says: “Sessão nativa do runtime é referência opaca e vinculada ao principal/conta/projeto.” The same clause requires context-only labeling when native import is unavailable and forbids simulating full session continuity. Expiry and revocation are **not literal words in this sentence**. The V3.2 source crosswalk identifies expiry, revocation, and segregated storage as lifecycle/security details that remain unproven and proposes tests for them (`G00_V32_CLAUSE09_SESSIONS_HANDOFF_CROSSWALK_DRAFT.md:17,23`). In this note, those controls are explicit design additions to make the approved obligation safe and testable, not a quotation or claim that V3.2 specifies their exact mechanism.
 
 ## Candidate mappings adjudicated
 
@@ -34,7 +34,7 @@ The integrated runtime has a related ACP protocol capability: `integrations/agen
 
 **Proposed title:** Native session handle scope and lifecycle.
 
-**Proposed acceptance:** For each host/runtime that officially exposes native session handles, Parallax stores and uses only an opaque handle returned by that official interface, bound to the authorized principal, account, project, host, and runtime. It rejects expired, revoked, mismatched, or unsupported handles; it does not transfer credentials or infer native continuity from a portable checkpoint. Hosts without a supported native handle must expose `HANDOFF_CONTEXT_ONLY` and must not claim native session continuity.
+**Proposed acceptance:** For each host/runtime that officially exposes native session handles, Parallax stores and uses only an opaque handle returned by that official interface, bound to the authorized principal, account, project, host, and runtime. As proposed lifecycle safeguards, it rejects expired, revoked, mismatched, or unsupported handles; it does not transfer credentials or infer native continuity from a portable checkpoint. Hosts without a supported native handle must expose `HANDOFF_CONTEXT_ONLY` and must not claim native session continuity.
 
 **Proposed negative cases:** cross-principal, cross-account, cross-project, cross-host/runtime, expired, revoked, malformed, and unavailable native handle; all fail closed without exposing the handle in logs, artifacts, UI diagnostics, or checkpoints.
 

@@ -57,9 +57,19 @@ export function validateReleaseFileSize(name, size, header, nativeArtifacts = {}
 export function releaseDataContainsSecret(data, nativeBinary = false) {
   if (!Buffer.isBuffer(data)) throw new TypeError('release data must be a Buffer');
   if (!nativeBinary) return secretDetected(data.toString('utf8'));
-  // Scan printable byte strings in both common encodings without treating
-  // arbitrary binary bytes as UTF-8 text.
-  return secretDetected(data.toString('latin1')) || secretDetected(data.toString('utf16le'));
+  // Scan printable runs so binary control bytes cannot join unrelated text.
+  // Check both UTF-16LE byte alignments because embedded strings can start at
+  // either offset in a native image.
+  for (const bytes of [data, data.subarray(1)]) {
+    const latin1 = bytes.toString('latin1');
+    const utf16le = bytes.toString('utf16le');
+    for (const text of [latin1, utf16le]) {
+      for (const match of text.matchAll(/[\x20-\x7e]+/g)) {
+        if (secretDetected(match[0])) return true;
+      }
+    }
+  }
+  return false;
 }
 export function checkRelease(base = root) {
   const manifest = JSON.parse(fs.readFileSync(path.join(base,'PUBLIC_FILES.json'),'utf8'));
