@@ -51,6 +51,12 @@ Reviewer: Dirac. The review's overall decision that no candidate is approved for
 
 No candidate from this batch is denominator-ready. The source audit explicitly says `candidate_approval=NOT_GRANTED`, `denominator_freeze=false`, implementation `NOT_ASSESSED`, evidence `NOT_VERIFIED`, and denominator effect `NONE`.
 
+### V3.2 clauses → candidate ledger → V4.1
+
+Reviewer: Turing. The V3.2 source copy in `docs/migration/sources/v3/DZ23_ADENDO_V3.2_UNIVERSAL_AGENT_DELEGATION.txt` and the copy in `integrations/agents-runtime/docs/` have the same SHA-256 `AA9AD159E37E7386975ACDD4913264D5F21128EB8CC64D4F50162A7A67874C2F`. The candidate ledger is `docs/migration/evidence/G00_CANDIDATE_LEDGER_MASTER_UNIFIED_DRAFT_2026-12-22.md` (SHA-256 `6C80B680479CD80B6B49895837002D53DA7CB8FCE63ACFDBF9A13B5D829BB509`); the clause index is `integrations/agents-runtime/docs/G00_V32_MASTER_CLAUSE_INDEX_DRAFT.md` (SHA-256 `10B7388AD2801B56CA02062B160728C9D945BBE6A3DA592B570C645898775275`). The ledger has 151 candidate rows (144 V3.2 + 7 CLI-addendum); `CLI-01`–`CLI-05` are existing matrix IDs, not additional candidate rows.
+
+The reviewer did not confirm a normative obligation missing from all candidate documents, but also could not prove complete semantic coverage. Known unclosed representation/equivalence work includes native session handle versus context-only handoff; runtime state transitions and fault points; cost reservation/settlement and model fallback versus executor fallback; security/privacy threats including DNS rebinding; conditional UI/RBAC/CSRF applicability; A01–A09 process subdeliveries and the first vertical slice; literal H14/H18 evidence fields; release artifacts; and the V3.2 §16 universal-product outcome. The index explicitly says it is a navigation aid, not complete atomization or G00 closure. Candidate count 151 and proposed theme links do not establish completeness or equivalence. No V3.2 candidate is denominator-ready.
+
 ## G00 outcome
 
 **G00 remains open; denominator and functional completion percentage remain `NOT_VERIFIED`.** The evidence demonstrates why no approved percentage can be calculated; it does not establish a substitute denominator.
@@ -59,9 +65,10 @@ Next G00 work:
 
 1. Complete independent review of G03–G05/U07–U12.
 2. Build one canonical, candidate-by-candidate ledger that cites the exact V3.1/V3.2 clause and V4.1 parent, records the decision and rationale, and separates distinct outcomes from constraints, conditions, evidence/subchecks, aggregates, and duplicates.
-3. Resolve cross-batch overlaps and conditional profiles without dropping normative obligations; allocate a stable atomic ID only to a distinct, testable outcome.
-4. Give each atom an observable acceptance criterion, negative criterion where applicable, verification method, applicability, and evidence field.
-5. Obtain the required independent adjudication, then populate atomic backlinks in the matrix and freeze its hash before computing progress.
+3. Reconcile all 16 V3.2 clauses, each A01–A09 obligation, CLI-addendum item, and H01–H18 evidence field against exact candidate rows and V4.1 parents; resolve uncovered and merely thematic links.
+4. Resolve cross-batch overlaps and conditional profiles without dropping normative obligations; allocate a stable atomic ID only to a distinct, testable outcome.
+5. Give each atom an observable acceptance criterion, negative criterion where applicable, verification method, applicability, and evidence field.
+6. Obtain the required independent adjudication, then populate atomic backlinks in the matrix and freeze its hash before computing progress.
 
 ## Verification evidence
 
