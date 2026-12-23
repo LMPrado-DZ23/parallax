@@ -42,6 +42,12 @@ Data: 2026-12-23. Escopo: comparar onze divergências por bytes do worktree ativ
 
 Esses treze caminhos continuam `DIVERGED` no inventário de hashes. A classificação acima é semântica e restrita às mudanças listadas; não altera a matriz. Nenhum estado `NOT_VERIFIED` foi promovido.
 
+### Duas divergências restantes do inventário
+
+- `src/server.js`: o delta ativo valida e injeta `acpExecutor` confiável no handler MCP e nas dependências do worker. O destino faz isso e também compõe `cliExecutor` e ACP por perfis em `integrations/agents-runtime/src/server.js:28-30,102-105,131`. SHA-256 do arquivo ativo: `305EF86176E20F75C5A92AB7FCCAB07E22D95D5EE1BC8990BC909FA7C2D1C117`; SHA-256 do destino: `4362615C7A965FBAD7EB2ADFF7F961CC9256C729CD75615C214251A9C98E229A`. Os hashes divergem porque o destino agrega funções adicionais.
+- `docs/GOAL_PROGRESS_STATUS.md`: são 305 linhas de diário V3.1/V3.2 com checkpoints ACP/testes de 2026-12-16, não código de produto. SHA-256 da versão ativa preservada: `ECC2F90F505D0F48703C81372D3E21C5A29AA3F98C3DB76F76EBF83A91F12183`. O crosswalk considera a matriz V4.1 a autoridade de estado atual e mantém o diário no worktree de origem, sem promover status históricos.
+- Com isso, os 16 caminhos divergentes têm classificação explícita: 15 deltas de código/teste/manifesto reconciliados funcionalmente no destino e uma divergência documental crosswalked e mantida na origem. Isto não equivale a aprovar requisitos V4.1.
+
 ## Evidência executada
 
 - `git diff -- src/mission-manager.js` no worktree ativo — mostra a passagem do executor ACP e a persistência/retorno do estado de falha do DAG; exit 0.
@@ -52,10 +58,12 @@ Esses treze caminhos continuam `DIVERGED` no inventário de hashes. A classifica
 - `node --test integrations/agents-runtime/test/mcp-acp-dispatch.test.js` no destino — 2 pass, 0 fail, 0 skipped; exit 0; confirma seleção ACP e fail-closed no handler MCP local.
 - `node --test integrations/agents-runtime/test/audit-410-missions.test.js` no destino — 42 pass, 0 fail; exit 0; contraparte ativa DZ23 também passou 42/42. Não prova estabilidade sob qualquer carga.
 - `node --test integrations/agents-runtime/test/acp-mission-executor.test.js` no destino — 28 pass, 0 fail, 0 skipped; exit 0; sem chamada externa.
+- `node --test test/acp-runtime-composition.test.js test/mcp-acp-dispatch.test.js test/mission-manager-acp-executor.test.js` — 25 pass, 0 fail, 0 skipped; exit 0; valida composição e ciclo ACP/MCP/missão local.
 - Inspeção de `sandbox-docker.js` e `cleanup-queue-timeout.test.js` — timeout de 3 s aplicado ao cleanup Docker; os testes existentes cobrem timeout e falha de confirmação via dependências fixture. Docker daemon real não foi exercitado.
 - `gh run view 51356092061 --repo LMPrado-DZ23/parallax --json status,conclusion,jobs` — `completed/success`; quatro jobs verdes para `c942f9f506edd44e0621094a4e5d5ecdd5b9e538`, incluindo Windows Job Object.
 - `gh run view 51358251639 --repo LMPrado-DZ23/parallax --json status,conclusion,jobs` — `completed/success`; quatro jobs verdes para `dde70202be7815585335d1d41e35f30098326945`, incluindo Windows Job Object.
 - `gh run view 51359894671 --repo LMPrado-DZ23/parallax --json status,conclusion,jobs` — `completed/success`; quatro jobs verdes para `ad4968547cd5d555917477e98cfe9fc8c329aecf`, incluindo Windows Job Object.
+- GitHub Actions run `51364587749` para `1fc16c186bc830398304961a72e73d196463bc77` — `completed/success`; quatro jobs verdes: Desktop application, Provider bridge, Agents runtime e Agents runtime (Windows Job Object). A anotação não bloqueante informa que `actions/setup-python@v5` solicita Node.js 20 e o runner atual o força para Node.js 24.
 - Não foram executados CLIs autenticados nem OAuth/inferência real. A evidência é de código e testes locais/CI.
 
 ## Próximo estado de reconciliação
