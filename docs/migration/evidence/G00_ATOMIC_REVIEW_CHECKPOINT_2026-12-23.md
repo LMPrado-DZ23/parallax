@@ -51,9 +51,23 @@ Reviewer: Dirac. The review's overall decision that no candidate is approved for
 
 No candidate from this batch is denominator-ready. The source audit explicitly says `candidate_approval=NOT_GRANTED`, `denominator_freeze=false`, implementation `NOT_ASSESSED`, evidence `NOT_VERIFIED`, and denominator effect `NONE`.
 
+### V3.2 §§06–10 obligation review
+
+Reviewer: Fermat. The review produced useful residuals and separation warnings, but it is only a partial analytic crosswalk, not a clause-complete ledger: multiple rows use family/group references (`V32-06-*`, “candidates §07”) instead of exact candidate IDs, and several rows identify no direct candidate. Its cited source line for §06 is wrong: the canonical V3.2 file places §06 at lines 20–21 (not line 27), and §07 at lines 23–24 (not lines 28–29). §08 is at lines 26–27, §09 at 29–30, and §10 at 32–33. These locations were checked directly with `rg -n` against the versioned source file. Candidate/theme links remain analytical.
+
+The review's explicit residuals remain open for candidate-level adjudication: no V3.1 candidate identified for the §07 prohibition on artificial fixed delegation percentages; no direct candidate identified for §08 pagination/size/retention and logs not being authoritative state; no V3.1 candidate for the §09 native opaque session handle and `HANDOFF_CONTEXT_ONLY`; and no direct candidate for §10's distinction between model fallback and executor fallback. The respective V4.1 parents/ROUTE-01 are only thematic links in the draft, not proof of exact coverage. Review status: `PARTIAL / NOT_VERIFIED`; no denominator effect.
+
+### V3.2 §§01–05 source reconciliation
+
+The delegated §§01–05 review returned no evidence-backed findings and made no changes; it remains `PENDING`. A direct source inventory confirms that the 151-row master candidate ledger contains no `V32-01`/`V32-02` candidate rows and no §01/§02 source rows. The separate `integrations/agents-runtime/docs/G00_V32_MISSING_CLAUSES_RECONCILIATION_DRAFT.md` has noncanonical summary rows for both clauses (local lines 18–21), with thematic G/U/A links and acceptance gaps, but no approved atom IDs. The canonical source has §01 at lines 5–6, §02 at 8–9, §03 at 11–12, §04 at 14–15, and §05 at 17–18. This confirms an inventory-structure gap in the 151-row ledger, not that the normative obligations are absent from every other draft or that any proposed parent is equivalent. Do not count, merge, or discard these obligations from this structural finding.
+
+### V3.2 §§11–16 structural reconciliation
+
+An independent agent attempt returned no clause-level mapping and is recorded as `PENDING`, not a review pass. Local structure checks find 63 rows in the candidate ledger for §§11–16: §11=7, §12=5, §13=14, §14=20, §15=8, §16=9. Six corresponding section crosswalk drafts exist in `integrations/agents-runtime/docs/`, each marked draft/noncanonical. Their existence and row counts prove only that material was inventoried; exact obligation-to-candidate-to-V4.1 links, residuals and acceptance remain unreviewed by an independent clause-level reviewer. No denominator effect.
+
 ### V3.2 clauses → candidate ledger → V4.1
 
-Reviewer: Turing. The V3.2 source copy in `docs/migration/sources/v3/DZ23_ADENDO_V3.2_UNIVERSAL_AGENT_DELEGATION.txt` and the copy in `integrations/agents-runtime/docs/` have the same SHA-256 `AA9AD159E37E7386975ACDD4913264D5F21128EB8CC64D4F50162A7A67874C2F`. The candidate ledger is `docs/migration/evidence/G00_CANDIDATE_LEDGER_MASTER_UNIFIED_DRAFT_2026-12-22.md` (SHA-256 `6C80B680479CD80B6B49895837002D53DA7CB8FCE63ACFDBF9A13B5D829BB509`); the clause index is `integrations/agents-runtime/docs/G00_V32_MASTER_CLAUSE_INDEX_DRAFT.md` (SHA-256 `10B7388AD2801B56CA02062B160728C9D945BBE6A3DA592B570C645898775275`). The ledger has 151 candidate rows (144 V3.2 + 7 CLI-addendum); `CLI-01`–`CLI-05` are existing matrix IDs, not additional candidate rows.
+Reviewer: Turing. The V3.2 source copy in `docs/migration/sources/v3/DZ23_ADENDO_V3.2_UNIVERSAL_AGENT_DELEGATION.txt` and the copy in `integrations/agents-runtime/docs/` have the same SHA-256 `AA9AD159E37E7386975ACDD4913264D5F21128EB8CC64D4F50162A7A67874C2F`. The candidate ledger is `docs/migration/evidence/G00_CANDIDATE_LEDGER_MASTER_UNIFIED_DRAFT_2026-12-22.md` (SHA-256 `23D531C001177EE5B16270E50B6A151803422F4A5216CA8A08A82BD1C8CA5832`); the clause index is `integrations/agents-runtime/docs/G00_V32_MASTER_CLAUSE_INDEX_DRAFT.md` (SHA-256 `10B7388AD2801B56CA02062B160728C9D945BBE6A3DA592B570C645898775275`). The ledger has 151 candidate rows (144 V3.2 + 7 CLI-addendum); `CLI-01`–`CLI-05` are existing matrix IDs, not additional candidate rows.
 
 The reviewer did not confirm a normative obligation missing from all candidate documents, but also could not prove complete semantic coverage. Known unclosed representation/equivalence work includes native session handle versus context-only handoff; runtime state transitions and fault points; cost reservation/settlement and model fallback versus executor fallback; security/privacy threats including DNS rebinding; conditional UI/RBAC/CSRF applicability; A01–A09 process subdeliveries and the first vertical slice; literal H14/H18 evidence fields; release artifacts; and the V3.2 §16 universal-product outcome. The index explicitly says it is a navigation aid, not complete atomization or G00 closure. Candidate count 151 and proposed theme links do not establish completeness or equivalence. No V3.2 candidate is denominator-ready.
 
@@ -67,7 +81,7 @@ Status: `PENDING_NOT_EXECUTED`. No DeepSeek or Qwen review was performed in this
 
 Next G00 work:
 
-1. Complete independent review of G03–G05/U07–U12.
+1. Replace the failed §§01–05 review with a fully evidenced clause-by-clause crosswalk; independently review the 63 §§11–16 candidate rows against their six crosswalks; recheck all V3.2 source-line citations and exact candidate IDs.
 2. Build one canonical, candidate-by-candidate ledger that cites the exact V3.1/V3.2 clause and V4.1 parent, records the decision and rationale, and separates distinct outcomes from constraints, conditions, evidence/subchecks, aggregates, and duplicates.
 3. Reconcile all 16 V3.2 clauses, each A01–A09 obligation, CLI-addendum item, and H01–H18 evidence field against exact candidate rows and V4.1 parents; resolve uncovered and merely thematic links.
 4. Resolve cross-batch overlaps and conditional profiles without dropping normative obligations; allocate a stable atomic ID only to a distinct, testable outcome.
