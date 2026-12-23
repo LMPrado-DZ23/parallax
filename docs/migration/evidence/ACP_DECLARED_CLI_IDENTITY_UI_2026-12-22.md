@@ -7,6 +7,9 @@ Implementation commit: `b8cbf69274d1fdab2f1c79ea9b05e9da052726d0`
 CI run: [51204178408](https://github.com/LMPrado-DZ23/parallax/actions/runs/51204178408)
 CI run 51204178408: all four jobs passed (Desktop application, Provider bridge,
 Agents runtime and Windows Job Object).
+Follow-up regression commit: `56b8631944717d8bd146d2f8f5f5cbc5564ae1f8`.
+CI run [51205757929](https://github.com/LMPrado-DZ23/parallax/actions/runs/51205757929)
+also passed all four jobs, including the Windows Job Object runtime gate.
 
 ## Change
 
@@ -29,6 +32,10 @@ adapter and does not prove any provider/CLI execution.
 - `npx vitest run src/main/dz23-mcp-runtime-bridge.test.ts --maxWorkers=1` — PASS,
   16 tests, exit 0. A CLI adapter declaration is removed by the public MCP
   projection, which continues to return only opaque profile ID and version.
+- Follow-up `src/main/dz23-mcp-runtime-bridge.test.ts` fixture and assertion verify
+  the same opaque MCP projection when an ACP profile includes a declared CLI ID
+  and version; the focused file passed 16 tests, exit 0. CI run 51205757929 passed
+  Desktop application, Provider bridge, Agents runtime, and Windows Job Object.
 - `npm run typecheck` — PASS, exit 0.
 - `npm run lint` — PASS, exit 0.
 - `npm run build` — PASS, exit 0 (renderer, Electron main, server and preload).
