@@ -7,7 +7,7 @@ Esta verificação distingue sessão de missão pertencente ao Parallax, sessão
 - Checkout: branch `codex/v41-parallax-integration`, HEAD `fe3ee7c910433f9c6efdb05d2aba32625662eb4f`.
 - Fonte normativa V3.2: `integrations/agents-runtime/docs/DZ23_ADENDO_V3.2_UNIVERSAL_AGENT_DELEGATION.txt`, SHA-256 `AA9AD159E37E7386975ACDD4913264D5F21128EB8CC64D4F50162A7A67874C2F`.
 - Matriz V4.1 externa ao checkout: `outputs/PARALLAX_DZ23_MATRIZ_V4.1.csv`, SHA-256 `03CFD5A2EBF4BB935A7AE97ECC014F2B96FF232AEBF6B593E2EBA8803C959704`.
-- Candidato G00 preservado sem edição nesta verificação: `G00_V32_09_11_SEMANTIC_RECONCILIATION_DRAFT_2026-12-22.md`, SHA-256 `05255F08207EC51CD68CCB009483894E24A5988D76F7F7B38F7CEA37A2FBF902`.
+- Candidato G00 revisado semanticamente antes da correção: `G00_V32_09_11_SEMANTIC_RECONCILIATION_DRAFT_2026-12-22.md`, SHA-256 então `05255F08207EC51CD68CCB009483894E24A5988D76F7F7B38F7CEA37A2FBF902`; após registrar o resultado da revisão, SHA-256 atual `759C39CC41A0E6D1CCC3F60B19161E458C6EBD96876AAFD152B635DA76DC7697`.
 
 ## Evidência observada no código
 
@@ -30,6 +30,8 @@ Esta verificação distingue sessão de missão pertencente ao Parallax, sessão
 - Revisor sem participação na implementação: conferiu a semântica de V3.2 §09 contra os critérios completos de U04/U05/D04 e confirmou **PARTIAL** para a relação combinada, enquanto a obrigação central de binding continua ausente da aceitação explícita. Recomendou não tratar U04/U05 como cobertura substantiva, e separar como propostas adicionais as condições que excedem a matriz. Parecer: `G00_V32_NATIVE_SESSION_CANDIDATE_REVIEW_2026-12-23.md`, SHA-256 `B18B97AE0ACC4ACB84F5A9E0BAF4085B90E4900898CA0DDE9845730EACE92C53`.
 - Segundo revisor independente, limitado ao código: confirmou que a retomada existente usa `job_id` de missão e escopo Parallax (`mission-manager.js:469`, `src/main/dz23-mission-runtime-session.ts:210-235`), enquanto `acp-session.js:60,202,404` mantém e confere o `sessionId` ACP na instância ativa. Não encontrou prova de handle persistido com binding conjunto principal/conta/projeto nem testes desse contrato. Também distinguiu credenciais OAuth/CLI e handoff portátil de sessão nativa.
 - Ambos os pareceres são consultivos e locais; não houve chamada de provedor, revisão de DeepSeek/Qwen nem alteração de matriz.
+
+O candidato G00 recebeu uma correção limitada derivada da revisão: a relação combinada foi atualizada para `PARTIAL`, e os critérios de expiração/revogação/redaction foram identificados como adições propostas. A matriz não foi alterada e os estados de implementação continuam `NOT_VERIFIED`.
 
 Não se infere ausência absoluta em todos os hosts ou caminhos dinâmicos a partir da busca local. Para passar de `NOT_VERIFIED`, seria necessário identificar host/runtime, versão e interface oficial, e executar prova positiva e negativa com identidade, conta, projeto, expiração/revogação e restart. A fixture ACP ou um job Parallax não substitui essa prova.
 
