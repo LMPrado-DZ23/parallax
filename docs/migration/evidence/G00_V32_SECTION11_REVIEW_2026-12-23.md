@@ -21,4 +21,3 @@ As sete relações V32-11 são `PARTIAL` como cobertura documental: todas têm a
 ## Consequência para o candidato
 
 Nenhuma das sete linhas §11 deve ser marcada como `ABSENT` sem uma nova comparação textual. Manter `PARTIAL` é defensável como relação documental, mas a célula de residual precisa separar obrigações literais do V3.2 de critérios adicionais propostos. Todos os estados de implementação da matriz continuam `NOT_VERIFIED`. Não há aprovação de release nem fechamento de requisito.
-

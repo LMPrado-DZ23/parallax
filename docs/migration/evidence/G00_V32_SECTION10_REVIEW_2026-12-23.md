@@ -35,4 +35,3 @@ As oito obrigações V32-10 têm sobreposição documental parcial nos IDs V4.1 
 - N04: “Limitar contexto de delegação”; N06: “Distinguir avaliação, engenharia e produto”.
 
 Todos os estados V4.1 permanecem `NOT_VERIFIED`. Esta é uma revisão de relação entre textos, não uma comprovação de software. Antes de fechar §10, ainda é necessário conferir cada ID atômico/critério contra a fonte canônica integral, inclusive itens `PLAN10-*`, e receber DeepSeek/Qwen se acessíveis sem custo adicional. O retorno interno não confirma `G07` como cobertura de fallback.
-
