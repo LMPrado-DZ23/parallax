@@ -65,3 +65,11 @@ Independent read-only review completed after drafting:
 5. Only propose atomic backlinks after source reconciliation, candidate relation analysis, applicability/profile treatment, and independent approval. Then rerun parity and source-integrity checks before any matrix update.
 
 No product code, source requirement, GOAL, Plan or canonical matrix was changed by this checkpoint.
+
+## Verification after commit `43059f2`
+
+- GitHub Actions run `51421965894` for `43059f2ca9d404a406eb269a9c19cd1112cefd7c` completed with **success** in all four jobs: Desktop application, Provider bridge, Agents runtime, and Agents runtime (Windows Job Object). The Desktop job passed typecheck, lint, `npm test`, runtime bundle check, plugin bundle freshness, and web build. Both runtime jobs passed `check` and `test:gate`; the Windows job also built and checked the native Job Object addon.
+- Local provider bridge rerun with a dedicated pytest temp root: `python -m pytest -q --disable-warnings --basetemp=C:\Users\lmpra\AppData\Local\Temp\parallax-pytest-43059f2-recheck` — **333 passed, 2 skipped**, exit code 0. The first concurrent run had passed test cases but failed in pytest teardown while cleaning the shared default `pytest-current` path (`WinError 5`); the isolated rerun passed.
+- Three Parallax tests that had reported failures during concurrent local runs passed individually: `agent-runtime-host.test.ts` selected case 1/1; `dz23-mission-runtime-session.test.ts` selected `project_init` case 1/1; and selected uncertain-start-receipt case 1/1. No product code changed.
+- Two agents-runtime cases that had reported failures during concurrent local runs also passed individually: filesystem `mission_start` idempotency/restart 1/1 and default two-node DAG concurrency 1/1. The broad local Parallax and runtime test processes were stopped after extended contention; their interrupted runs are **not** counted as full local-suite passes. The CI results above are the completed full-suite evidence for this SHA.
+- This verification raises no V4.1 matrix status. G00 remains open; official functional progress and ETA remain `NOT_VERIFIED` because the canonical semantic denominator and atomic links are still unapproved.
