@@ -31,11 +31,36 @@ describe('createCliMissionExecutor', () => {
     expect(whenClean).toHaveBeenCalledOnce()
   })
 
+  it('runs a text-only patch author and requires a unified diff result', async () => {
+    let seenTurn: CliAgentTurn | undefined
+    const run = createCliMissionExecutor({
+      stream: async (_id: string, _cliId: string, turn: CliAgentTurn, emit: (event: CliAgentEvent) => void) => {
+        seenTurn = turn
+        emit({ type: 'delta', text: 'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new\n' })
+        emit({ type: 'done' })
+      }, cancel: vi.fn(), whenClean: async () => undefined,
+    } as never)
+    await expect(run({ ...input, task: { ...input.task, role: 'worker' }, signal: new AbortController().signal }))
+      .resolves.toMatchObject({ status: 'completed', content: expect.stringContaining('diff --git') })
+    expect(seenTurn?.seat).toContain('patch author')
+    expect(seenTurn?.systemPrompt).toContain('no tools or project filesystem access')
+    expect(seenTurn?.systemPrompt).toContain('isolated sandbox')
+
+    const proseOnly = createCliMissionExecutor({
+      stream: async (_id: string, _cliId: string, _turn: CliAgentTurn, emit: (event: CliAgentEvent) => void) => {
+        emit({ type: 'delta', text: 'I would change the file.' })
+        emit({ type: 'done' })
+      }, cancel: vi.fn(), whenClean: async () => undefined,
+    } as never)
+    await expect(proseOnly({ ...input, task: { ...input.task, role: 'worker' }, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'cli_invalid_patch' })
+  })
+
   it('rejects executor roles, malformed CLI IDs, and oversized task input before launching', async () => {
     const stream = vi.fn()
     const run = createCliMissionExecutor({ stream, cancel: vi.fn(), whenClean: vi.fn() } as never)
 
-    await expect(run({ ...input, task: { ...input.task, role: 'worker' }, signal: new AbortController().signal })).rejects.toMatchObject({ code: 'cli_mission_invalid' })
+    await expect(run({ ...input, task: { ...input.task, role: 'qa' }, signal: new AbortController().signal })).rejects.toMatchObject({ code: 'cli_mission_invalid' })
     await expect(run({ ...input, task: { ...input.task, cli_id: '--unsafe' }, signal: new AbortController().signal })).rejects.toMatchObject({ code: 'cli_mission_invalid' })
     await expect(run({ ...input, task: { ...input.task, prompt: 'x'.repeat(64_001) }, signal: new AbortController().signal })).rejects.toMatchObject({ code: 'cli_mission_invalid' })
     expect(stream).not.toHaveBeenCalled()

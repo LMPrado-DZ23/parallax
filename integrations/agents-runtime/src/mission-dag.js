@@ -14,6 +14,7 @@ const NODE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const CLI_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MAX_NODES = 30;
 const OUTPUT_CHARS = 4000;
+const CLI_PATCH_OUTPUT_CHARS = 64_000;
 import {missionTaskComplexitySignals, planHash, fullPlanHash, nodePrompt, safeDagRetryDelay, safeDagRetryFailure, waitForDagRetry, validateAcpRouteEscalation} from './mission-dag-support.js';
 export {missionTaskComplexitySignals, planHash, fullPlanHash} from './mission-dag-support.js';
 export const TASK_ATTEMPT_LIMIT = 10_000;
@@ -52,8 +53,8 @@ export function validatePlan(plan) {
     if (!ROLES.includes(role)) throw new ToolError('invalid_plan', 'unsupported role', {id: node.id, role});
     if (node.task_type !== undefined && !TASK_TYPES.includes(node.task_type)) throw new ToolError('invalid_plan', 'unsupported task_type', {id: node.id});
     if (node.executor !== undefined && node.executor !== 'delegate' && node.executor !== 'acp' && node.executor !== 'cli') throw new ToolError('invalid_plan', 'executor must be delegate, acp or cli', {id: node.id});
-    if (node.executor === 'cli' && (role !== 'reviewer' || typeof node.cli_id !== 'string' || !CLI_ID.test(node.cli_id))) {
-      throw new ToolError('invalid_plan', 'CLI executor requires a reviewer role and a valid cli_id of at most 128 characters', {id: node.id});
+    if (node.executor === 'cli' && (!['reviewer', 'worker'].includes(role) || typeof node.cli_id !== 'string' || !CLI_ID.test(node.cli_id))) {
+      throw new ToolError('invalid_plan', 'CLI executor requires a reviewer or worker role and a valid cli_id of at most 128 characters', {id: node.id});
     }
     if (node.executor !== 'cli' && node.cli_id !== undefined) throw new ToolError('invalid_plan', 'cli_id is only valid for CLI executor nodes', {id: node.id});
     if (node.output_schema !== undefined && (!node.output_schema || typeof node.output_schema !== 'object' || Array.isArray(node.output_schema))) {
@@ -272,7 +273,7 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
             ...(result.model ? {model: String(result.model).slice(0, 100)} : {}),
             ...(node.role !== 'reviewer' && stagedChanges !== undefined ? {staged_changes: stagedChanges} : {}),
             ...(routeEscalation ? {acp_route_escalation: routeEscalation} : {}),
-            output: result.content.slice(0, OUTPUT_CHARS), finished_at: new Date().toISOString()});
+            output: result.content.slice(0, node.role === 'worker' ? CLI_PATCH_OUTPUT_CHARS : OUTPUT_CHARS), finished_at: new Date().toISOString()});
           delete entry.error;
           await persist();
           return;

@@ -14,6 +14,7 @@ const DIRECT_TOOL_NAMES = new Set([
   'routing_explain',
   'cost_estimate',
   'cli_inventory',
+  'cli_mission_patch_read',
   'mission_list',
   'mission_status',
   'mission_status_job',
@@ -69,7 +70,7 @@ export async function callAgentRuntimePanelTool(options: {
     if (!approved) return { ok: true, value: { status: 'owner_declined', project_id: workspace.projectId, mission_id: missionId } }
   }
 
-  const scopedArgs = CONFIRMABLE_TOOLS.has(name) ? { ...args, project_id: workspace.projectId } : args
+  const scopedArgs = CONFIRMABLE_TOOLS.has(name) || name === 'cli_mission_patch_read' ? { ...args, project_id: workspace.projectId } : args
   const result = await host.executeTool(name, scopedArgs, grantId)
   if (result?.ok === false) {
     const error = result.error as { code?: unknown; message?: unknown }

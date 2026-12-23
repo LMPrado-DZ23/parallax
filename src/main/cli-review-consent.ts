@@ -14,6 +14,8 @@ export type CliReviewStartRequest = {
   lease_token?: string
 }
 
+export type CliPatchStartRequest = CliReviewStartRequest
+
 type RuntimeHost = {
   hasCliExecutorInjection(): boolean
   listTools(): Array<{name: string}>
@@ -66,17 +68,18 @@ function promptWithEvidence(prompt: string, evidence: SelectedEvidence[]): strin
   return combined
 }
 
-export async function runConsentedCliMissionReview(options: {
+async function runConsentedCliMissionStart(options: {
   host: RuntimeHost
   cliAgents: Pick<CliAgents, 'scan'>
   workspace: AgentRuntimeWorkspace
   grantId: string
   request: CliReviewStartRequest
+  toolName: 'cli_mission_review_start' | 'cli_mission_patch_start'
   confirm: (disclosure: {cliName: string; cliId: string; version?: string; projectName: string; missionId: string; promptChars: number; promptSha256: string; evidenceFiles: Array<{path: string; chars: number; sha256: string}>}) => Promise<boolean>
   isWorkspaceCurrent: () => boolean
 }): Promise<AgentRuntimeCallResult> {
   const {host, cliAgents, workspace, grantId, request} = options
-  if (!host.hasCliExecutorInjection() || !host.listTools().some(tool => tool.name === 'cli_mission_review_start')
+  if (!host.hasCliExecutorInjection() || !host.listTools().some(tool => tool.name === options.toolName)
       || request.project_id !== workspace.projectId
       || typeof request.mission_id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(request.mission_id)
       || typeof request.goal !== 'string' || !request.goal.trim() || request.goal.length > 8000 || request.goal.includes('\0')
@@ -107,7 +110,15 @@ export async function runConsentedCliMissionReview(options: {
     throw new Error('A CLI mudou ou deixou de ser utilizável durante a confirmação; nenhuma revisão foi enviada.')
   }
   const {evidence_paths: _evidencePaths, ...reviewRequest} = request
-  const result = await host.executeTool('cli_mission_review_start', {...reviewRequest, prompt: finalPrompt, project_id: workspace.projectId}, grantId)
-  if (result?.ok === false) return {ok: false, error: {code: result.error?.code, message: result.error?.message || 'A revisão CLI foi recusada pelo runtime.'}}
+  const result = await host.executeTool(options.toolName, {...reviewRequest, prompt: finalPrompt, project_id: workspace.projectId}, grantId)
+  if (result?.ok === false) return {ok: false, error: {code: result.error?.code, message: result.error?.message || 'A operação CLI foi recusada pelo runtime.'}}
   return {ok: true, value: result?.value}
+}
+
+export function runConsentedCliMissionReview(options: Omit<Parameters<typeof runConsentedCliMissionStart>[0], 'toolName'>): Promise<AgentRuntimeCallResult> {
+  return runConsentedCliMissionStart({...options, toolName: 'cli_mission_review_start'})
+}
+
+export function runConsentedCliMissionPatch(options: Omit<Parameters<typeof runConsentedCliMissionStart>[0], 'toolName'> & {request: CliPatchStartRequest}): Promise<AgentRuntimeCallResult> {
+  return runConsentedCliMissionStart({...options, toolName: 'cli_mission_patch_start'})
 }

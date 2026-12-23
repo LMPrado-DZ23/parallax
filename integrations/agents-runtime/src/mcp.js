@@ -125,7 +125,7 @@ function authorize(ctx, policy) {
   if (!ctx.scopes) return;
   const missing = policy.scopes.filter(scope => !ctx.scopes.has(scope)); if (missing.length) throw new ForbiddenError(policy.scopes);
 }
-const PROJECT_TOOLS = new Set(['project_init', 'mission_status', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'mission_cancel_local', 'memory_checkpoint', 'delegate', 'consensus', 'swarm_run', 'mission_start', 'cli_mission_review_start', 'mission_claim', 'mission_release', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_open', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_dlq_redrive', 'handoff_export', 'memory_erase_preview', 'memory_erase_confirm', 'budget_reservations_list']);
+const PROJECT_TOOLS = new Set(['project_init', 'mission_status', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'mission_cancel_local', 'memory_checkpoint', 'delegate', 'consensus', 'swarm_run', 'mission_start', 'cli_mission_review_start', 'cli_mission_patch_start', 'cli_mission_patch_read', 'mission_claim', 'mission_release', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_open', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_dlq_redrive', 'handoff_export', 'memory_erase_preview', 'memory_erase_confirm', 'budget_reservations_list']);
 function authorizeProject(ctx, projectId) { if (ctx.projectIds && (!projectId || !ctx.projectIds.has(projectId))) throw new ForbiddenError(['project:access']); }
 function toolRunner(router, memory, {acpExecutor, cliExecutor, readOnly = false, localMissionControl} = {}) { const missionDeps = {router, memory, ...(acpExecutor ? {acpExecutor} : {}), ...(cliExecutor ? {cliExecutor} : {})};
   const erasureChallenges = new Map();
@@ -230,6 +230,31 @@ function toolRunner(router, memory, {acpExecutor, cliExecutor, readOnly = false,
         await assertLease(router.cfg, {project_id, mission_id, lease_token}, memory);
         return missionStart(missionDeps, {...args, fence_token: lease_token || crypto.randomUUID(), external_fence: Boolean(lease_token)});
       });
+    },
+    cli_mission_patch_start: async ({lease_token, project_id, mission_id, goal, prompt, cli_id, acceptance_criteria, idempotency_key, evidence_paths}) => {
+      if (typeof cliExecutor !== 'function') throw new ToolError('cli_executor_unavailable', 'No trusted local CLI executor is available');
+      if (evidence_paths?.length) throw new ToolError('evidence_requires_desktop_consent', 'Selected workspace evidence must be read and approved by the trusted desktop host before dispatch');
+      const args = {project_id, mission_id, goal, acceptance_criteria: acceptance_criteria || [],
+        ...(idempotency_key ? {idempotency_key} : {}),
+        plan: {nodes: [{id: 'cli-patch', title: 'Generate isolated patch proposal', role: 'worker', task_type: 'code',
+          executor: 'cli', cli_id, prompt, max_attempts: 1}]}};
+      return withMissionStartGuard(memory, project_id, async () => {
+        await assertNoErasureGuard(memory, project_id, mission_id);
+        const replay = await missionStartReplay(memory, args);
+        if (replay) return replay;
+        await assertLease(router.cfg, {project_id, mission_id, lease_token}, memory);
+        return missionStart(missionDeps, {...args, fence_token: lease_token || crypto.randomUUID(), external_fence: Boolean(lease_token)});
+      });
+    },
+    cli_mission_patch_read: async ({project_id, mission_id, task_id}, ctx) => {
+      if (ctx.projectIds && !ctx.projectIds.has(project_id)) throw new ToolError('mission_not_found', 'Mission was not found');
+      if (task_id !== 'cli-patch') throw new ToolError('invalid_task_id', 'Only the CLI patch task artifact can be read');
+      const mission = await memory.getMission(project_id, mission_id);
+      const output = mission?.dag_state?.nodes?.[task_id]?.output;
+      if (typeof output !== 'string' || !/^\s*(?:diff --git |--- a\/)/m.test(output)) throw new ToolError('patch_not_available', 'A complete CLI patch proposal is not available for this mission');
+      if (output.length > 64_000) throw new ToolError('patch_too_large', 'CLI patch proposal exceeds the supported size');
+      return {project_id, mission_id, task_id, content: output, chars: output.length,
+        sha256: crypto.createHash('sha256').update(output).digest('hex')};
     },
     mission_status_job: async (args, ctx) => {
       if (!ctx.projectIds) return missionStatus(memory, args);
@@ -385,7 +410,7 @@ export function createMcpHandler(router, memory, options = {}) {
     throw new TypeError('toolAllowlist may contain only staged proposal maintenance tools');
   }
   const tools = buildTools(toolLimits(options.limits || router?.cfg || {})).filter(tool => toolEnabled(tool.name, router?.cfg || {}))
-    .filter(tool => tool.name !== 'cli_mission_review_start' || typeof options.cliExecutor === 'function')
+    .filter(tool => !['cli_mission_review_start', 'cli_mission_patch_start'].includes(tool.name) || typeof options.cliExecutor === 'function')
     .filter(tool => tool.name !== 'mission_cancel_local' || Boolean(localMissionControl))
     .filter(tool => !options.readOnly || ['mission_list', 'mission_status', 'mission_staged_proposals', 'budget_reservations_list', 'workspace_search', 'cli_inventory'].includes(tool.name))
     .filter(tool => !options.toolAllowlist || options.toolAllowlist.has(tool.name));

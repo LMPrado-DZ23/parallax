@@ -60,6 +60,38 @@ test('CLI review start is absent when no trusted CLI executor was injected', asy
   assert.equal((await s.rpc('tools/list')).result.tools.some(tool => tool.name === 'cli_mission_review_start'), false);
 });
 
+test('CLI patch start persists a worker proposal and patch read returns only the scoped diff with digest', async t => {
+  const s = await stack(t, {cliExecutor: async ({task}) => {
+    assert.equal(task.role, 'worker');
+    return {status: 'completed', content: 'diff --git a/src/a.js b/src/a.js\n--- a/src/a.js\n+++ b/src/a.js\n@@ -1 +1 @@\n-a\n+b\n'};
+  }});
+  await s.memory.initProject('project-cli-patch', {workspace: s.root, repository: s.root});
+  await s.memory.startMission('project-cli-patch', 'mission-cli-patch', {goal: 'Patch'});
+  const scopes = {scopes: new Set(['mission:control', 'memory:write', 'cli:execute']), projectIds: new Set(['project-cli-patch'])};
+  const started = await s.tool('cli_mission_patch_start', {project_id: 'project-cli-patch', mission_id: 'mission-cli-patch', goal: 'Patch', prompt: 'Return diff', cli_id: 'codex'}, scopes);
+  assert.equal(started.error, undefined, JSON.stringify(started));
+  await waitFor(async () => (await s.memory.getMission('project-cli-patch', 'mission-cli-patch'))?.dag_state?.nodes?.['cli-patch']?.status === 'done');
+  const read = await s.tool('cli_mission_patch_read', {project_id: 'project-cli-patch', mission_id: 'mission-cli-patch', task_id: 'cli-patch'},
+    {scopes: new Set(['memory:read']), projectIds: new Set(['project-cli-patch'])});
+  assert.equal(read.error, undefined, JSON.stringify(read));
+  assert.equal(read.sha256, sha(read.content));
+  assert.match(read.content, /diff --git/);
+  const denied = await s.tool('cli_mission_patch_read', {project_id: 'project-cli-patch', mission_id: 'mission-cli-patch', task_id: 'cli-patch'},
+    {scopes: new Set(['memory:read']), projectIds: new Set(['other-project'])});
+  assert.ok(denied.error || denied.rpcError);
+});
+
+test('direct MCP CLI patch start cannot bypass desktop consent for workspace evidence', async t => {
+  let calls = 0;
+  const s = await stack(t, {cliExecutor: async () => { calls++; return {status: 'completed', content: 'diff --git a/a b/a'}; }});
+  await s.memory.initProject('project-cli-patch-evidence', {workspace: s.root, repository: s.root});
+  await s.memory.startMission('project-cli-patch-evidence', 'mission-cli-patch-evidence', {goal: 'Patch'});
+  const result = await s.tool('cli_mission_patch_start', {project_id: 'project-cli-patch-evidence', mission_id: 'mission-cli-patch-evidence', goal: 'Patch', prompt: 'Return diff', cli_id: 'codex', evidence_paths: ['src/a.js']},
+    {scopes: new Set(['mission:control', 'memory:write', 'cli:execute']), projectIds: new Set(['project-cli-patch-evidence'])});
+  assert.equal(result.error?.code, 'evidence_requires_desktop_consent');
+  assert.equal(calls, 0);
+});
+
 test('direct MCP CLI review cannot bypass desktop consent to include workspace evidence', async t => {
   let calls = 0;
   const s = await stack(t, {cliExecutor: async () => { calls++; return {status: 'completed', content: 'review'}; }});
@@ -133,11 +165,10 @@ test('CLI reviewer prompt excludes executor conclusions and staged paths unless 
 
 test('malformed CLI plans are rejected before executor selection', () => {
   for (const node of [
-    {id: 'cli', prompt: 'review', executor: 'cli', cli_id: 'codex'},
     {id: 'cli', prompt: 'review', role: 'reviewer', executor: 'cli', cli_id: '  '},
     {id: 'cli', prompt: 'review', role: 'reviewer', executor: 'cli', cli_id: 'codex\nreview'},
     {id: 'cli', prompt: 'review', role: 'reviewer', executor: 'cli', cli_id: 'x'.repeat(129)},
-    {id: 'cli', prompt: 'review', role: 'worker', executor: 'cli', cli_id: 'codex'},
+    {id: 'cli', prompt: 'review', role: 'security', executor: 'cli', cli_id: 'codex'},
     {id: 'cli', prompt: 'review', role: 'reviewer', executor: 'delegate', cli_id: 'codex'},
     {id: 'cli', prompt: 'review', role: 'reviewer', executor: 'shell', cli_id: 'codex'},
   ]) assert.throws(() => validatePlan({nodes: [node]}), {code: 'invalid_plan'});

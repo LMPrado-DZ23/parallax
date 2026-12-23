@@ -49,7 +49,7 @@ import { OAuthConnections, defaultConnectors } from './oauth'
 import { ClaudeCode } from './claude-code'
 import { CliAgents, childEnv, definitionFor, systemTool } from './cli-agents'
 import { createCliMissionExecutor } from './cli-mission-executor'
-import { runConsentedCliMissionReview, type CliReviewStartRequest } from './cli-review-consent'
+import { runConsentedCliMissionPatch, runConsentedCliMissionReview, type CliPatchStartRequest } from './cli-review-consent'
 import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
@@ -160,7 +160,7 @@ const AGENT_MEMORY_ERASE_PREVIEW_GRANT = 'memory-erasure-preview'
 const AGENT_MEMORY_ERASE_CONFIRM_GRANT = 'memory-erasure-confirm'
 const AGENT_SANDBOX_EXECUTE_GRANT = 'sandbox-executor'
 const AGENT_SANDBOX_APPROVE_GRANT = 'sandbox-owner-approver'
-const AGENT_RUNTIME_TOOLS = ['workspace_read', 'workspace_search', 'git_readonly', 'list_models', 'discover_models', 'routing_explain', 'cost_estimate', 'cli_inventory', 'cli_mission_review_start', 'mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel', 'mission_claim', 'mission_release', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'memory_erase_preview', 'memory_erase_confirm', 'memory_checkpoint', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_open', 'mission_task_reconciliation_decide', 'mission_task_dlq_redrive_preview', 'budget_reservations_list', 'budget_system_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'handoff_export', 'playbook_get', 'account_status']
+const AGENT_RUNTIME_TOOLS = ['workspace_read', 'workspace_search', 'git_readonly', 'list_models', 'discover_models', 'routing_explain', 'cost_estimate', 'cli_inventory', 'cli_mission_review_start', 'cli_mission_patch_start', 'cli_mission_patch_read', 'mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel', 'mission_claim', 'mission_release', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'memory_erase_preview', 'memory_erase_confirm', 'memory_checkpoint', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_open', 'mission_task_reconciliation_decide', 'mission_task_dlq_redrive_preview', 'budget_reservations_list', 'budget_system_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'handoff_export', 'playbook_get', 'account_status']
 let providerBridgeHost: ReturnType<typeof createProviderBridgeHost> | null = null
 const PROVIDER_BRIDGE_METHODS = new Set<ProviderBridgeMethod>([
   'state', 'catalog', 'get_settings', 'set_setting', 'dsh_providers', 'import_dsh_providers', 'presets', 'provider_detail', 'update_provider', 'add_provider', 'add_oauth_provider', 'remove_provider', 'set_active_model', 'oauth_status', 'oauth_set_credential_mode', 'oauth_refresh',
@@ -1234,18 +1234,20 @@ function registerIpc() {
   handle('agent-runtime:call-tool', async (_event, name: string, args: Record<string, unknown>): Promise<AgentRuntimeCallResult> => {
     if (!agentRuntimeHost || !agentRuntimeWorkspace) throw new Error('Selecione um workspace antes de executar ferramentas.')
     if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
-    if (name === 'cli_mission_review_start') {
+    if (name === 'cli_mission_review_start' || name === 'cli_mission_patch_start') {
+      const patchMode = name === 'cli_mission_patch_start'
       const host = agentRuntimeHost
       const selected = agentRuntimeWorkspace
-      if (!args || typeof args !== 'object' || Array.isArray(args) || !mainWindow || mainWindow.isDestroyed()) throw new Error('A solicitação de revisão CLI não está disponível.')
+      if (!args || typeof args !== 'object' || Array.isArray(args) || !mainWindow || mainWindow.isDestroyed()) throw new Error('A solicitação CLI não está disponível.')
       agentRuntimeBusy = true
       try {
-        return await runConsentedCliMissionReview({host,cliAgents,workspace:selected,grantId:AGENT_RUNTIME_GRANT,
-          request:args as unknown as CliReviewStartRequest,
+        const consentedStart = patchMode ? runConsentedCliMissionPatch : runConsentedCliMissionReview
+        return await consentedStart({host,cliAgents,workspace:selected,grantId:AGENT_RUNTIME_GRANT,
+          request:args as unknown as CliPatchStartRequest,
           confirm:async disclosure=>{
-            const consent=await dialog.showMessageBox(mainWindow!,{type:'warning',title:'Autorizar revisão independente por CLI',
-              message:`Enviar o texto desta revisão para ${disclosure.cliName}?`,
-              detail:`Projeto: ${disclosure.projectName}\nMissão: ${disclosure.missionId}\nCLI local: ${disclosure.cliName} (${disclosure.cliId})${disclosure.version ? ` ${disclosure.version}` : ''}\nTexto enviado: ${disclosure.promptChars} caracteres\nSHA-256 do texto: ${disclosure.promptSha256}\n\nO adaptador Parallax fornece somente o texto informado; não fornece caminho/arquivos do workspace nem ferramentas de escrita. O processo CLI ainda executa com as permissões normais do usuário do sistema operacional. A CLI usa a própria sessão local, que pode consumir cota ou gerar cobrança conforme a conta/CLI. Nenhum fallback para API/OAuth será feito.`,
+            const consent=await dialog.showMessageBox(mainWindow!,{type:'warning',title:patchMode?'Autorizar proposta de patch por CLI':'Autorizar revisão independente por CLI',
+              message:patchMode?`Enviar a tarefa e as evidências selecionadas para ${disclosure.cliName} gerar uma proposta de diff?`:`Enviar o texto desta revisão para ${disclosure.cliName}?`,
+              detail:`Projeto: ${disclosure.projectName}\nMissão: ${disclosure.missionId}\nCLI local: ${disclosure.cliName} (${disclosure.cliId})${disclosure.version ? ` ${disclosure.version}` : ''}\nTexto enviado: ${disclosure.promptChars} caracteres\nSHA-256 do texto: ${disclosure.promptSha256}\n\nO adaptador Parallax fornece somente o texto informado e os arquivos explicitamente selecionados; não fornece caminho do workspace nem ferramentas de escrita. A CLI retorna uma proposta textual de diff; o runtime deverá validá-la separadamente em sandbox antes de qualquer integração. O processo CLI ainda executa com as permissões normais do usuário do sistema operacional. A CLI usa a própria sessão local, que pode consumir cota ou gerar cobrança conforme a conta/CLI. Nenhum fallback para API/OAuth será feito.`,
               buttons:['Cancelar','Enviar uma vez'],defaultId:0,cancelId:0,noLink:true})
             return consent.response===1
           },
@@ -2176,13 +2178,14 @@ if (!app.requestSingleInstanceLock()) {
           }
           const runtimeTool=input.tool==='mission_staged_proposal_read'?'mission_staged_proposals':input.tool
           const isMissionTaskRedrive=input.tool==='mission_task_reconciliation_redrive'||input.tool==='mission_task_dlq_redrive'
-          if (!host || agentRuntimeBusy || !['cost_estimate','routing_explain','mission_status_job','handoff_export','playbook_get','account_status','discover_models','mission_pause','mission_resume','mission_cancel','mission_claim','mission_release','mission_staged_proposals','mission_staged_proposals_discard','mission_staged_proposal_read','cli_mission_review_start','budget_reservations_list','budget_system_reservations_list','budget_system_reconcile','budget_system_reconcile_decide','mission_task_reconciliation_preview','mission_task_reconciliation_open','mission_task_reconciliation_decide','mission_task_reconciliation_redrive','mission_task_dlq_redrive_preview','mission_task_dlq_redrive','memory_erase_preview','memory_erase_confirm','memory_checkpoint'].includes(input.tool)
+          if (!host || agentRuntimeBusy || !['cost_estimate','routing_explain','mission_status_job','handoff_export','playbook_get','account_status','discover_models','mission_pause','mission_resume','mission_cancel','mission_claim','mission_release','mission_staged_proposals','mission_staged_proposals_discard','mission_staged_proposal_read','cli_mission_review_start','cli_mission_patch_start','cli_mission_patch_read','budget_reservations_list','budget_system_reservations_list','budget_system_reconcile','budget_system_reconcile_decide','mission_task_reconciliation_preview','mission_task_reconciliation_open','mission_task_reconciliation_decide','mission_task_reconciliation_redrive','mission_task_dlq_redrive_preview','mission_task_dlq_redrive','memory_erase_preview','memory_erase_confirm','memory_checkpoint'].includes(input.tool)
               || (!isMissionTaskRedrive&&input.tool!=='mission_resume'&&(!AGENT_RUNTIME_TOOLS.includes(runtimeTool)||!host.listTools().some((tool:{name:string})=>tool.name===runtimeTool)))
               || (isMissionTaskRedrive&&typeof host.executeConsentedMissionTaskRedrive!=='function')
               || (input.tool==='mission_resume'&&typeof host.executeConsentedMissionResume!=='function')) {
             throw new Error('The selected local runtime tool is unavailable or not authorized.')
           }
-          if((input.tool as string)==='cli_mission_review_start') {
+          if((input.tool as string)==='cli_mission_review_start'||(input.tool as string)==='cli_mission_patch_start') {
+            const patchMode=(input.tool as string)==='cli_mission_patch_start'
             const selected=agentRuntimeWorkspace
             const projectId=input.arguments.project_id
             const missionId=input.arguments.mission_id
@@ -2190,25 +2193,37 @@ if (!app.requestSingleInstanceLock()) {
             const prompt=input.arguments.prompt
             if(!selected||!mainWindow||mainWindow.isDestroyed()||!host.hasCliExecutorInjection()
                 ||projectId!==selected.projectId||typeof missionId!=='string'||typeof cliId!=='string'||typeof prompt!=='string'
-                ||!host.listTools().some((tool:{name:string})=>tool.name==='cli_mission_review_start')) {
-              throw new Error('The selected project or trusted CLI reviewer is unavailable.')
+                ||!host.listTools().some((tool:{name:string})=>tool.name===input.tool)) {
+              throw new Error('The selected project or trusted CLI mission executor is unavailable.')
             }
             agentRuntimeBusy=true
             try {
-              const result=await runConsentedCliMissionReview({host,cliAgents,workspace:selected,grantId:AGENT_RUNTIME_GRANT,
-                request:{...input.arguments,project_id:selected.projectId} as CliReviewStartRequest,
+              const consentedStart=patchMode?runConsentedCliMissionPatch:runConsentedCliMissionReview
+              const result=await consentedStart({host,cliAgents,workspace:selected,grantId:AGENT_RUNTIME_GRANT,
+                request:{...input.arguments,project_id:selected.projectId} as CliPatchStartRequest,
                 confirm:async disclosure=>{
                   control.signal.throwIfAborted()
-                  const choice=await dialog.showMessageBox(mainWindow!,{type:'warning',title:'Autorizar revisão independente por CLI',
-                    message:`Enviar o texto desta revisão para ${disclosure.cliName}?`,
-                    detail:`Projeto: ${disclosure.projectName}\nMissão: ${disclosure.missionId}\nCLI local: ${disclosure.cliName} (${disclosure.cliId})${disclosure.version?` ${disclosure.version}`:''}\nTexto enviado: ${disclosure.promptChars} caracteres\nSHA-256 do texto completo: ${disclosure.promptSha256}${disclosure.evidenceFiles.length?`\n\nArquivos selecionados (${disclosure.evidenceFiles.length}):\n${disclosure.evidenceFiles.map(file=>`- ${file.path} — ${file.chars} caracteres — SHA-256 ${file.sha256}`).join('\n')}`:''}\n\nO texto e somente os arquivos explicitamente listados serão enviados à CLI. O Parallax não fornece caminho de workspace nem ferramentas de escrita ao revisor. O processo CLI ainda executa com as permissões normais do usuário do sistema operacional. A CLI usa a própria sessão local, que pode consumir cota ou gerar cobrança conforme a conta/CLI. Nenhum fallback para API/OAuth será feito.`,
+                  const choice=await dialog.showMessageBox(mainWindow!,{type:'warning',title:patchMode?'Autorizar proposta de patch por CLI':'Autorizar revisão independente por CLI',
+                    message:patchMode?`Enviar a tarefa e as evidências selecionadas para ${disclosure.cliName} gerar uma proposta de diff?`:`Enviar o texto desta revisão para ${disclosure.cliName}?`,
+                    detail:`Projeto: ${disclosure.projectName}\nMissão: ${disclosure.missionId}\nCLI local: ${disclosure.cliName} (${disclosure.cliId})${disclosure.version?` ${disclosure.version}`:''}\nTexto enviado: ${disclosure.promptChars} caracteres\nSHA-256 do texto completo: ${disclosure.promptSha256}${disclosure.evidenceFiles.length?`\n\nArquivos selecionados (${disclosure.evidenceFiles.length}):\n${disclosure.evidenceFiles.map(file=>`- ${file.path} — ${file.chars} caracteres — SHA-256 ${file.sha256}`).join('\n')}`:''}\n\nO texto e somente os arquivos explicitamente listados serão enviados à CLI. O Parallax não fornece caminho de workspace nem ferramentas de escrita. Na execução, a CLI retorna uma proposta textual de diff; ela precisa passar pela validação em sandbox e por aprovação separada antes de qualquer integração. O processo CLI ainda executa com as permissões normais do usuário do sistema operacional. A CLI usa a própria sessão local, que pode consumir cota ou gerar cobrança conforme a conta/CLI. Nenhum fallback para API/OAuth será feito.`,
                     buttons:['Cancelar','Enviar uma vez'],defaultId:0,cancelId:0,noLink:true})
                   control.signal.throwIfAborted()
                   return choice.response===1
                 },
                 isWorkspaceCurrent:()=>agentRuntimeWorkspace?.projectId===selected.projectId&&agentRuntimeWorkspace?.path===selected.path})
-              if(!result.ok) throw new Error(`The runtime rejected CLI review: ${sanitizeExternal(result.error.message,1000)}`)
+              if(!result.ok) throw new Error(`The runtime rejected CLI mission: ${sanitizeExternal(result.error.message,1000)}`)
               return result.value
+            } finally {agentRuntimeBusy=false}
+          }
+          if((input.tool as string)==='cli_mission_patch_read') {
+            const selected=agentRuntimeWorkspace
+            const missionId=input.arguments.mission_id
+            if(!selected||typeof missionId!=='string'||!host.listTools().some((tool:{name:string})=>tool.name==='cli_mission_patch_read')) throw new Error('The selected project or CLI patch reader is unavailable.')
+            agentRuntimeBusy=true
+            try {
+              const result=await host.executeTool('cli_mission_patch_read',{project_id:selected.projectId,mission_id:missionId,task_id:'cli-patch'},AGENT_RUNTIME_GRANT)
+              if(result?.ok===false) throw new Error(`The runtime rejected CLI patch read: ${sanitizeExternal(result.error?.message,1000)}`)
+              return result?.value
             } finally {agentRuntimeBusy=false}
           }
           agentRuntimeBusy=true
