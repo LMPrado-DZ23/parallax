@@ -1036,7 +1036,7 @@
     },
     {
       "path": "src/native-workspace.js",
-      "sha256": "d01b18986aaac11935493f1d2ddabe37b5668b1c4114e27730934d10eb7058e7"
+      "sha256": "399c1fc322c9103af84b625ee4ac897bff817870ff0dc051ad1047fa7204ebf4"
     },
     {
       "path": "src/orchestration.js",

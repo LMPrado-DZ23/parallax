@@ -2,6 +2,7 @@ import {createRequire} from 'node:module';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {ToolError} from './errors.js';
 
 // Native addons are always loaded by absolute path, so the Electron executable
@@ -13,9 +14,11 @@ export function resolveNativeWorkspaceAddonPath() {
   const target = `${process.platform}-${process.arch}`;
   if (target !== 'win32-x64' && target !== 'linux-x64') return null;
   const filename = 'dz23_workspace_napi.node';
+  const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const candidates = [
     process.resourcesPath && path.join(process.resourcesPath, 'app.asar.unpacked', 'integrations', 'agents-runtime', 'native', 'prebuilds', target, filename),
     path.resolve(process.cwd(), 'integrations', 'agents-runtime', 'native', 'prebuilds', target, filename),
+    path.join(packageRoot, 'native', 'prebuilds', target, filename),
   ].filter(Boolean);
   return candidates.find(candidate => path.isAbsolute(candidate) && fsSync.existsSync(candidate)) ?? null;
 }
