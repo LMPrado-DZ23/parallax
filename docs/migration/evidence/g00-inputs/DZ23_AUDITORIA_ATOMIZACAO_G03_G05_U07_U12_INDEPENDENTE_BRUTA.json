@@ -1,0 +1,900 @@
+{
+  "audit_scope": "docs/G00_ATOMS_G03_G05_U07_U12_DRAFT.md",
+  "candidate_rows": 271,
+  "candidates_approved": false,
+  "implementation_verified": false,
+  "denominator_changed": false,
+  "decision_schema": {
+    "retain_distinct": "obrigação normativa independente e rastreável",
+    "merge_duplicate": "sobrepõe-se a outro ID; preservar vínculo e uma única contagem",
+    "subcheck": "faceta, teste, evidência ou parte de um critério maior",
+    "conditional": "só se aplica quando o perfil, acesso ou condição indicada existir",
+    "constraint": "restrição transversal; não é entrega funcional contável isoladamente",
+    "aggregate": "critério/gate que resume outros itens",
+    "NOT_VERIFIED": "fonte, aplicabilidade ou interpretação insuficiente para uma classificação mais forte"
+  },
+  "decisions": [
+    {
+      "id_prefix": "V31:P:G03:",
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29
+      ],
+      "decision_by_id": {
+        "14": "constraint",
+        "15": "conditional",
+        "16": "conditional",
+        "24": "retain_distinct",
+        "25": "subcheck",
+        "26": "retain_distinct",
+        "27": "subcheck",
+        "28": "constraint",
+        "29": "aggregate",
+        "1-13": "retain_distinct",
+        "17-23": "subcheck"
+      },
+      "reason": {
+        "14": "Proibição de tratar SQLite WAL como banco distribuído; restrição arquitetural, não funcionalidade autônoma.",
+        "15": "O Plano restringe uso em filesystem de rede não validado. Não equivale a afirmar que todo filesystem de rede é definitivamente incompatível.",
+        "16": "A obrigação é testar apenas Windows/Unix que forem efetivamente suportados; o Plano não fixa aqui a matriz exata de plataformas.",
+        "24": "Definir RPO/RTO é obrigação identificável, embora faltem valores-alvo aprovados.",
+        "25": "“Medir” é método/evidência para os objetivos RPO/RTO; não é uma obrigação independente de 24.",
+        "26": "Rollback sem perder escritas novas é um resultado normativo próprio; falta operacionalizar o que conta como rollback e como se identificam escritas posteriores.",
+        "27": "Export/reconciliação e restore autorizado são alternativas indicadas pelo próprio Plano para proteger escritas novas; não contar como fluxo independente adicional.",
+        "28": "A autorização explícita limita a operação de restauração; é uma regra de controle.",
+        "29": "Gate que agrega invariantes e recuperação comprovada; não é requisito adicional além dos itens subjacentes.",
+        "1-13": "O Plano enumera interface versionada, backend filesystem, SQLite WAL, transações, constraints, índices, busy timeout, migrações, export/import, integridade, retenção e exclusão autorizada como obrigações distintas de G03.",
+        "17-23": "Concorrência, crash, corrupção, disco cheio, migração interrompida, backup e restore são cenários de verificação associados às obrigações de G03, não sete requisitos de produto separados."
+      },
+      "source_clause": "Plano §3 G03 (linha 20); dependências G02. Para 15–16, leitura literal das ressalvas de filesystem e plataformas.",
+      "duplicate_links": {
+        "17": [
+          "3"
+        ],
+        "25": [
+          "24"
+        ],
+        "27": [
+          "26"
+        ],
+        "29": [
+          "1-28, apenas como aggregate gate"
+        ]
+      },
+      "ambiguity": [
+        "Não estão definidos os invariantes de integridade nem os valores-alvo RPO/RTO.",
+        "“Windows/Unix suportados” depende da matriz de suporte aprovada; não autoriza inferir todas as variantes.",
+        "“Restore em cópia” é cenário de teste, não define sozinho o procedimento de restauração em produção."
+      ]
+    },
+    {
+      "id_prefix": "V31:P:G04:",
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25
+      ],
+      "decision_by_id": {
+        "15": "constraint",
+        "16": "subcheck",
+        "17": "subcheck",
+        "25": "aggregate",
+        "1-14": "retain_distinct",
+        "18-24": "subcheck"
+      },
+      "reason": {
+        "15": "“Exactly-once” sem contrato externo é uma promessa proibida, não uma funcionalidade.",
+        "16": "Deduplicação é técnica para sustentar idempotência/efeitos e não deve ser contada além do comportamento coberto por G04:07.",
+        "17": "Reconciliação de efeitos incertos é necessária para retry seguro; detalha o comportamento em G04:08 e a restrição de 15.",
+        "25": "Gate-resumo de ausência de perda silenciosa e duplicação indevida; depende de testes/obrigações anteriores.",
+        "1-14": "O Plano nomeia estados de tarefa/job, DAG acíclico, filas persistentes, dependências, lease/fencing, heartbeat, idempotência, retry seguro, DLQ, cancelamento, deadline, retomada seletiva, backpressure e limites por projeto/provedor. Mantê-los rastreáveis separadamente é justificável, embora devam ser aceitos em critérios coesos.",
+        "18-24": "São cenários de teste explicitamente enumerados pelo Plano."
+      },
+      "source_clause": "Plano §3 G04 (linha 21); GOAL §6 para bloqueio apenas dos dependentes.",
+      "duplicate_links": {
+        "16": [
+          "7"
+        ],
+        "17": [
+          "8",
+          "15"
+        ],
+        "25": [
+          "1-24, aggregate gate"
+        ],
+        "18-24": [
+          "test vectors for 1-17"
+        ]
+      },
+      "ambiguity": [
+        "A semântica de “retry seguro”, “DLQ”, “retomada seletiva” e “limites” não está quantificada na cláusula.",
+        "Os IDs 18–24 são testes; a obrigação funcional que cada teste demonstra deve ser vinculada a um critério, sem contá-los como features adicionais."
+      ]
+    },
+    {
+      "id_prefix": "V31:P:G05:",
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46
+      ],
+      "decision_by_id": {
+        "1": "retain_distinct",
+        "8": "constraint",
+        "21": "retain_distinct",
+        "33": "constraint",
+        "42": "aggregate",
+        "45": "conditional",
+        "46": "constraint",
+        "2-7": "conditional",
+        "9-18": "subcheck",
+        "19-20": "subcheck",
+        "22-25": "retain_distinct",
+        "26-32": "retain_distinct",
+        "34-41": "subcheck",
+        "43-44": "subcheck"
+      },
+      "reason": {
+        "1": "Separar adaptadores, capacidades, orçamento e roteamento é uma decisão arquitetural explícita de G05.",
+        "8": "“Sem presumir acesso ou gratuidade” é restrição de evidência e custo.",
+        "21": "Fallback por falha/quota/timeout/qualidade comprovada é comportamento distinto de roteamento. A parte “qualidade” exige critério ainda ausente.",
+        "33": "Fail-closed para chamada paga sem preço/limite confiável é restrição normativa.",
+        "42": "“Orçamento não excedido” é resultado do gate, não requisito isolado nem meta verificável sem hipóteses documentadas.",
+        "45": "Exige integrações reais necessárias ao perfil selecionado; perfil e integrações necessárias ainda precisam ser identificados. Demais provedores são NOT_VERIFIED.",
+        "46": "“Demais NOT_VERIFIED” é regra de classificação de evidência, não funcionalidade.",
+        "2-7": "São alvos do inventário conforme texto normativo; alvos nomeados não são integrações obrigatórias individuais nem provam acesso ou suporte.",
+        "9-18": "Campos do registro CAPABILITIES. São subcampos necessários à capacidade/inventário, não dez features de produto independentes.",
+        "19-20": "Prioridade a gratuito autorizado é subordinada às condições de qualidade e privacidade; não se pode declarar “gratuito” nem “atende” sem evidência.",
+        "22-25": "Circuit breaker, rate limit, cooldown e explicação de rota são comportamentos diferentes enumerados na cláusula.",
+        "26-32": "Ledger, reserva, liquidação, preço versionado, contabilidade de retries/revisores, reconciliação de custo incerto e exposição máxima são requisitos distintos, mas seus critérios numéricos e semântica precisam ser especificados.",
+        "34-41": "Concorrência, 429, 5xx, timeout, quota, custo desconhecido, restart e falha de liquidação são casos de teste enumerados.",
+        "43-44": "Documentar hipóteses e declarar incerteza são evidências/subchecks do gate, não produtos separados."
+      },
+      "source_clause": "Plano §3 G05 (linha 22); U07 e U08 (linhas 49 e 52); Adendo V3.2 §§4,10 (cópia do repo, linhas 14,32).",
+      "duplicate_links": {
+        "21": [
+          "U08:01-23, fallback e elegibilidade; preservar uma só obrigação pai com rastreabilidade cruzada"
+        ],
+        "9-18": [
+          "U07:11-18, sobreposição de dados de capacidade"
+        ],
+        "23-24": [
+          "U08:11,16, sobreposição rate-limit/cooldown"
+        ],
+        "27-32": [
+          "U08:13,17-20, sobreposição de orçamento/reserva/reconciliação, mas G05 mantém escopo do ledger"
+        ],
+        "34-41": [
+          "test vectors for 21-33"
+        ],
+        "42-46": [
+          "G05 gate; não somar separadamente como features"
+        ]
+      },
+      "ambiguity": [
+        "“Demais integrações existentes” requer inventário real para delimitar universo.",
+        "Não há limiar de qualidade, latência, cooldown, orçamento, exposição ou reserva definido na cláusula.",
+        "“Integrações necessárias ao perfil” depende de perfil aprovado e credenciais/quota disponíveis."
+      ]
+    },
+    {
+      "id_prefix": "V31:P:U07:",
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "decision_by_id": {
+        "1": "retain_distinct",
+        "19": "retain_distinct",
+        "30": "constraint",
+        "2-10": "conditional",
+        "11-18": "subcheck",
+        "20-25": "constraint",
+        "26-29": "conditional"
+      },
+      "reason": {
+        "1": "Separar harness, provider, modelo, conta e credencial é uma fronteira arquitetural explicitamente requerida.",
+        "19": "IDs canônicos provider/model/version constituem identidade estável de catálogo.",
+        "30": "Não alegar integração com base apenas em classe/configuração é regra de evidência.",
+        "2-10": "Lista de provedores conforme acesso, integrações existentes e disponibilidade; cada nome é alvo de inventário/adaptação condicional, não requisito independente de implementar todos.",
+        "11-18": "Compatibilidade de API/protocolo e negociação de tools, streaming, structured output, contexto e modalidades são capacidades por adapter/provider; preservar como subchecks por capability.",
+        "20-25": "Restrições sobre alias, autorização/gratuidade, orçamento, cookies, sessão e cotas; não contam como features individuais.",
+        "26-29": "Teste de pelo menos dois provedores reais/fallback e servidor local é condicionado a acesso/disponibilidade. Indisponibilidade externa bloqueia apenas requisito aplicável."
+      },
+      "source_clause": "Plano §4 U07 (linha 49); Plano §3 G05 (linha 22); Adendo V3.2 §§2,4,10 (cópia do repo, linhas 8,14,32).",
+      "duplicate_links": {
+        "2-10": [
+          "G05:02-07 e inventário de providers; reconciliar o inventário sem contar cada nome como um provider obrigatório"
+        ],
+        "11-18": [
+          "G05:09-18"
+        ],
+        "21-22": [
+          "G05:19-20"
+        ],
+        "26-29": [
+          "G05:45-46"
+        ]
+      },
+      "ambiguity": [
+        "A lista de provedores do U07 contém DeepSeek/Qwen/Grok e Ollama local/cloud; a lista G05 contém um subconjunto diferente. Isso é compatível como alvos “conforme acesso”, não como obrigação uniforme.",
+        "A expressão “pelo menos dois provedores independentes reais” é gate de interoperabilidade de provider, não prova de integração com toda marca listada."
+      ]
+    },
+    {
+      "id_prefix": "V31:P:U08:",
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32
+      ],
+      "decision_by_id": {
+        "10": "constraint",
+        "20": "constraint",
+        "21": "subcheck",
+        "1-9": "subcheck",
+        "11-19": "subcheck",
+        "22-23": "constraint",
+        "24-32": "subcheck"
+      },
+      "reason": {
+        "10": "Fallback não pode violar política de dados; restrição transversal.",
+        "20": "Zero gasto incremental sem autorização é limite de política.",
+        "21": "Explicação sanitizada é subcheck observável de decisão de rota; não define sozinha contrato completo.",
+        "1-9": "São dimensões dos dois estágios de roteamento: filtro de elegibilidade e ranking por qualidade, latência e custo. Registre como checks do comportamento de roteamento, não features contáveis independentes.",
+        "11-19": "Rate limit, concorrência, reserva, backoff, breaker, cooldown, reconciliação e distinção quota/preço são controles do mesmo sistema de resiliência/custo.",
+        "22-23": "Erro acionável e não violação de política são resultados/restrições do roteador; não duplicar com o gate geral de elegibilidade.",
+        "24-32": "401, 429, 5xx, timeout, quota, saída inválida, falha de stream, fallback concorrente e custo incerto são cenários de teste do roteador."
+      },
+      "source_clause": "Plano §4 U08 (linha 52); Plano §3 G05 (linha 22); Adendo V3.2 §10 (cópia do repo, linha 32).",
+      "duplicate_links": {
+        "1-6": [
+          "G05:21 e U07:21-22, eligibility/fallback"
+        ],
+        "7-9": [
+          "G05:19-20, seleção por qualidade/custo; latência é explicitada em U08"
+        ],
+        "11,16": [
+          "G05:23-24"
+        ],
+        "13,17,19-20": [
+          "G05:27-33"
+        ],
+        "24-32": [
+          "G05:34-41; testes não devem ser requisitos extra"
+        ]
+      },
+      "ambiguity": [
+        "Não há fórmula/limiar para ranking nem valor de limites, backoff/cooldown ou concorrência.",
+        "“Quota observada” versus “estimada” e “preço zero confirmado” exigem fonte de dados e prazo de validade, não especificados nas cláusulas."
+      ]
+    },
+    {
+      "id_prefix": "V31:P:U09:",
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32
+      ],
+      "decision_by_id": {
+        "1": "retain_distinct",
+        "19": "constraint",
+        "25": "constraint",
+        "32": "constraint",
+        "2-9": "subcheck",
+        "10-16": "conditional",
+        "17-18": "retain_distinct",
+        "20-24": "retain_distinct",
+        "26-31": "subcheck"
+      },
+      "reason": {
+        "1": "Registry de ferramentas com metadados e policy é a obrigação central.",
+        "19": "Conteúdo de skill não amplia privilégio: restrição de autoridade.",
+        "25": "Não executar automaticamente saída de ferramenta é restrição de execução.",
+        "32": "Proibição de tratar Docker privilegiado/socket do host como sandbox é restrição arquitetural.",
+        "2-9": "Schema, origem, versão, efeitos, permissões, risco, timeout e idempotência são campos do registry; não contar um item por campo.",
+        "10-16": "Ferramentas MCP e adaptadores Git/browser/terminal/APIs/banco/testes dependem de disponibilidade, autorização e capacidade real.",
+        "17-18": "Portabilidade de skills e tradução por adaptador são obrigações distintas.",
+        "20-24": "Allowlist, integridade, revisão de dependências, egress e approval vinculado a ação são controles separáveis do registry.",
+        "26-31": "Tool maliciosa, schema alterado, prompt injection, escalada, traversal e efeito incerto são dimensões de teste. Não são seis funcionalidades."
+      },
+      "source_clause": "Plano §4 U09 (linha 55); Adendo V3.2 §§5–7,11 (cópia do repo, linhas 17–26,35).",
+      "duplicate_links": {
+        "2-9": [
+          "U09:01, campos do registry"
+        ],
+        "10-16": [
+          "inventário condicional de ferramentas disponíveis; não há equivalência automática entre ferramenta disponível e suporte oficial"
+        ],
+        "26-31": [
+          "U09:24-25 e controles U10/U21; manter como testes associados"
+        ]
+      },
+      "ambiguity": [
+        "O Plano condiciona os adaptadores à disponibilidade; não exige todos os tipos de ferramenta em qualquer perfil.",
+        "O texto “aprovação vinculada a ação, parâmetros, escopo e validade” precisa de modelo de aprovação verificável, mas permanece uma obrigação normativa."
+      ]
+    },
+    {
+      "id_prefix": "V31:P:U10:",
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29
+      ],
+      "decision_by_id": {
+        "1": "retain_distinct",
+        "2-3": "subcheck",
+        "4-5": "conditional",
+        "6-7": "retain_distinct",
+        "8-11": "merge_duplicate",
+        "12-20": "subcheck",
+        "21-27": "subcheck",
+        "28-29": "constraint"
+      },
+      "reason": {
+        "1": "Authn/authz independentes do rótulo do harness é requisito de segurança explícito.",
+        "2-3": "Identidade real de processo/OS e não aceitar project_id como credencial são verificações constitutivas da identidade/autorização.",
+        "4-5": "Preservar identidade em remote gateway e impedir acesso direto ao backend só se aplicam ao perfil remoto/gateway.",
+        "6-7": "Separação de sessões e proteção de credenciais são obrigações próprias.",
+        "8-11": "São locais proibidos para credenciais (memória compartilhada, prompt, logs, artefatos); agrupar como uma única restrição de não exposição, preservando os locais como checks.",
+        "12-20": "Itens do threat model listam agentes/ameaças/categorias para analisar; não constituem nove features.",
+        "21-27": "API/storage/cache/jobs/evidências/logs/export-import são superfícies de testes negativos, não requisitos funcionais separados.",
+        "28-29": "Fail-closed sem enforcement e remoto não exposto por padrão são restrições de segurança."
+      },
+      "source_clause": "Plano §4 U10 (linha 58); G02 (linha 19); Adendo V3.2 §11 (cópia do repo, linha 35).",
+      "duplicate_links": {
+        "3": [
+          "U10:01-02"
+        ],
+        "8-11": [
+          "7"
+        ],
+        "12-20": [
+          "U10:01, threat model"
+        ],
+        "21-27": [
+          "U10:12-20, threat model e isolamento"
+        ]
+      },
+      "ambiguity": [
+        "Os controles remotos são condicionais ao perfil; os itens 4–5 não provam que o projeto precise habilitar remoto.",
+        "A matriz de ameaças é escopo de análise e teste; não se pode contar cada nome de ataque como funcionalidade entregue."
+      ]
+    },
+    {
+      "id_prefix": "V31:P:U11:",
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "decision_by_id": {
+        "11": "merge_duplicate",
+        "21": "conditional",
+        "22": "constraint",
+        "23": "retain_distinct",
+        "1-10": "retain_distinct",
+        "12-14": "retain_distinct",
+        "15-20": "subcheck"
+      },
+      "reason": {
+        "11": "“Não retry cego” reforça a reconciliação em U11:10; manter como restrição/check de retry, sem contagem duplicada.",
+        "21": "Semântica at-least-once só quando aplicável; não impor a fluxos sem efeitos/retries com essa semântica.",
+        "22": "Não prometer exactly-once externo é restrição.",
+        "23": "Persistência de estado apesar do limite de sessão é invariante funcional distinta, relacionada ao estado durável.",
+        "1-10": "Obrigações explícitas de DAG, paralelismo, limites, cancelamento, heartbeat/fencing/idempotência, isolamento de escrita, integração no SHA, reconciliação de jobs incertos e proibição de retry cego.",
+        "12-14": "Checkpoint transacional, recovery e DLQ são capacidades distintas enumeradas.",
+        "15-20": "Dois harnesses/múltiplos workers, restart, crash, disco cheio, lock expirado e conflito de merge são cenários de teste."
+      },
+      "source_clause": "Plano §4 U11 (linha 61); G04 (linha 21); Adendo V3.2 §§7–9 (cópia do repo, linhas 23–29).",
+      "duplicate_links": {
+        "22": [
+          "U11:21 e G04:15"
+        ],
+        "10-11": [
+          "reconciliação antes de retry"
+        ],
+        "15-20": [
+          "U11:01-14, test vectors"
+        ]
+      },
+      "ambiguity": [
+        "“At-least-once quando aplicável” não fixa aplicação por tipo de job.",
+        "A separação entre checkpoint, recovery e DLQ é conceitualmente válida, mas faltam estados, transições e critérios de aceite no candidato."
+      ]
+    },
+    {
+      "id_prefix": "V31:P:U12:",
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25
+      ],
+      "decision_by_id": {
+        "1": "retain_distinct",
+        "23": "subcheck",
+        "24": "conditional",
+        "25": "constraint",
+        "2-9": "subcheck",
+        "10-11": "merge_duplicate",
+        "12-14": "conditional",
+        "15-16": "merge_duplicate",
+        "17-22": "retain_distinct"
+      },
+      "reason": {
+        "1": "CLI/configuração guiada é a obrigação agregadora de UX/instalação; as operações enumeradas devem ser rastreadas como subchecks.",
+        "23": "Ambiente limpo sem ferramentas privadas é cenário de homologação, não funcionalidade.",
+        "24": "Preservar/testar UI só se uma UI existir; não presume dashboard.",
+        "25": "A não exigência de dashboard quando CLI/MCP satisfazem escopo é restrição contra escopo inventado, não requisito de dashboard.",
+        "2-9": "Diagnóstico, inicialização, validação, status, capabilities, execução/retomada, export e ajuda são operações do CLI, não oito produtos/requirements adicionais.",
+        "10-11": "A definição de nomes após inventário e a proibição de declará-los existentes antes disso formam uma única restrição de documentação/UX.",
+        "12-14": "Exemplos, paths e arquiteturas dependem de clientes/plataformas do perfil aprovado; a cláusula não estabelece todos os clientes e combinações como suportados.",
+        "15-16": "Stdout MCP limpo e logs em stderr/sink autorizado são partes complementares de uma única restrição de canal de protocolo/log.",
+        "17-22": "Instalação idempotente, upgrade/migração, rollback, desinstalação preservando dados, respeito a arquivos existentes e autorização para configuração global são obrigações distintas."
+      },
+      "source_clause": "Plano §4 U12 (linha 64); U22 (linha 89); Adendo V3.2 §§5,12 (cópia do repo, linhas 17,38).",
+      "duplicate_links": {
+        "23": [
+          "U12:01-22, test vector de instalação"
+        ],
+        "24": [
+          "U22, somente quando UI existente"
+        ],
+        "25": [
+          "U22 e Adendo §12, ambos explicitam não criar dashboard novo como pré-requisito"
+        ],
+        "2-9": [
+          "U12:01"
+        ],
+        "10-11": [
+          "U12:01, inventário antes de fixar interface"
+        ],
+        "15-16": [
+          "U12:13-14, requisitos de execução MCP/log"
+        ]
+      },
+      "ambiguity": [
+        "Nomes de comandos são deliberadamente indefinidos até inventário; slash commands do Adendo V3.2 são propostas de UX, não comandos uniformes existentes.",
+        "x64/ARM64 e clientes oficiais dependem de perfil/matriz aprovada.",
+        "Rollback de upgrade deve definir preservação de dados e configuração; o candidato não fixa o resultado."
+      ]
+    }
+  ],
+  "missing_normative_clauses": [
+    {
+      "source": "Adendo V3.2 §3",
+      "missing_from_candidates": "HostAdapter, ModelProvider, AgentRuntime, Orchestrator, JobStore, SessionStore, WorkspaceBroker, CredentialBroker, BudgetLedger, ArtifactStore e AuditSink; campos dos contratos; resultado com estado/exit code/uso-custo/artefatos-hashes/diff/testes/limitações; classes de erro.",
+      "impact": "Os candidatos cobrem partes de gateway, storage e runtime, mas não a superfície contratual completa exigida pelo adendo."
+    },
+    {
+      "source": "Adendo V3.2 §4",
+      "missing_from_candidates": "Hosts versus runtimes como dimensões independentes; matriz por capability e plataforma; estados VERIFIED_REAL/FIXTURE_ONLY/UNSUPPORTED/BLOCKED_EXTERNAL/NOT_IMPLEMENTED; proibição de inventar flags ou suporte oficial.",
+      "impact": "Alvos provider do lote não substituem a matriz de integração host/runtime."
+    },
+    {
+      "source": "Adendo V3.2 §§5–6",
+      "missing_from_candidates": "Perfis de execução; broker de ferramentas; SHA base/manifests/escopo de arquivos; limites CPU/RAM/disco/processos/tempo; negar execução não confiável sem isolamento adequado; lifecycle de processos e efeitos incertos; critérios de integração/aprovação.",
+      "impact": "Gaps importantes para agentes executores e workspace, em particular G08/U09/U10."
+    },
+    {
+      "source": "Adendo V3.2 §7",
+      "missing_from_candidates": "Papéis mínimos, agente real identificável por runtime/modelo/tarefa/evidência; independência do revisor; debate com limites; ancestry/depth/fan-out/orçamento compartilhado; evitar ciclo host→DZ23→mesmo host.",
+      "impact": "Central ao escopo universal de delegação e auditoria independente."
+    },
+    {
+      "source": "Adendo V3.2 §8",
+      "missing_from_candidates": "Estados duráveis explícitos, transições legais/CAS, persistir antes de executar, Retry-After, timeout não prova não execução, estados orphaned/unknown_effects, pause/cancel confirmado, paginação/limites/retenção, sobrevivência de background apenas em perfil daemon autorizado.",
+      "impact": "G04/U11 têm só cobertura parcial; critérios de recuperação e estado de job estão incompletos."
+    },
+    {
+      "source": "Adendo V3.2 §9",
+      "missing_from_candidates": "Conteúdo obrigatório de checkpoint, referência opaca de sessão nativa, import/export consentido e redigido, estado HANDOFF_CONTEXT_ONLY, caminhos de handoff multi-host e saída externa como dado não confiável.",
+      "impact": "Parte crítica de portabilidade de sessão e continuidade entre harnesses."
+    },
+    {
+      "source": "Adendo V3.2 §10",
+      "missing_from_candidates": "CredentialBroker, limites por usuário/projeto/missão/dia/runtime, custo incremental versus quota de assinatura/tokens/estimativa, credenciais oficiais locais sem cópia, fallback distinguindo modelo de agente e restrições contra evasão de limites/termos.",
+      "impact": "G05/U07/U08 não cobrem integralmente conta, identidade de credencial e limites por dimensão."
+    },
+    {
+      "source": "Adendo V3.2 §11",
+      "missing_from_candidates": "Threat model por host/runtime/plugin/workspace/store/provider; authz server-side por principal/projeto/ação; isolamento também entre contas; validação Origin/DNS rebinding; aprovação para efeitos destrutivos, egress e privilégio; criptografia/retention/delete/audit.",
+      "impact": "U10 cobre parte, mas não a matriz de fronteiras e controles completa."
+    },
+    {
+      "source": "Adendo V3.2 §12",
+      "missing_from_candidates": "Inventário visível de agents/capabilities, jobs, progresso real, tentativas, custos, artefatos, bloqueios, health e routing; RBAC/CSRF quando aplicável; estados UI loading/empty/error e ações reais.",
+      "impact": "U12 cita preservação de UI, mas a superfície de observabilidade de produto não está representada."
+    },
+    {
+      "source": "Plano §3 G03 e §4 U20/U22; Adendo §8",
+      "missing_from_candidates": "Retenção por tipo de evento/store; política de exclusão/exportação incluindo logs, artefatos e audit; expiração e retenção de jobs.",
+      "impact": "Retenção aparece como uma palavra em G03:12, sem escopo, prazo ou ligação explícita às políticas U20."
+    }
+  ],
+  "false_or_misclassified_criteria": [
+    {
+      "ids": [
+        "V31:P:G03:16"
+      ],
+      "issue": "Trata “Windows/Unix suportados” como se definisse uma matriz. Fonte exige testar os sistemas suportados, mas não enumera quais; não assumir todos Windows/Unix."
+    },
+    {
+      "ids": [
+        "V31:P:G03:15"
+      ],
+      "issue": "A frase candidata pode ser interpretada como filesystem de rede definitivamente não suportado. Fonte só proíbe uso de WAL como banco distribuído ou em FS de rede não validado; validação e escopo permanecem abertos."
+    },
+    {
+      "ids": [
+        "V31:P:G03:17",
+        "V31:P:G03:18",
+        "V31:P:G03:19",
+        "V31:P:G03:20",
+        "V31:P:G03:21",
+        "V31:P:G03:22",
+        "V31:P:G03:23"
+      ],
+      "issue": "São cenários de teste apresentados como candidatos a requisito funcional no rascunho; manter como subchecks de testes."
+    },
+    {
+      "ids": [
+        "V31:P:G03:25",
+        "V31:P:G03:27"
+      ],
+      "issue": "São método/alternativa de evidência ou implementação do requisito RPO/RTO/rollback; não contar separadamente."
+    },
+    {
+      "ids": [
+        "V31:P:G03:29",
+        "V31:P:G04:25",
+        "V31:P:G05:42"
+      ],
+      "issue": "São gates agregadores e não requisitos adicionais. A nota do draft reconhece AGGREGATE_GATE como classe, mas esses IDs estavam marcados CANDIDATE_NEEDS_REVIEW."
+    },
+    {
+      "ids": [
+        "V31:P:G04:15",
+        "V31:P:G05:08",
+        "V31:P:G05:33",
+        "V31:P:G05:46",
+        "V31:P:U07:20",
+        "V31:P:U07:23",
+        "V31:P:U07:24",
+        "V31:P:U07:25",
+        "V31:P:U07:30",
+        "V31:P:U08:10",
+        "V31:P:U08:20",
+        "V31:P:U09:19",
+        "V31:P:U09:25",
+        "V31:P:U09:32",
+        "V31:P:U10:28",
+        "V31:P:U10:29",
+        "V31:P:U11:22",
+        "V31:P:U12:25"
+      ],
+      "issue": "Restrições negativas, regras de evidência ou limites de segurança/custo estão representados como candidatos genéricos. Preservar e testar, mas não contar como feature funcional distinta."
+    },
+    {
+      "ids": [
+        "V31:P:U07:02",
+        "V31:P:U07:03",
+        "V31:P:U07:04",
+        "V31:P:U07:05",
+        "V31:P:U07:06",
+        "V31:P:U07:07",
+        "V31:P:U07:08",
+        "V31:P:U07:09",
+        "V31:P:U07:10",
+        "V31:P:G05:02",
+        "V31:P:G05:03",
+        "V31:P:G05:04",
+        "V31:P:G05:05",
+        "V31:P:G05:06",
+        "V31:P:G05:07"
+      ],
+      "issue": "Inventariar um provider não significa implementar todos os providers. Os alvos são conforme acesso; não converter cada marca em requisito funcional obrigatório."
+    },
+    {
+      "ids": [
+        "V31:P:U09:11",
+        "V31:P:U09:12",
+        "V31:P:U09:13",
+        "V31:P:U09:14",
+        "V31:P:U09:15",
+        "V31:P:U09:16"
+      ],
+      "issue": "São ferramentas/adaptadores conforme disponibilidade e autorização; o draft deve manter condicionalidade e não interpretar como suporte universal obrigatório."
+    },
+    {
+      "ids": [
+        "V31:P:U10:12",
+        "V31:P:U10:13",
+        "V31:P:U10:14",
+        "V31:P:U10:15",
+        "V31:P:U10:16",
+        "V31:P:U10:17",
+        "V31:P:U10:18",
+        "V31:P:U10:19"
+      ],
+      "issue": "Itens de threat model foram atomizados em ameaças, mas não são funcionalidades. Vincular a análise/testes de controles."
+    },
+    {
+      "ids": [
+        "V31:P:U12:10",
+        "V31:P:U12:11"
+      ],
+      "issue": "Nomes de comandos não podem ser tratados como já definidos: a própria fonte manda inventariar antes e não inventar comandos existentes."
+    },
+    {
+      "ids": [
+        "V31:P:U12:12",
+        "V31:P:U12:13",
+        "V31:P:U12:14",
+        "V31:P:U12:24"
+      ],
+      "issue": "Clientes, OS, arquitetura e UI são condicionais à matriz aprovada e à existência da UI. Não presumir compatibilidade universal."
+    }
+  ],
+  "crosswalk_warnings": [
+    "G05 e U07 têm sobreposição deliberada entre gateway/capabilities; tratar como rastreabilidade cruzada até existir crosswalk pai-a-pai, não contar ambas as cópias como trabalho duplicado.",
+    "U07 e U08 se sobrepõem em seleção/fallback/custo; manter separação provider adapter versus policy/routing, atribuindo cada critério uma única contagem.",
+    "G03/G04 e U11 se sobrepõem em persistência, crash, retry e recuperação; o rascunho não traz uma reconciliação atômica suficiente para decidir todas as contagens cruzadas.",
+    "U09/U10 se sobrepõem em permissões, prompt injection, execução de ferramentas e isolamento; ligue controles e testes sem contar a mesma garantia em dois pais.",
+    "V3.2 A04/A05/A06/A07 e H07–H12 atravessam G03–G05/U07–U12, mas são subentregas/gates do adendo, não requisitos adicionais do Plano V3.1. A fonte do adendo declara isso expressamente em §13."
+  ],
+  "source_status": {
+    "plan_master": "ORIGINAL_READ_FROM_OUTPUTS",
+    "goal_master": "ORIGINAL_READ_FROM_OUTPUTS",
+    "v32_addendum": "REPOSITORY_COPY_ONLY; original outputs/downloads not found",
+    "implementation_state": "NOT_IN_SCOPE",
+    "candidate_approval": "NOT_GRANTED"
+  }
+}

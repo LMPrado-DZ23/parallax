@@ -1,0 +1,3350 @@
+{
+  "title": "Auditoria independente read-only da atomização G09–G11/U19–U24",
+  "date": "2026-12-12",
+  "scope": {
+    "draft": "docs/G00_ATOMS_G09_G11_U19_U24_DRAFT.md",
+    "physical_lines": 191,
+    "candidate_count": 179,
+    "checkout": "C:/Users/lmpra/.codex/worktrees/goal-dz23/dz23-subagents-universal-mcp",
+    "sources": [
+      {
+        "name": "Plan Master V3.1",
+        "path": "STATE/PLAN_MASTER_V3.1.txt",
+        "clauses": "§3 G09–G11 lines 26–28; §5 U19–U24 lines 86–91"
+      },
+      {
+        "name": "GOAL Master V3.1",
+        "path": "STATE/GOAL_MASTER_V3.1.txt",
+        "clauses": "§5 line 22; §6 lines 27–29; §7 line 32; §8 line 35; §9 line 38"
+      },
+      {
+        "name": "Adendo V3.2 versioned in repository",
+        "path": "docs/DZ23_ADENDO_V3.2_UNIVERSAL_AGENT_DELEGATION.txt",
+        "clauses": "§§3–16 lines 11–50"
+      }
+    ],
+    "review_mode": "read-only"
+  },
+  "limits": {
+    "candidate_approval": false,
+    "implementation_verified": false,
+    "denominator_changed": false,
+    "notice": "Classificações relacionam os candidatos às fontes; não aprovam candidatos, não verificam implementação e não alteram denominador."
+  },
+  "classification_counts": {
+    "retain_distinct": 40,
+    "conditional": 31,
+    "constraint": 16,
+    "aggregate": 5,
+    "subcheck": 83,
+    "merge_duplicate": 4
+  },
+  "classification_definitions": {
+    "retain_distinct": "Obrigação independente/rastreável.",
+    "merge_duplicate": "Sobreposição; manter link e uma contagem canônica.",
+    "subcheck": "Faceta, teste, evidência ou etapa de critério maior.",
+    "conditional": "Aplicável somente se perfil/capacidade/ambiente/condição for selecionado e existir.",
+    "constraint": "Limite/regra negativa; verificar, mas não contar como feature.",
+    "aggregate": "Gate/resultado que resume componentes já contabilizados.",
+    "NOT_VERIFIED": "Não foi possível classificar com fontes suficientes."
+  },
+  "decisions": [
+    {
+      "id": "V31:P:G09:01",
+      "proposal_original": "Plano §3, G09, L26 — “instalação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Installation is an explicit lifecycle obligation.",
+      "duplicate_or_traceability_links": [
+        "U19:01"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — instalação bem-sucedida e sem perda de dados; ciclo completo referenciado por G09:19–22",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "instalação limpa e inspeção dos dados",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:02",
+      "proposal_original": "Plano §3, G09, L26 — “Windows/Linux e ARM64/x64 conforme matriz aprovada”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "OS/architecture only per approved support matrix; matrix absent.",
+      "duplicate_or_traceability_links": [
+        "U23:06"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "UNKNOWN — matriz aprovada não fornecida nesta cláusula",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:03",
+      "proposal_original": "Plano §3, G09, L26 — “Para remoto autorizado: Streamable HTTP conforme revisão”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote transport/auth option applies only when authorized and decided.",
+      "duplicate_or_traceability_links": [
+        "U02",
+        "U10",
+        "V3.2 §04"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "UNKNOWN — revisão aplicável não identificada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:04",
+      "proposal_original": "Plano §3, G09, L26 — “sessão de transporte separada de negócio”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote-profile control; not a universal local-profile requirement.",
+      "duplicate_or_traceability_links": [
+        "U10",
+        "U13",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — demonstrar isolamento dos estados de sessão e negócio",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:05",
+      "proposal_original": "Plano §3, G09, L26 — “gateway ou OAuth nativo conforme decisão”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote transport/auth option applies only when authorized and decided.",
+      "duplicate_or_traceability_links": [
+        "U02",
+        "U10",
+        "V3.2 §04"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "UNKNOWN — decisão de opção não fornecida",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:06",
+      "proposal_original": "Plano §3, G09, L26 — “autenticação/autorização”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote-profile control; not a universal local-profile requirement.",
+      "duplicate_or_traceability_links": [
+        "U10",
+        "U13",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — rejeitar requisição sem autenticação/autorização válida",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:07",
+      "proposal_original": "Plano §3, G09, L26 — “TLS”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote-profile control; not a universal local-profile requirement.",
+      "duplicate_or_traceability_links": [
+        "U10",
+        "U13",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — conexão remota protegida por TLS",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:08",
+      "proposal_original": "Plano §3, G09, L26 — “validação Origin”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote-profile control; not a universal local-profile requirement.",
+      "duplicate_or_traceability_links": [
+        "U10",
+        "U13",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — Origin fora da política é rejeitada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:09",
+      "proposal_original": "Plano §3, G09, L26 — “limites”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote-profile control; not a universal local-profile requirement.",
+      "duplicate_or_traceability_links": [
+        "U10",
+        "U13",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "UNKNOWN — valores e dimensões dos limites não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:10",
+      "proposal_original": "Plano §3, G09, L26 — “replay”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote-profile control; not a universal local-profile requirement.",
+      "duplicate_or_traceability_links": [
+        "U10",
+        "U13",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "UNKNOWN — comportamento e janela de replay não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:11",
+      "proposal_original": "Plano §3, G09, L26 — “reconexão”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote-profile control; not a universal local-profile requirement.",
+      "duplicate_or_traceability_links": [
+        "U10",
+        "U13",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "UNKNOWN — condição de sucesso da reconexão não especificada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:12",
+      "proposal_original": "Plano §3, G09, L26 — “expiração”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote-profile control; not a universal local-profile requirement.",
+      "duplicate_or_traceability_links": [
+        "U10",
+        "U13",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "UNKNOWN — prazo/objeto de expiração não especificado",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:13",
+      "proposal_original": "Plano §3, G09, L26 — “revogação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote-profile control; not a universal local-profile requirement.",
+      "duplicate_or_traceability_links": [
+        "U10",
+        "U13",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — acesso revogado deixa de ser aceito",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:14",
+      "proposal_original": "Plano §3, G09, L26 — “slowloris”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote-profile control; not a universal local-profile requirement.",
+      "duplicate_or_traceability_links": [
+        "U10",
+        "U13",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "UNKNOWN — limiar/resultado de resistência não especificado",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:15",
+      "proposal_original": "Plano §3, G09, L26 — “payload excessivo”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Remote-profile control; not a universal local-profile requirement.",
+      "duplicate_or_traceability_links": [
+        "U10",
+        "U13",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "UNKNOWN — tamanho máximo não especificado",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:16",
+      "proposal_original": "Plano §3, G09, L26 — “Não expor rede por default.”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "Negative security/claim rule, not a product feature.",
+      "duplicate_or_traceability_links": [
+        "U23:08",
+        "V3.2 §06, §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — instalação/configuração padrão não expõe serviço de rede",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:17",
+      "proposal_original": "Plano §3, G09, L26 — “Gate por perfil”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "aggregate",
+      "reason": "Per-profile gate aggregates G09 criteria.",
+      "duplicate_or_traceability_links": [
+        "G09:01–16,19–22"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "UNKNOWN — conjunto de perfis e gate por perfil não definidos",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:18",
+      "proposal_original": "Plano §3, G09, L26 — “sem claims não testados”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "Negative security/claim rule, not a product feature.",
+      "duplicate_or_traceability_links": [
+        "U23:08",
+        "V3.2 §06, §11"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — cada claim publicado tem teste correspondente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:19",
+      "proposal_original": "Plano §3, G09, L26 — “configuração”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Configuration belongs to install/operation lifecycle.",
+      "duplicate_or_traceability_links": [
+        "U12",
+        "U22:08"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — configuração válida completa e preserva dados/configuração conforme critérios do ciclo; condição transversal sem perda de dados em G09:22",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:20",
+      "proposal_original": "Plano §3, G09, L26 — “upgrade”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "merge_duplicate",
+      "reason": "Upgrade/uninstall overlap U19 lifecycle; use one canonical count.",
+      "duplicate_or_traceability_links": [
+        "U19:05,12–13"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — upgrade conclui e preserva dados/configuração conforme migração/rollback definidos; condição transversal em G09:22",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:21",
+      "proposal_original": "Plano §3, G09, L26 — “desinstalação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "merge_duplicate",
+      "reason": "Upgrade/uninstall overlap U19 lifecycle; use one canonical count.",
+      "duplicate_or_traceability_links": [
+        "U19:05,12–13"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — desinstalação segue política explícita de dados e não remove dados sem a condição/autorização definida; validar ciclo com G09:22",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G09:22",
+      "proposal_original": "Plano §3, G09, L26 — “sem perda de dados”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "No-data-loss is a separately testable lifecycle outcome.",
+      "duplicate_or_traceability_links": [
+        "U19:05,13"
+      ],
+      "normative_clause": "Plano §3, G09, L26",
+      "acceptance_criterion_review": "YES — dados preservados após o ciclo exigido",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:01",
+      "proposal_original": "Plano §3, G10, L27 — “benchmark baseline vs final”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Benchmark comparison / preregistered budgets are independently verifiable duties.",
+      "duplicate_or_traceability_links": [
+        "U24:01–05"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — medir baseline e versão final sob protocolo registrado",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "benchmark",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:02",
+      "proposal_original": "Plano §3, G10, L27 — “concorrentes comparáveis”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Competitor comparison depends on chosen relevant alternatives.",
+      "duplicate_or_traceability_links": [
+        "U24:01–02"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "UNKNOWN — concorrentes e comparabilidade não definidos",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "benchmark comparativo",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:03",
+      "proposal_original": "Plano §3, G10, L27 — “mesma carga/ambiente/modelo quando possível”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Method/reporting detail of benchmark protocol.",
+      "duplicate_or_traceability_links": [
+        "U24:02–04"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "UNKNOWN — “quando possível” e divergências aceitáveis não definidos",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "registro comparativo de carga/ambiente/modelo",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:04",
+      "proposal_original": "Plano §3, G10, L27 — “registrar diferenças”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Method/reporting detail of benchmark protocol.",
+      "duplicate_or_traceability_links": [
+        "U24:02–04"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — relatório lista diferenças do comparativo",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "inspeção do relatório",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:05",
+      "proposal_original": "Plano §3, G10, L27 — “p50”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Benchmark metric, not standalone product requirement.",
+      "duplicate_or_traceability_links": [
+        "U24:05–11"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — p50 calculado de amostras válidas sob protocolo registrado e reportado para baseline/final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "benchmark reproduzível",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:06",
+      "proposal_original": "Plano §3, G10, L27 — “throughput”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Benchmark metric, not standalone product requirement.",
+      "duplicate_or_traceability_links": [
+        "U24:05–11"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — throughput medido sob carga/protocolo registrados e reportado para baseline/final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "benchmark reproduzível",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:07",
+      "proposal_original": "Plano §3, G10, L27 — “memória”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Benchmark metric, not standalone product requirement.",
+      "duplicate_or_traceability_links": [
+        "U24:05–11"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — memória medida sob ambiente/carga registrados e reportada para baseline/final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "benchmark reproduzível",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:08",
+      "proposal_original": "Plano §3, G10, L27 — “custo”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Benchmark metric, not standalone product requirement.",
+      "duplicate_or_traceability_links": [
+        "U24:05–11"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — custo calculado com dados/limitações registrados e reportado no comparativo baseline/final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "benchmark/registro de custo",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:09",
+      "proposal_original": "Plano §3, G10, L27 — “qualidade”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Benchmark metric, not standalone product requirement.",
+      "duplicate_or_traceability_links": [
+        "U24:05–11"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "UNKNOWN — medida de qualidade e limiar não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:10",
+      "proposal_original": "Plano §3, G10, L27 — “recuperação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Benchmark metric, not standalone product requirement.",
+      "duplicate_or_traceability_links": [
+        "U24:05–11"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "UNKNOWN — cenário e critério de recuperação não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "ensaio de recuperação",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:11",
+      "proposal_original": "Plano §3, G10, L27 — “taxa de sucesso”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Benchmark metric, not standalone product requirement.",
+      "duplicate_or_traceability_links": [
+        "U24:05–11"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "UNKNOWN — denominador e limiar não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "benchmark",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:12",
+      "proposal_original": "Plano §3, G10, L27 — “Definir budgets numéricos após baseline e antes de otimizar”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Benchmark comparison / preregistered budgets are independently verifiable duties.",
+      "duplicate_or_traceability_links": [
+        "U24:01–05"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — registrar budgets numéricos explícitos depois da baseline e antes de qualquer otimização; valor/registro temporal verificável",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:13",
+      "proposal_original": "Plano §3, G10, L27 — “zero regressão crítica”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "No-critical-regression/no unsupported superiority are gate or claim restrictions.",
+      "duplicate_or_traceability_links": [
+        "U24:12",
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "UNKNOWN — definição de regressão crítica não fornecida",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:14",
+      "proposal_original": "Plano §3, G10, L27 — “justificar tradeoffs”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Method/reporting detail of benchmark protocol.",
+      "duplicate_or_traceability_links": [
+        "U24:02–04"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "UNKNOWN — formato e suficiência da justificativa não definidos",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:15",
+      "proposal_original": "Plano §3, G10, L27 — “Não alegar superioridade sem medição.”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "No-critical-regression/no unsupported superiority are gate or claim restrictions.",
+      "duplicate_or_traceability_links": [
+        "U24:12",
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — alegação de superioridade acompanhada por medição",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:16",
+      "proposal_original": "Plano §3, G10, L27 — “Lockfile”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Supply-chain control explicitly required; keep traceable, with controls able to share an evidence bundle.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — lockfile presente no pacote/checkout aplicável",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:17",
+      "proposal_original": "Plano §3, G10, L27 — “SBOM”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Supply-chain control explicitly required; keep traceable, with controls able to share an evidence bundle.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — SBOM produzido para o artefato aplicável",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:18",
+      "proposal_original": "Plano §3, G10, L27 — “licenças transitivas”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Supply-chain control explicitly required; keep traceable, with controls able to share an evidence bundle.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — licenças transitivas inventariadas",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:19",
+      "proposal_original": "Plano §3, G10, L27 — “secrets scan”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Supply-chain control explicitly required; keep traceable, with controls able to share an evidence bundle.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — secrets scan executado no escopo do artefato",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "secrets scan",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:20",
+      "proposal_original": "Plano §3, G10, L27 — “SCA”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Supply-chain control explicitly required; keep traceable, with controls able to share an evidence bundle.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — SCA executado no escopo do artefato",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "SCA",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:21",
+      "proposal_original": "Plano §3, G10, L27 — “actions por SHA”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Supply-chain control explicitly required; keep traceable, with controls able to share an evidence bundle.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — actions referenciadas por SHA",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:22",
+      "proposal_original": "Plano §3, G10, L27 — “artefato ligado ao commit”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Supply-chain control explicitly required; keep traceable, with controls able to share an evidence bundle.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — proveniência liga artefato ao commit",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:23",
+      "proposal_original": "Plano §3, G10, L27 — “hashes”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Supply-chain control explicitly required; keep traceable, with controls able to share an evidence bundle.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — hashes registrados para artefatos aplicáveis",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:24",
+      "proposal_original": "Plano §3, G10, L27 — “provenance”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Supply-chain control explicitly required; keep traceable, with controls able to share an evidence bundle.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — proveniência do artefato registrada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:25",
+      "proposal_original": "Plano §3, G10, L27 — “assinatura quando exigida”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Supply-chain control explicitly required; keep traceable, with controls able to share an evidence bundle.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "UNKNOWN — condição que exige assinatura não indicada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:26",
+      "proposal_original": "Plano §3, G10, L27 — “Testar pacote limpo”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Clean package/upgrade/rollback are validation cases, overlapping lifecycle checks.",
+      "duplicate_or_traceability_links": [
+        "G09:19–22",
+        "U19:12–13",
+        "U23:04–05"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — instalar/testar pacote em ambiente limpo",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "smoke de pacote limpo",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:27",
+      "proposal_original": "Plano §3, G10, L27 — “upgrade”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Clean package/upgrade/rollback are validation cases, overlapping lifecycle checks.",
+      "duplicate_or_traceability_links": [
+        "G09:19–22",
+        "U19:12–13",
+        "U23:04–05"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — executar e verificar upgrade de pacote",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "cenário de upgrade",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:28",
+      "proposal_original": "Plano §3, G10, L27 — “rollback”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Clean package/upgrade/rollback are validation cases, overlapping lifecycle checks.",
+      "duplicate_or_traceability_links": [
+        "G09:19–22",
+        "U19:12–13",
+        "U23:04–05"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — executar e verificar rollback de pacote",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "cenário de rollback",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:29",
+      "proposal_original": "Plano §3, G10, L27 — “resultados reproduzíveis”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "aggregate",
+      "reason": "Reproducibility/risk treatment summarizes gate; do not add to child count.",
+      "duplicate_or_traceability_links": [
+        "G10:01–28"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "CRITERION_PENDING — protocolo, tolerâncias e tratamento de variação ambiental precisam ser definidos antes de avaliar reprodução",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:30",
+      "proposal_original": "Plano §3, G10, L27 — “riscos tratados”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "aggregate",
+      "reason": "Reproducibility/risk treatment summarizes gate; do not add to child count.",
+      "duplicate_or_traceability_links": [
+        "G10:01–28"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "UNKNOWN — risco aceitável e tratamento suficiente não definidos",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:31",
+      "proposal_original": "Plano §3, G10, L27 — “p95”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Benchmark metric, not standalone product requirement.",
+      "duplicate_or_traceability_links": [
+        "U24:05–11"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — p95 calculado de amostras válidas sob protocolo registrado e reportado para baseline/final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "benchmark reproduzível",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G10:32",
+      "proposal_original": "Plano §3, G10, L27 — “p99”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Benchmark metric, not standalone product requirement.",
+      "duplicate_or_traceability_links": [
+        "U24:05–11"
+      ],
+      "normative_clause": "Plano §3, G10, L27",
+      "acceptance_criterion_review": "YES — p99 calculado de amostras válidas sob protocolo registrado e reportado para baseline/final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "benchmark reproduzível",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:01",
+      "proposal_original": "Plano §3, G11, L28 — “lint”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — lint no SHA integrado e artefato final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "lint",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:02",
+      "proposal_original": "Plano §3, G11, L28 — “typecheck”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — typecheck no SHA integrado e artefato final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "typecheck",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:03",
+      "proposal_original": "Plano §3, G11, L28 — “unit”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — testes unitários no SHA integrado e artefato final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "unit",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:04",
+      "proposal_original": "Plano §3, G11, L28 — “integração”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — testes de integração no SHA integrado e artefato final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "integração",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:05",
+      "proposal_original": "Plano §3, G11, L28 — “contratos”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — testes de contrato no SHA integrado e artefato final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "contratos",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:06",
+      "proposal_original": "Plano §3, G11, L28 — “E2E”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — E2E no SHA integrado e artefato final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "E2E",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:07",
+      "proposal_original": "Plano §3, G11, L28 — “authz”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — authz verificada no SHA integrado e artefato final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "authz",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:08",
+      "proposal_original": "Plano §3, G11, L28 — “isolamento”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — isolamento verificado no SHA integrado e artefato final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "isolamento",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:09",
+      "proposal_original": "Plano §3, G11, L28 — “migrations”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — migrations verificadas no SHA integrado e artefato final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "migrations",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:10",
+      "proposal_original": "Plano §3, G11, L28 — “build”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — build no SHA integrado e artefato final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "build",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:11",
+      "proposal_original": "Plano §3, G11, L28 — “security”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "UNKNOWN — conjunto/limiar de checagens de security não definido",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "security",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:12",
+      "proposal_original": "Plano §3, G11, L28 — “carga”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "UNKNOWN — carga e limiar não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "carga",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:13",
+      "proposal_original": "Plano §3, G11, L28 — “crash/restore”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "UNKNOWN — matriz e metas de crash/restore não especificadas",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "crash/restore",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:14",
+      "proposal_original": "Plano §3, G11, L28 — “smoke de instalação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — smoke de instalação executado no artefato final",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "smoke de instalação",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:15",
+      "proposal_original": "Plano §3, G11, L28 — “clientes reais”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "A test category listed in G11 is evidence for mapped requirements, not a separate feature.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "U01–U24"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "UNKNOWN — clientes e operações exigidos dependem de perfil/matriz",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "clientes reais",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:16",
+      "proposal_original": "Plano §3, G11, L28 — “Se houver UI existente, testar desktop/mobile”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "UI checks apply only if UI exists in selected profile.",
+      "duplicate_or_traceability_links": [
+        "U22:11–14,16–18"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "UNKNOWN — condição direta G11: testar desktop/mobile; aplicar tablet condicionalmente conforme U22 (Plano §5, U22, L89); se UI não aplicável, registrar justificativa e excluir essa condição da contagem",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "desktop/tablet/mobile, vinculados a G11 e U22",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:17",
+      "proposal_original": "Plano §3, G11, L28 — “acessibilidade”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "UI checks apply only if UI exists in selected profile.",
+      "duplicate_or_traceability_links": [
+        "U22:11–14,16–18"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "UNKNOWN — critério/escopo aplicável não especificado nesta cláusula",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "acessibilidade",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:18",
+      "proposal_original": "Plano §3, G11, L28 — “estados e fluxos reais”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "UI checks apply only if UI exists in selected profile.",
+      "duplicate_or_traceability_links": [
+        "U22:11–14,16–18"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "UNKNOWN — estados/fluxos aplicáveis não enumerados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "fluxos reais",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:19",
+      "proposal_original": "Plano §3, G11, L28 — “não inventar dashboard obrigatório”",
+      "draft_record_class": "CROSS_CUTTING_CONSTRAINT",
+      "decision": "constraint",
+      "reason": "Scope/authorization restriction, not functional requirement.",
+      "duplicate_or_traceability_links": [
+        "U22:15",
+        "V3.2 §15"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "CROSS_CUTTING — restrição de escopo: não inventar dashboard obrigatório; não contar como requisito de produto independente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:20",
+      "proposal_original": "Plano §3, G11, L28 — “no SHA integrado”",
+      "draft_record_class": "CROSS_CUTTING_CONSTRAINT",
+      "decision": "subcheck",
+      "reason": "Evidence, SHA, retest and report are gate records/steps.",
+      "duplicate_or_traceability_links": [
+        "GOAL §§6–8"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "CROSS_CUTTING — condição de evidência: checks aplicáveis referenciam o SHA integrado; não contar separadamente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:21",
+      "proposal_original": "Plano §3, G11, L28 — “em artefato final”",
+      "draft_record_class": "CROSS_CUTTING_CONSTRAINT",
+      "decision": "subcheck",
+      "reason": "Evidence, SHA, retest and report are gate records/steps.",
+      "duplicate_or_traceability_links": [
+        "GOAL §§6–8"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "CROSS_CUTTING — condição de evidência: checks aplicáveis referenciam o artefato final; não contar separadamente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:22",
+      "proposal_original": "Plano §3, G11, L28 — “Revisão adversarial independente”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Independent adversarial review / local release preparation are distinct gate outcomes.",
+      "duplicate_or_traceability_links": [
+        "GOAL §6, §7",
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — revisor independente conclui revisão adversarial",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "revisão independente",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:23",
+      "proposal_original": "Plano §3, G11, L28 — “corrigir e retestar”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Evidence, SHA, retest and report are gate records/steps.",
+      "duplicate_or_traceability_links": [
+        "GOAL §§6–8"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — achados corrigidos têm reteste registrado",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "reteste dos achados",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:24",
+      "proposal_original": "Plano §3, G11, L28 — “Preparar release local”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Independent adversarial review / local release preparation are distinct gate outcomes.",
+      "duplicate_or_traceability_links": [
+        "GOAL §6, §7",
+        "V3.2 §14–15"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — release preparado localmente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:25",
+      "proposal_original": "Plano §3, G11, L28 — “sem publicar”",
+      "draft_record_class": "CROSS_CUTTING_CONSTRAINT",
+      "decision": "constraint",
+      "reason": "Scope/authorization restriction, not functional requirement.",
+      "duplicate_or_traceability_links": [
+        "U22:15",
+        "V3.2 §15"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "CROSS_CUTTING — limite da preparação local: não publicar; não contar como requisito funcional independente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:26",
+      "proposal_original": "Plano §3, G11, L28 — “matriz completa”",
+      "draft_record_class": "AGGREGATE_GATE",
+      "decision": "aggregate",
+      "reason": "Matrix completeness summarizes all applicable requirements.",
+      "duplicate_or_traceability_links": [
+        "U01–U24",
+        "G00–G11"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "ROLLUP_ONLY — agregador da matriz; não contar no denominador junto dos átomos subjacentes",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "verificar cobertura/consistência da matriz",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:27",
+      "proposal_original": "Plano §3, G11, L28 — “evidências”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Evidence, SHA, retest and report are gate records/steps.",
+      "duplicate_or_traceability_links": [
+        "GOAL §§6–8"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — evidências registradas para requisitos aplicáveis",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:28",
+      "proposal_original": "Plano §3, G11, L28 — “relatório final”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Evidence, SHA, retest and report are gate records/steps.",
+      "duplicate_or_traceability_links": [
+        "GOAL §§6–8"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "YES — relatório final produzido",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:G11:29",
+      "proposal_original": "Plano §3, G11, L28 — “todos obrigatórios, inclusive U01–U24 aplicáveis”",
+      "draft_record_class": "AGGREGATE_GATE",
+      "decision": "aggregate",
+      "reason": "Matrix completeness summarizes all applicable requirements.",
+      "duplicate_or_traceability_links": [
+        "U01–U24",
+        "G00–G11"
+      ],
+      "normative_clause": "Plano §3, G11, L28",
+      "acceptance_criterion_review": "ROLLUP_ONLY — gate de agregação dos U aplicáveis; não contar novamente no denominador",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "validar que todos os átomos aplicáveis estejam aceitos",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:01",
+      "proposal_original": "Plano §5, U19, L86 — “instalação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Registry lifecycle / capability-based integration are independent obligations.",
+      "duplicate_or_traceability_links": [
+        "G09",
+        "V3.2 §§03–06,13"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — instalar adaptador/agente/skill conforme procedimento definido",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:02",
+      "proposal_original": "Plano §5, U19, L86 — “descoberta”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Registry fields and discovery facets, not one requirement per field.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§03–04"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — componente instalado é descoberto",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:03",
+      "proposal_original": "Plano §5, U19, L86 — “atualização”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Registry fields and discovery facets, not one requirement per field.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§03–04"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — componente pode ser atualizado pelo ciclo suportado",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:04",
+      "proposal_original": "Plano §5, U19, L86 — “desativação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Registry fields and discovery facets, not one requirement per field.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§03–04"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — componente pode ser desativado",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:05",
+      "proposal_original": "Plano §5, U19, L86 — “remoção”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Registry fields and discovery facets, not one requirement per field.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§03–04"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — componente pode ser removido",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:06",
+      "proposal_original": "Plano §5, U19, L86 — “versão”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Registry fields and discovery facets, not one requirement per field.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§03–04"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — versão registrada para cada componente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:07",
+      "proposal_original": "Plano §5, U19, L86 — “dependências”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Registry fields and discovery facets, not one requirement per field.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§03–04"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — dependências registradas para cada componente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:08",
+      "proposal_original": "Plano §5, U19, L86 — “origem”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Registry fields and discovery facets, not one requirement per field.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§03–04"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — origem registrada para cada componente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:09",
+      "proposal_original": "Plano §5, U19, L86 — “checksum”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Registry fields and discovery facets, not one requirement per field.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§03–04"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — checksum registrado/verificável para cada componente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:10",
+      "proposal_original": "Plano §5, U19, L86 — “permissões”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Registry fields and discovery facets, not one requirement per field.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§03–04"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — permissões registradas para cada componente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:11",
+      "proposal_original": "Plano §5, U19, L86 — “Não carregar código remoto automaticamente.”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "No automatic remote code and avoid needless duplication are constraints.",
+      "duplicate_or_traceability_links": [
+        "G02",
+        "G08",
+        "V3.2 §§01,06,11,13"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — código remoto não é carregado sem ação explícita",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:12",
+      "proposal_original": "Plano §5, U19, L86 — “atualização incompatível”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Compatibility failure, rollback, unavailable plugin are lifecycle tests.",
+      "duplicate_or_traceability_links": [
+        "G09",
+        "V3.2 §05,H01"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — atualização incompatível é detectada/tratada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "atualização incompatível",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:13",
+      "proposal_original": "Plano §5, U19, L86 — “rollback”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Compatibility failure, rollback, unavailable plugin are lifecycle tests.",
+      "duplicate_or_traceability_links": [
+        "G09",
+        "V3.2 §05,H01"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — rollback após atualização é testado",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "rollback de atualização",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:14",
+      "proposal_original": "Plano §5, U19, L86 — “plugin indisponível”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Compatibility failure, rollback, unavailable plugin are lifecycle tests.",
+      "duplicate_or_traceability_links": [
+        "G09",
+        "V3.2 §05,H01"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — indisponibilidade do plugin é testada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "plugin indisponível",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:15",
+      "proposal_original": "Plano §5, U19, L86 — “repositório autorizado”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Authorized repositories/licensing apply to actual candidates considered.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§01,13–15"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "UNKNOWN — lista de repositórios autorizados não fornecida",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:16",
+      "proposal_original": "Plano §5, U19, L86 — “licenças”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Authorized repositories/licensing apply to actual candidates considered.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§01,13–15"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "YES — licenças do arsenal são inventariadas",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:17",
+      "proposal_original": "Plano §5, U19, L86 — “integração por capacidade”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Registry lifecycle / capability-based integration are independent obligations.",
+      "duplicate_or_traceability_links": [
+        "G09",
+        "V3.2 §§03–06,13"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "UNKNOWN — capacidades requeridas e critério de integração não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:18",
+      "proposal_original": "Plano §5, U19, L86 — “selecionar, incorporar, adaptar ou reescrever com justificativa”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Selection/incorporation/adaptation is a decision record within integration, not four features.",
+      "duplicate_or_traceability_links": [
+        "V3.2 §§01,13,16"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "UNKNOWN — regra de decisão/suficiência da justificativa não definida",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U19:19",
+      "proposal_original": "Plano §5, U19, L86 — “sem duplicar código desnecessário”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "No automatic remote code and avoid needless duplication are constraints.",
+      "duplicate_or_traceability_links": [
+        "G02",
+        "G08",
+        "V3.2 §§01,06,11,13"
+      ],
+      "normative_clause": "Plano §5, U19, L86",
+      "acceptance_criterion_review": "UNKNOWN — critério de duplicação desnecessária não definido",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:01",
+      "proposal_original": "Plano §5, U20, L87 — “classificação pública/interna/confidencial/secreta”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Classification, destination policy and data lifecycle duties are separately traceable.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §§09–11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "YES — classificar efetivamente os dados nas quatro categorias nomeadas; mapear cada destino antes de avaliar aplicação da política",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:02",
+      "proposal_original": "Plano §5, U20, L87 — “política por destino”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Classification, destination policy and data lifecycle duties are separately traceable.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §§09–11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "UNKNOWN — destinos e regras por destino não enumerados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:03",
+      "proposal_original": "Plano §5, U20, L87 — “minimização”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Classification, destination policy and data lifecycle duties are separately traceable.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §§09–11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "UNKNOWN — medida de minimização suficiente não definida",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:04",
+      "proposal_original": "Plano §5, U20, L87 — “retenção”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Classification, destination policy and data lifecycle duties are separately traceable.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §§09–11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "UNKNOWN — prazos/regras de retenção não fornecidos",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:05",
+      "proposal_original": "Plano §5, U20, L87 — “exportação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Classification, destination policy and data lifecycle duties are separately traceable.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §§09–11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "YES — exportação autorizada é testada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "exportação autorizada",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:06",
+      "proposal_original": "Plano §5, U20, L87 — “exclusão autorizada”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Classification, destination policy and data lifecycle duties are separately traceable.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §§09–11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "YES — exclusão autorizada executada; negação de exclusão não autorizada é teste derivado de G02/U10/U21, não aceite normativo deste átomo",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "exercitar exclusão autorizada e limpeza das stores",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:07",
+      "proposal_original": "Plano §5, U20, L87 — “impedir segredos em contexto”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "Secret prevention / legal-claim caution are cross-cutting restrictions.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "V3.2 §11,15"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "YES — segredo-canário não aparece em contexto",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:08",
+      "proposal_original": "Plano §5, U20, L87 — “embeddings”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Named data stores and revocation/export/cleanup are coverage vectors for parent privacy duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "YES — segredo-canário não aparece em embeddings",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:09",
+      "proposal_original": "Plano §5, U20, L87 — “telemetria”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Named data stores and revocation/export/cleanup are coverage vectors for parent privacy duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "YES — segredo-canário não aparece em telemetria",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:10",
+      "proposal_original": "Plano §5, U20, L87 — “arquivos temporários”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Named data stores and revocation/export/cleanup are coverage vectors for parent privacy duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "YES — segredo-canário não aparece em arquivos temporários",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:11",
+      "proposal_original": "Plano §5, U20, L87 — “Testar revogação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Named data stores and revocation/export/cleanup are coverage vectors for parent privacy duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "YES — revogação é exercida e verificada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "revogação",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:12",
+      "proposal_original": "Plano §5, U20, L87 — “exportação em todos os stores”",
+      "draft_record_class": "STORE_SUBCHECK",
+      "decision": "subcheck",
+      "reason": "Named data stores and revocation/export/cleanup are coverage vectors for parent privacy duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "CONDITIONAL_SUBCHECK — só verificável após inventário fechado de stores; excluir como requisito independente e ligar ao requisito de exportação",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "exportação por store",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:13",
+      "proposal_original": "Plano §5, U20, L87 — “limpeza em todos os stores”",
+      "draft_record_class": "STORE_SUBCHECK",
+      "decision": "subcheck",
+      "reason": "Named data stores and revocation/export/cleanup are coverage vectors for parent privacy duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G03,G06",
+        "V3.2 §11"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "CONDITIONAL_SUBCHECK — só verificável após inventário fechado de stores; excluir como requisito independente e ligar ao requisito de limpeza",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "limpeza por store",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U20:14",
+      "proposal_original": "Plano §5, U20, L87 — “Não prometer conformidade legal sem avaliação aplicável.”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "Secret prevention / legal-claim caution are cross-cutting restrictions.",
+      "duplicate_or_traceability_links": [
+        "GOAL §7",
+        "V3.2 §11,15"
+      ],
+      "normative_clause": "Plano §5, U20, L87",
+      "acceptance_criterion_review": "YES — claims legais têm avaliação aplicável associada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:01",
+      "proposal_original": "Plano §5, U21, L88 — “ferramentas de leitura, escrita e efeito externo classificadas”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Tool effect classification, approval, server enforcement, isolation and named threat controls are distinct duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06–08,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "YES — cada ferramenta está classificada em leitura/escrita/efeito externo",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:02",
+      "proposal_original": "Plano §5, U21, L88 — “aprovação específica para ações sensíveis”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Tool effect classification, approval, server enforcement, isolation and named threat controls are distinct duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06–08,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "UNKNOWN — lista de ações sensíveis/autoridades não definida",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:03",
+      "proposal_original": "Plano §5, U21, L88 — “validação server-side”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Tool effect classification, approval, server enforcement, isolation and named threat controls are distinct duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06–08,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "YES — entrada inválida é rejeitada no servidor",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:04",
+      "proposal_original": "Plano §5, U21, L88 — “isolamento de processo”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Tool effect classification, approval, server enforcement, isolation and named threat controls are distinct duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06–08,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "UNKNOWN — fronteira e garantia de isolamento não especificadas",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:05",
+      "proposal_original": "Plano §5, U21, L88 — “credenciais”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Tool effect classification, approval, server enforcement, isolation and named threat controls are distinct duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06–08,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "UNKNOWN — modelo/limite de isolamento de credenciais não especificado",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:06",
+      "proposal_original": "Plano §5, U21, L88 — “limitar recursão”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "merge_duplicate",
+      "reason": "Recursion and chained-call caps form one depth/fan-out control absent distinct semantics.",
+      "duplicate_or_traceability_links": [
+        "G04",
+        "V3.2 §07,10"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "UNKNOWN — limite numérico não fornecido",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:07",
+      "proposal_original": "Plano §5, U21, L88 — “chamadas encadeadas”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "merge_duplicate",
+      "reason": "Recursion and chained-call caps form one depth/fan-out control absent distinct semantics.",
+      "duplicate_or_traceability_links": [
+        "G04",
+        "V3.2 §07,10"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "UNKNOWN — limite numérico não fornecido",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:08",
+      "proposal_original": "Plano §5, U21, L88 — “prevenir confused deputy”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Tool effect classification, approval, server enforcement, isolation and named threat controls are distinct duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06–08,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "UNKNOWN — critério/cenários de cobertura não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:09",
+      "proposal_original": "Plano §5, U21, L88 — “tool poisoning”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Tool effect classification, approval, server enforcement, isolation and named threat controls are distinct duties.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06–08,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "UNKNOWN — critério/cenários de cobertura não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:10",
+      "proposal_original": "Plano §5, U21, L88 — “argumentos maliciosos”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Adversarial inputs/permission changes are test vectors for controls.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "YES — argumentos maliciosos são testados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "argumentos maliciosos",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:11",
+      "proposal_original": "Plano §5, U21, L88 — “instruções em documentos”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Adversarial inputs/permission changes are test vectors for controls.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "YES — instruções maliciosas em documentos são testadas",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "documento adversarial",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:12",
+      "proposal_original": "Plano §5, U21, L88 — “ferramenta comprometida”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Adversarial inputs/permission changes are test vectors for controls.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "YES — ferramenta comprometida é cenário de teste",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "ferramenta comprometida",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:13",
+      "proposal_original": "Plano §5, U21, L88 — “alteração de permissões durante job”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Adversarial inputs/permission changes are test vectors for controls.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "YES — alteração de permissões durante job é testada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "mutação de permissão durante job",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U21:14",
+      "proposal_original": "Plano §5, U21, L88 — “Sem enforcement real, negar operação.”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "Fail closed without real enforcement is a security restriction.",
+      "duplicate_or_traceability_links": [
+        "G02,G08",
+        "V3.2 §§06,11"
+      ],
+      "normative_clause": "Plano §5, U21, L88",
+      "acceptance_criterion_review": "YES — operação é negada sem enforcement real",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:01",
+      "proposal_original": "Plano §5, U22, L89 — “onboarding”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Operational experience/onboarding is parent obligation.",
+      "duplicate_or_traceability_links": [
+        "G06,G09",
+        "V3.2 §12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "UNKNOWN — conteúdo e critério de conclusão não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:02",
+      "proposal_original": "Plano §5, U22, L89 — “diagnóstico acionável”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Diagnostic/status/actions/errors/docs are facets of operational UX.",
+      "duplicate_or_traceability_links": [
+        "G06,G09",
+        "V3.2 §§05,12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "UNKNOWN — significado de acionável não definido",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:03",
+      "proposal_original": "Plano §5, U22, L89 — “status de missão”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Diagnostic/status/actions/errors/docs are facets of operational UX.",
+      "duplicate_or_traceability_links": [
+        "G06,G09",
+        "V3.2 §§05,12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "YES — status apresentado corresponde ao estado autoritativo e permite ação/retomada adequada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "comparar resposta/status às transições e ações de missão",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:04",
+      "proposal_original": "Plano §5, U22, L89 — “progresso baseado em requisitos”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Diagnostic/status/actions/errors/docs are facets of operational UX.",
+      "duplicate_or_traceability_links": [
+        "G06,G09",
+        "V3.2 §§05,12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "YES — progresso deriva de requisitos identificáveis",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:05",
+      "proposal_original": "Plano §5, U22, L89 — “cancelamento”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Diagnostic/status/actions/errors/docs are facets of operational UX.",
+      "duplicate_or_traceability_links": [
+        "G06,G09",
+        "V3.2 §§05,12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "YES — missão pode ser cancelada conforme operação suportada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:06",
+      "proposal_original": "Plano §5, U22, L89 — “retomada”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Diagnostic/status/actions/errors/docs are facets of operational UX.",
+      "duplicate_or_traceability_links": [
+        "G06,G09",
+        "V3.2 §§05,12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "YES — missão pode ser retomada conforme operação suportada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:07",
+      "proposal_original": "Plano §5, U22, L89 — “erros com código e instrução”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Diagnostic/status/actions/errors/docs are facets of operational UX.",
+      "duplicate_or_traceability_links": [
+        "G06,G09",
+        "V3.2 §§05,12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "CRITERION_PENDING — erro contém código e instrução que orienta ação concreta; taxonomia/regras de ação ainda precisam ser especificadas",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:08",
+      "proposal_original": "Plano §5, U22, L89 — “configuração validada”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Diagnostic/status/actions/errors/docs are facets of operational UX.",
+      "duplicate_or_traceability_links": [
+        "G06,G09",
+        "V3.2 §§05,12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "YES — configuração inválida é rejeitada/indicada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:09",
+      "proposal_original": "Plano §5, U22, L89 — “documentação em português”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Diagnostic/status/actions/errors/docs are facets of operational UX.",
+      "duplicate_or_traceability_links": [
+        "G06,G09",
+        "V3.2 §§05,12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "YES — documentação entregue está em português",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:10",
+      "proposal_original": "Plano §5, U22, L89 — “exemplos técnicos”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Diagnostic/status/actions/errors/docs are facets of operational UX.",
+      "duplicate_or_traceability_links": [
+        "G06,G09",
+        "V3.2 §§05,12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "YES — exemplos técnicos estão disponíveis",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:11",
+      "proposal_original": "Plano §5, U22, L89 — “loading”",
+      "draft_record_class": "CONDITIONAL_UI_SUBCHECK",
+      "decision": "conditional",
+      "reason": "UI state/accessibility/responsive checks only if applicable UI exists.",
+      "duplicate_or_traceability_links": [
+        "G11",
+        "V3.2 §12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "CONDITIONAL_SUBCHECK — se UI existente/aplicável, estado loading correto; caso contrário, marcar inaplicável com justificativa e excluir do denominador",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "loading/empty/error/success",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:12",
+      "proposal_original": "Plano §5, U22, L89 — “acessibilidade WCAG 2.2 AA aplicável”",
+      "draft_record_class": "CONDITIONAL_UI_SUBCHECK",
+      "decision": "conditional",
+      "reason": "UI state/accessibility/responsive checks only if applicable UI exists.",
+      "duplicate_or_traceability_links": [
+        "G11",
+        "V3.2 §12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "CONDITIONAL_SUBCHECK — se UI existente/aplicável, avaliar WCAG 2.2 AA; caso contrário, justificar inaplicabilidade e excluir do denominador",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "avaliação WCAG 2.2 AA",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:13",
+      "proposal_original": "Plano §5, U22, L89 — “desktop/tablet/mobile”",
+      "draft_record_class": "CONDITIONAL_UI_SUBCHECK",
+      "decision": "conditional",
+      "reason": "UI state/accessibility/responsive checks only if applicable UI exists.",
+      "duplicate_or_traceability_links": [
+        "G11",
+        "V3.2 §12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "CONDITIONAL_SUBCHECK — se UI existente/aplicável, cobrir desktop/tablet/mobile; caso contrário, justificar inaplicabilidade e excluir do denominador",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "verificação desktop/tablet/mobile",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:14",
+      "proposal_original": "Plano §5, U22, L89 — “sem ações falsas”",
+      "draft_record_class": "CONDITIONAL_UI_SUBCHECK",
+      "decision": "conditional",
+      "reason": "UI state/accessibility/responsive checks only if applicable UI exists.",
+      "duplicate_or_traceability_links": [
+        "G11",
+        "V3.2 §12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "CONDITIONAL_SUBCHECK — se UI existente/aplicável, verificar que ações apresentadas correspondem às ações suportadas; definir casos antes do aceite",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:15",
+      "proposal_original": "Plano §5, U22, L89 — “Não criar UI nova como pré-requisito se CLI/MCP atende escopo.”",
+      "draft_record_class": "CONDITIONAL_UI_SUBCHECK",
+      "decision": "constraint",
+      "reason": "Do not require new UI when CLI/MCP meets scope.",
+      "duplicate_or_traceability_links": [
+        "G11",
+        "V3.2 §12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "CROSS_CUTTING — restrição: não exigir UI nova quando CLI/MCP satisfaz o escopo; não contar como funcionalidade independente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:16",
+      "proposal_original": "Plano §5, U22, L89 — “empty”",
+      "draft_record_class": "CONDITIONAL_UI_SUBCHECK",
+      "decision": "conditional",
+      "reason": "UI state/accessibility/responsive checks only if applicable UI exists.",
+      "duplicate_or_traceability_links": [
+        "G11",
+        "V3.2 §12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "CONDITIONAL_SUBCHECK — se UI existente/aplicável, estado empty correto; caso contrário, marcar inaplicável com justificativa e excluir do denominador",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "loading/empty/error/success",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:17",
+      "proposal_original": "Plano §5, U22, L89 — “error”",
+      "draft_record_class": "CONDITIONAL_UI_SUBCHECK",
+      "decision": "conditional",
+      "reason": "UI state/accessibility/responsive checks only if applicable UI exists.",
+      "duplicate_or_traceability_links": [
+        "G11",
+        "V3.2 §12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "CONDITIONAL_SUBCHECK — se UI existente/aplicável, estado error correto; caso contrário, marcar inaplicável com justificativa e excluir do denominador",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "loading/empty/error/success",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U22:18",
+      "proposal_original": "Plano §5, U22, L89 — “success”",
+      "draft_record_class": "CONDITIONAL_UI_SUBCHECK",
+      "decision": "conditional",
+      "reason": "UI state/accessibility/responsive checks only if applicable UI exists.",
+      "duplicate_or_traceability_links": [
+        "G11",
+        "V3.2 §12"
+      ],
+      "normative_clause": "Plano §5, U22, L89",
+      "acceptance_criterion_review": "CONDITIONAL_SUBCHECK — se UI existente/aplicável, estado success correto; caso contrário, marcar inaplicável com justificativa e excluir do denominador",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "loading/empty/error/success",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U23:01",
+      "proposal_original": "Plano §5, U23, L90 — “matriz por versão e operação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Compatibility matrix, deprecation, migration and rollback are explicit lifecycle/compat duties.",
+      "duplicate_or_traceability_links": [
+        "G01,G03,G09,G10",
+        "V3.2 §§03–04,14"
+      ],
+      "normative_clause": "Plano §5, U23, L90",
+      "acceptance_criterion_review": "UNKNOWN — versões e operações-alvo ainda não congeladas",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U23:02",
+      "proposal_original": "Plano §5, U23, L90 — “testes de contrato N/N-1 quando suportado”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Version/OS/architecture targets depend on declared support and available environment.",
+      "duplicate_or_traceability_links": [
+        "G09",
+        "V3.2 §04,14"
+      ],
+      "normative_clause": "Plano §5, U23, L90",
+      "acceptance_criterion_review": "UNKNOWN — suporte N/N-1 não definido para cada alvo",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "contratos N/N-1 quando aplicável",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U23:03",
+      "proposal_original": "Plano §5, U23, L90 — “depreciação documentada”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Compatibility matrix, deprecation, migration and rollback are explicit lifecycle/compat duties.",
+      "duplicate_or_traceability_links": [
+        "G01,G03,G09,G10",
+        "V3.2 §§03–04,14"
+      ],
+      "normative_clause": "Plano §5, U23, L90",
+      "acceptance_criterion_review": "YES — depreciações aplicáveis estão documentadas",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U23:04",
+      "proposal_original": "Plano §5, U23, L90 — “migrações”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Compatibility matrix, deprecation, migration and rollback are explicit lifecycle/compat duties.",
+      "duplicate_or_traceability_links": [
+        "G01,G03,G09,G10",
+        "V3.2 §§03–04,14"
+      ],
+      "normative_clause": "Plano §5, U23, L90",
+      "acceptance_criterion_review": "UNKNOWN — dados/esquemas e condições de migração não enumerados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U23:05",
+      "proposal_original": "Plano §5, U23, L90 — “rollback”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Compatibility matrix, deprecation, migration and rollback are explicit lifecycle/compat duties.",
+      "duplicate_or_traceability_links": [
+        "G01,G03,G09,G10",
+        "V3.2 §§03–04,14"
+      ],
+      "normative_clause": "Plano §5, U23, L90",
+      "acceptance_criterion_review": "YES — rollback de evolução/compatibilidade é testado",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U23:06",
+      "proposal_original": "Plano §5, U23, L90 — “Windows/Linux x64 e ARM64 conforme matriz”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Version/OS/architecture targets depend on declared support and available environment.",
+      "duplicate_or_traceability_links": [
+        "G09",
+        "V3.2 §04,14"
+      ],
+      "normative_clause": "Plano §5, U23, L90",
+      "acceptance_criterion_review": "UNKNOWN — matriz aplicável não fornecida",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U23:07",
+      "proposal_original": "Plano §5, U23, L90 — “macOS alvo adicional se ambiente disponível”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Version/OS/architecture targets depend on declared support and available environment.",
+      "duplicate_or_traceability_links": [
+        "G09",
+        "V3.2 §04,14"
+      ],
+      "normative_clause": "Plano §5, U23, L90",
+      "acceptance_criterion_review": "UNKNOWN — disponibilidade do ambiente não verificada",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U23:08",
+      "proposal_original": "Plano §5, U23, L90 — “Não anunciar suporte não exercitado.”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "No unsupported compatibility claims / no mandatory proprietary SDK are architecture/claim constraints.",
+      "duplicate_or_traceability_links": [
+        "U01",
+        "V3.2 §§02–04"
+      ],
+      "normative_clause": "Plano §5, U23, L90",
+      "acceptance_criterion_review": "YES — cada claim de suporte tem exercício/teste associado",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U23:09",
+      "proposal_original": "Plano §5, U23, L90 — “novo adaptador sem alterar domínio”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "New-adapter test duplicates U01 architecture acceptance.",
+      "duplicate_or_traceability_links": [
+        "U01",
+        "V3.2 §03,13"
+      ],
+      "normative_clause": "Plano §5, U23, L90",
+      "acceptance_criterion_review": "YES — adicionar adaptador não altera regras do domínio",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "teste de arquitetura com adaptador novo",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U23:10",
+      "proposal_original": "Plano §5, U23, L90 — “funcionamento sem SDK proprietário obrigatório”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "No unsupported compatibility claims / no mandatory proprietary SDK are architecture/claim constraints.",
+      "duplicate_or_traceability_links": [
+        "U01",
+        "V3.2 §§02–04"
+      ],
+      "normative_clause": "Plano §5, U23, L90",
+      "acceptance_criterion_review": "YES — núcleo funciona sem SDK proprietário obrigatório",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:01",
+      "proposal_original": "Plano §5, U24, L91 — “execução direta, DZ23 e alternativas relevantes”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "conditional",
+      "reason": "Relevant alternatives must be selected; not all competitors are mandatory.",
+      "duplicate_or_traceability_links": [
+        "G10",
+        "V3.2 §14 H16"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "UNKNOWN — alternativas relevantes não selecionadas",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:02",
+      "proposal_original": "Plano §5, U24, L91 — “tarefas equivalentes”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Equivalent tasks are benchmark methodology.",
+      "duplicate_or_traceability_links": [
+        "G10",
+        "V3.2 §14 H16"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "UNKNOWN — equivalência de tarefas não definida",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:03",
+      "proposal_original": "Plano §5, U24, L91 — “metas congeladas antes de otimização”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Frozen goals, sampling, latency attribution and a real engineering mission are distinct validation duties.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "YES — metas registradas antes da otimização",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:04",
+      "proposal_original": "Plano §5, U24, L91 — “amostras e variabilidade declaradas”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Frozen goals, sampling, latency attribution and a real engineering mission are distinct validation duties.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "YES — relatório declara amostra e variabilidade",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:05",
+      "proposal_original": "Plano §5, U24, L91 — “overhead do núcleo separadamente da latência de IA”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Frozen goals, sampling, latency attribution and a real engineering mission are distinct validation duties.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "YES — resultados reportam as duas latências separadamente",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:06",
+      "proposal_original": "Plano §5, U24, L91 — “qualidade”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "UNKNOWN — métrica/limiar de qualidade não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:07",
+      "proposal_original": "Plano §5, U24, L91 — “custo”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "UNKNOWN — regras de custo e comparação não especificadas",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:08",
+      "proposal_original": "Plano §5, U24, L91 — “sucesso”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "UNKNOWN — definição/limiar de sucesso não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:09",
+      "proposal_original": "Plano §5, U24, L91 — “intervenção”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "UNKNOWN — unidade/limiar de intervenção não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:10",
+      "proposal_original": "Plano §5, U24, L91 — “recuperação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "UNKNOWN — cenários/metas de recuperação não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:11",
+      "proposal_original": "Plano §5, U24, L91 — “retrabalho”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "UNKNOWN — medida/limiar de retrabalho não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:12",
+      "proposal_original": "Plano §5, U24, L91 — “Falhas críticas não podem ser compensadas por médias.”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "Critical failures cannot be averaged away; mocks cannot serve as final proof.",
+      "duplicate_or_traceability_links": [
+        "G11",
+        "V3.2 §14 H18"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "UNKNOWN — classificação de falha crítica não definida",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:13",
+      "proposal_original": "Plano §5, U24, L91 — “missão real de engenharia”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "retain_distinct",
+      "reason": "Frozen goals, sampling, latency attribution and a real engineering mission are distinct validation duties.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "UNKNOWN — missão/parâmetros de realidade não especificados",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "missão real de engenharia",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:14",
+      "proposal_original": "Plano §5, U24, L91 — “planejamento”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "YES — missão inclui etapa de planejamento",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:15",
+      "proposal_original": "Plano §5, U24, L91 — “delegação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "YES — missão inclui delegação",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:16",
+      "proposal_original": "Plano §5, U24, L91 — “patch”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "YES — missão produz patch",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:17",
+      "proposal_original": "Plano §5, U24, L91 — “revisão”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "YES — missão inclui revisão do patch",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:18",
+      "proposal_original": "Plano §5, U24, L91 — “integração”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "YES — missão inclui integração do patch",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:19",
+      "proposal_original": "Plano §5, U24, L91 — “troca de harness”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "YES — missão inclui troca de harness",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:20",
+      "proposal_original": "Plano §5, U24, L91 — “recuperação”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "subcheck",
+      "reason": "Metric or mission step is test coverage under U24/G07/G11, not independent feature.",
+      "duplicate_or_traceability_links": [
+        "G07,G10,G11",
+        "V3.2 §§07–09,14"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "YES — missão inclui cenário de recuperação",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "UNKNOWN",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    },
+    {
+      "id": "V31:P:U24:21",
+      "proposal_original": "Plano §5, U24, L91 — “sem mocks como prova final”",
+      "draft_record_class": "CANDIDATE_NEEDS_REVIEW",
+      "decision": "constraint",
+      "reason": "Critical failures cannot be averaged away; mocks cannot serve as final proof.",
+      "duplicate_or_traceability_links": [
+        "G11",
+        "V3.2 §14 H18"
+      ],
+      "normative_clause": "Plano §5, U24, L91",
+      "acceptance_criterion_review": "YES — aceite final apoiado por execução real, não apenas mocks",
+      "acceptance_weakness": "Acceptance text is broad or criterion lacks frozen scope/threshold; see audit findings.",
+      "test_proposal": "missão real sem mocks como prova final",
+      "evidence_status": "NOT_VERIFIED",
+      "implementation_status": "NOT_ASSESSED",
+      "denominator_effect": "NONE"
+    }
+  ],
+  "weak_criteria_and_missing": {
+    "summary": "A atomização muitas vezes transforma palavras do requisito em linhas, sem critério operacional completo. Os campos YES/UNKNOWN do draft não demonstram aprovação.",
+    "items": [
+      {
+        "ids": "G09:02–05,09; U23:01–07",
+        "issue": "Matriz/plataformas, perfil remoto, opção de autenticação, limites e versões sem decisão/targets congelados."
+      },
+      {
+        "ids": "G10:01–14,31–32; U24:01–13",
+        "issue": "Faltam workloads, comparadores, protocolo, baseline, amostra, unidade, limiares e taxonomia de falha crítica."
+      },
+      {
+        "ids": "G10:16–28; G11:01–28; U20:11–13",
+        "issue": "Evidência frequentemente não especifica ferramenta/versão, escopo, SHA, saída esperada/observada ou vínculo ao requisito."
+      },
+      {
+        "ids": "U19:01–19",
+        "issue": "Falta universo de componentes suportados, schema do registry, proveniência/confiança, autoridade de instalação e semântica de rollback."
+      },
+      {
+        "ids": "U20:01–14",
+        "issue": "Faltam regras operacionais por classe/destino, inventário de stores e semântica verificável de revogação/exportação/exclusão."
+      },
+      {
+        "ids": "U21:01–14",
+        "issue": "Faltam fronteiras principal/processo/credencial, approval ligado à ação e limites definidos de profundidade/fan-out."
+      },
+      {
+        "ids": "U22:01–18",
+        "issue": "Faltam jornadas, definição de diagnóstico acionável, fonte autoritativa de progresso, taxonomia de erro e prova da existência/perfil de UI."
+      },
+      {
+        "ids": "U23:01–10",
+        "issue": "Matriz de versão/operação precisa congelar; migração/depreciação/rollback carecem de compatibilidade e estados esperados."
+      },
+      {
+        "ids": "U24:01–21",
+        "issue": "Missão, alternativas, protocolo, intervenção, custo e limiares não definidos antes de teste."
+      }
+    ]
+  },
+  "normative_requirements_missing_from_lot": [
+    {
+      "source": "Plan G09/U23; V3.2 §04",
+      "missing": "Matriz host/runtime/OS/arquitetura/operação e estados VERIFIED_REAL/FIXTURE_ONLY/UNSUPPORTED/BLOCKED_EXTERNAL/NOT_IMPLEMENTED."
+    },
+    {
+      "source": "Plan G10; V3.2 §§13–15",
+      "missing": "Cadeia de evidência supply-chain: ferramenta/versão, SBOM/licenças/scans/provenance/hash do artefato ligado ao SHA."
+    },
+    {
+      "source": "Plan U19; V3.2 §§03–06",
+      "missing": "Inventário real host/provider/runtime/tools/agents e ciclo de vida sujeito a autoridade, isolamento e migração."
+    },
+    {
+      "source": "Plan U20; V3.2 §§09–11",
+      "missing": "Política de egress por principal/projeto/destino; contexto de handoff; retenção/export/delete de logs, artefatos, auditoria e backups."
+    },
+    {
+      "source": "Plan U21; V3.2 §§06–08,11",
+      "missing": "Approval vinculado a ação/parâmetros/escopo/validade, ancestry/depth/fan-out/orçamento, efeitos incertos e cancelamento confirmado."
+    },
+    {
+      "source": "Plan U22; V3.2 §12",
+      "missing": "Observabilidade da CLI/UI existente para jobs, tentativas, custos/quota, artefatos, bloqueios, health e explicação de roteamento."
+    },
+    {
+      "source": "Plan U23; V3.2 §§04,14–15",
+      "missing": "Matriz real por versão/operação e claims ligados a evidência."
+    },
+    {
+      "source": "Plan U24; V3.2 §14 H16–H18",
+      "missing": "Protocolo comparativo congelado, resultados reproduzíveis, missão real, fixtures separadas e revisão independente no SHA final."
+    }
+  ],
+  "misclassification_and_duplicate_findings": [
+    {
+      "ids": "G09:03–15",
+      "finding": "Candidatos condicionais a perfil remoto; não contar como requisitos universais locais."
+    },
+    {
+      "ids": "G09:16,18; G10:13,15; G11:19,25; U19:11,19; U20:07,14; U21:14; U22:15; U23:08,10; U24:12,21",
+      "finding": "Constraints/regras de segurança ou claims; não são features independentes."
+    },
+    {
+      "ids": "G09:17; G10:29–30; G11:26,29",
+      "finding": "Agregadores/gates; não somar aos filhos."
+    },
+    {
+      "ids": "G10 métricas; G11 casos de teste/evidências; U20:08–13; U21:10–13; U22 UI states; U23:09; U24:02,06–11,14–20",
+      "finding": "Subchecks/vetores de teste, não requisitos funcionais separados."
+    },
+    {
+      "ids": "G09:20–21; G10:26–28; U19:12–14; U23:04–05",
+      "finding": "Duplicação lifecycle update/uninstall/rollback; escolher pai canônico e links cruzados."
+    },
+    {
+      "ids": "U21:06–07",
+      "finding": "Recursão/call-chain são um controle de depth/fan-out, salvo semântica diferente aprovada."
+    },
+    {
+      "ids": "U23:09–10",
+      "finding": "Aceite do adapter duplica U01; ausência de SDK proprietário é constraint arquitetural."
+    },
+    {
+      "ids": "U24:14–20",
+      "finding": "Etapas da missão são vetores de teste de U24:13 e G07/G11."
+    }
+  ],
+  "conclusion": "Foram classificados os 179 IDs. Manter o documento como crosswalk de rastreabilidade e reconciliar classes, condicionais, subchecks, duplicatas e critérios antes de congelar qualquer matriz. Este relatório não aprova candidatos, não verifica implementação e não altera o denominador."
+}
