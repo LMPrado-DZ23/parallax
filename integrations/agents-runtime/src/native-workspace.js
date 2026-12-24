@@ -8,16 +8,27 @@ import {ToolError} from './errors.js';
 // Native addons are always loaded by absolute path, so the Electron executable
 // is a stable CommonJS base even when this module is bundled into Parallax.
 const require = createRequire(process.execPath);
+export function resolveNativeWorkspacePackageRoot({moduleUrl, resourcesPath, cwd = process.cwd()} = {}) {
+  if (typeof moduleUrl === 'string' && moduleUrl.length) {
+    return path.resolve(path.dirname(fileURLToPath(moduleUrl)), '..');
+  }
+  if (typeof resourcesPath === 'string' && resourcesPath.length) {
+    return path.join(resourcesPath, 'app.asar.unpacked', 'integrations', 'agents-runtime');
+  }
+  return path.resolve(cwd, 'integrations', 'agents-runtime');
+}
+
 export function resolveNativeWorkspaceAddonPath() {
   const configured = process.env.DZ23_WORKSPACE_NATIVE_ADDON;
   if (configured !== undefined) return path.isAbsolute(configured) ? configured : null;
   const target = `${process.platform}-${process.arch}`;
   if (target !== 'win32-x64' && target !== 'linux-x64') return null;
   const filename = 'dz23_workspace_napi.node';
-  const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const packageRoot = resolveNativeWorkspacePackageRoot({resourcesPath: process.resourcesPath});
   const candidates = [
     process.resourcesPath && path.join(process.resourcesPath, 'app.asar.unpacked', 'integrations', 'agents-runtime', 'native', 'prebuilds', target, filename),
     path.resolve(process.cwd(), 'integrations', 'agents-runtime', 'native', 'prebuilds', target, filename),
+    path.resolve(process.cwd(), 'native', 'prebuilds', target, filename),
     path.join(packageRoot, 'native', 'prebuilds', target, filename),
   ].filter(Boolean);
   return candidates.find(candidate => path.isAbsolute(candidate) && fsSync.existsSync(candidate)) ?? null;

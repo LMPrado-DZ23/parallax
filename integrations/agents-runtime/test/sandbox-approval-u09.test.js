@@ -133,6 +133,24 @@ test('U09: approval is bound to the exact repository HEAD observed by the approv
   assert.equal(changed.error?.code, 'sandbox_approval_mismatch');
 });
 
+test('U09: expected_base_head accepts the matching full workspace HEAD', async t => {
+  const {s, workspace, args} = await setup(t);
+  const head = spawnSync('git', ['-C', workspace, 'rev-parse', 'HEAD'], {encoding: 'utf8'});
+  assert.equal(head.status, 0, head.stderr);
+  const issued = await approve(s, {...args, expected_base_head: head.stdout.trim(),
+    cli_mission_id:'cli-patch-12345678',cli_patch_sha256:'a'.repeat(64)});
+  assert.equal(issued.executor_identity, executor.identity);
+});
+
+test('U09: expected_base_head mismatch rejects approval while omission remains supported', async t => {
+  const {s, workspace, args} = await setup(t);
+  const wrongHead = '0'.repeat(40);
+  const mismatch = await approve(s, {...args, expected_base_head: wrongHead});
+  assert.equal(mismatch.error?.code, 'sandbox_approval_mismatch');
+  const omitted = await approve(s, args);
+  assert.equal(omitted.executor_identity, executor.identity);
+});
+
 test('U09: approval audit records contain digests and actor metadata, never patch bytes or bearer tokens', nativeRuntimeOptions, async t => {
   const {s, args} = await setup(t);
   const issued = await approve(s, args);

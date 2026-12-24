@@ -8,7 +8,6 @@ import { exportSnapshot, modelLabel, useStore } from '../../store'
 import { ModelPicker } from '../ModelPicker'
 import { Button, Logo, Segmented, SettingRow, Switch, cn, inputClass } from '../ui'
 
-const PAGES_URL = 'https://houchen181.github.io/parallax/'
 
 export function FeaturesTab() {
   const features = useStore((s) => s.settings.features)
@@ -360,7 +359,6 @@ export function AboutTab() {
       <div className="flex flex-wrap gap-2">
         <LinkButton href={REPO_URL}>Código no GitHub</LinkButton>
         <LinkButton href={`${REPO_URL}/releases/latest`}>Baixar para Windows</LinkButton>
-        {runtime !== 'web' && <LinkButton href={PAGES_URL}>Versão web</LinkButton>}
         <LinkButton href={`${REPO_URL}/issues`}>Relatar um problema</LinkButton>
       </div>
     </div>

@@ -102,7 +102,8 @@ def test_get_logs_returns_sanitized_bounded_events_without_filesystem_path(monke
 
     result = service.dispatch('get_logs', [25])
 
-    assert result == {'ok': True, 'events': events, 'count': 1}
+    assert result['ok'] is True and result['events'] == events and result['count'] == 1
+    assert set(result['log_status']) == {'writable', 'error'}
     assert 'dir' not in result
     with pytest.raises(ValueError, match='between 1 and 200'):
         service.dispatch('get_logs', [201])

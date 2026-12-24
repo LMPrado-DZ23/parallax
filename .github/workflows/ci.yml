@@ -78,6 +78,8 @@ jobs:
           cache: false
       - run: npm ci --prefix integrations/agents-runtime
       - run: npm run check --prefix integrations/agents-runtime
+      - name: Install desktop Electron for native host smoke
+        run: npm ci
       - run: npm run build:agents-runtime-native
       - run: npm run check:agents-runtime-native
       - run: npm run test:gate --prefix integrations/agents-runtime

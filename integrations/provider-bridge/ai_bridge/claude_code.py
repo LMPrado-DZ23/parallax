@@ -13,6 +13,7 @@ CLAUDE_DIR = Path.home() / ".claude"
 SETTINGS_FILE = CLAUDE_DIR / "settings.json"
 STATE_FILE = Path.home() / ".ai-bridge" / "backups" / "claude-code-settings.json"
 _MANAGED_ENV_KEYS = (
+    "ANTHROPIC_API_KEY",
     "ANTHROPIC_BASE_URL",
     "ANTHROPIC_MODEL",
     "ANTHROPIC_DEFAULT_OPUS_MODEL",
@@ -125,6 +126,8 @@ def _connect_transaction(port: int, models: list):
     if not default_model:
         raise RuntimeError("O catálogo do Claude Code não contém um identificador de modelo válido.")
 
+    from . import proxy_auth
+    env["ANTHROPIC_API_KEY"] = proxy_auth.client_token("claude-code", scopes=["inference", "models:read"])
     env["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{port}"
     env["ANTHROPIC_MODEL"] = default_model
     env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = default_model
@@ -188,6 +191,8 @@ def _disconnect_transaction():
         STATE_FILE.unlink(missing_ok=True)
     except Exception as exc:
         _rollback_settings_and_state(settings_before, state_before, exc)
+    from . import proxy_auth
+    proxy_auth.revoke_client_token("claude-code")
 
 
 def state() -> ClaudeState:

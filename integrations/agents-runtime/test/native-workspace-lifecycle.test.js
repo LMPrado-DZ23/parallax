@@ -3,7 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {readWorkspace, searchWorkspace} from '../src/workspace.js';
+import {resolveNativeWorkspacePackageRoot} from '../src/native-workspace.js';
+
+test('native addon package root resolves in ESM and CommonJS bundle fallback modes', () => {
+  const moduleUrl = new URL('../src/native-workspace.js', import.meta.url).href;
+  assert.equal(resolveNativeWorkspacePackageRoot({moduleUrl}), path.resolve(path.dirname(fileURLToPath(moduleUrl)), '..'));
+  assert.equal(resolveNativeWorkspacePackageRoot({moduleUrl:'', resourcesPath:'C:/Program Files/Parallax/resources'}),
+    path.join('C:/Program Files/Parallax/resources', 'app.asar.unpacked', 'integrations', 'agents-runtime'));
+  assert.equal(resolveNativeWorkspacePackageRoot({cwd:'C:/work'}), path.join('C:/work', 'integrations', 'agents-runtime'));
+});
 
 function nativeReady(t) {
   if (process.env.DZ23_WORKSPACE_BACKEND !== 'native' || !path.isAbsolute(process.env.DZ23_WORKSPACE_NATIVE_ADDON || '')) {

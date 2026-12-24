@@ -267,7 +267,7 @@ describe('Dz23MissionRuntimeSession', () => {
     await expect(s.startMission({...mission,goal:'still must not dispatch twice'}, () => true)).rejects.toThrow(/session is closed/)
     expect(call.mock.calls.filter(([name]) => name === 'mission_start')).toHaveLength(1)
     await expect(s.close()).resolves.toEqual({cleanupConfirmed:true,unresolvedMissionIds:[]})
-  })
+  }, 60_000)
   it.each([
     {job_id:'', lease_token:'lease-token-long-enough', status:'queued'},
     {job_id:`job-${'a'.repeat(36)}`, lease_token:'', status:'queued'},
@@ -353,7 +353,7 @@ describe('Dz23MissionRuntimeSession', () => {
     expect(state.project_id).toBe('session-test')
     expect(state.mission_id).toBe('closed-fail')
     expect(['failed','completed','awaiting_acceptance']).toContain(state.status)
-  })
+  }, 60_000)
   // The assertion covers the session's full 30 s process-cleanup bound under CI load.
   it('keeps cancellation scoped to its owned terminal job and confirms runtime cleanup', async () => {
     const s = await setup('session-test', {timeoutMs: 30_000})

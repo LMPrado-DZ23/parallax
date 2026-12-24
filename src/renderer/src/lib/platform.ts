@@ -21,7 +21,7 @@ export const isDesktop = runtime === 'desktop'
 /** A trusted process on this computer holds keys and tokens (the desktop app or the local server). */
 export const hasBackend = runtime !== 'web'
 
-export const REPO_URL = 'https://github.com/Houchen181/parallax'
+export const REPO_URL = 'https://github.com/LMPrado-DZ23/parallax'
 export const RUN_LOCALLY_URL = `${REPO_URL}#run-the-web-version-on-your-computer`
 
 export function openExternal(url: string) {

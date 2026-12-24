@@ -20,7 +20,7 @@ This is a deliberately limited parser. It does not support path names with space
 
 ## Evidence
 
-- `npm test -- src/main/cli-patch-proposal.test.ts src/main/cli-patch-workspace.test.ts src/renderer/src/components/AgentRuntimePanel.test.ts --maxWorkers=1` — **PASS**, 3 files, 23 tests, exit 0, including UI preview metadata and Git snapshot/dirty-target checks.
+- `npm test -- src/main/cli-patch-preparations.test.ts src/main/cli-patch-sandbox-approval.test.ts src/main/cli-patch-sandbox-integration.test.ts src/renderer/src/cli-patch-approval-link.test.ts src/main/cli-patch-proposal.test.ts src/main/cli-patch-workspace.test.ts src/renderer/src/components/AgentRuntimePanel.test.ts --maxWorkers=1` — **PASS**, 7 files, 32 tests, exit 0, including a real local runtime approval for a prepared temporary Git diff.
 - One preceding rerun hit the 20-second default Vitest timeout in the temporary-Git snapshot test; after raising only that test's timeout to 60 seconds, the identical focused command passed 23/23 in 6.89 seconds.
 - `npm run typecheck` — **PASS**, exit 0 after both modules were added.
 - `npm run lint` — **PASS**, exit 0 after the path validation and workspace reader changes.
@@ -30,8 +30,8 @@ This is a deliberately limited parser. It does not support path names with space
 
 ## Acceptance status
 
-The parser has focused local evidence for its supported subset and is connected to a read-only workspace preparation route and UI preview. Project-level CLI-04 remains **NOT_VERIFIED** because the proposal is not yet bound to the sandbox validation outcome, explicit apply confirmation, transactional integration, or rollback. No V4.1 matrix requirement is promoted by this change.
+The parser has focused local evidence for its supported subset, read-only workspace preparation, UI preview and preview-to-sandbox approval-base binding. Project-level CLI-04 remains **NOT_VERIFIED** because there is no original-workspace apply path, transactional integration or rollback, and no full E2E over the desktop consent/job flow. No V4.1 matrix requirement is promoted by this change.
 
 ## Independent review status
 
-An independent read-only review confirmed that this route performs preparation only and found that its captured `base_head` is not linked to the distinct `patch_validate` approval/validation flow. It also noted TOCTOU exposure in read-only path checks and that Git status is limited to patch targets. The review did not complete inspection of every UI state or run tests; those items remain **NOT_VERIFIED**. The preview does not prove sandbox validation or application.
+An independent read-only review of the earlier preparation-only version found that its captured `base_head` was not linked to the distinct sandbox approval flow. The binding was added in this block. A later independent review could not inspect the current files because its read access was unavailable; independent homologation of the new bridge is **PENDING**. The earlier review's TOCTOU and affected-target-only scope observations still apply to the read-only preparation helper. The preview does not prove sandbox validation or application.

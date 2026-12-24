@@ -18,8 +18,10 @@ from . import config as cfg
 from . import oauth
 from . import translate
 from . import eventlog
+from . import proxy_auth
 
 app = Flask(__name__)
+app.config['MAX_CONTENT_LENGTH'] = 32 * 1024 * 1024
 log = logging.getLogger(__name__)
 
 _thread: threading.Thread | None = None
@@ -73,15 +75,35 @@ def _is_loopback_host(host_header: str) -> bool:
     return host in ('127.0.0.1', 'localhost', '::1')
 
 
+def _origin_allowed(origin: str) -> bool:
+    allowed = {item.strip().lower().rstrip('/') for item in
+               os.environ.get('AI_BRIDGE_ALLOWED_ORIGINS', '').split(',') if item.strip()}
+    return not origin or origin.strip().lower().rstrip('/') in allowed
+
+
 @app.before_request
 def _metrics_before():
     if not _is_loopback_host(request.host):
         return jsonify({'error': {'message': 'host não permitido; use 127.0.0.1', 'type': 'invalid_request_error'}}), 403
-    if _LOCAL_AUTH_TOKEN and request.path not in ('/health', '/oauth/callback'):
+    if request.method == 'POST' and not _origin_allowed(request.headers.get('Origin', '')):
+        return jsonify({'error': {'message': 'origem não autorizada', 'type': 'invalid_request_error'}}), 403
+    if request.path not in proxy_auth.OPEN_PATHS and (_LOCAL_AUTH_TOKEN or proxy_auth.enforced()):
         supplied = request.headers.get('Authorization', '')
-        expected = f'Bearer {_LOCAL_AUTH_TOKEN}'
-        if not hmac.compare_digest(supplied, expected):
-            return jsonify({'error': {'message': 'autenticação local necessária', 'type': 'authentication_error'}}), 401
+        private = bool(_LOCAL_AUTH_TOKEN) and hmac.compare_digest(supplied, f'Bearer {_LOCAL_AUTH_TOKEN}')
+        if not private:
+            try:
+                # External clients may use scoped Bridge credentials. The private
+                # Parallax control token never leaves the parent process.
+                proxy_auth.authenticate(request.headers, request.path)
+            except proxy_auth.AuthError as exc:
+                eventlog.append({'kind': 'proxy_auth', 'reason': exc.reason,
+                                 'path': request.path, 'method': request.method, 'status': exc.status})
+                response = jsonify({'error': {'message': 'autenticação local necessária', 'type': exc.reason}})
+                response.status_code = exc.status
+                response.headers['WWW-Authenticate'] = 'Bearer realm="parallax"'
+                if exc.status == 429:
+                    response.headers['Retry-After'] = str(int(proxy_auth.RATE_WINDOW_SECONDS))
+                return response
     g._ab_started = time.perf_counter()
 
 
@@ -212,6 +234,54 @@ def _post_json(provider: dict, auth: oauth.ResolvedAuth, url: str, payload: dict
             return resp
         resp = httpx.post(url, json=payload, headers=retried.headers, timeout=timeout)
     return resp
+
+
+def _post_json_resilient(provider, auth, url, payload, timeout=None):
+    """Retry only explicitly permitted, compatible destinations on transient failures."""
+    from . import routing
+    policy = cfg.get_routing_policy()
+    if not policy['allow_fallback'] or not url.rstrip('/').endswith('/chat/completions'):
+        return _post_json(provider, auth, url, payload, timeout=timeout)
+    try:
+        ordered = routing.resolve_order(cfg.get_providers(), explicit=[provider['name']])
+    except routing.RoutingError:
+        return _post_json(provider, auth, url, payload, timeout=timeout)
+    model = payload.get('model')
+    endpoint = '/chat/completions'
+    candidates = [(provider, auth, url)]
+    for candidate in ordered:
+        if len(candidates) >= policy['max_attempts']:
+            break
+        if candidate['name'] == provider['name'] or candidate.get('protocol', 'chat') != 'chat':
+            continue
+        if not model or not any(item.get('id') == model for item in candidate.get('models', [])):
+            continue
+        candidates.append((candidate, None, None))
+    candidates = candidates[:policy['max_attempts']]
+    last_response = None
+    last_error = None
+    for index, (candidate, resolved, destination) in enumerate(candidates):
+        if resolved is None:
+            try:
+                resolved = _resolve(candidate)
+                destination = resolved.base_url.rstrip('/') + endpoint
+            except (oauth.MissingCredentials, oauth.DestinationError):
+                continue
+        try:
+            response = _post_json(candidate, resolved, destination, payload, timeout=timeout)
+        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+            last_error = exc
+            last_response = None
+            continue
+        last_response = response
+        last_error = None
+        if response.status_code not in (429, 502, 503, 504) or index == len(candidates) - 1:
+            return response
+    if last_error:
+        raise last_error
+    if last_response is not None:
+        return last_response
+    raise RuntimeError('No upstream attempt completed')
 
 
 def _upstream_stream(url: str, payload: dict, auth: oauth.ResolvedAuth, error_event: str):
@@ -373,7 +443,7 @@ def messages():
             )
 
         else:
-            resp = _post_json(provider, auth, url, oai_req)
+            resp = _post_json_resilient(provider, auth, url, oai_req)
             if resp.status_code != 200:
                 return jsonify({
                     'type': 'error',
@@ -397,6 +467,29 @@ def messages():
             'type': 'error',
             'error': {'type': 'api_error', 'message': str(e)},
         }), 500
+
+
+@app.route('/v1/results', methods=['GET'])
+def results_list():
+    from . import task_results
+    if not task_results.enabled():
+        return jsonify({'error': {'type': 'results_disabled', 'message': 'Armazenamento desativado.'}}), 409
+    limit = max(1, min(request.args.get('limit', type=int) or 50, 200))
+    items = task_results.listing()[:limit]
+    return jsonify({'ok': True, 'count': len(items), 'results': items})
+
+
+@app.route('/v1/results/<result_id>', methods=['GET'])
+def results_read(result_id):
+    from . import task_results
+    if not task_results.enabled():
+        return jsonify({'error': {'type': 'results_disabled', 'message': 'Armazenamento desativado.'}}), 409
+    try:
+        return jsonify(task_results.read(result_id))
+    except task_results.NotFound:
+        return jsonify({'error': {'type': 'not_found', 'message': 'Resultado não encontrado.'}}), 404
+    except task_results.ResultsError as exc:
+        return jsonify({'error': {'type': exc.reason, 'message': 'Não foi possível ler o resultado.'}}), 409
 
 
 @app.route('/v1/models')
@@ -541,7 +634,7 @@ def responses():
                             headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
         # The adapter returns a valid Responses event sequence for streaming clients.
-        resp = _post_json(provider, auth, url, chat_request)
+        resp = _post_json_resilient(provider, auth, url, chat_request)
         if resp.status_code != 200:
             return jsonify({
                 'error': {'message': resp.text[:500], 'type': 'upstream_error'}
@@ -618,7 +711,7 @@ def chat_completions():
                 headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'},
             )
 
-        resp = _post_json(provider, auth, url, req)
+        resp = _post_json_resilient(provider, auth, url, req)
         if resp.status_code != 200:
             return jsonify({'error': {'message': resp.text[:500]}}), resp.status_code
         return jsonify(resp.json())
@@ -653,6 +746,12 @@ def start() -> int:
     global _thread, _port, _server
     if _thread and _thread.is_alive():
         return _port  # type: ignore[return-value]
+    # Standalone use must initialize authentication before binding. The desktop
+    # host already supplies its private, ephemeral credential.
+    if not _LOCAL_AUTH_TOKEN:
+        proxy_auth.ensure_bootstrap()
+        if not proxy_auth.enforced():
+            raise RuntimeError('Não foi possível inicializar a autenticação do gateway.')
     from werkzeug.serving import make_server
     preferred = cfg.get_port()
     try:

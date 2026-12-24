@@ -10,6 +10,10 @@ import { findSelectedMissionJobOwner } from './dz23-mission-job-routing'
 import { controlOwnedMissionJob } from './dz23-owned-mission-job-control'
 import { Dz23MemoryErasureCoordinator } from './dz23-memory-erasure'
 import { Dz23PatchValidationJobs } from './dz23-patch-validation-jobs'
+import { parseCliUnifiedDiff } from './cli-patch-proposal'
+import { readCliPatchBaseSnapshot } from './cli-patch-workspace'
+import { CliPatchPreparations } from './cli-patch-preparations'
+import { approvePreparedCliPatch } from './cli-patch-sandbox-approval'
 import { resolveDz23Node } from './dz23-runtime'
 import { Dz23AcpProfileCatalog } from './dz23-acp-profile-catalog'
 import { AcpRoutingMetadataStore, validateAcpRoutingMetadataInput } from './dz23-acp-routing-metadata'
@@ -18,7 +22,7 @@ import { deriveDz23McpAcpMissionId, validateDz23AcpMissionStartRequest } from '.
 import { selectAcpAdaptiveMissionRoutes, type AcpAdaptiveCandidateInput } from './dz23-acp-adaptive-route'
 import { createAcpProfileVerifierProcess } from './dz23-acp-profile-verifier-process'
 import { saveStagedProposalReviewBundle } from './dz23-proposal-export'
-import { buildPortableContextHandoffFromWorkspace, HANDOFF_CONTEXT_ONLY, portableContextHandoffExportReceipt, selectedWorkspaceFiles, serializePortableContextHandoff } from './context-handoff'
+import { buildPortableContextHandoffFromWorkspace, CONTEXT_HANDOFF_MAX_BYTES, HANDOFF_CONTEXT_ONLY, inspectPortableContextHandoff, portableContextHandoffExportReceipt, selectedWorkspaceFiles, serializePortableContextHandoff } from './context-handoff'
 import { spawn } from 'node:child_process'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
@@ -149,6 +153,7 @@ let agentRuntimeHost: AgentRuntimeHost | null = null
 let agentRuntimeWorkspace: AgentRuntimeWorkspace | null = null
 let agentRuntimeBusy = false
 const patchValidationJobs = new Dz23PatchValidationJobs()
+const cliPatchPreparations = new CliPatchPreparations()
 const AGENT_RUNTIME_GRANT = 'workspace-review'
 const AGENT_RUNTIME_BILLABLE_GRANT = 'owner-consented-agent-dispatch'
 const AGENT_SYSTEM_INVENTORY_GRANT = 'system-budget-inventory'
@@ -164,6 +169,9 @@ const AGENT_SANDBOX_APPROVE_GRANT = 'sandbox-owner-approver'
 const AGENT_RUNTIME_TOOLS = ['workspace_read', 'workspace_search', 'git_readonly', 'list_models', 'discover_models', 'routing_explain', 'cost_estimate', 'cli_inventory', 'cli_mission_review_start', 'cli_mission_patch_start', 'cli_mission_patch_read', 'mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel', 'mission_claim', 'mission_release', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'memory_erase_preview', 'memory_erase_confirm', 'memory_checkpoint', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_open', 'mission_task_reconciliation_decide', 'mission_task_dlq_redrive_preview', 'budget_reservations_list', 'budget_system_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'handoff_export', 'playbook_get', 'account_status']
 let providerBridgeHost: ReturnType<typeof createProviderBridgeHost> | null = null
 const PROVIDER_BRIDGE_METHODS = new Set<ProviderBridgeMethod>([
+  'review_synthesize',
+  'results_status', 'results_set_enabled', 'results_read', 'results_export', 'results_delete', 'results_save', 'routing_status', 'routing_set', 'refresh_provider_catalog',
+  'proxy_auth_status', 'proxy_auth_create', 'proxy_auth_revoke',
   'state', 'catalog', 'get_settings', 'set_setting', 'dsh_providers', 'import_dsh_providers', 'presets', 'provider_detail', 'update_provider', 'add_provider', 'add_oauth_provider', 'remove_provider', 'set_active_model', 'oauth_status', 'oauth_set_credential_mode', 'oauth_refresh',
 ])
 const PROVIDER_BRIDGE_DESKTOP_TARGETS = new Set<DesktopTargetId>(['claude_code', 'claude_desktop', 'codex'])
@@ -846,6 +854,26 @@ function registerIpc() {
     await writeFile(choice.filePath,handoff.markdown,'utf8')
     return {status:'saved' as const,path:choice.filePath}
   })
+  handle('dz23:missions:inspect-context', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const options = {title:'Verificar contexto portátil', properties:['openFile'] as Array<'openFile'>,
+      filters:[{name:'Contexto JSON',extensions:['json']}]}
+    const choice = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    if (choice.canceled || choice.filePaths.length !== 1) return {status:'cancelled' as const}
+    const file = await open(choice.filePaths[0], 'r')
+    try {
+      const info = await file.stat()
+      if (!info.isFile() || info.size > CONTEXT_HANDOFF_MAX_BYTES) throw new RangeError('Arquivo de contexto inválido ou acima de 256 KiB')
+      const buffer = Buffer.alloc(CONTEXT_HANDOFF_MAX_BYTES + 1)
+      let offset = 0
+      while (offset < buffer.length) {
+        const {bytesRead} = await file.read(buffer, offset, buffer.length - offset, offset)
+        if (!bytesRead) break
+        offset += bytesRead
+      }
+      return {status:'verified' as const, ...inspectPortableContextHandoff(buffer.subarray(0, offset))}
+    } finally { await file.close() }
+  })
   handle('dz23:missions:export-context', async (event, projectId: string, missionId: string, requestedFormat?: string) => {
     if (requestedFormat !== undefined && requestedFormat !== 'v1' && requestedFormat !== 'v2') throw new TypeError('Formato de contexto portátil inválido')
     const format = requestedFormat ?? 'v1'
@@ -1266,6 +1294,44 @@ function registerIpc() {
           isWorkspaceCurrent:()=>agentRuntimeWorkspace?.projectId===selected.projectId&&agentRuntimeWorkspace?.path===selected.path})
       } finally {agentRuntimeBusy = false}
     }
+    if(name==='cli_patch_prepare') {
+      const host=agentRuntimeHost
+      const selected=agentRuntimeWorkspace
+      const projectId=args?.project_id
+      const missionId=args?.mission_id
+      const sourceSha256=args?.source_sha256
+      if(!host||!selected||!mainWindow||mainWindow.isDestroyed()||projectId!==selected.projectId
+          ||typeof missionId!=='string'||!/^cli-patch-[A-Za-z0-9-]{8,64}$/.test(missionId)
+          ||typeof sourceSha256!=='string'||!/^[a-f0-9]{64}$/.test(sourceSha256)
+          ||!host.listTools().some((tool:{name:string})=>tool.name==='cli_mission_patch_read')) {
+        throw new Error('CLI patch preparation requires the selected project and an authenticated patch artifact.')
+      }
+      const selectedProjectId=selected.projectId
+      const selectedPath=selected.path
+      agentRuntimeBusy=true
+      try {
+        const raw=await host.executeTool('cli_mission_patch_read',{project_id:selectedProjectId,mission_id:missionId,task_id:'cli-patch'},AGENT_RUNTIME_GRANT)
+        if(raw?.ok===false) throw new Error('The runtime could not read the requested CLI patch artifact.')
+        const artifact=raw?.value as {project_id?:unknown;mission_id?:unknown;task_id?:unknown;content?:unknown;sha256?:unknown;chars?:unknown}|undefined
+        if(artifact?.project_id!==selectedProjectId||artifact.mission_id!==missionId||artifact.task_id!=='cli-patch'
+            ||typeof artifact.content!=='string'||artifact.content.length>64_000||artifact.sha256!==sourceSha256
+            ||artifact.chars!==artifact.content.length||createHash('sha256').update(artifact.content,'utf8').digest('hex')!==sourceSha256) {
+          throw new Error('The CLI patch artifact changed or does not match its mission and approved digest.')
+        }
+        const snapshot=await readCliPatchBaseSnapshot(selectedPath,artifact.content)
+        const proposal=parseCliUnifiedDiff(artifact.content,snapshot.baseFiles)
+        if(agentRuntimeWorkspace?.projectId!==selectedProjectId||agentRuntimeWorkspace?.path!==selectedPath) {
+          throw new Error('The selected project changed while the CLI patch was being prepared.')
+        }
+        const preparation=cliPatchPreparations.remember({projectId:selectedProjectId,workspacePath:selectedPath,missionId,
+          patchSha256:sourceSha256,head:snapshot.head})
+        return {ok:true,value:{status:'prepared_for_review',project_id:selectedProjectId,mission_id:missionId,patch_sha256:sourceSha256,base_head:snapshot.head,
+          preparation_expires_at:preparation.expiresAt,files:proposal.files.map(file=>({path:file.path,operation:file.operation,base_sha256:file.baseSha256??null,
+            proposed_sha256:file.proposedSha256??null,proposed_chars:file.proposedContent?.length??0}))}}
+      } catch(error) {
+        return {ok:false,error:{code:'cli_patch_prepare_failed',message:error instanceof Error?error.message:'Could not prepare CLI patch.'}}
+      } finally {agentRuntimeBusy=false}
+    }
     if (!isAgentRuntimePanelTool(name)) throw new Error('Esta ferramenta exige o fluxo dedicado de confirmação e não pode ser chamada pelo painel genérico.')
     const tool = agentRuntimeHost.listTools().find((candidate: { name: string }) => candidate.name === name)
     if (!tool) throw new Error('A ferramenta não está autorizada para o workspace atual.')
@@ -1307,7 +1373,70 @@ function registerIpc() {
     }
     const maxArgs = method === 'fetch_models' || method === 'test_provider' ? 4 : 2
     if (!Array.isArray(args) || args.length > maxArgs) throw new Error('Argumentos inválidos para a operação do gateway.')
-    if (method === 'add_provider') {
+    if (method === 'refresh_provider_catalog') {
+      if (args.length !== 1 || typeof args[0] !== 'string' || !args[0].length || args[0].length > 100) throw new Error('Perfil inválido.')
+      if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) throw new Error('Janela não autorizada.')
+      const response = await dialog.showMessageBox(mainWindow, {
+        type: 'question', buttons: ['Cancelar', 'Atualizar catálogo'], defaultId: 0, cancelId: 0,
+        message: 'Consultar o provedor e substituir o catálogo deste perfil?',
+        detail: 'As credenciais serão preservadas. O catálogo dos aplicativos conectados poderá ser atualizado.',
+      })
+      if (response.response !== 1) return { ok: false, cancelled: true }
+    } else if (method === 'routing_set') {
+      if (args.length !== 2 || typeof args[0] !== 'boolean' || !Number.isInteger(args[1]) ||
+          Number(args[1]) < 1 || Number(args[1]) > 5) throw new Error('Política de roteamento inválida.')
+      if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) throw new Error('Janela não autorizada.')
+      const response = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', buttons: ['Cancelar', 'Confirmar'], defaultId: 0, cancelId: 0,
+        message: 'Alterar encaminhamento entre provedores?',
+        detail: 'Quando habilitado, uma falha transitória pode enviar o mesmo contexto a outro provedor configurado.',
+      })
+      if (response.response !== 1) return { ok: false, cancelled: true }
+    } else if (method === 'results_save') {
+      if (args.length !== 3 || typeof args[0] !== 'string' || !/^[a-zA-Z0-9_-]{1,120}$/.test(args[0]) ||
+          typeof args[1] !== 'string' || !args[1].length || args[1].length > 60 ||
+          typeof args[2] !== 'string' || !args[2].length || Buffer.byteLength(args[2]) > 262144) throw new Error('Resultado inválido.')
+      if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) throw new Error('Janela não autorizada.')
+      const confirmation = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', buttons: ['Cancelar', 'Guardar resultado'], defaultId: 0, cancelId: 0,
+        message: 'Guardar este resultado localmente?', detail: 'O conteúdo será redigido e armazenado conforme a política de resultados.',
+      })
+      if (confirmation.response !== 1) return { ok: false, cancelled: true }
+    } else if (method === 'results_set_enabled' || method === 'results_delete' || method === 'results_export') {
+      if (args.length !== 1 || (method === 'results_set_enabled' ? typeof args[0] !== 'boolean' :
+          typeof args[0] !== 'string' || !/^[a-f0-9]{16}$/.test(args[0]))) throw new Error('Operação de resultado inválida.')
+      if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) throw new Error('Janela não autorizada.')
+      const confirmation = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', buttons: ['Cancelar', 'Confirmar'], defaultId: 0, cancelId: 0,
+        message: method === 'results_delete' ? 'Excluir este resultado local?' :
+          method === 'results_export' ? 'Exportar este resultado local?' : 'Alterar armazenamento de resultados?',
+        detail: method === 'results_delete' ? 'A exclusão não pode ser desfeita.' :
+          'Resultados podem conter informações privadas. Confirme somente se deseja esta operação.',
+      })
+      if (confirmation.response !== 1) return { ok: false, cancelled: true }
+    } else if (method === 'results_read') {
+      if (args.length !== 1 || typeof args[0] !== 'string' || !/^[a-f0-9]{16}$/.test(args[0])) throw new Error('Resultado inválido.')
+    } else if (method === 'proxy_auth_create' || method === 'proxy_auth_revoke') {
+      const allowedScopes = ['inference', 'models:read', 'results:read']
+      if (typeof args[0] !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(args[0]) ||
+          (method === 'proxy_auth_create' && ['default', 'claude-code', 'claude-desktop', 'codex'].includes(args[0].toLowerCase())) ||
+          (method === 'proxy_auth_create' && (args.length !== 2 || !Array.isArray(args[1]) ||
+            !args[1].length || args[1].some(scope => !allowedScopes.includes(String(scope))))) ||
+          (method === 'proxy_auth_revoke' && args.length !== 1)) {
+        throw new Error('Credencial de cliente inválida.')
+      }
+      if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+        throw new Error('Janela não autorizada.')
+      }
+      const confirmation = await dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        buttons: ['Cancelar', method === 'proxy_auth_create' ? 'Criar credencial' : 'Revogar credencial'],
+        defaultId: 0, cancelId: 0,
+        message: method === 'proxy_auth_create' ? 'Autorizar novo cliente do gateway?' : 'Revogar acesso deste cliente?',
+        detail: method === 'proxy_auth_create' ? 'O segredo será exibido uma única vez. O cliente terá acesso aos escopos selecionados.' : 'O cliente perderá acesso ao gateway local.',
+      })
+      if (confirmation.response !== 1) return { ok: false, cancelled: true }
+    } else if (method === 'add_provider') {
       const provider = args[0]
       if (!provider || typeof provider !== 'object' || Array.isArray(provider)) throw new Error('Configuração do provedor inválida.')
       const p = provider as Record<string, unknown>
@@ -2165,33 +2294,58 @@ if (!app.requestSingleInstanceLock()) {
             }
             const patch=input.arguments.patch
             const command=input.arguments.command
+            const preparedMissionId=input.arguments.cli_mission_id
+            const preparedPatchSha256=input.arguments.cli_patch_sha256
             const timeout=input.arguments.timeout_ms===undefined?host.sandboxConfiguredTimeout():Number(input.arguments.timeout_ms)
             if(typeof patch!=='string'||patch.length>1_000_000||typeof command!=='string'||command.length<1||command.length>500
-                ||/[\0\r\n]/.test(command)||!Number.isInteger(timeout)||Number(timeout)<5000||Number(timeout)>1800000) {
+                ||/[\0\r\n]/.test(command)||!Number.isInteger(timeout)||Number(timeout)<5000||Number(timeout)>1800000
+                ||((preparedMissionId===undefined)!==(preparedPatchSha256===undefined))
+                ||(preparedMissionId!==undefined&&(typeof preparedMissionId!=='string'||!/^cli-patch-[A-Za-z0-9-]{8,64}$/.test(preparedMissionId)
+                  ||typeof preparedPatchSha256!=='string'||!/^[a-f0-9]{64}$/.test(preparedPatchSha256)))) {
               throw new Error('Invalid patch validation approval request.')
             }
             const timeoutMs=Number(timeout)
             if(!host.sandboxCommandAllowed(command,timeoutMs)) {
               throw new Error('The sandbox is disabled, the command is not allowlisted, or the timeout exceeds the configured sandbox limit.')
             }
-            const patchDigest=createHash('sha256').update(patch,'utf8').digest('hex')
-            const patchPreview=JSON.stringify(patch.slice(0,6000))
-            const approvedProjectId=selected.projectId
-            const approvedWorkspacePath=selected.path
             agentRuntimeBusy=true
             try {
-              const consent=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Autorizar validação de patch em sandbox',
+              const patchDigest=createHash('sha256').update(patch,'utf8').digest('hex')
+              const patchPreview=JSON.stringify(patch.slice(0,6000))
+              const approvedProjectId=selected.projectId
+              const approvedWorkspacePath=selected.path
+              const approvalWindow=mainWindow
+              const confirmOwner=async()=>{
+                const consent=await dialog.showMessageBox(approvalWindow,{type:'warning',title:'Autorizar validação de patch em sandbox',
                 message:'Autorizar este patch e comando exatos para validação temporária?',
                 detail:`Projeto: ${selected.displayName}\nWorkspace autorizado: ${selected.path}\nComando: ${command}\nTimeout: ${timeoutMs} ms\nSHA-256 do patch: ${patchDigest}\n\nPrévia escapada como string JSON reversível (máximo 6000 caracteres da origem):\n${patchPreview}${patch.length>6000?'\n… diff truncado nesta prévia; o hash acima vincula a aprovação ao conteúdo completo.':''}\n\nA validação usa uma cópia temporária. O sandbox precisa estar habilitado e o comando precisa constar na lista permitida.`,
                 buttons:['Negar aprovação','Autorizar uma vez'],defaultId:0,cancelId:0,noLink:true})
-              control.signal.throwIfAborted()
-              if(consent.response!==1) return {status:'owner_declined'}
+                control.signal.throwIfAborted()
+                return consent.response===1
+              }
+              const issueApproval=async(expectedBaseHead?:string)=>{
+                const executorIdentity=host.identityForGrant(AGENT_SANDBOX_EXECUTE_GRANT)
+                return host.executeTool('patch_validate_approve',{workspace:selected.path,patch,command,timeout_ms:timeoutMs,
+                  executor_identity:executorIdentity,...(expectedBaseHead?{expected_base_head:expectedBaseHead}:{})},AGENT_SANDBOX_APPROVE_GRANT)
+              }
+              if(typeof preparedMissionId==='string'&&typeof preparedPatchSha256==='string') {
+                const approval=await approvePreparedCliPatch(cliPatchPreparations,{projectId:selected.projectId,workspacePath:selected.path,
+                  missionId:preparedMissionId,patchSha256:preparedPatchSha256,patch},{
+                  isWorkspaceCurrent:()=>agentRuntimeWorkspace?.projectId===approvedProjectId&&agentRuntimeWorkspace?.path===approvedWorkspacePath,
+                  readCurrentHead:async workspacePath=> (await readCliPatchBaseSnapshot(workspacePath,patch)).head,
+                  confirm:confirmOwner,
+                  issue:issueApproval,
+                })
+                if(approval.status==='owner_declined') return approval
+                const issued=approval.value
+                if(issued?.ok===false) throw new Error('The runtime rejected patch validation approval.')
+                return issued?.value
+              }
+              if(!await confirmOwner()) return {status:'owner_declined'}
               if(agentRuntimeWorkspace?.projectId!==approvedProjectId||agentRuntimeWorkspace?.path!==approvedWorkspacePath) {
                 throw new Error('The selected project changed while approval was open; no sandbox approval was issued.')
               }
-              const executorIdentity=host.identityForGrant(AGENT_SANDBOX_EXECUTE_GRANT)
-              const issued=await host.executeTool('patch_validate_approve',{workspace:selected.path,patch,command,timeout_ms:timeoutMs,
-                executor_identity:executorIdentity},AGENT_SANDBOX_APPROVE_GRANT)
+              const issued=await issueApproval()
               if(issued?.ok===false) throw new Error('The runtime rejected patch validation approval.')
               return issued?.value
             } finally { agentRuntimeBusy=false }

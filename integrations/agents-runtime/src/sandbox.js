@@ -291,7 +291,7 @@ export async function patchValidate(cfg, {workspace, patch, command, timeout_ms,
     }
     const {stage_failure: _stageFailure, stage_ready: _stageReady, producer_error: _producerError, ...runResult} = result;
     return {mode: cfg.sandboxMode === 'process' ? 'process' : 'docker', network: cfg.sandboxMode === 'process' ? 'not_isolated' : 'none',
-      head: head.stdout.trim().slice(0, 40), files_changed: files, applied: true, command,
+      head: head.stdout.trim(), files_changed: files, applied: true, command,
       passed: result.exit_code === 0 && !result.timed_out && !result.termination_failed && !result.output_limit_exceeded, ...runResult,
       staging_estimate_bytes: stagingEstimateBytes, staging_limit_bytes: cfg.sandboxMaxStagingBytes || 768 * 1024 * 1024,
       staging_enforcement: cfg.sandboxMode === 'process' ? 'preflight_estimate_only' : 'docker_work_tmpfs', original_workspace_modified: false};

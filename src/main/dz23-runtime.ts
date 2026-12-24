@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 const execFileAsync = promisify(execFile)
 const MIN_NODE_MAJOR = 22
 const MIN_NODE_22_MINOR = 13
+const runtimeProbeCache = new Map<string, {signature: string; version: string}>()
 
 export interface NodeRuntime {
   executable: string
@@ -57,6 +58,13 @@ function candidates(env: NodeJS.ProcessEnv): string[] {
   return [...new Set([...(explicit && isAbsolute(explicit) ? [explicit] : []), ...(embeddedElectron ? [embeddedElectron] : []), ...fromPath])].filter(isFile)
 }
 
+function runtimeFileSignature(executable: string): string | null {
+  try {
+    const stat = statSync(executable)
+    return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`
+  } catch { return null }
+}
+
 export function supportedNodeVersion(text: string): string | null {
   const match = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(text.trim())
   const major = Number(match?.[1])
@@ -69,6 +77,10 @@ export function supportedNodeVersion(text: string): string | null {
 export async function resolveDz23Node(env: NodeJS.ProcessEnv = process.env): Promise<NodeRuntime | null> {
   for (const executable of candidates(env)) {
     const runAsElectron = Boolean((process.versions as NodeJS.ProcessVersions & { electron?: string }).electron && executable === process.execPath)
+    const signature = runtimeFileSignature(executable)
+    const cached = signature ? runtimeProbeCache.get(executable) : undefined
+    if (signature && cached?.signature === signature) return {executable, version: cached.version, runAsElectron}
+    if (cached) runtimeProbeCache.delete(executable)
     const runtimeEnv = dz23RuntimeEnvironment(env, '', runAsElectron)
     try {
       const { stdout } = await execFileAsync(executable, ['--version'], {
@@ -81,6 +93,11 @@ export async function resolveDz23Node(env: NodeJS.ProcessEnv = process.env): Pro
         "import('node:sqlite').then(({DatabaseSync}) => { const db = new DatabaseSync(':memory:'); db.close() })"], {
         timeout: 10_000, windowsHide: true, maxBuffer: 1024, env: runtimeEnv,
       })
+      const verifiedSignature = runtimeFileSignature(executable)
+      if (verifiedSignature) {
+        if (runtimeProbeCache.size >= 16) runtimeProbeCache.delete(runtimeProbeCache.keys().next().value!)
+        runtimeProbeCache.set(executable, {signature: verifiedSignature, version})
+      }
       return { executable, version, runAsElectron }
     } catch {
       // Skip broken candidates and runtimes that do not provide the SQLite builtin; never use a shell fallback.

@@ -16,7 +16,8 @@ LOG_NAME = 'events.jsonl'
 MAX_BYTES = 1_000_000
 KEEP_FILES = 3
 
-FIELDS = ('ts', 'path', 'method', 'status', 'ms', 'provider', 'model')
+FIELDS = ('ts', 'kind', 'path', 'method', 'status', 'ms', 'provider', 'model',
+          'reason', 'token_name', 'scope')
 _lock = threading.Lock()
 
 
@@ -52,6 +53,18 @@ def append(record: dict) -> None:
                 fh.write(line + '\n')
         except OSError:
             return
+
+
+def status() -> dict:
+    """Probe write access without exposing filesystem paths to clients."""
+    with _lock:
+        try:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            with _path(0).open('a', encoding='utf-8'):
+                pass
+        except OSError as exc:
+            return {'writable': False, 'error': type(exc).__name__}
+        return {'writable': True, 'error': ''}
 
 
 def read_recent(limit: int = 200) -> list[dict]:

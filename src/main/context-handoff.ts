@@ -171,6 +171,17 @@ export function serializePortableContextHandoff(value: PortableContextHandoff): 
   return JSON.stringify(validatePortableContextHandoff(value), null, 2)
 }
 
+/** Parse a bounded local file without applying its diff or forwarding its contents. */
+export function inspectPortableContextHandoff(bytes: Uint8Array) {
+  if (bytes.byteLength > CONTEXT_HANDOFF_MAX_BYTES) throw new RangeError('portable context handoff exceeds the 256 KiB limit')
+  let value: unknown
+  try { value = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes)) }
+  catch { throw new TypeError('portable context handoff is not valid UTF-8 JSON') }
+  const payload = validatePortableContextHandoff(value)
+  return {schema:payload.schema, sha256:payload.sha256, files:payload.allowed_files.length,
+    diff_truncated:payload.diff_truncated, destination:payload.destination}
+}
+
 export function portableContextHandoffExportReceipt(input: {
   path: string
   payload: PortableContextHandoff
@@ -283,6 +294,9 @@ export async function buildPortableContextHandoffFromWorkspace(
     const failure = error as NodeJS.ErrnoException
     const exitCode = Number((error as {code?: unknown}).code)
     if (failure.code !== 'ENOENT' && exitCode !== 128 && exitCode !== 1) throw error
+  }
+  if (files.length && !gitAvailable) {
+    throw new Error('portable context cannot verify the Git base for selected files')
   }
 
   const patches: string[] = []

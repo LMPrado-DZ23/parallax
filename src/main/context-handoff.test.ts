@@ -7,7 +7,7 @@ import {join} from 'node:path'
 import {describe, expect, it} from 'vitest'
 import {
   buildPortableContextHandoff, buildPortableContextHandoffFromWorkspace, CONTEXT_HANDOFF_MAX_BYTES, CONTEXT_HANDOFF_MAX_DIFF_BYTES,
-  CONTEXT_HANDOFF_SCHEMA, CONTEXT_ONLY_HANDOFF_SCHEMA, HANDOFF_CONTEXT_ONLY, selectedWorkspaceFiles, serializePortableContextHandoff,
+  CONTEXT_HANDOFF_SCHEMA, CONTEXT_ONLY_HANDOFF_SCHEMA, HANDOFF_CONTEXT_ONLY, inspectPortableContextHandoff, selectedWorkspaceFiles, serializePortableContextHandoff,
   portableContextHandoffExportReceipt, setPortableHandoffDestination, validatePortableContextHandoff,
 } from './context-handoff'
 
@@ -19,6 +19,16 @@ const sample = () => buildPortableContextHandoff({
 }, new Date('2026-12-20T00:00:00Z'))
 
 describe('portable AI Bridge context handoff', () => {
+  it('inspects bounded local JSON without returning or applying its diff', () => {
+    const payload = sample()
+    const inspected = inspectPortableContextHandoff(Buffer.from(serializePortableContextHandoff(payload)))
+    expect(inspected).toEqual({schema:payload.schema, sha256:payload.sha256, files:1, diff_truncated:false, destination:''})
+    expect(inspected).not.toHaveProperty('diff')
+    expect(() => inspectPortableContextHandoff(Buffer.from('{broken'))).toThrow(/UTF-8 JSON/)
+    expect(() => inspectPortableContextHandoff(Buffer.alloc(CONTEXT_HANDOFF_MAX_BYTES + 1))).toThrow(/256 KiB/)
+    expect(() => inspectPortableContextHandoff(Buffer.from(JSON.stringify({...payload, objective:'tampered'})))).toThrow(/hash/)
+  })
+
   it('creates the source-compatible versioned shape and round-trips canonical JSON/hash', () => {
     const payload = sample()
     expect(payload.schema).toBe('ai_bridge.handoff/v1')
@@ -115,6 +125,13 @@ describe('portable AI Bridge context handoff', () => {
     expect(payload.diff).toContain('new file')
     expect(payload.diff).not.toContain('not selected')
     expect(validatePortableContextHandoff(payload)).toEqual(payload)
+  })
+
+  it('refuses to export selected files when the Git base cannot be verified', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'parallax-context-no-git-'))
+    await writeFile(join(root, 'selected.txt'), 'selected context')
+    await expect(buildPortableContextHandoffFromWorkspace(root, {objective:'review', allowedFiles:['selected.txt']}))
+      .rejects.toThrow(/cannot verify the Git base/)
   })
 
   it('rejects traversal and protected credential paths before reading workspace data', async () => {

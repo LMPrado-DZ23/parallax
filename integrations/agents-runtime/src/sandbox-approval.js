@@ -32,12 +32,15 @@ export async function patchValidationSnapshot(cfg, workspace) {
 
 export function patchValidationRunners({router, memory, authorizeWorkspace, resolveWorkspace, snapshotWorkspace, appendAudit, patchValidate}) {
   return {
-    patch_validate_approve: async ({workspace, patch, command, timeout_ms: requestedTimeout, executor_identity}, ctx) => {
+    patch_validate_approve: async ({workspace, patch, command, timeout_ms: requestedTimeout, expected_base_head, executor_identity}, ctx) => {
       const timeout_ms = effectiveTimeout(router.cfg, requestedTimeout);
       if (!router.cfg?.sandboxCommands?.includes(command)) throw new ToolError('command_not_allowed', 'command must match one entry of DZ23_SANDBOX_COMMANDS exactly');
       const canonicalWorkspace = await authorizeWorkspace(router.cfg, ctx, workspace);
       const {real} = await resolveWorkspace(router.cfg, canonicalWorkspace);
       const workspace_snapshot = await snapshotWorkspace(router.cfg, real);
+      if (expected_base_head !== undefined && workspace_snapshot.head !== expected_base_head) {
+        throw new ToolError('sandbox_approval_mismatch', 'workspace HEAD does not match expected_base_head');
+      }
       const binding = {workspace: real, patch, command, timeout_ms, workspace_snapshot};
       const operationDigest = patchValidationDigest(binding);
       const append = fields => appendAudit(router.cfg?.stateDir, {event: 'sandbox.patch_validate_approval', action: 'issue',

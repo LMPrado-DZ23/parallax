@@ -8,6 +8,13 @@ const MAX_PENDING = 32
 const REQUEST_TIMEOUT_MS = 30_000
 
 export type ProviderBridgeMethod =
+  | 'review_synthesize'
+  | 'refresh_provider_catalog'
+  | 'routing_status' | 'routing_set'
+  | 'results_status' | 'results_set_enabled' | 'results_read' | 'results_export' | 'results_delete' | 'results_save'
+  | 'proxy_auth_status'
+  | 'proxy_auth_create'
+  | 'proxy_auth_revoke'
   | 'ping'
   | 'state'
   | 'catalog'

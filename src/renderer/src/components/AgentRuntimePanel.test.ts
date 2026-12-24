@@ -12,6 +12,14 @@ describe('AgentRuntimePanel', () => {
     expect(html).toContain('disabled=""')
   })
 
+  it('discloses that opinion synthesis is not an independent review and leaves file lines unchecked', () => {
+    const html = renderToStaticMarkup(createElement(AgentRuntimePanel, { connected: true }))
+    expect(html).toContain('Síntese de pareceres')
+    expect(html).toContain('não executa revisores')
+    expect(html).toContain('linhas dos arquivos ficam sem verificação')
+    expect(html).toContain('Sintetizar pareceres')
+  })
+
   it('discloses the project memory and workspace access scope', () => {
     const html = renderToStaticMarkup(createElement(AgentRuntimePanel, { connected: true }))
     expect(html).toContain('ler o workspace e o Git')
@@ -114,7 +122,17 @@ describe('AgentRuntimePanel', () => {
     const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {connected:true,
       workspace:{path:'C:\\work\\demo',displayName:'Demo',projectId:'parallax_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
       selectedMissionId:'cli-patch-123',onReadCliPatch:()=>{}}))
-    expect(html).toContain('Ler diff proposto desta missão')
+    expect(html).toContain('Ler e preparar diff proposto')
+  })
+
+  it('shows prepared file hashes without claiming that the proposal was applied', () => {
+    const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {connected:true,
+      workspace:{path:'C:\\work\\demo',displayName:'Demo',projectId:'parallax_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'},
+      selectedMissionId:'cli-patch-123',cliPatchArtifact:{missionId:'cli-patch-123',authorCliId:'codex',content:'diff',sha256:'a'.repeat(64),
+        preparedFiles:[{path:'src/example.ts',operation:'update',base_sha256:'b'.repeat(64),proposed_sha256:'c'.repeat(64),proposed_chars:42}]}}))
+    expect(html).toContain('src/example.ts')
+    expect(html).toContain('Prévia conferida contra o conteúdo atual. Nenhum arquivo foi alterado.')
+    expect(html).toContain('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
   })
 
   it('offers patch audit with a different CLI than the recorded author', () => {

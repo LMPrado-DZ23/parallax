@@ -173,7 +173,7 @@ export type AgentRuntimeCallResult =
   | { ok: true; value: unknown }
   | { ok: false; error: { code?: string; message: string } }
 
-export type ProviderBridgeMethod = 'state' | 'catalog' | 'get_settings' | 'set_setting' | 'dsh_providers' | 'import_dsh_providers' | 'presets' | 'provider_detail' | 'update_provider' | 'add_provider' | 'add_oauth_provider' | 'remove_provider' | 'set_active_model' | 'oauth_status' | 'oauth_set_credential_mode' | 'oauth_set_cli_refresh_writeback' | 'oauth_refresh' | 'get_logs' | 'get_metrics' | 'fetch_models' | 'test_provider'
+export type ProviderBridgeMethod = 'review_synthesize' | 'refresh_provider_catalog' | 'routing_status' | 'routing_set' | 'state' | 'catalog' | 'get_settings' | 'set_setting' | 'dsh_providers' | 'import_dsh_providers' | 'presets' | 'provider_detail' | 'update_provider' | 'add_provider' | 'add_oauth_provider' | 'remove_provider' | 'set_active_model' | 'oauth_status' | 'oauth_set_credential_mode' | 'oauth_set_cli_refresh_writeback' | 'oauth_refresh' | 'get_logs' | 'get_metrics' | 'fetch_models' | 'test_provider' | 'proxy_auth_status' | 'proxy_auth_create' | 'proxy_auth_revoke' | 'results_status' | 'results_set_enabled' | 'results_read' | 'results_export' | 'results_delete' | 'results_save'
 export type DesktopTargetActivationResult =
   | { ok: true; message?: string }
   | { ok: false; canceled?: boolean; error?: string }
@@ -275,6 +275,7 @@ export type Dz23ContextHandoffFormat = 'v1' | 'v2'
 export type Dz23ContextHandoffExportReceipt = {status:'saved'; path:string; sha256:string; files:number; diff_truncated:boolean}
   & ({schema:'ai_bridge.handoff/v1'} | {schema:'ai_bridge.handoff/v2'; handoff_mode:'HANDOFF_CONTEXT_ONLY'})
 export type Dz23ContextHandoffExportResult = {status:'cancelled'} | Dz23ContextHandoffExportReceipt
+export type PortableContextInspection = {status:'cancelled'} | {status:'verified'; schema:'ai_bridge.handoff/v1'|'ai_bridge.handoff/v2'; sha256:string; files:number; diff_truncated:boolean; destination:string}
 
 export interface Dz23MissionStatus {
   project_id: string
@@ -479,6 +480,7 @@ export interface ParallaxBridge {
   dz23Missions?: {
     exportHandoff(projectId: string, missionId: string): Promise<{status:'saved'; path:string}|{status:'cancelled'}>
     exportPortableContext(projectId: string, missionId: string, format?: Dz23ContextHandoffFormat): Promise<Dz23ContextHandoffExportResult>
+    inspectPortableContext(): Promise<PortableContextInspection>
     previewMemoryErasure(projectId: string): Promise<Dz23MemoryErasurePreview>
     confirmMemoryErasure(projectId: string): Promise<Dz23MemoryErasureResult>
     list(projectId: string, limit?: number, cursor?: string): Promise<Dz23MissionList>

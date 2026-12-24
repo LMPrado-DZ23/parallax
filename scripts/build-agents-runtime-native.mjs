@@ -1,4 +1,7 @@
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import { createHash } from 'node:crypto'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -31,8 +34,8 @@ function commandAvailable(command) {
   return !result.error && result.status === 0
 }
 
-function run(command, args) {
-  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', windowsHide: true })
+function run(command, args, env = process.env) {
+  const result = spawnSync(command, args, { cwd: root, env, stdio: 'inherit', windowsHide: true })
   if (result.error) throw result.error
   if (result.status !== 0) process.exitCode = result.status ?? 1
   return result.status === 0
@@ -44,7 +47,21 @@ export function buildAndPackageWindowsAddon({ requested = process.env.PARALLAX_W
   if (process.platform !== 'win32') throw new Error('The integrated native addon builder currently targets Windows only')
   const rustTarget = selectWindowsRustTarget({ requested, hasMsvc, hasGnu })
   console.log(`NATIVE_BUILD_TOOLCHAIN=${rustTarget}`)
-  if (!run('cargo', ['build', '--locked', '--manifest-path', cargoManifest, '--target', rustTarget])) return false
+  let cargoEnv = process.env
+  if (rustTarget === GNU_TARGET) {
+    const key = createHash('sha256').update(root).digest('hex').slice(0, 12)
+    const targetDir = path.join(os.tmpdir(), `parallax-cargo-${key}`)
+    cargoEnv = {...process.env, CARGO_TARGET_DIR: targetDir}
+    console.log('NATIVE_BUILD_TARGET_DIR=short-temporary-path')
+  }
+  if (!run('cargo', ['build', '--release', '--locked', '--manifest-path', cargoManifest, '--target', rustTarget], cargoEnv)) return false
+  if (rustTarget === GNU_TARGET) {
+    const filename = 'dz23_workspace_napi.dll'
+    const source = path.join(cargoEnv.CARGO_TARGET_DIR, rustTarget, 'release', filename)
+    const destination = path.join(root, 'integrations/agents-runtime/native/workspace-napi/target', rustTarget, 'release', filename)
+    fs.mkdirSync(path.dirname(destination), {recursive: true})
+    fs.copyFileSync(source, destination)
+  }
   return run(process.execPath, [packager, '--target', 'win32-x64', '--rust-target', rustTarget, '--replace-existing'])
 }
 

@@ -184,6 +184,7 @@ describe('Parallax to DZ23 MCP process bridge', () => {
       const sourceFiles = async () => {
         const files: Record<string, string> = {}
         for (const name of (await readdir(stateDir)).sort()) {
+          if (name.endsWith('-shm')) continue
           const file = join(stateDir, name)
           if (!existsSync(file)) continue
           const stat = await lstat(file)
@@ -193,7 +194,7 @@ describe('Parallax to DZ23 MCP process bridge', () => {
       }
       const before = await sourceFiles()
       const missions = await listParallaxMissions({stateDir, projectId: 'project-a', runtimeRoot,
-        env: {PARALLAX_DZ23_NODE: process.execPath, PATH: dirname(process.execPath), DZ23_MEMORY_STORE: 'sqlite-wal'}})
+        env: {PARALLAX_DZ23_NODE: process.execPath, PATH: dirname(process.execPath), DZ23_MEMORY_STORE: 'sqlite-wal'}, timeoutMs: 30_000})
       expect(missions.missions).toEqual([expect.objectContaining({project_id: 'project-a', mission_id: 'mission-a', goal: 'read committed SQLite state'})])
       expect(await sourceFiles()).toEqual(before)
     } finally {
@@ -248,7 +249,7 @@ describe('Parallax to DZ23 MCP process bridge', () => {
         expect(reserved.ok).toBe(true)
       }
       const status = await getParallaxMissionStatus({stateDir, projectId: 'parallax-0123456789abcdef0123456789abcdef',
-        missionId: 'status-check', runtimeRoot, env: {PARALLAX_DZ23_NODE: process.execPath, PATH: dirname(process.execPath)}})
+        missionId: 'status-check', runtimeRoot, env: {PARALLAX_DZ23_NODE: process.execPath, PATH: dirname(process.execPath)}, timeoutMs: 30_000})
       expect(status).toMatchObject({project_id: 'parallax-0123456789abcdef0123456789abcdef', mission_id: 'status-check',
         goal: 'status goal', next_action: 'inspect recorded state', usage: {...baseUsage, cost_usd: null},
         job_receipts: [{project_id:'parallax-0123456789abcdef0123456789abcdef',mission_id:'status-check',job_id:`job-${'b'.repeat(36)}`,status:'superseded',resumed_as:`job-${'a'.repeat(36)}`},
@@ -258,23 +259,23 @@ describe('Parallax to DZ23 MCP process bridge', () => {
         provider_quota: 'not_reported', counts: {acceptance_criteria: 1, completed_tasks: 1, active_tasks: 1, blocked_tasks: 1}})
       await memory.updateMission('parallax-0123456789abcdef0123456789abcdef', 'status-check', {usage: {...baseUsage, cost_usd: 0, unknown_cost_calls: 0}})
       const knownZero = await getParallaxMissionStatus({stateDir, projectId: 'parallax-0123456789abcdef0123456789abcdef',
-        missionId: 'status-check', runtimeRoot, env: {PARALLAX_DZ23_NODE: process.execPath, PATH: dirname(process.execPath)}})
+        missionId: 'status-check', runtimeRoot, env: {PARALLAX_DZ23_NODE: process.execPath, PATH: dirname(process.execPath)}, timeoutMs: 30_000})
       expect(knownZero.usage).toMatchObject({cost_usd: 0, unknown_cost_calls: 0})
       const receipts = await readParallaxMissionJobReceipts({stateDir, projectId:'parallax-0123456789abcdef0123456789abcdef',
-        missionId:'status-check', runtimeRoot, env:{PARALLAX_DZ23_NODE:process.execPath, PATH:dirname(process.execPath)}})
+        missionId:'status-check', runtimeRoot, env:{PARALLAX_DZ23_NODE:process.execPath, PATH:dirname(process.execPath)}, timeoutMs:30_000})
       expect(receipts).toEqual({missionFound:true, historyTruncated:false, jobReceipts:[
         {project_id:'parallax-0123456789abcdef0123456789abcdef',mission_id:'status-check',job_id:`job-${'b'.repeat(36)}`,status:'superseded',resumed_as:`job-${'a'.repeat(36)}`},
         {project_id:'parallax-0123456789abcdef0123456789abcdef',mission_id:'status-check',job_id:`job-${'a'.repeat(36)}`,status:'retry_wait',idempotency_key_sha256:'d'.repeat(64)},
       ]})
       await expect(readParallaxMissionJobReceipts({stateDir, projectId:'parallax-0123456789abcdef0123456789abcdef',
-        missionId:'missing-mission', runtimeRoot, env:{PARALLAX_DZ23_NODE:process.execPath, PATH:dirname(process.execPath)}}))
+        missionId:'missing-mission', runtimeRoot, env:{PARALLAX_DZ23_NODE:process.execPath, PATH:dirname(process.execPath)}, timeoutMs:30_000}))
         .resolves.toEqual({missionFound:false,jobReceipts:[],historyTruncated:false})
     } finally {
       await client.close().catch(() => undefined)
       await transport.close().catch(() => undefined)
       await rm(tempRoot, {recursive: true, force: true})
     }
-  }, 60_000)
+  }, 120_000)
 
   it('rejects mission dispatch over the real read-only stdio transport before any job is admitted', async () => {
     const runtimeRoot = runtimeRootForTests

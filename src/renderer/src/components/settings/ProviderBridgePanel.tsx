@@ -28,7 +28,10 @@ type BridgeState = { providers: BridgeProvider[]; active_model: string; models: 
 type BridgeDesktopSettings = { settings: { close_to_tray: boolean; start_with_windows: boolean; start_minimized?: boolean }; port?: number | null; running?: boolean; autostart?: boolean; autostart_supported?: boolean }
 type BridgeCatalogEntry = { id: string; label: string; kind: string; source?: string; description?: string; base_url?: string; protocol?: string; models?: string }
 type DesktopTarget = { id: 'claude_code' | 'claude_desktop' | 'codex'; name: string; desc: string; protocol: string; installed: boolean | null; profile_found?: boolean; connected: boolean; gateway_running: boolean }
-type BridgeEvent = { ts: number; path: string; method: string; status: number; ms: number; provider?: string; model?: string }
+type ProxyCredential = { id: string; name: string; scopes: string[]; state: string }
+type StoredResult = { id: string; job_id: string; agent: string; bytes: number; content?: string }
+type ResultsStatus = { enabled: boolean; items: StoredResult[] }
+type BridgeEvent = { ts: number; path?: string | null; method?: string | null; status?: number | null; ms?: number | null; provider?: string | null; model?: string | null; kind?: string | null; reason?: string | null; token_name?: string | null; scope?: string | null }
 type BridgeMetrics = { requests: number; errors: number; avg_ms: number; uptime_s: number; running: boolean; port?: number | null; events: BridgeEvent[] }
 type DiscoveredModel = { id: string; label: string; free: boolean }
 type DshProvider = { name: string; display: string; base_url: string; env_key: string; env_available: boolean; already: boolean; model_count: number; models: Array<{ id: string; label: string }> }
@@ -81,9 +84,17 @@ export function ProviderBridgePanel() {
   const [gatewayUrl, setGatewayUrl] = useState('')
   const [oauthPending, setOauthPending] = useState<string[]>([])
   const [desktopTargets, setDesktopTargets] = useState<DesktopTarget[]>([])
+  const [proxyCredentials, setProxyCredentials] = useState<ProxyCredential[]>([])
+  const [clientName, setClientName] = useState('')
+  const [clientSecret, setClientSecret] = useState('')
+  const [clientScopes, setClientScopes] = useState<string[]>(['inference', 'models:read'])
+  const [resultsStatus, setResultsStatus] = useState<ResultsStatus | null>(null)
+  const [selectedResult, setSelectedResult] = useState<StoredResult | null>(null)
+  const [routingPolicy, setRoutingPolicy] = useState<{allow_fallback: boolean; max_attempts: number} | null>(null)
   const [diagnosticView, setDiagnosticView] = useState<'metrics' | 'logs' | null>(null)
   const [metrics, setMetrics] = useState<BridgeMetrics | null>(null)
   const [events, setEvents] = useState<BridgeEvent[]>([])
+  const [logStatus, setLogStatus] = useState<{writable: boolean; error: string} | null>(null)
   const [dshProviders, setDshProviders] = useState<DshProvider[] | null>(null)
   const [selectedDshProviders, setSelectedDshProviders] = useState<string[]>([])
   const [dshMessage, setDshMessage] = useState('')
@@ -114,6 +125,13 @@ export function ProviderBridgePanel() {
       setDesktopSettings(nextSettings)
       setCatalog(nextCatalog.catalog)
       setDesktopTargets((nextTargets ?? []) as DesktopTarget[])
+      if (runtime === 'desktop') {
+        const credentials = await call<{ tokens: ProxyCredential[] }>('proxy_auth_status')
+        setProxyCredentials(credentials.tokens)
+        setResultsStatus(await call<ResultsStatus>('results_status'))
+        const routing = await call<{ policy: {allow_fallback: boolean; max_attempts: number} }>('routing_status')
+        setRoutingPolicy(routing.policy)
+      }
       setOauthPending((current) => current.filter((name) => !nextState.providers.some((provider) => provider.name === name && provider.auth?.connected)))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível iniciar o gateway local.')
@@ -130,8 +148,9 @@ export function ProviderBridgePanel() {
         const result = await call<BridgeMetrics & { ok: boolean }>('get_metrics')
         setMetrics(result)
       } else {
-        const result = await call<{ ok: boolean; events: BridgeEvent[] }>('get_logs', 100)
+        const result = await call<{ ok: boolean; events: BridgeEvent[]; log_status?: {writable: boolean; error: string} }>('get_logs', 100)
         setEvents(result.events)
+        setLogStatus(result.log_status ?? null)
       }
       setDiagnosticView(view)
     } catch (cause) {
@@ -546,13 +565,17 @@ export function ProviderBridgePanel() {
           {diagnosticView === 'logs' && (
             <section aria-label="Eventos recentes do gateway" className="rounded-xl border border-line p-4">
               <h3 className="text-sm font-medium">Eventos recentes</h3>
+              {logStatus && !logStatus.writable && <p role="alert" className="mt-2 text-xs text-danger">Log indisponível para gravação · {logStatus.error}</p>}
               {events.length ? (
                 <ul className="mt-2 max-h-64 divide-y divide-line overflow-auto text-xs">
                   {events.map((event, index) => (
                     <li key={`${event.ts}-${index}`} className="flex flex-wrap gap-x-3 gap-y-1 py-2 text-muted">
                       <time>{new Date(event.ts * 1000).toLocaleString()}</time>
-                      <span>{event.provider ? `${event.provider} · ` : ''}{event.method} {event.path}</span>
-                      <span className={event.status >= 400 ? 'text-danger' : ''}>{event.status} · {event.ms} ms</span>
+                      <span>{event.kind ? `${event.kind} · ` : ''}{event.provider ? `${event.provider} · ` : ''}{event.method} {event.path}</span>
+                      <span className={(event.status ?? 0) >= 400 ? 'text-danger' : ''}>{event.status ?? '—'} · {event.ms ?? '—'} ms</span>
+                      {event.reason && <span>{event.reason}</span>}
+                      {event.token_name && <span>{event.token_name}</span>}
+                      {event.scope && <span>{event.scope}</span>}
                     </li>
                   ))}
                 </ul>
@@ -608,6 +631,17 @@ export function ProviderBridgePanel() {
                 </div>
                 <span className="rounded-md bg-hover px-2 py-1 text-xs text-muted">{provider.auth_type === 'oauth' ? (provider.auth?.connected ? (provider.auth.expired ? 'OAuth expirado' : 'OAuth conectado') : 'OAuth desconectado') : 'API'}</span>
                 <Button variant="secondary" disabled={busy || runtime !== 'desktop'} onClick={() => void editProvider(provider)}><Pencil className="size-4" /> Editar</Button>
+                <Button variant="secondary" disabled={busy || runtime !== 'desktop'} onClick={async () => {
+                  setBusy(true)
+                  setError('')
+                  try {
+                    const result = await call<{ok: boolean; cancelled?: boolean; error?: string}>('refresh_provider_catalog', provider.name)
+                    if (result.cancelled) return
+                    if (!result.ok) throw new Error(result.error || 'Falha ao atualizar catálogo.')
+                    await refresh()
+                  } catch (cause) { setError(cause instanceof Error ? cause.message : 'Falha ao atualizar catálogo.') }
+                  finally { setBusy(false) }
+                }}>Atualizar modelos</Button>
                 {provider.auth_type === 'oauth' && provider.auth?.connected !== true && !oauthPending.includes(provider.name) && <Button variant="secondary" disabled={busy || runtime !== 'desktop'} onClick={() => void beginOAuth(provider)}>Entrar no Parallax</Button>}
                 {provider.auth_type === 'oauth' && provider.auth?.connected === true && !oauthPending.includes(provider.name) && <Button variant="secondary" disabled={busy || runtime !== 'desktop'} onClick={() => void refreshOAuth(provider)}>{provider.auth.expired ? 'Reautenticar' : 'Renovar sessão'}</Button>}
                 {provider.auth_type === 'oauth' && provider.auth?.credential_mode !== 'cli-consented' && <Button variant="secondary" disabled={busy || runtime !== 'desktop'} onClick={() => void setOAuthCredentialMode(provider, 'cli-consented')}>Autorizar leitura da sessão CLI</Button>}
@@ -634,6 +668,118 @@ export function ProviderBridgePanel() {
               </Button>
               {parallaxProvider && <Button variant="secondary" disabled={busy} onClick={() => void disconnectFromChat()}>Desconectar</Button>}
             </div>
+          </div>
+          <div className="space-y-3 rounded-xl border border-line p-4">
+            <h3 className="text-sm font-medium">Encaminhamento entre provedores</h3>
+            <p className="text-xs text-muted">O fallback pode enviar o contexto a outro provedor configurado após falha transitória. Somente modelos compatíveis são considerados.</p>
+            <label className="flex gap-2 text-xs">
+              <input type="checkbox" checked={routingPolicy?.allow_fallback === true} disabled={busy || !routingPolicy} onChange={async event => {
+                const enabled = event.target.checked
+                setBusy(true)
+                try {
+                  const result = await call<{ok: boolean; policy?: {allow_fallback: boolean; max_attempts: number}}>('routing_set', enabled, enabled ? 2 : 1)
+                  if (result.ok && result.policy) setRoutingPolicy(result.policy)
+                } catch (cause) { setError(cause instanceof Error ? cause.message : 'Falha ao alterar encaminhamento.') }
+                finally { setBusy(false) }
+              }} /> Permitir provedor alternativo
+            </label>
+            {routingPolicy?.allow_fallback && <label className="flex items-center gap-2 text-xs">Máximo de tentativas
+              <select value={routingPolicy.max_attempts} disabled={busy} onChange={async event => {
+                const attempts = Number(event.target.value)
+                setBusy(true)
+                try {
+                  const result = await call<{ok: boolean; policy?: {allow_fallback: boolean; max_attempts: number}}>('routing_set', true, attempts)
+                  if (result.ok && result.policy) setRoutingPolicy(result.policy)
+                } catch (cause) { setError(cause instanceof Error ? cause.message : 'Falha ao alterar limite.') }
+                finally { setBusy(false) }
+              }}>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}</option>)}</select>
+            </label>}
+          </div>
+          <div className="space-y-3 rounded-xl border border-line p-4">
+            <h3 className="text-sm font-medium">Resultados locais de agentes</h3>
+            <p className="text-xs text-muted">O armazenamento é opcional. Ativar permite gravação mediante consentimento por tarefa.</p>
+            <Button variant="secondary" disabled={busy || !resultsStatus} onClick={async () => {
+              setBusy(true)
+              setError('')
+              try {
+                await call('results_set_enabled', !resultsStatus?.enabled)
+                setSelectedResult(null)
+                setResultsStatus(await call<ResultsStatus>('results_status'))
+              } catch (cause) { setError(cause instanceof Error ? cause.message : 'Falha ao alterar armazenamento.') }
+              finally { setBusy(false) }
+            }}>{resultsStatus?.enabled ? 'Desativar armazenamento' : 'Ativar armazenamento'}</Button>
+            {resultsStatus?.enabled && resultsStatus.items.map(item => <div key={item.id} className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+              <span className="flex-1 text-xs">{item.agent} · {item.job_id} · {item.bytes} bytes</span>
+              {(['results_read', 'results_export', 'results_delete'] as const).map(action => <Button key={action} variant="secondary" disabled={busy} onClick={async () => {
+                setBusy(true)
+                setError('')
+                try {
+                  const response = await call<{ ok: boolean; result?: StoredResult; cancelled?: boolean; error?: string }>(action, item.id)
+                  if (response.cancelled) return
+                  if (!response.ok) throw new Error(response.error || 'Operação não concluída.')
+                  if (action === 'results_delete') {
+                    setSelectedResult(null)
+                    setResultsStatus(await call<ResultsStatus>('results_status'))
+                  } else if (response.result) setSelectedResult(response.result)
+                } catch (cause) { setError(cause instanceof Error ? cause.message : 'Falha no resultado.') }
+                finally { setBusy(false) }
+              }}>{action === 'results_read' ? 'Consultar' : action === 'results_export' ? 'Preparar exportação' : 'Excluir'}</Button>)}
+            </div>)}
+            {selectedResult && <div className="space-y-2">
+              <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">{selectedResult.content}</pre>
+              <Button variant="secondary" onClick={async () => {
+                try {
+                  await bridge?.file?.saveMarkdown(`resultado-${selectedResult.id}`, selectedResult.content || '')
+                } catch (cause) { setError(cause instanceof Error ? cause.message : 'Falha ao salvar resultado.') }
+              }}>Salvar em arquivo</Button>
+              <Button variant="secondary" onClick={() => setSelectedResult(null)}>Fechar resultado</Button>
+            </div>}
+          </div>
+          <div className="space-y-3 rounded-xl border border-line p-4">
+            <h3 className="text-sm font-medium">Credenciais de clientes do gateway</h3>
+            <p className="text-xs text-muted">Crie acesso limitado para um cliente externo. O segredo aparece uma única vez.</p>
+            <form className="space-y-2" onSubmit={async (event) => {
+              event.preventDefault()
+              setBusy(true)
+              setError('')
+              setClientSecret('')
+              try {
+                const result = await call<{ ok: boolean; secret?: string }>('proxy_auth_create', clientName, clientScopes)
+                if (result.ok && result.secret) {
+                  setClientSecret(result.secret)
+                  setClientName('')
+                  const status = await call<{ tokens: ProxyCredential[] }>('proxy_auth_status')
+                  setProxyCredentials(status.tokens)
+                }
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : 'Não foi possível criar a credencial.')
+              } finally { setBusy(false) }
+            }}>
+              <input className={inputClass} aria-label="Nome do cliente" placeholder="Nome do cliente" pattern="[a-zA-Z0-9_-]{1,40}" required value={clientName} onChange={event => setClientName(event.target.value)} />
+              <div className="flex flex-wrap gap-3">
+                {['inference', 'models:read', 'results:read'].map(scope => <label key={scope} className="flex gap-1 text-xs text-muted">
+                  <input type="checkbox" checked={clientScopes.includes(scope)} onChange={event => setClientScopes(current => event.target.checked ? [...current, scope] : current.filter(item => item !== scope))} />{scope}
+                </label>)}
+              </div>
+              <Button type="submit" disabled={busy || !clientName || !clientScopes.length}>Criar credencial</Button>
+            </form>
+            {clientSecret && <div role="status" className="space-y-2">
+              <input aria-label="Segredo criado uma única vez" className={inputClass} readOnly value={clientSecret} />
+              <Button variant="secondary" onClick={() => setClientSecret('')}>Ocultar segredo</Button>
+            </div>}
+            {proxyCredentials.map(item => <div key={item.id} className="flex items-center gap-2 border-t border-line pt-2">
+              <span className="flex-1 text-xs">{item.name} · {item.scopes.join(', ')} · {item.state}</span>
+              {item.state === 'active' && <Button variant="secondary" disabled={busy} onClick={async () => {
+                setBusy(true)
+                setError('')
+                try {
+                  await call('proxy_auth_revoke', item.id)
+                  const status = await call<{ tokens: ProxyCredential[] }>('proxy_auth_status')
+                  setProxyCredentials(status.tokens)
+                } catch (cause) { setError(cause instanceof Error ? cause.message : 'Falha ao revogar credencial.') }
+                finally { setBusy(false) }
+              }}>Revogar</Button>}
+            </div>)}
           </div>
           <div className="space-y-3 rounded-xl border border-line p-4">
             <div>

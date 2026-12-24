@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "artifacts": {
     "win32-x64": {
-      "buildArtifact": "native/workspace-napi/target/x86_64-pc-windows-msvc/debug/dz23_workspace_napi.dll",
+      "buildArtifact": "native/workspace-napi/target/x86_64-pc-windows-msvc/release/dz23_workspace_napi.dll",
       "buildArtifacts": {
-        "x86_64-pc-windows-msvc": "native/workspace-napi/target/x86_64-pc-windows-msvc/debug/dz23_workspace_napi.dll",
-        "x86_64-pc-windows-gnu": "native/workspace-napi/target/x86_64-pc-windows-gnu/debug/dz23_workspace_napi.dll"
+        "x86_64-pc-windows-msvc": "native/workspace-napi/target/x86_64-pc-windows-msvc/release/dz23_workspace_napi.dll",
+        "x86_64-pc-windows-gnu": "native/workspace-napi/target/x86_64-pc-windows-gnu/release/dz23_workspace_napi.dll"
       },
       "format": "pe"
     },

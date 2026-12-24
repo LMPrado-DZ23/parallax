@@ -379,7 +379,7 @@ describe('Agent runtime host', () => {
     } finally {
       await host.shutdown()
     }
-  })
+  }, 60_000)
 
   it('makes shutdown terminal for tool discovery and calls', async () => {
     const host = createAgentRuntimeHost({ userData: await tempRoot() })

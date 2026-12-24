@@ -522,6 +522,7 @@ test('patch_validate runs an allowlisted command on a copy and never touches the
     'reject an oversized staging estimate before cloning');
   const passed = await approvedPatchValidate(s, {workspace: dir, patch: fix, command: 'node check.js'});
   assert.deepEqual([passed.applied, passed.exit_code, passed.passed, passed.files_changed], [true, 0, true, ['value.txt']]);
+  assert.equal(passed.head, git('rev-parse', 'HEAD').stdout.trim(), 'validation returns the complete Git object ID for base binding');
   assert.equal((await fs.readFile(path.join(dir, 'value.txt'), 'utf8')).trim(), 'broken', 'original file unchanged');
   assert.equal(git('status', '--porcelain').stdout.trim(), '', 'original repository clean');
   await fs.writeFile(path.join(dir, 'eol.txt'), 'line one\nline two\n');

@@ -11,11 +11,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Houchen181/parallax.git"
+    "url": "https://github.com/LMPrado-DZ23/parallax.git"
   },
-  "homepage": "https://github.com/Houchen181/parallax#use-parallax-in-claude-and-codex",
-  "documentation": "https://github.com/Houchen181/parallax#use-parallax-in-claude-and-codex",
-  "support": "https://github.com/Houchen181/parallax/issues",
+  "homepage": "https://github.com/LMPrado-DZ23/parallax#use-parallax-in-claude-and-codex",
+  "documentation": "https://github.com/LMPrado-DZ23/parallax#use-parallax-in-claude-and-codex",
+  "support": "https://github.com/LMPrado-DZ23/parallax/issues",
   "icon": "icon.png",
   "server": {
     "type": "node",

@@ -50,6 +50,21 @@ attempts and uncertain effects, CLI cleanup, mission shutdown, and the ordinary
 delegate path. The source and target test counts are not comparable coverage
 percentages; suites exercise different test sets.
 
+Both trees also ran the changed mission lifecycle suite:
+
+```text
+node --test test/audit-410-missions.test.js
+node --test integrations/agents-runtime/test/audit-410-missions.test.js
+```
+
+Observed result: source 42/42 passed; target 42/42 passed; no failures or skips.
+The suite spawns local Node child processes for restart/recovery scenarios; no
+provider calls were made. Across the four focused source test files, 26 of 28
+test titles match a target title exactly. The other two are named `deadline ...`
+in the source and `task budget ...` in the target; their reviewed assertions
+cover the same no-launch and confirmed-cleanup outcomes, but title matching alone
+does not establish full test-case equivalence.
+
 ## Reconciliation findings
 
 - Both trees exercise ACP task execution and CLI process cleanup in focused tests.

@@ -32,7 +32,7 @@ describe('createCliMissionExecutor', () => {
 
   it('runs an explicit reviewer CLI with only bounded text context and returns its completed output', async () => {
     const stream = vi.fn<CliStream>(async (_id, _cliId, turn, emit) => {
-      expect(turn.seat).toBe('Parallax independent reviewer (codex)')
+      expect(turn.seat).toBe('Parallax review seat (codex)')
       expect(turn.messages[0].content).toContain('Review request and supplied evidence:\nReview the supplied diff.')
       emit({ type: 'delta', text: 'No issue found.' })
       emit({ type: 'done' })
@@ -63,7 +63,9 @@ describe('createCliMissionExecutor', () => {
       .resolves.toMatchObject({ status: 'completed', content: expect.stringContaining('diff --git') })
     expect(seenTurn?.seat).toContain('patch author')
     expect(seenTurn?.systemPrompt).toContain('no tools or project filesystem access')
-    expect(seenTurn?.systemPrompt).toContain('isolated sandbox')
+    expect(seenTurn?.systemPrompt).toContain('unapplied textual diff proposal only')
+    expect(seenTurn?.systemPrompt).toContain('does not provide workspace access, apply patches, or run validation commands')
+    expect(seenTurn?.systemPrompt).toContain('separate trusted workflow')
 
     const proseOnly = createCliMissionExecutor({
       stream: async (_id: string, _cliId: string, _turn: CliAgentTurn, emit: (event: CliAgentEvent) => void) => {

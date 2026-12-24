@@ -7,6 +7,7 @@ import {ProviderError} from './provider-errors.js';
 import {killProcessTree} from './process-tree.js';
 import {cliProcessContainmentAvailable, spawnCliProcess} from './cli-process.js';
 import {retryAfterFromText} from './cli-utils.js';
+import {locateCommandsOnPath} from './cli-path-discovery.js';
 import {CLI_DISCOVERY_CATALOG} from './cli-discovery-catalog.js';
 
 export {retryAfterFromText} from './cli-utils.js';
@@ -24,42 +25,17 @@ const appDataFor = env => env.APPDATA || path.join(homeFor(env), 'AppData', 'Roa
 const localAppDataFor = env => env.LOCALAPPDATA || path.join(homeFor(env), 'AppData', 'Local');
 const npmBin = (env, ...parts) => path.join(appDataFor(env), 'npm', 'node_modules', ...parts);
 const STATUS_TTL_MS = 5 * 60 * 1000;
-function locateCommand(name, env = process.env) {
-  const dirs = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
-  const extensions = process.platform === 'win32'
-    ? [...new Set([...String(env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';'), '.PS1'].filter(Boolean).map(ext => ext.toLowerCase()))]
-    : [''];
-  const matches = [];
-  const seen = new Set();
-  for (const dir of dirs) {
-    const candidates = process.platform === 'win32' && path.extname(name) ? [name] : extensions.map(ext => `${name}${ext}`);
-    for (const candidate of candidates) {
-      const full = path.join(dir, candidate);
-      try {
-        if (!fs.statSync(full).isFile()) continue;
-        if (process.platform !== 'win32') fs.accessSync(full, fs.constants.X_OK);
-        const resolved = path.resolve(full);
-        const identity = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-        if (!seen.has(identity)) {
-          seen.add(identity);
-          matches.push(resolved);
-        }
-      } catch { /* continue search */ }
-    }
-  }
-  return matches;
-}
-
 /** Locate known CLI names without executing unknown programs or inspecting credential files. */
 export function discoverCliExecutables(env = process.env) {
+  const pathMatches = locateCommandsOnPath(CLI_DISCOVERY_CATALOG.flatMap(entry => entry.aliases), env);
   return CLI_DISCOVERY_CATALOG.map(entry => {
-    const matches = entry.aliases.flatMap(alias => locateCommand(alias, env).map(commandPath => ({alias, path: commandPath})));
+    const matches = entry.aliases.flatMap(alias => (pathMatches.get(alias) || []).map(commandPath => ({alias, path: commandPath})));
     const spec = CLI_SPECS[entry.id];
     if (spec?.locate) {
       let candidate;
       try { candidate = spec.locate(env); } catch { candidate = null; }
       if (typeof candidate === 'string' && candidate && !candidate.includes('\0')) {
-        const located = path.isAbsolute(candidate) ? [] : locateCommand(candidate, env);
+        const located = path.isAbsolute(candidate) ? [] : locateCommandsOnPath([candidate], env).get(candidate) || [];
         const resolved = path.isAbsolute(candidate) ? path.normalize(candidate) : located[0] || path.resolve(candidate);
         try {
           const stat = fs.statSync(resolved);

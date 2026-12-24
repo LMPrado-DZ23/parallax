@@ -8,7 +8,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-napi = { version = "=3.17.0", default-features = false, features = ["napi8"] }
+napi = { version = "=3.17.0", default-features = false, features = ["napi8", "dyn-symbols"] }
 napi-derive = "=3.8.0"
 
 [target.'cfg(unix)'.dependencies]

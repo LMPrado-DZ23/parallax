@@ -86,10 +86,86 @@ def _validate_provider_endpoint(base_url: str, api_key: str) -> tuple[str, str]:
 
 def dispatch(method: str, args: list[Any]) -> Any:
     """Allow only local read/configuration methods; never dynamic getattr dispatch."""
+    if method == 'review_synthesize':
+        from . import consensus
+        if len(args) != 1 or not isinstance(args[0], list):
+            raise ValueError('review_synthesize requires a list of opinions')
+        # No workspace is supplied over this channel. Line references remain
+        # unchecked until explicitly verified against an authorized workspace.
+        return {'ok': True, 'result': consensus.synthesize(args[0])}
     if method == 'ping':
         if args:
             raise ValueError('ping accepts no arguments')
         return {'ok': True, 'service': 'parallax-provider-bridge'}
+    if method == 'routing_status':
+        if args:
+            raise ValueError('routing_status accepts no arguments')
+        return {'ok': True, 'policy': cfg.get_routing_policy()}
+    if method == 'routing_set':
+        if (len(args) != 2 or type(args[0]) is not bool or type(args[1]) is not int
+                or not 1 <= args[1] <= 5):
+            raise ValueError('invalid routing policy')
+        data = cfg.load()
+        data['routing'] = {'allow_fallback': args[0], 'max_attempts': args[1] if args[0] else 1}
+        cfg.save(data)
+        return {'ok': True, 'policy': cfg.get_routing_policy()}
+    if method == 'proxy_auth_status':
+        if args:
+            raise ValueError('proxy_auth_status accepts no arguments')
+        from . import proxy_auth
+        result = proxy_auth.status()
+        result.pop('file', None)
+        return result
+    if method == 'results_status':
+        if args:
+            raise ValueError('results_status accepts no arguments')
+        from . import task_results
+        # Disabled storage must not create a database just to render the panel.
+        if not task_results.enabled():
+            return {'ok': True, 'enabled': False, 'settings': task_results.settings(),
+                    'counts': {'total': 0, 'bytes': 0}, 'items': []}
+        result = task_results.status()
+        result.pop('db', None)
+        return result
+    if method == 'results_set_enabled':
+        if len(args) != 1 or type(args[0]) is not bool:
+            raise ValueError('results_set_enabled requires a boolean')
+        from . import task_results
+        return {'ok': True, 'enabled': task_results.set_enabled(args[0])}
+    if method == 'results_save':
+        if (len(args) != 3 or any(not isinstance(item, str) for item in args)
+                or not re.fullmatch(r'[a-zA-Z0-9_-]{1,120}', args[0])
+                or not 1 <= len(args[1]) <= 60 or not 1 <= len(args[2].encode('utf-8')) <= 262144):
+            raise ValueError('invalid result')
+        from . import task_results
+        try:
+            # Only the trusted desktop control channel can dispatch this operation.
+            return {'ok': True, 'result': task_results.save(args[0], args[1], args[2], consent=True)}
+        except task_results.ResultsError as exc:
+            return {'ok': False, 'error': exc.reason}
+    if method in {'results_read', 'results_export', 'results_delete'}:
+        if len(args) != 1 or not isinstance(args[0], str) or not re.fullmatch(r'[a-f0-9]{16}', args[0]):
+            raise ValueError('invalid result identifier')
+        from . import task_results
+        if method == 'results_delete':
+            return {'ok': task_results.delete(args[0])}
+        if not task_results.enabled():
+            return {'ok': False, 'error': 'Armazenamento desativado.'}
+        try:
+            return {'ok': True, 'result': task_results.export(args[0]) if method == 'results_export' else task_results.read(args[0])}
+        except task_results.ResultsError as exc:
+            return {'ok': False, 'error': exc.reason}
+    if method == 'proxy_auth_create':
+        if (len(args) != 2 or not isinstance(args[0], str) or not 1 <= len(args[0].strip()) <= 40
+                or not isinstance(args[1], list) or not args[1] or len(args[1]) > 4):
+            raise ValueError('invalid proxy credential arguments')
+        from . import proxy_auth
+        return {'ok': True, **proxy_auth.create(args[0], scopes=args[1])}
+    if method == 'proxy_auth_revoke':
+        if len(args) != 1 or not isinstance(args[0], str) or not 1 <= len(args[0]) <= 40:
+            raise ValueError('invalid proxy credential identifier')
+        from . import proxy_auth
+        return {'ok': proxy_auth.revoke(args[0])}
     if method == 'state':
         if args:
             raise ValueError('state accepts no arguments')
@@ -102,7 +178,7 @@ def dispatch(method: str, args: list[Any]) -> Any:
             raise ValueError('get_logs limit must be between 1 and 200')
         events = eventlog.read_recent(limit)
         # Do not reveal the sidecar's filesystem path to the renderer.
-        return {'ok': True, 'events': events, 'count': len(events)}
+        return {'ok': True, 'events': events, 'count': len(events), 'log_status': eventlog.status()}
     if method == 'get_metrics':
         if args:
             raise ValueError('get_metrics accepts no arguments')
@@ -472,6 +548,44 @@ def dispatch(method: str, args: list[Any]) -> Any:
             return Bridge().fetch_models('', base_url, credential, '', {'kind': 'cookie'})
         base_url, api_key = _validate_provider_endpoint(base_url, credential)
         return Bridge().fetch_models('', base_url, api_key, '', {'kind': 'api_key'})
+    if method == 'refresh_provider_catalog':
+        if len(args) != 1 or not isinstance(args[0], str) or not 1 <= len(args[0]) <= 100:
+            raise ValueError('invalid provider name')
+        provider = cfg.get_provider(args[0])
+        if not provider:
+            return {'ok': False, 'error': 'Provedor não encontrado.'}
+        from .bridge import Bridge
+        bridge = Bridge()
+        found = bridge.fetch_models(args[0])
+        if not found.get('ok') or not found.get('models'):
+            return {'ok': False, 'error': 'A descoberta não retornou modelos; o catálogo foi preservado.'}
+        # Preserve all existing profile metadata and credentials.
+        models = []
+        seen = set()
+        for item in found['models']:
+            model_id = str(item.get('id', '') if isinstance(item, dict) else item).strip()
+            if not re.fullmatch(r'[A-Za-z0-9._:/-]{1,300}', model_id) or model_id in seen:
+                continue
+            seen.add(model_id)
+            models.append({'id': model_id, 'label': str(item.get('label') or model_id)[:300] if isinstance(item, dict) else model_id})
+        if not models:
+            return {'ok': False, 'error': 'Catálogo inválido; o perfil foi preservado.'}
+        with oauth.provider_guard(args[0]):
+            data = cfg.load()
+            current = next((p for p in data.get('providers', []) if p.get('name') == args[0]), None)
+            if not current or current.get('base_url') != provider.get('base_url') or current.get('auth') != provider.get('auth'):
+                return {'ok': False, 'error': 'O perfil mudou durante a descoberta.'}
+            if current.get('models') != provider.get('models'):
+                return {'ok': False, 'error': 'O catálogo foi alterado durante a descoberta.'}
+            current['models'] = models
+            active = data.get('active_model', '')
+            if isinstance(active, str) and active.startswith(args[0] + '/'):
+                active_id = active[len(args[0]) + 1:]
+                if active_id not in seen:
+                    data['active_model'] = args[0] + '/' + models[0]['id']
+            cfg.save(data)
+        bridge._sync_connected_targets()
+        return {'ok': True, 'count': len(models)}
     if method == 'test_provider':
         if (len(args) not in {2, 4} or not all(isinstance(value, str) for value in args[:2])
                 or (len(args) == 4 and (not isinstance(args[2], str) or args[2] not in {'api_key', 'cookie'}

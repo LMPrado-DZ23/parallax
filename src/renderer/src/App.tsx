@@ -3,12 +3,14 @@ import { AgentRuntimePanel, type RuntimeCli, type RuntimeCliPatchArtifact, type 
 import { ChatGPTWelcome } from './components/ChatGPTWelcome'
 import { CompareDialog } from './components/CompareDialog'
 import { Dz23Missions } from './components/Dz23Missions'
+import { InferencePanel } from './components/InferencePanel'
 import { NewCompareDialog } from './components/NewCompareDialog'
 import { SettingsDialog } from './components/settings/SettingsDialog'
 import { Sidebar, suggestGroupModels } from './components/Sidebar'
 import { Logo } from './components/ui'
 import { Workspace } from './components/Workspace'
 import { startDemo } from './lib/engine'
+import { linkPreparedCliPatchApproval } from './cli-patch-approval-link'
 import { useStore } from './store'
 
 const params = new URLSearchParams(window.location.search)
@@ -72,7 +74,7 @@ function useCliRescan(hydrated: boolean) {
 
 export default function App() {
   const hydrated = useStore((s) => s.hydrated)
-  const [view, setView] = useState<'chat' | 'agents' | 'missions'>('chat')
+  const [view, setView] = useState<'chat' | 'inference' | 'agents' | 'missions'>('chat')
   const [runtimeConnected, setRuntimeConnected] = useState(false)
   const [runtimeWorkspace, setRuntimeWorkspace] = useState<RuntimeWorkspace | null>(null)
   const [runtimeTools, setRuntimeTools] = useState<RuntimeTool[]>([])
@@ -266,7 +268,10 @@ export default function App() {
     setRuntimeError(null)
     setRuntimeResult(undefined)
     try {
-      const result = await api.callTool(name, args)
+      const linkedArgs=name==='patch_validate_approve'
+        ? linkPreparedCliPatchApproval(args,runtimeWorkspace.path,cliPatchArtifact)
+        : args
+      const result = await api.callTool(name, linkedArgs)
       if (result.ok) setRuntimeResult(result.value)
       else setRuntimeError(result.error.message)
     } catch (error) {
@@ -346,7 +351,22 @@ export default function App() {
       const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(artifact.content))
       const digest=Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('')
       if(digest!==artifact.sha256) throw new Error('O diff retornado não confere com o SHA-256 da missão.')
-      setCliPatchArtifact({missionId,authorCliId:artifact.author_cli_id,content:artifact.content,sha256:digest})
+      const preparedResult=await api.callTool('cli_patch_prepare',{project_id:workspace.projectId,mission_id:missionId,source_sha256:digest})
+      if(!preparedResult.ok) throw new Error(preparedResult.error.message)
+      const prepared=preparedResult.value as {status?:unknown;project_id?:unknown;mission_id?:unknown;patch_sha256?:unknown;base_head?:unknown;files?:unknown}
+      if(prepared?.status!=='prepared_for_review'||prepared.project_id!==workspace.projectId||prepared.mission_id!==missionId||prepared.patch_sha256!==digest
+          ||typeof prepared.base_head!=='string'||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(prepared.base_head)
+          ||!Array.isArray(prepared.files)||prepared.files.length===0||prepared.files.length>128) throw new Error('O preparador local não vinculou os arquivos à proposta e ao projeto selecionado.')
+      const preparedFiles=prepared.files.map((item)=>{
+        if(!item||typeof item!=='object'||Array.isArray(item)) throw new Error('A prévia local da proposta é inválida.')
+        const file=item as Record<string,unknown>
+        if(typeof file.path!=='string'||!['create','update','delete'].includes(String(file.operation))
+            ||(file.base_sha256!==null&&typeof file.base_sha256!=='string')||(file.proposed_sha256!==null&&typeof file.proposed_sha256!=='string')
+            ||typeof file.proposed_chars!=='number'||!Number.isSafeInteger(file.proposed_chars)||file.proposed_chars<0) throw new Error('A prévia local da proposta contém metadados inválidos.')
+        return {path:file.path,operation:file.operation as 'create'|'update'|'delete',base_sha256:file.base_sha256 as string|null,
+          proposed_sha256:file.proposed_sha256 as string|null,proposed_chars:file.proposed_chars}
+      })
+      setCliPatchArtifact({missionId,authorCliId:artifact.author_cli_id,content:artifact.content,sha256:digest,preparedHead:prepared.base_head,preparedFiles})
       setRuntimeResult(result.value)
     } catch (error) {
       setRuntimeError(error instanceof Error ? error.message : 'Não foi possível ler o diff proposto pela CLI.')
@@ -412,10 +432,11 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-full">
-      <Sidebar onOpenAgents={() => setView('agents')} agentsActive={view === 'agents'}
+    <div className="relative flex h-full">
+      <Sidebar onOpenInference={() => setView('inference')} inferenceActive={view === 'inference'}
+        onOpenAgents={() => setView('agents')} agentsActive={view === 'agents'}
         onOpenMissions={() => setView('missions')} missionsActive={view === 'missions'} />
-      {view === 'missions' ? <main className="min-w-0 flex-1 overflow-auto bg-app"><Dz23Missions /></main> : view === 'agents' ? (
+      {view === 'inference' ? <InferencePanel /> : view === 'missions' ? <main className="min-w-0 flex-1 overflow-auto bg-app"><Dz23Missions /></main> : view === 'agents' ? (
         <main className="min-w-0 flex-1 overflow-auto bg-app">
           <AgentRuntimePanel
             connected={runtimeConnected}
@@ -429,6 +450,13 @@ export default function App() {
             cliPatchArtifact={cliPatchArtifact}
             operation={runtimeOperation}
             result={runtimeResult}
+            onSaveResult={async (content) => {
+              const api = window.parallax?.providerBridge
+              if (!api) throw new Error('Gateway desktop indisponível.')
+              const response = await api.call('results_save', selectedMissionId || 'runtime-result', 'Parallax runtime', content) as { ok: boolean; cancelled?: boolean; error?: string }
+              if (response.cancelled) throw new Error('Armazenamento cancelado.')
+              if (!response.ok) throw new Error(response.error === 'disabled' ? 'Ative o armazenamento de resultados nas configurações.' : response.error || 'Falha ao guardar resultado.')
+            }}
             error={runtimeError}
             onSelectWorkspace={() => void selectRuntimeWorkspace()}
             onCallTool={(name, args) => void callRuntimeTool(name, args)}

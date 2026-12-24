@@ -126,6 +126,20 @@ export function Dz23Missions() {
   const [handoffNotice, setHandoffNotice] = useState<string | null>(null)
   const [exportingContext, setExportingContext] = useState(false)
   const [contextNotice, setContextNotice] = useState<string | null>(null)
+  const [inspectingContext, setInspectingContext] = useState(false)
+  const [inspectionNotice, setInspectionNotice] = useState<string | null>(null)
+  const inspectContext = useCallback(async () => {
+    if (!bridge?.dz23Missions) return
+    setInspectingContext(true)
+    setInspectionNotice(null)
+    try {
+      const result = await bridge.dz23Missions.inspectPortableContext()
+      setInspectionNotice(result.status === 'cancelled' ? 'Verificação cancelada.' :
+        `Contexto verificado · ${result.schema} · ${result.files} arquivo(s) · SHA-256 ${result.sha256}${result.diff_truncated ? ' · diff truncado' : ''}. Nenhuma alteração aplicada.`)
+    } catch (cause) {
+      setInspectionNotice(cause instanceof Error ? cause.message : 'Não foi possível verificar o contexto.')
+    } finally { setInspectingContext(false) }
+  }, [])
   const [proposalNotice, setProposalNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pendingStarts, setPendingStarts] = useState<Dz23PendingMissionStart[]>([])
@@ -831,6 +845,12 @@ export function Dz23Missions() {
   return (
     <section className="min-h-0 flex-1 overflow-y-auto p-5 md:p-8" aria-labelledby="missions-title">
       <div className="mx-auto max-w-4xl">
+        <div className="mb-4">
+          <Button type="button" size="sm" variant="secondary" disabled={inspectingContext || !bridge?.dz23Missions} onClick={() => void inspectContext()}>
+            {inspectingContext ? 'Verificando contexto…' : 'Verificar contexto portátil'}
+          </Button>
+          {inspectionNotice && <p role="status" className="mt-2 break-all text-xs text-muted">{inspectionNotice}</p>}
+        </div>
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 id="missions-title" className="text-xl font-semibold text-fg">Missões</h1>

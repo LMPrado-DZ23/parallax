@@ -7,7 +7,14 @@ export type RuntimeMission = { project_id: string; mission_id: string; status?: 
 export type RuntimeMissionReadiness = { ready: boolean; projectId?: string; checks: Array<{ id: string; status: 'pass' | 'blocked'; detail: string }> }
 export type RuntimeOperation = { id: string; label: string }
 export type RuntimeCli = { id: string; name: string; version?: string; usable: boolean; reason?: string }
-export type RuntimeCliPatchArtifact = { missionId: string; authorCliId: string; content: string; sha256: string }
+export type RuntimeCliPatchArtifact = {
+  missionId: string
+  authorCliId: string
+  content: string
+  sha256: string
+  preparedHead?: string
+  preparedFiles?: Array<{path:string;operation:'create'|'update'|'delete';base_sha256:string|null;proposed_sha256:string|null;proposed_chars:number}>
+}
 
 export type AgentRuntimePanelProps = {
   connected: boolean
@@ -34,6 +41,7 @@ export type AgentRuntimePanelProps = {
   onAuditCliPatch?: (artifact: RuntimeCliPatchArtifact, reviewerCliId: string) => void
   onRefreshCliReviewers?: () => void
   onCancel?: (id: string) => void
+  onSaveResult?: (content: string) => Promise<void>
 }
 
 export function submitRuntimeTool(name: string, text: string, callback?: AgentRuntimePanelProps['onCallTool']): string | null {
@@ -47,9 +55,40 @@ export function submitRuntimeTool(name: string, text: string, callback?: AgentRu
 
 export function AgentRuntimePanel({
   connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, missionReadiness, cliReviewers = [], cliPatchArtifact, error,
-  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onStartCliReview, onReadCliPatch, onAuditCliPatch, onRefreshCliReviewers, onCancel,
+  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onStartCliReview, onReadCliPatch, onAuditCliPatch, onRefreshCliReviewers, onCancel, onSaveResult,
 }: AgentRuntimePanelProps) {
+  const [opinionsText, setOpinionsText] = useState('')
+  const [consensusResult, setConsensusResult] = useState<unknown>(null)
+  const [consensusError, setConsensusError] = useState('')
+  const [consensusBusy, setConsensusBusy] = useState(false)
+  async function synthesizeOpinions() {
+    setConsensusError('')
+    setConsensusResult(null)
+    let opinions: unknown
+    try { opinions = JSON.parse(opinionsText) } catch {
+      setConsensusError('JSON inválido.')
+      return
+    }
+    if (!Array.isArray(opinions)) {
+      setConsensusError('Informe uma lista JSON de pareceres.')
+      return
+    }
+    if (!bridge?.providerBridge) {
+      setConsensusError('Serviço local indisponível.')
+      return
+    }
+    setConsensusBusy(true)
+    try {
+      const response = await bridge.providerBridge.call('review_synthesize', opinions) as { result?: unknown }
+      setConsensusResult(response.result)
+    } catch (error) {
+      setConsensusError(error instanceof Error ? error.message : 'Falha ao sintetizar pareceres.')
+    } finally {
+      setConsensusBusy(false)
+    }
+  }
   const [argumentsText, setArgumentsText] = useState<Record<string, string>>({})
+  const [saveStatus, setSaveStatus] = useState('')
   const [argumentErrors, setArgumentErrors] = useState<Record<string, string>>({})
   const [reviewCliId, setReviewCliId] = useState('')
   const [reviewGoal, setReviewGoal] = useState('Revisão independente do projeto')
@@ -141,12 +180,34 @@ export function AgentRuntimePanel({
             onClick={() => onStartCliReview?.({cliId: reviewCliId, goal: reviewGoal.trim(), prompt: reviewPrompt, mode: cliMissionMode})}>{cliMissionMode === 'review' ? 'Iniciar revisão CLI' : 'Gerar proposta de patch'}</button>
         </div>}
         {selectedMissionId?.startsWith('cli-patch-') && <button type="button" className="runtime-button" disabled={!available || Boolean(operation) || !onReadCliPatch}
-          onClick={() => onReadCliPatch?.(selectedMissionId)}>Ler diff proposto desta missão</button>}
+          onClick={() => onReadCliPatch?.(selectedMissionId)}>Ler e preparar diff proposto</button>}
         {selectedMissionId && cliPatchArtifact?.missionId === selectedMissionId && <>
+          {cliPatchArtifact.preparedFiles && <>
+            <p className="runtime-empty">Prévia conferida contra o conteúdo atual. Nenhum arquivo foi alterado.</p>
+            {cliPatchArtifact.preparedHead && <p className="runtime-mission-meta">HEAD base: {cliPatchArtifact.preparedHead}</p>}
+            <ul className="runtime-mission-list" aria-label="Arquivos preparados para revisão, sem aplicação">
+            {cliPatchArtifact.preparedFiles.map((file) => <li key={file.path}>
+              <span className="runtime-mission-heading"><strong>{file.path}</strong><span className="runtime-mission-status">{file.operation === 'create' ? 'Criar' : file.operation === 'delete' ? 'Excluir' : 'Alterar'}</span></span>
+              <span className="runtime-mission-meta">Base: {file.base_sha256 ?? 'arquivo ausente'} · Proposta: {file.proposed_sha256 ?? 'arquivo removido'}{file.proposed_sha256 ? ` · ${file.proposed_chars} caracteres` : ''}</span>
+            </li>)}
+            </ul>
+          </>}
           <button type="button" className="runtime-button" disabled={!available || Boolean(operation) || !reviewCliId || reviewCliId === cliPatchArtifact.authorCliId || cliPatchArtifact.content.length > 30_000 || !onAuditCliPatch}
             onClick={() => onAuditCliPatch?.(cliPatchArtifact, reviewCliId)}>Auditar diff com outra CLI</button>
           {cliPatchArtifact.content.length > 30_000 && <p role="status">Este diff excede o limite atual de 30.000 caracteres para auditoria por CLI. A proposta permanece disponível para leitura; nenhuma auditoria parcial será enviada.</p>}
         </>}
+      </section>
+
+      <section className="runtime-missions" aria-labelledby="runtime-consensus-title">
+        <div className="runtime-section-heading"><div><h2 id="runtime-consensus-title">Síntese de pareceres</h2>
+          <p className="runtime-empty">Agregue pareceres existentes em JSON. A síntese não executa revisores e não autoriza alterações. As linhas dos arquivos ficam sem verificação neste painel.</p></div></div>
+        <label>Pareceres JSON<textarea rows={5} maxLength={32000} spellCheck={false} value={opinionsText}
+          onChange={event => { setOpinionsText(event.target.value); setConsensusResult(null); setConsensusError('') }}
+          placeholder={'[{"reviewer":"revisor-1","verdict":"approve","findings":[]}]'} /></label>
+        <button type="button" className="runtime-button" disabled={consensusBusy || !opinionsText.trim()}
+          onClick={() => void synthesizeOpinions()}>Sintetizar pareceres</button>
+        {consensusError && <p role="alert">{consensusError}</p>}
+        {consensusResult != null && <pre role="status" className="runtime-schema">{JSON.stringify(consensusResult, null, 2)}</pre>}
       </section>
 
       <div className="runtime-tools"><div className="runtime-section-heading"><h2>Ferramentas disponíveis</h2><span>{tools?.length ?? '—'}</span></div>
@@ -166,7 +227,17 @@ export function AgentRuntimePanel({
             </div></li>
           })}</ul>}
       </div>
-      <div className="runtime-result"><h2>Resultado</h2><pre>{result === undefined || result === null ? 'Nenhum resultado disponível.' : typeof result === 'string' ? result : JSON.stringify(result, null, 2)}</pre></div>
+      <div className="runtime-result"><h2>Resultado</h2><pre>{result === undefined || result === null ? 'Nenhum resultado disponível.' : typeof result === 'string' ? result : JSON.stringify(result, null, 2)}</pre>
+        {onSaveResult && result != null && <button type="button" className="runtime-button" onClick={async () => {
+          setSaveStatus('')
+          try {
+            await onSaveResult(typeof result === 'string' ? result : JSON.stringify(result, null, 2))
+            setSaveStatus('Solicitação de armazenamento concluída.')
+          } catch (error) { setSaveStatus(error instanceof Error ? error.message : 'Falha ao guardar resultado.') }
+        }}>Guardar resultado localmente</button>}
+        {saveStatus && <p role="status">{saveStatus}</p>}
+      </div>
     </section>
   )
 }
+import { bridge } from '../lib/platform'

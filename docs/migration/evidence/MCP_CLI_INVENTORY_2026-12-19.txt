@@ -1,0 +1,45 @@
+EVIDÊNCIA LOCAL — INVENTÁRIO DE CLIs VIA MCP
+Data/hora observada: 2026-12-19 UTC
+Projeto: LMPrado-DZ23/parallax
+Checkout: C:\Users\lmpra\Documents\Codex\2026-12-09\pre\work\parallax-unification
+Branch: codex/v41-parallax-integration
+HEAD: 8d431417d46bc350cce8addaf9552b6593a90d49
+Estado: árvore de trabalho contém alterações locais não commitadas; resultados abaixo se referem a essa árvore.
+
+IMPLEMENTAÇÃO OBSERVADA
+- Nova ferramenta MCP: cli_inventory.
+- Caminho: MCP stdio -> cliente do bridge -> HTTP autenticado em 127.0.0.1 -> processo principal Electron -> cliDiscoverySummary do runtime incorporado.
+- Descoberta é somente leitura: examina aliases no PATH e caminhos de instalação conhecidos por CLI (incluindo diretórios globais npm), sem executar --version, --help ou binários desconhecidos e sem ler credenciais.
+- O bridge limita a resposta e rejeita agent_task_adapter=true. Capacidades aceitas: discovery_only e text_response_only. Nenhuma é tratada como execução de tarefa.
+- Campos de executável expostos como basename; caminhos absolutos são removidos.
+- MCP Bundle e documentação local atualizados.
+
+COMANDOS E RESULTADOS
+- CWD integrations/agents-runtime: node --test test/cli-discovery.test.js — exit 0; 2 passed, 0 failed. Inclui catálogo e localização de executáveis fixture sem executar os binários.
+- CWD raiz Parallax: npm run typecheck — exit 0 (parte do comando combinado com as verificações focadas).
+- CWD raiz Parallax: npx vitest run src/main/dz23-mcp-runtime-bridge.test.ts src/mcp/runtime-bridge.test.ts src/mcp/runtime-bridge.integration.test.ts src/mcp/server.test.ts src/mcp/packaging.test.ts — exit 0; 5 arquivos, 28 testes passaram (reexecução pós endurecimento).
+- CWD raiz Parallax: npm test — exit 0; 57 arquivos, 477 testes passaram e 1 foi ignorado (reexecução pós endurecimento).
+- CWD raiz Parallax: npm run lint — exit 0.
+- CWD raiz Parallax: npm run build — exit 0; typecheck, Vite renderer build e build Electron concluídos.
+- CWD raiz Parallax: git diff --check — exit 0.
+
+COBERTURA E LIMITAÇÕES
+- A integração usa MCP Client/Server em transporte em memória, rotas HTTP locais reais e callbacks de desktop de teste. Não é uma execução no Electron empacotado.
+- Não foi testada uma CLI real, uma missão ACP real, login/autenticação em conta, escrita de workspace por executor ou revisão em CLI. Todos os adaptadores de execução de tarefa continuam não comprovados e a validação do bridge exige agent_task_adapter=false.
+- Não comprova a matriz de paridade funcional dos três projetos, clientes MCP comerciais ou ausência de regressões fora da cobertura dos testes executados.
+- Nenhum login, chamada a provedor, gasto, commit, push, CI remoto, publicação ou deploy foi realizado.
+- A matriz V4.1 foi conferida em separado: 131 IDs únicos, 131 NOT_VERIFIED e 0 IDs atômicos vinculados. Não houve promoção de requisito; progresso formal geral permanece 0/131 até reconciliação do denominador atômico em G00.
+
+- Revisão independente: tentativa de subagente não iniciada; ferramenta respondeu 'agent thread limit reached'. O executor fez inspeção manual adicional, mas não declara revisão independente.
+
+## Revalidação após refatoração de descoberta e políticas (2026-12-19)
+
+- SHA/branch: `8d431417d46bc350cce8addaf9552b6593a90d49`, `codex/v41-parallax-integration`; árvore continua com alterações locais existentes, preservadas. Nenhum commit ou push.
+- Raiz Parallax: `npm run typecheck` PASS; `npm test` PASS (**57 arquivos, 477 aprovados, 1 ignorado**); `npm run lint` PASS; `npm run build` PASS; `npm run check:agents-runtime-bundle` PASS. O smoke do bundle enumerou 39 ferramentas, encontrou `mission_start` e confirmou que nenhuma missão foi despachada.
+- Runtime: `npm run check` PASS (**258 arquivos JS, 0 problemas**); `node --test test/cli-discovery.test.js` PASS (**3/3**); `node --test test/verify.test.js` PASS (**9/9**) depois de atualizar as expectativas para o contrato de recibo `dispatchContext` introduzido pelo runtime. Os testes verificam escopo `system`, operação, provedor/modelo e UUIDs, e garantem que o callback interno `beforeDispatch` não é exposto ao transporte.
+- `node --test --test-name-pattern='Gemini CLI OAuth is blocked|Gemini account diagnostics report policy' test/account-providers-430.test.js` PASS (**2/2**) sem iniciar CLIs. Isso testa somente recusa/política e diagnósticos locais.
+- Uma execução completa standalone anterior de `node --test --test-concurrency=4 --test-reporter=dot` no runtime terminou exit 1: dez falhas foram listadas, incluindo dependência de Job Object nativo ausente em fluxos de subprocesso e duas expectativas antigas de `verify.test.js`. As duas expectativas de verificação foram corrigidas e a suíte focada passou; a suíte completa não foi repetida após essa atualização. Portanto, o resultado global do runtime standalone permanece FAIL/NOT_REVALIDATED.
+- `npm run build:agents-runtime-native` terminou FAIL (exit 1): o toolchain Windows não tem `link.exe`; não foi produzido nem instalado addon. WSL Ubuntu existe, mas não tem Node instalado. Execução real de subprocesso seguro no Windows segue NOT_VERIFIED. Não houve instalação de ferramentas.
+- `git diff --check` PASS. A matriz canônica continua com 131 IDs únicos, 131 `NOT_VERIFIED`, sem IDs atômicos vinculados. Nenhum requisito promovido; progresso formal continua **0/131 (0%)** e prazo permanece `NOT_VERIFIED`. Revisão independente permanece pendente.
+- Sem login, chamada a provedor, gasto, push, CI remoto, publicação ou deploy.
+

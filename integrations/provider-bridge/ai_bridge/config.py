@@ -24,6 +24,16 @@ log = logging.getLogger(__name__)
 CONFIG_DIR = Path(os.environ.get('AI_BRIDGE_HOME', str(Path.home() / '.ai-bridge'))).expanduser()
 CONFIG_FILE = CONFIG_DIR / 'config.json'
 DEFAULT_PORT = 38771
+
+def get_routing_policy() -> dict:
+    stored = load().get('routing') or {}
+    if not isinstance(stored, dict) or stored.get('allow_fallback') is not True:
+        return {'allow_fallback': False, 'max_attempts': 1}
+    try:
+        attempts = max(1, min(5, int(stored.get('max_attempts', 1))))
+    except (TypeError, ValueError):
+        attempts = 1
+    return {'allow_fallback': True, 'max_attempts': attempts}
 _KEYRING_SERVICE = os.environ.get('AI_BRIDGE_KEYRING_SERVICE', 'ai-bridge')
 
 

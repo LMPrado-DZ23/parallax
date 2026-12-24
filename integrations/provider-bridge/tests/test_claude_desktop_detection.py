@@ -97,7 +97,8 @@ def test_connect_writes_official_config_library_and_preserves_app_settings(tmp_p
     assert entry["inferenceProvider"] == "gateway"
     assert entry["inferenceCredentialKind"] == "static"
     assert entry["inferenceGatewayBaseUrl"] == "http://127.0.0.1:38771"
-    assert entry["inferenceGatewayApiKey"] == "ai-bridge-local"
+    assert entry["inferenceGatewayApiKey"].startswith("ab_")
+    assert entry["aiBridgeManaged"] is True
     assert entry["inferenceGatewayAuthScheme"] == "bearer"
     assert entry["modelDiscoveryEnabled"] is False
     assert entry["inferenceModels"] == _models()

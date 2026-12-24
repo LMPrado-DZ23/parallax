@@ -25,6 +25,7 @@ import type {
   Dz23AcpRoutingMetadataDto,
   Dz23AcpRoutingMetadataInput,
   Dz23ContextHandoffExportResult,
+  PortableContextInspection,
   Dz23MemoryErasurePreview,
   Dz23MemoryErasureResult,
   Dz23MissionList,
@@ -117,6 +118,7 @@ const bridge: ParallaxBridge = {
   dz23Missions: {
     exportHandoff: (projectId, missionId) => ipcRenderer.invoke('dz23:missions:handoff-export', projectId, missionId) as Promise<{status:'saved';path:string}|{status:'cancelled'}>,
     exportPortableContext: (projectId, missionId, format) => ipcRenderer.invoke('dz23:missions:export-context', projectId, missionId, format) as Promise<Dz23ContextHandoffExportResult>,
+    inspectPortableContext: () => ipcRenderer.invoke('dz23:missions:inspect-context') as Promise<PortableContextInspection>,
     previewMemoryErasure: (projectId) => ipcRenderer.invoke('dz23:missions:memory-erasure-preview', projectId) as Promise<Dz23MemoryErasurePreview>,
     confirmMemoryErasure: (projectId) => ipcRenderer.invoke('dz23:missions:memory-erasure-confirm', projectId) as Promise<Dz23MemoryErasureResult>,
     list: (projectId, limit, cursor) => ipcRenderer.invoke('dz23:missions:list', projectId, limit, cursor) as Promise<Dz23MissionList>,

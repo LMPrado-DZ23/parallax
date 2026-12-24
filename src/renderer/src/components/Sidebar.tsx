@@ -3,6 +3,7 @@ import {
   Columns2,
   Columns3,
   Bot,
+  Cpu,
   Ellipsis,
   ListChecks,
   MessageSquare,
@@ -145,7 +146,9 @@ function SessionItem({ session, active, visible }: { session: Session; active: b
   )
 }
 
-export function Sidebar({ onOpenAgents, agentsActive = false, onOpenMissions, missionsActive = false }: {
+export function Sidebar({ onOpenInference, inferenceActive = false, onOpenAgents, agentsActive = false, onOpenMissions, missionsActive = false }: {
+  onOpenInference?: () => void
+  inferenceActive?: boolean
   onOpenAgents?: () => void
   agentsActive?: boolean
   onOpenMissions?: () => void
@@ -176,7 +179,7 @@ export function Sidebar({ onOpenAgents, agentsActive = false, onOpenMissions, mi
   if (!open) return null
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-sidebar">
+    <aside className="absolute inset-y-0 left-0 z-30 flex w-64 shrink-0 flex-col border-r border-line bg-sidebar sm:relative">
       <div className="flex h-12 items-center justify-between pl-3.5 pr-2">
         <div className="flex items-center gap-2">
           <Logo className="size-6" />
@@ -206,6 +209,7 @@ export function Sidebar({ onOpenAgents, agentsActive = false, onOpenMissions, mi
         {features.broadcast && (
           <NavButton icon={<Columns3 className="size-4" />} label="Comparar modelos" onClick={() => setNewCompareOpen(true)} />
         )}
+        {onOpenInference && <NavButton icon={<Cpu className="size-4" />} label="Inferência" active={inferenceActive} onClick={onOpenInference} />}
         {onOpenAgents && <NavButton icon={<Bot className="size-4" />} label="Agentes" active={agentsActive} onClick={onOpenAgents} />}
         {onOpenMissions && <NavButton icon={<ListChecks className="size-4" />} label="Missões do projeto" active={missionsActive} onClick={onOpenMissions} />}
       </nav>

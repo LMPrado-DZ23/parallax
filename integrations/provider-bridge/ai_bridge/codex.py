@@ -229,6 +229,7 @@ def _write_config_unchecked(port: Optional[int], transaction_id: str):
                 continue
         rest_lines.append(line)
 
+    from . import proxy_auth
     block = [
         "",
         _BRIDGE_TAG,
@@ -237,7 +238,7 @@ def _write_config_unchecked(port: Optional[int], transaction_id: str):
         f'base_url = "http://127.0.0.1:{port}/v1"',
         'wire_api = "responses"',
         f'model_catalog_url = "http://127.0.0.1:{port}/v1/codex-models"',
-        'experimental_bearer_token = "ai-bridge-local"',
+        f'experimental_bearer_token = "{proxy_auth.client_token("codex", scopes=["inference", "models:read"])}"',
     ]
     content = "\n".join(root + rest_lines + block).strip() + "\n"
     tmp = CODEX_CONFIG.with_suffix(".tmp")
@@ -301,6 +302,8 @@ def connect(port: int):
 
 def disconnect():
     _write_config(None)
+    from . import proxy_auth
+    proxy_auth.revoke_client_token("codex")
 
 
 def update_models():

@@ -364,29 +364,57 @@ export class ChatGPTAuth {
 
     let doc: Discovery
     let hostId: string
-    let loopback: Loopback
+    let loopback: Loopback | undefined
     const state = b64url(randomBytes(32))
     const nonce = b64url(randomBytes(32))
     const verifier = b64url(randomBytes(48))
     const challenge = b64url(createHash('sha256').update(verifier).digest())
-    try {
-      doc = await this.getDiscovery()
-      hostId = await this.hostId()
-      loopback = await startLoopback(state)
-    } catch (err) {
-      return { status: 'error', message: errorText(err) }
-    }
 
+    const cancelledResult = Symbol('sign-in-cancelled')
+    let resolveCancellation!: (result: typeof cancelledResult) => void
+    const cancellation = new Promise<typeof cancelledResult>((resolve) => { resolveCancellation = resolve })
     let cancelled = false
     const attempt = {
       cancel: () => {
+        if (cancelled) return
         cancelled = true
-        loopback.close()
+        loopback?.close()
+        resolveCancellation(cancelledResult)
       },
+    }
+    const waitForAttempt = <T>(operation: Promise<T>): Promise<T | typeof cancelledResult> =>
+      Promise.race([operation, cancellation])
+    const finishPreflight = (result: ChatGPTSignInResult): ChatGPTSignInResult => {
+      loopback?.close()
+      if (this.pending === attempt) this.pending = null
+      return result
     }
     this.pending = attempt
 
-    const redirectUri = `http://127.0.0.1:${loopback.port}${CALLBACK_PATH}`
+    try {
+      const discovery = await waitForAttempt(this.getDiscovery())
+      if (discovery === cancelledResult) return finishPreflight({ status: 'cancelled' })
+      doc = discovery
+      const resolvedHostId = await waitForAttempt(this.hostId())
+      if (resolvedHostId === cancelledResult) return finishPreflight({ status: 'cancelled' })
+      hostId = resolvedHostId
+      const startedLoopback = await waitForAttempt(startLoopback(state).then((started) => {
+        loopback = started
+        if (cancelled) started.close()
+        return started
+      }))
+      if (startedLoopback === cancelledResult) return finishPreflight({ status: 'cancelled' })
+      loopback = startedLoopback
+    } catch (err) {
+      return finishPreflight(cancelled
+        ? { status: 'cancelled' }
+        : { status: 'error', message: errorText(err) })
+    }
+
+    const activeLoopback = loopback
+    if (!activeLoopback) return finishPreflight({ status: 'error', message: 'Não foi possível iniciar o retorno local do login.' })
+
+    const redirectUri = `http://127.0.0.1:${activeLoopback.port}${CALLBACK_PATH}`
     const params: Record<string, string> = {
       client_id: savedClient ?? 'dynamic_agent_client',
       response_type: 'code',
@@ -411,8 +439,12 @@ export class ChatGPTAuth {
       .join('&')
 
     try {
-      await (options.openUrl ?? this.deps.openUrl)(`${doc.authorization_endpoint}?${query}`)
-      const callback = await loopback.result
+      const opened = await waitForAttempt(Promise.resolve().then(() =>
+        (options.openUrl ?? this.deps.openUrl)(`${doc.authorization_endpoint}?${query}`)))
+      if (opened === cancelledResult) return { status: 'cancelled' }
+      const callbackResult = await waitForAttempt(activeLoopback.result)
+      if (callbackResult === cancelledResult) return { status: 'cancelled' }
+      const callback = callbackResult
 
       const error = callback.get('error')
       if (error === 'access_denied') return { status: 'declined' }
@@ -477,7 +509,7 @@ export class ChatGPTAuth {
       if (cancelled) return { status: 'cancelled' }
       return { status: 'error', message: errorText(err) }
     } finally {
-      loopback.close()
+      activeLoopback.close()
       if (this.pending === attempt) this.pending = null
     }
   }

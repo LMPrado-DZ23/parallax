@@ -5,6 +5,35 @@ import json
 from ai_bridge import eventlog, proxy
 
 
+def test_preserves_audit_metadata_without_recording_credentials(tmp_path, monkeypatch):
+    monkeypatch.setattr(eventlog, 'LOG_DIR', tmp_path / 'logs')
+    eventlog.append({'kind': 'auth_denied', 'reason': 'missing_scope', 'token_name': 'local-client',
+                     'scope': 'models:read', 'authorization': 'Bearer private', 'prompt': 'private'})
+    event = eventlog.read_recent(1)[0]
+    assert {key: event[key] for key in ('kind', 'reason', 'token_name', 'scope')} == {
+        'kind': 'auth_denied', 'reason': 'missing_scope', 'token_name': 'local-client', 'scope': 'models:read'}
+    assert 'authorization' not in event and 'prompt' not in event
+
+
+def test_status_reports_unwritable_directory_without_exposing_path(tmp_path, monkeypatch):
+    blocked = tmp_path / 'file'
+    blocked.write_text('not a directory', encoding='utf-8')
+    monkeypatch.setattr(eventlog, 'LOG_DIR', blocked / 'logs')
+    status = eventlog.status()
+    assert status['writable'] is False and status['error']
+    assert str(tmp_path) not in status['error']
+
+
+def test_rejected_local_auth_records_metadata_without_token(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch, max_bytes=10000)
+    monkeypatch.setattr(proxy, '_LOCAL_AUTH_TOKEN', 'expected-private-token')
+    response = proxy.app.test_client().get('/v1/models', headers={'Authorization': 'Bearer supplied-private-token'})
+    assert response.status_code == 401
+    event = eventlog.read_recent(1)[0]
+    assert event['kind'] == 'proxy_auth' and event['reason'] == 'invalid'
+    assert 'private-token' not in json.dumps(event)
+
+
 def _setup(tmp_path, monkeypatch, max_bytes=400):
     monkeypatch.setattr(eventlog, 'LOG_DIR', tmp_path / 'logs')
     monkeypatch.setattr(eventlog, 'MAX_BYTES', max_bytes)

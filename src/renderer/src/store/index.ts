@@ -269,6 +269,10 @@ function touch(session: Session, patch: Partial<Session>): Session {
 let pending: { name: string; value: StorageValue<PersistedState> } | null = null
 let timer: ReturnType<typeof setTimeout> | null = null
 
+function hasIndexedDb(): boolean {
+  return typeof indexedDB !== 'undefined'
+}
+
 export function flushPersist() {
   if (timer) {
     clearTimeout(timer)
@@ -277,16 +281,20 @@ export function flushPersist() {
   if (!pending) return
   const { name, value } = pending
   pending = null
-  idbSet(name, value).catch((err: unknown) => console.error('Não foi possível salvar os dados do Parallax', err))
+  if (!hasIndexedDb()) return
+  Promise.resolve()
+    .then(() => idbSet(name, value))
+    .catch((err: unknown) => console.error('Não foi possível salvar os dados do Parallax', err))
 }
 
 const storage: PersistStorage<PersistedState> = {
-  getItem: async (name) => (await idbGet<StorageValue<PersistedState>>(name)) ?? null,
+  getItem: async (name) => hasIndexedDb() ? (await idbGet<StorageValue<PersistedState>>(name)) ?? null : null,
   setItem: (name, value) => {
+    if (!hasIndexedDb()) return
     pending = { name, value }
     if (!timer) timer = setTimeout(flushPersist, 500)
   },
-  removeItem: (name) => idbDel(name),
+  removeItem: (name) => hasIndexedDb() ? idbDel(name) : Promise.resolve(),
 }
 
 if (typeof window !== 'undefined') {

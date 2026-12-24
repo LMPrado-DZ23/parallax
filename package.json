@@ -5,10 +5,10 @@
   "description": "A desktop chat app for running Claude, GPT, Gemini and any OpenAI-compatible model side by side (with your API keys or your ChatGPT plan): broadcast one prompt to many sessions, compare the answers, or put several models in one group chat.",
   "author": "Houchen181",
   "license": "MIT",
-  "homepage": "https://github.com/Houchen181/parallax",
+  "homepage": "https://github.com/LMPrado-DZ23/parallax",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Houchen181/parallax.git"
+    "url": "https://github.com/LMPrado-DZ23/parallax.git"
   },
   "main": "dist/main/index.js",
   "private": true,

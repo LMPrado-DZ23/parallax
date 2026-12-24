@@ -9,9 +9,9 @@ Run several chats side by side, send one prompt to all of them, compare the answ
 in a single group chat and let them talk to each other.
 
 [Download for Windows](https://github.com/LMPrado-DZ23/parallax/releases/latest) ·
-[Try it in your browser](https://houchen181.github.io/parallax/) ·
+[Run locally in your browser](#run-the-web-version-on-your-computer) ·
 [Add it to Claude or Codex](#use-parallax-in-claude-and-codex) ·
-[Report an issue](https://github.com/Houchen181/parallax/issues)
+[Report an issue](https://github.com/LMPrado-DZ23/parallax/issues)
 
 </div>
 
@@ -64,7 +64,7 @@ code-signed yet, so Windows SmartScreen may warn you. Choose **More info → Run
 
 ### Web version
 
-Open <https://houchen181.github.io/parallax/>. It's the same app running in the browser.
+Follow the instructions below to run the web version on your computer.
 
 - Keys are stored in that browser's local storage and sent straight to each provider.
 - Some providers don't accept requests from web pages (CORS), so they only work in the desktop app or the local
@@ -84,7 +84,7 @@ gets the same powers as the desktop app:
 You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```bash
-git clone https://github.com/Houchen181/parallax.git
+git clone https://github.com/LMPrado-DZ23/parallax.git
 cd parallax
 npm install
 npm run serve
@@ -186,7 +186,7 @@ your PATH. Claude Desktop runs it with its own built-in Node.js.
 In Claude Code (including the Code tab of the Claude desktop app), run:
 
 ```text
-/plugin marketplace add Houchen181/parallax
+/plugin marketplace add LMPrado-DZ23/parallax
 /plugin install parallax@parallax
 ```
 
@@ -215,7 +215,7 @@ installed separately, so it may still be available to you.
 Add the marketplace from a terminal:
 
 ```bash
-codex plugin marketplace add Houchen181/parallax
+codex plugin marketplace add LMPrado-DZ23/parallax
 ```
 
 Then, in the Codex app, open **Plugins**, choose the **Parallax** marketplace and install the plugin. If it
@@ -340,7 +340,7 @@ Notes on Claude:
 You need Node.js 22 or newer.
 
 ```bash
-git clone https://github.com/Houchen181/parallax.git
+git clone https://github.com/LMPrado-DZ23/parallax.git
 cd parallax
 npm install
 npm run dev        # desktop app with hot reload
