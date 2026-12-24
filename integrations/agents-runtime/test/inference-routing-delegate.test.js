@@ -11,6 +11,74 @@ const registry = {
   local: {name: 'local', baseURL: 'http://127.0.0.1:11434/v1', apiKey: '', defaultModel: 'm', tier: 'local', location: 'local', protocol: 'openai', enabled: true}
 };
 const signals = {steps: 1, toolCalls: 0, filesTouched: 1, constraints: 0, dependencies: 0, ambiguity: 0, priorFailures: 0, highRiskSignals: []};
+
+test('specialist roles route to candidates with the matching declared task capability', async () => {
+  for (const [role, type] of [['architect','design'], ['security','security'], ['qa','testing'], ['devops','ops']]) {
+    const s = await setup({inferenceCapabilities: {'local:m': {[type]: [1,2,3,4]}}});
+    try {
+      const result = await s.router.delegate({mission_id: `specialist-${role}`, role, prompt:'Inspect the task', complexity_signals:signals});
+      assert.equal(result.provider, 'local');
+      const event = (await s.router.memory.recentEvents('default', `specialist-${role}`)).find(e => e.type === 'delegation_route_selected');
+      assert.equal(event?.payload.task_type, type);
+    } finally { await fs.rm(s.root, {recursive:true, force:true}); }
+  }
+});
+
+test('adaptive failure escalates once to a strictly stronger eligible route only with confirmed no effect', async () => {
+  const s = await setup({inferenceCapabilities: {'local:m': {code:[1,2]}, 'cheap:m': {code:[1,2,3,4]}},
+    budget:{callCostUsd:1,dailyCostUsd:10,prices:{'local:m':{input_per_million_usd:0,output_per_million_usd:0},
+      'cheap:m':{input_per_million_usd:1,output_per_million_usd:1}}}});
+  const calls = [];
+  s.router.verificationOf = () => ({inference_verified:true});
+  s.router.callTarget = async (target, _messages, options) => {
+    await options.beforeDispatch();
+    calls.push(target.name);
+    if (target.name === 'local') throw Object.assign(new Error('rejected before processing'),
+      {kind:'provider_unavailable',effectOutcome:'failed_before_effect'});
+    return {content:'ok'};
+  };
+  let claims = 0;
+  try {
+    const result = await s.router.delegate({mission_id:'adaptive-escalation',prompt:'code',task_type:'code',complexity_signals:signals,
+      claimEscalation:async () => { claims++; return true; }});
+    assert.equal(result.provider,'cheap');
+    assert.deepEqual(calls,['local','cheap']);
+    assert.equal(claims,1);
+  } finally { await fs.rm(s.root,{recursive:true,force:true}); }
+});
+
+test('adaptive routing never retries an unknown provider outcome', async () => {
+  const s = await setup({inferenceCapabilities: {'local:m': {code:[1,2]}, 'cheap:m': {code:[1,2,3,4]}},
+    budget:{callCostUsd:1,dailyCostUsd:10,prices:{'local:m':{input_per_million_usd:0,output_per_million_usd:0},
+      'cheap:m':{input_per_million_usd:1,output_per_million_usd:1}}}});
+  const calls = [];
+  s.router.verificationOf = () => ({inference_verified:true});
+  s.router.callTarget = async (target, _messages, options) => {
+    await options.beforeDispatch();
+    calls.push(target.name);
+    throw new Error('connection lost after submission');
+  };
+  try {
+    await assert.rejects(s.router.delegate({mission_id:'adaptive-unknown',prompt:'code',task_type:'code',complexity_signals:signals}),
+      {code:'provider_effect_unknown'});
+    assert.deepEqual(calls,['local']);
+  } finally { await fs.rm(s.root,{recursive:true,force:true}); }
+});
+
+test('adaptive routing stops on budget denial before any provider dispatch', async () => {
+  const s = await setup({inferenceCapabilities: {'local:m': {code:[1,2]}, 'cheap:m': {code:[1,2,3,4]}},
+    budget:{callCostUsd:1,dailyCostUsd:10,prices:{'local:m':{input_per_million_usd:0,output_per_million_usd:0},
+      'cheap:m':{input_per_million_usd:1,output_per_million_usd:1}}}});
+  let calls = 0;
+  s.router.verificationOf = () => ({inference_verified:true});
+  s.router.budget.admit = async () => ({denied:'synthetic_budget_denial'});
+  s.router.callTarget = async () => { calls++; return {content:'unexpected'}; };
+  try {
+    await assert.rejects(s.router.delegate({mission_id:'adaptive-budget',prompt:'code',task_type:'code',complexity_signals:signals}),
+      {code:'budget_exceeded'});
+    assert.equal(calls,0);
+  } finally { await fs.rm(s.root,{recursive:true,force:true}); }
+});
 async function setup(overrides = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'parallax-inference-route-'));
   let called = null;

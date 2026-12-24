@@ -242,7 +242,7 @@ export function createProviderBridgeHost(options: Options) {
     const system = messages.filter(message => message.role === 'system').map(message => message.content).join('\n')
     const conversation = messages.filter(message => message.role !== 'system')
     const body = JSON.stringify(isResponses
-      ? { model: request.modelId, input: conversation.map(message => ({ role: message.role, content: [{ type: 'input_text', text: message.content }] })), max_output_tokens: maxTokens, store: false }
+      ? { model: request.modelId, input: conversation.map(message => ({ role: message.role, content: [{ type: 'input_text', text: message.content }] })), max_output_tokens: maxTokens, store: false, ...(system ? { instructions: system } : {}) }
       : isAnthropic
         ? { model: request.modelId, messages: conversation, max_tokens: maxTokens, ...(system ? { system } : {}) }
         : { model: request.modelId, messages, max_tokens: maxTokens })

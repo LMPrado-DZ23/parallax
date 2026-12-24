@@ -180,6 +180,18 @@ describe('MCP desktop runtime integration over authenticated loopback HTTP',()=>
         {providerId:'openai',model:'gpt-test',baseURL:'https://api.openai.com/v1',authSource:'key',inputPricePerMillionUsd:1,outputPricePerMillionUsd:2},
         {providerId:'anthropic',model:'claude-test',baseURL:'https://api.anthropic.com/v1',authSource:'key',inputPricePerMillionUsd:1,outputPricePerMillionUsd:2},
       ],dailyLimitUsd:0.10,callLimitUsd:0.05,maxCalls:2,routingMode:'manual'}
+    for (const tool of ['cli_mission_review_start','cli_mission_patch_start'] as const) {
+      const cli=await client.callTool({name:tool,arguments:{project_id:projectId,mission_id:'mission-cli',goal:'Review changes',prompt:'Inspect selected evidence',cli_id:'codex',evidence_paths:['src/file.ts']}})
+      expect(cli.isError,JSON.stringify(cli)).not.toBe(true)
+      expect(JSON.stringify(cli)).toContain(tool)
+      expect(JSON.stringify(cli)).toContain('src/file.ts')
+    }
+    const patchRead=await client.callTool({name:'cli_mission_patch_read',arguments:{mission_id:'patch-1',task_id:'cli-patch'}})
+    expect(patchRead.isError,JSON.stringify(patchRead)).not.toBe(true)
+    expect(JSON.stringify(patchRead)).toContain('cli_mission_patch_read')
+    const audit=await client.callTool({name:'cli_mission_patch_audit_start',arguments:{project_id:projectId,mission_id:'audit-1',source_mission_id:'patch-1',source_sha256:'a'.repeat(64),goal:'Audit patch',cli_id:'claude'}})
+    expect(audit.isError,JSON.stringify(audit)).not.toBe(true)
+    expect(JSON.stringify(audit)).toContain('cli_mission_patch_audit_start')
     const providerStart=await client.callTool({name:'mission_start_provider',arguments:{
       request_id:'8ac2a930-9b4a-4e74-994b-300f376982ec',request:providerRequest}})
     expect(JSON.stringify(providerStart)).toContain('mcp-provider')
@@ -229,5 +241,5 @@ describe('MCP desktop runtime integration over authenticated loopback HTTP',()=>
     expect(JSON.stringify(cancelled)).toContain('cancelled')
     const terminalStatus=await client.callTool({name:'mission_status',arguments:{project_id:projectId,mission_id:'mission-new'}})
     expect(JSON.stringify(terminalStatus)).toContain('cancelled')
-  })
+  },60_000)
 })

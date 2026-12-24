@@ -1,4 +1,8 @@
 import {describe, expect, it, vi} from 'vitest'
+import {fileURLToPath} from 'node:url'
+import {mkdtemp, rm, writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import type {CliAgents} from './cli-agents'
 import {runConsentedCliMissionReview,runConsentedCliPatchAudit} from './cli-review-consent'
 
@@ -11,13 +15,42 @@ type TestScanner = Pick<CliAgents, 'scan'>
 const cliAgents:TestScanner = {scan:vi.fn(async()=>[cliInfo])}
 
 describe('consented CLI mission review',()=>{
+  it('rejects executable replacement during audit consent',async()=>{
+    const root=await mkdtemp(join(tmpdir(),'parallax-audit-executable-'))
+    try {
+      const author=join(root,'author'), reviewer=join(root,'reviewer')
+      await writeFile(author,'author'); await writeFile(reviewer,'reviewer')
+      const content='--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n'
+      const digest=await import('node:crypto').then(({createHash})=>createHash('sha256').update(content).digest('hex'))
+      const runtime=host({executeTool:vi.fn(async()=>({ok:true,value:{project_id:workspace.projectId,mission_id:'patch-1',task_id:'cli-patch',content,author_cli_id:'codex',sha256:digest,chars:content.length}}))})
+      await expect(runConsentedCliPatchAudit({host:runtime as never,cliAgents:{scan:async()=>[
+        {...cliInfo,path:author},{...cliInfo,id:'claude',path:reviewer}]} as never,workspace,grantId:'runtime',
+        request:{project_id:workspace.projectId,mission_id:'audit-1',source_mission_id:'patch-1',source_sha256:digest,goal:'Audit',cli_id:'claude'},
+        confirm:async()=>{await writeFile(reviewer,'replaced reviewer');return true},isWorkspaceCurrent:()=>true}))
+        .rejects.toThrow('mudaram durante a confirmação')
+      expect(runtime.executeTool).toHaveBeenCalledTimes(1)
+    } finally {await rm(root,{recursive:true,force:true})}
+  })
+
+  it('rejects different CLI IDs resolving to the same executable',async()=>{
+    const content='diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n'
+    const digest=await import('node:crypto').then(({createHash})=>createHash('sha256').update(content).digest('hex'))
+    const runtime=host({executeTool:vi.fn(async()=>({ok:true,value:{project_id:workspace.projectId,mission_id:'patch-1',task_id:'cli-patch',content,author_cli_id:'codex',sha256:digest,chars:content.length}}))})
+    const confirm=vi.fn(async()=>true)
+    await expect(runConsentedCliPatchAudit({host:runtime as never,cliAgents:{scan:async()=>[
+      {...cliInfo,path:process.execPath},{...cliInfo,id:'alias',path:process.execPath}]} as never,
+      workspace,grantId:'runtime',request:{project_id:workspace.projectId,mission_id:'audit-1',source_mission_id:'patch-1',source_sha256:digest,goal:'Audit',cli_id:'alias'},confirm,isWorkspaceCurrent:()=>true}))
+      .rejects.toThrow('outro alias')
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
   it('binds patch audit to the persisted digest and rejects the author CLI before consent',async()=>{
     const content='diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-a\n+b\n'
     const digest=await import('node:crypto').then(({createHash})=>createHash('sha256').update(content).digest('hex'))
     const source={project_id:workspace.projectId,mission_id:'patch-1',task_id:'cli-patch',content,author_cli_id:'codex',sha256:digest,chars:content.length}
     const runtime=host({executeTool:vi.fn(async(name:string)=>name==='cli_mission_patch_read'?({ok:true,value:source}):({ok:true,value:{job_id:'audit-job'}}))})
     const confirm=vi.fn(async()=>true)
-    const result=await runConsentedCliPatchAudit({host:runtime as never,cliAgents:{scan:vi.fn(async()=>[{...cliInfo,id:'claude',name:'Claude Code'}])} as never,
+    const result=await runConsentedCliPatchAudit({host:runtime as never,cliAgents:{scan:vi.fn(async()=>[{...cliInfo,path:process.execPath},{...cliInfo,id:'claude',name:'Claude Code',path:fileURLToPath(import.meta.url)}])} as never,
       workspace,grantId:'runtime',request:{project_id:workspace.projectId,mission_id:'audit-1',source_mission_id:'patch-1',source_sha256:digest,goal:'Audit',cli_id:'claude'},confirm,isWorkspaceCurrent:()=>true})
     expect(result).toMatchObject({ok:true,value:{job_id:'audit-job'}})
     expect(runtime.executeTool).toHaveBeenNthCalledWith(1,'cli_mission_patch_read',{project_id:workspace.projectId,mission_id:'patch-1',task_id:'cli-patch'},'runtime')

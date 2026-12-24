@@ -1,0 +1,93 @@
+import { z } from 'zod'
+import { validateDz23ProviderMissionStart, type Dz23ProviderMissionStartRequest } from './dz23-mission-consent'
+
+const id = z.string().min(1).max(120).regex(/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/)
+const node = z.object({
+  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/),
+  title: z.string().max(200).optional(),
+  role: z.enum(['worker', 'architect', 'backend', 'frontend', 'security', 'qa', 'devops', 'reviewer']).default('worker'),
+  prompt: z.string().min(1).max(32000).regex(/\S/),
+  task_type: z.enum(['general', 'code', 'review', 'design', 'security', 'testing', 'ops', 'summary']).optional(),
+  output_schema: z.unknown().optional(),
+  depends_on: z.array(z.string().max(64)).max(30).optional(),
+  max_attempts: z.number().int().min(1).max(3).optional(),
+}).strict()
+
+// Deliberately closed subset of the original contract. Unsupported fields fail
+// validation before any consent, credential access or runtime startup.
+const original = z.object({
+  idempotency_key: z.string().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/).optional(),
+  project_id: id,
+  mission_id: id,
+  goal: z.string().min(1).max(8000).regex(/\S/),
+  acceptance_criteria: z.array(z.string().min(1).max(2000).regex(/\S/)).max(32).optional(),
+  plan: z.object({ nodes: z.array(node).min(2).max(30) }).strict(),
+}).strict()
+
+/** Explicit caller policy, validated and disclosed before any provider dispatch. */
+export type OriginalMissionProviderPolicy = Pick<Dz23ProviderMissionStartRequest,
+  'targets' | 'dailyLimitUsd' | 'callLimitUsd' | 'maxCalls'> & {
+  projectId: string
+  executorTarget: string
+  reviewerTarget: string
+  targetByNode?: Record<string, string>
+}
+
+export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissionProviderPolicy): Dz23ProviderMissionStartRequest {
+  const request = original.parse(input)
+  if (request.project_id !== policy.projectId) {
+    throw new Error('Original mission project or independent targets are not authorized')
+  }
+  const nodes = request.plan.nodes
+  const byId = new Map(nodes.map(node => [node.id, node]))
+  const workers = nodes.filter(node => node.role !== 'reviewer')
+  const reviewers = nodes.filter(node => node.role === 'reviewer')
+  const selections = policy.targetByNode ?? {}
+  if (Object.keys(selections).some(key => !byId.has(key))) throw new Error('Unknown original mission target node')
+  const targetFor = (node: typeof nodes[number]) => Object.hasOwn(selections, node.id)
+    ? selections[node.id] : node.role === 'reviewer' ? policy.reviewerTarget : policy.executorTarget
+  if (byId.size !== nodes.length || !workers.length || !reviewers.length) {
+    throw new Error('Original mission requires unique workers and independent reviewers')
+  }
+  const reviewed = new Set<string>()
+  for (const node of nodes) {
+    const dependencies = node.depends_on ?? []
+    if (new Set(dependencies).size !== dependencies.length ||
+        dependencies.some(dep => dep === node.id || !byId.has(dep) || byId.get(dep)?.role === 'reviewer') ||
+        (node.role === 'reviewer' && dependencies.length === 0)) {
+      throw new Error('Original mission requires valid worker dependencies for review')
+    }
+    if (node.role === 'reviewer') for (const dependency of dependencies) reviewed.add(dependency)
+    if (node.role === 'reviewer' && dependencies.some(dep => targetFor(byId.get(dep)!) === targetFor(node))) {
+      throw new Error('Original mission reviewer must use a distinct target from each reviewed worker')
+    }
+  }
+  if (workers.some(worker => !reviewed.has(worker.id))) {
+    throw new Error('Every original worker must have an independent reviewer')
+  }
+  // The native validator checks cycles and target authorization before consent.
+  const adapted: Dz23ProviderMissionStartRequest = {
+    project_id: request.project_id, mission_id: request.mission_id, goal: request.goal,
+    ...(request.acceptance_criteria ? { acceptance_criteria: request.acceptance_criteria } : {}),
+    plan: { nodes: nodes.map(node => ({
+      ...node, executor: 'delegate',
+      task_type: node.task_type,
+      target: targetFor(node),
+    })) },
+    targets: structuredClone(policy.targets), dailyLimitUsd: policy.dailyLimitUsd,
+    callLimitUsd: policy.callLimitUsd, maxCalls: policy.maxCalls, routingMode: 'manual',
+  }
+  // Reuse the native target, budget, DAG and independence checks.
+  validateDz23ProviderMissionStart(adapted)
+  return adapted
+}
+
+/** Dispatch only through the trusted native provider mission entry point, which
+ * resolves the registered project, obtains desktop consent and starts the
+ * idempotent runtime session. The caller owns that entry point and policy.
+ */
+export async function runOriginalMissionStart<T>(input: unknown, policy: OriginalMissionProviderPolicy,
+  nativeStart: (request: Dz23ProviderMissionStartRequest) => Promise<T>): Promise<T> {
+  const request = adaptOriginalMissionStart(input, policy)
+  return nativeStart(request)
+}

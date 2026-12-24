@@ -3,7 +3,7 @@ import {MAX_PROVIDER_DISPATCHES_PER_TASK, ROLES} from './constants.js';
 import {TASK_TYPES} from './routing-stats.js';
 import {assertMissionFence} from './mission-fencing.js';
 import {assertMissionTaskTransition, TASK_TRANSITION_LIMIT, taskTransitionReason} from './mission-task-state.js';
-import {assertOutputSchemaDefinition, delegateStructured} from './tool-extensions.js';
+import {assertOutputSchemaDefinition, delegateStructured, parseStructured, withOutputSchemaInstruction} from './tool-extensions.js';
 import {settleStoppedDag} from './mission-cancellation.js';
 import {validateAcpStagedChanges} from './acp-staged-proposal.js';
 // Mission plans as a small DAG. Each node is one delegated task; nodes whose dependencies are done run in
@@ -60,6 +60,7 @@ export function validatePlan(plan) {
       throw new ToolError('invalid_plan', 'output_schema must be an object', {id: node.id});
     }
     if (node.output_schema !== undefined) {
+      if (node.executor === 'cli' && role === 'worker') throw new ToolError('invalid_plan', 'Structured output is not supported for CLI patch workers', {id: node.id});
       try { assertOutputSchemaDefinition(node.output_schema); }
       catch (error) { throw new ToolError('invalid_plan', `invalid output_schema for node ${node.id}`, {cause: error.message}); }
     }
@@ -239,11 +240,15 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
     const attempt = entry.attempts;
     const work = (async () => {
       try {
+        const taskPrompt = () => {
+          const prompt = nodePrompt(job.goal, node, nodes, state);
+          return node.output_schema === undefined ? prompt : withOutputSchemaInstruction({prompt}, node.output_schema).prompt;
+        };
         if (node.executor === 'acp') {
           if (typeof acpExecutor !== 'function') throw new ToolError('acp_executor_unavailable', 'This mission node requires an injected ACP executor');
           const result = await acpExecutor({
             task: {id: node.id, title: node.title, role: node.role, task_type: node.task_type,
-              prompt: nodePrompt(job.goal, node, nodes, state), attempt: entry.attempts, attempt_id: entry.attempt_id,
+              prompt: taskPrompt(), attempt: entry.attempts, attempt_id: entry.attempt_id,
               generation: entry.generation, plan_hash: fullPlanHash(nodes),
               recordRouteAttempt: createRouteAttemptRecorder(entry, persist),
               ...(node.executor === 'acp' && node.role === 'reviewer'
@@ -263,12 +268,21 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
           if (node.role === 'reviewer' && stagedChanges?.length) {
             throw new ToolError('acp_capability_denied', 'Read-only ACP reviewer returned staged file changes');
           }
+          let structured = {};
+          if (node.output_schema !== undefined) {
+            try { structured = {structured_output: parseStructured(result.content, node.output_schema)}; }
+            catch (error) {
+              // A worker may already have staged changes. Require reconciliation.
+              if (stagedChanges?.length) throw new ToolError('provider_effect_unknown', 'ACP output invalid after staged changes');
+              throw error;
+            }
+          }
           if (signal.aborted || entry.status !== 'running' || entry.attempts !== attempt) return;
           entry.attempt_status = 'returned';
           setDagStatus(entry, 'done', {provider: String(result.provider || 'acp').slice(0, 100),
             ...(result.model ? {model: String(result.model).slice(0, 100)} : {}),
             ...(node.role !== 'reviewer' && stagedChanges !== undefined ? {staged_changes: stagedChanges} : {}),
-            ...(routeEscalation ? {acp_route_escalation: routeEscalation} : {}),
+            ...(routeEscalation ? {acp_route_escalation: routeEscalation} : {}), ...structured,
             output: result.content.slice(0, OUTPUT_CHARS), finished_at: new Date().toISOString()});
           delete entry.error;
           await persist();
@@ -278,17 +292,18 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
           if (typeof cliExecutor !== 'function') throw new ToolError('cli_executor_unavailable', 'This mission node requires an injected trusted CLI executor');
           const result = await cliExecutor({
             task: {id: node.id, title: node.title, role: node.role, task_type: node.task_type,
-              prompt: nodePrompt(job.goal, node, nodes, state), cli_id: node.cli_id, attempt: entry.attempts,
+              prompt: taskPrompt(), cli_id: node.cli_id, attempt: entry.attempts,
               attempt_id: entry.attempt_id, generation: entry.generation, plan_hash: fullPlanHash(nodes)},
             job: {id: job.id, project_id: job.project_id, mission_id: job.mission_id, nodes}, signal,
           });
           if (!result || result.status !== 'completed' || typeof result.content !== 'string') {
             throw new ToolError('cli_effect_unknown', 'CLI reviewer outcome is unknown or unrecognized');
           }
+          const structured = node.output_schema === undefined ? {} : {structured_output: parseStructured(result.content, node.output_schema)};
           if (signal.aborted || entry.status !== 'running' || entry.attempts !== attempt) return;
           if (node.role === 'worker' && result.content.length > CLI_PATCH_OUTPUT_CHARS) throw new ToolError('cli_output_too_large', 'CLI patch proposal exceeded its persisted output limit');
           entry.attempt_status = 'returned';
-          setDagStatus(entry, 'done', {provider: 'cli', model: node.cli_id,
+          setDagStatus(entry, 'done', {provider: 'cli', model: node.cli_id, ...structured,
             output: result.content.slice(0, node.role === 'worker' ? CLI_PATCH_OUTPUT_CHARS : OUTPUT_CHARS), finished_at: new Date().toISOString()});
           delete entry.error;
           await persist();

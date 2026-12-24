@@ -62,7 +62,7 @@ describe('Provider Bridge sidecar integration', () => {
       expect(resetSettings.settings.close_to_tray).toBe(false)
 
       const providerName = `Parallax Local Integration ${randomUUID()}`
-      const received: Array<{ authorization?: string; model?: string; content?: string }> = []
+      const received: Array<{ authorization?: string; model?: string; content?: string; messages?: Array<{ role?: string; content?: string }> }> = []
       let providerAdded = false
       const upstream = createServer((request, response) => {
         if (request.method !== 'POST' || request.url !== '/v1/chat/completions') {
@@ -74,12 +74,13 @@ describe('Provider Bridge sidecar integration', () => {
         request.on('end', () => {
           const payload = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
             model?: string
-            messages?: Array<{ content?: string }>
+            messages?: Array<{ role?: string; content?: string }>
           }
           received.push({
             authorization: request.headers.authorization,
             model: payload.model,
             content: payload.messages?.[0]?.content,
+            messages: payload.messages,
           })
           response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
             id: 'local-fixture',
@@ -123,7 +124,24 @@ describe('Provider Bridge sidecar integration', () => {
           authorization: 'Bearer parallax-local-test-key',
           model: 'deterministic-model',
           content: 'responda ao fixture local',
+          messages: [{ role: 'user', content: 'responda ao fixture local' }],
         }])
+        const responsesCompletion = await host.completeChat({
+          providerName,
+          modelId: 'deterministic-model',
+          protocol: 'responses',
+          messages: [
+            { role: 'system', content: 'instrução de sistema' },
+            { role: 'developer', content: 'instrução de desenvolvedor' },
+            { role: 'user', content: 'pergunta de teste' },
+          ],
+          options: { timeoutMs: 10_000 },
+        })
+        expect(responsesCompletion.content).toBe('resposta-local-verificada')
+        expect(received[1]?.messages).toEqual([
+          { role: 'system', content: 'instrução de sistema\ninstrução de desenvolvedor' },
+          { role: 'user', content: 'pergunta de teste' },
+        ])
       } finally {
         try {
           if (providerAdded) {

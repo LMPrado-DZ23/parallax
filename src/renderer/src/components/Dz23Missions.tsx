@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { MISSION_TASK_TYPES, missionTaskType } from '../../../shared/mission-task-types'
 import { AlertTriangle, Download, FolderPlus, RefreshCw, Search } from 'lucide-react'
 import type { FormEvent } from 'react'
 import type { Dz23MissionList, Dz23MissionStatus, Dz23PendingMissionStart, Dz23MissionStartReconciliation, Dz23Project, Dz23ProjectInspection, Dz23WorkspaceSearchResult, Dz23ProviderMissionTargetRequest, Dz23AcpProfileDto, Dz23AcpRoutingMetadataDto, Dz23AcpRoutingMetadataInput, Dz23MemoryErasurePreview, Dz23MemoryErasureResult } from '../../../shared/bridge'
 import Dz23AcpRoutingSettings from './Dz23AcpRoutingSettings'
+import { AcpSelectionReadiness } from './AcpSelectionReadiness'
 import { bridge, hasBackend } from '../lib/platform'
 import { formatRecordedCost } from '../lib/mission-display'
 import { resolveMissionJobReceipt } from '../lib/mission-job-state'
@@ -156,7 +158,7 @@ export function Dz23Missions() {
   const [acpProfilesError, setAcpProfilesError] = useState<string | null>(null)
   const [acpProfileBusy, setAcpProfileBusy] = useState(false)
   const [acpProfileNotice, setAcpProfileNotice] = useState<string | null>(null)
-  const [acpMissionForm, setAcpMissionForm] = useState({goal:'',acceptance:'',routingMode:'manual' as 'manual'|'adaptive',candidateProfileIds:[] as string[],executorProfileId:'',reviewerProfileId:''})
+  const [acpMissionForm, setAcpMissionForm] = useState({goal:'',acceptance:'',taskType:'code' as Exclude<typeof MISSION_TASK_TYPES[number],'review'>,routingMode:'manual' as 'manual'|'adaptive',candidateProfileIds:[] as string[],executorProfileId:'',reviewerProfileId:''})
   const missionStartRef = useRef<HTMLElement | null>(null)
   const missionGoalRef = useRef<HTMLTextAreaElement | null>(null)
   const [missionStarting, setMissionStarting] = useState(false)
@@ -584,10 +586,11 @@ export function Dz23Missions() {
       return
     }
     if (missionForm.routingMode === 'adaptive') {
-      const codeCandidates = missionForm.targets.filter(target => target.complexityByTaskType?.code?.length)
+      const uncovered = missionForm.planNodes.filter(node => !missionForm.targets.some(target =>
+        target.complexityByTaskType?.[missionTaskType(node.role, node.taskType)]?.length))
       const reviewCandidates = missionForm.targets.filter(target => target.complexityByTaskType?.review?.length)
-      if (!codeCandidates.length || reviewCandidates.length < 2) {
-        setMissionFormError('Declare ao menos um candidato para código e dois destinos distintos para revisão independente.')
+      if (uncovered.length || reviewCandidates.length < 2) {
+        setMissionFormError('Declare candidatos para cada tipo de tarefa e dois destinos distintos para revisão independente.')
         return
       }
     }
@@ -634,6 +637,7 @@ export function Dz23Missions() {
       const response = await bridge.dz23Missions.startAcp({
         project_id:selectedProject.project_id,
         goal:acpMissionForm.goal.trim(),
+        task_type:acpMissionForm.taskType,
         acceptance_criteria:acpMissionForm.acceptance.trim() ? [acpMissionForm.acceptance.trim()] : [],
         routing_mode:acpMissionForm.routingMode,
         ...(acpMissionForm.routingMode === 'adaptive'
@@ -1042,8 +1046,8 @@ export function Dz23Missions() {
                 <label className="text-xs text-muted">Saída US$/1M<input type="number" min="0" step="any" className="mt-1 h-9 w-full rounded-md border border-line bg-surface px-2 text-sm text-fg" value={target.outputPricePerMillionUsd} onChange={(event) => setMissionForm((form) => ({...form, targets: form.targets.map((item, itemIndex) => itemIndex === index ? {...item, outputPricePerMillionUsd: Number(event.target.value)} : item) as ProviderMissionForm['targets']}))} required /></label>
               </div>
               {missionForm.routingMode === 'adaptive' && <div className="grid gap-2 rounded border border-line p-2 sm:grid-cols-2">
-                {(['code','review'] as const).map(taskType => <fieldset key={taskType} className="space-y-1">
-                  <legend className="text-xs font-medium text-fg">Níveis declarados para {taskType === 'code' ? 'código' : 'revisão'}</legend>
+                {MISSION_TASK_TYPES.map(taskType => <fieldset key={taskType} className="space-y-1">
+                  <legend className="text-xs font-medium text-fg">Níveis declarados para {{general:'geral',code:'código',review:'revisão',design:'arquitetura',security:'segurança',testing:'testes',ops:'operações',summary:'resumo'}[taskType]}</legend>
                   <div className="flex flex-wrap gap-2">{([1,2,3,4] as const).map(level => <label key={level} className="flex items-center gap-1 text-xs text-muted">
                     <input type="checkbox" checked={target.complexityByTaskType?.[taskType]?.includes(level) ?? false} onChange={event => setMissionForm(form => ({...form, targets:form.targets.map((item,itemIndex) => {
                       if (itemIndex !== index) return item
@@ -1116,6 +1120,11 @@ export function Dz23Missions() {
               })}
               <p className="text-xs text-muted">Os metadados dos candidatos são declarações salvas e consentidas; eles não autenticam o modelo executado nem provam a cobrança real.</p>
             </div>}
+            <label className="block text-xs text-muted">Tipo da tarefa do executor
+              <select className="mt-1 h-9 w-full rounded-md border border-line bg-surface px-2 text-sm text-fg" value={acpMissionForm.taskType} onChange={event=>setAcpMissionForm(form=>({...form,taskType:event.target.value as typeof form.taskType}))}>
+                {MISSION_TASK_TYPES.filter(type=>type!=='review').map(type=><option key={type} value={type}>{type}</option>)}
+              </select>
+            </label>
             <label className="block text-xs text-muted">Objetivo
               <textarea className="mt-1 min-h-20 w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" value={acpMissionForm.goal} onChange={event => setAcpMissionForm(form => ({...form,goal:event.target.value}))} maxLength={8000} required />
             </label>
@@ -1129,6 +1138,11 @@ export function Dz23Missions() {
                 </select>
               </label>)}
             </div>}
+            <AcpSelectionReadiness
+              key={JSON.stringify(acpMissionForm.routingMode === 'manual' ? [acpMissionForm.executorProfileId, acpMissionForm.reviewerProfileId] : acpMissionForm.candidateProfileIds)}
+              ids={acpMissionForm.routingMode === 'manual' ? [acpMissionForm.executorProfileId, acpMissionForm.reviewerProfileId] : acpMissionForm.candidateProfileIds}
+              verify={bridge?.dz23AcpProfiles?.verifySelection}
+            />
             {acpMissionError && <p role="alert" className="text-sm text-danger">{acpMissionError}</p>}
             {acpMissionNotice && <p role="status" className="text-sm text-muted">{acpMissionNotice}</p>}
             <div className="flex flex-wrap gap-2"><Button type="submit" disabled={missionStarting||!acpMissionForm.goal.trim()||

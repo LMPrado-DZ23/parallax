@@ -139,7 +139,7 @@ export function heuristicSynthesis(responses) {
     method: 'heuristic_lexical_overlap',
     disclaimer: 'Lexical heuristic over model text. It does not verify facts, and agreement between models is not objective truth.',
     responses_analyzed: analyzed.length,
-    agreement: agreement(analyzed, divergences.length > 0),
+    agreement: agreement(analyzed, divergences.length > 0 || contradictions.length > 0),
     common_claims: common.sort((a, b) => b.supporters - a.supporters).slice(0, LIMIT),
     contradictions: contradictions.sort((a, b) => b.similarity - a.similarity).slice(0, LIMIT),
     possible_divergences: divergences.sort((a, b) => b.similarity - a.similarity).slice(0, LIMIT),

@@ -17,6 +17,8 @@ from __future__ import annotations
 import html
 import http.server
 import logging
+import hashlib
+import json
 import secrets
 import threading
 import time
@@ -43,6 +45,12 @@ class PendingLogin:
     verifier: str
     redirect_uri: str
     created_at: float
+    profile_digest: str = ''
+
+
+def _profile_digest(provider: dict) -> str:
+    identity = [provider.get('name'), provider.get('base_url'), provider.get('auth')]
+    return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
 def _prune():
@@ -204,7 +212,7 @@ def begin(provider: dict, redirect_uri: str = '') -> dict:
             with _LOCK:
                 _PENDING[state] = PendingLogin(
                     provider_name=str(provider.get('name', '')), source=source.name,
-                    verifier=verifier, redirect_uri=redirect, created_at=time.time(),
+                    verifier=verifier, redirect_uri=redirect, created_at=time.time(), profile_digest=_profile_digest(provider),
                 )
                 _SERVERS[state] = temp
             threading.Thread(target=temp.serve_forever, daemon=True, name='ab-oauth-callback').start()
@@ -216,7 +224,7 @@ def begin(provider: dict, redirect_uri: str = '') -> dict:
         with _LOCK:
             _PENDING[state] = PendingLogin(
                 provider_name=str(provider.get('name', '')), source=source.name,
-                verifier=verifier, redirect_uri=redirect, created_at=time.time(),
+                verifier=verifier, redirect_uri=redirect, created_at=time.time(), profile_digest=_profile_digest(provider),
             )
         try:
             _start_callback_server(redirect, state)
@@ -258,6 +266,10 @@ def complete(state: str, code: str) -> oauth.Token:
         cancel(state)
         raise ValueError('O perfil OAuth foi removido. Inicie o login novamente.')
     auth = dict(provider.get('auth') or {})
+    if pending.profile_digest and pending.profile_digest != _profile_digest(provider):
+        cancel(state)
+        raise ValueError('O perfil OAuth mudou. Inicie o login novamente.')
+    profile_digest = _profile_digest(provider)
     with _LOCK:
         if _PENDING.get(state) is not pending:
             raise ValueError('Login cancelado ou expirado. Inicie o login novamente.')
@@ -274,17 +286,17 @@ def complete(state: str, code: str) -> oauth.Token:
                                     client_secret=str(auth.get('client_secret', '') or ''),
                                     token_url=str(auth.get('token_url', '') or ''),
                                     persist=False)
-        with _LOCK:
-            if state in _CANCELED or not any(
-                candidate['name'] == pending.provider_name for candidate in cfg.get_providers()
-            ):
-                raise ValueError('Login cancelado ou perfil OAuth removido durante a autenticação.')
+        with oauth.provider_guard(pending.provider_name), cfg.CONFIG_LOCK, _LOCK:
+            current = next((candidate for candidate in cfg.get_providers()
+                            if candidate['name'] == pending.provider_name), None)
+            if state in _CANCELED or current is None or _profile_digest(current) != profile_digest:
+                raise ValueError('Login cancelado ou perfil OAuth alterado durante a autenticação.')
             # Serialize the final authorization check and keyring commit with
             # cancel()/cancel_provider(). Otherwise a cancellation can land after
             # the check but before persistence, storing a cancelled login.
             # Browser OAuth belongs to Parallax's own keyring profile. Do not
             # overwrite or synchronize the credential file of the provider CLI.
-            oauth.set_credential_mode(provider, 'parallax')
+            oauth.set_credential_mode(current, 'parallax')
             oauth.store_provider_token(pending.provider_name, token)
             oauth.invalidate(pending.provider_name)
     finally:

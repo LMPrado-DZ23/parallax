@@ -2,6 +2,7 @@ import { missionTaskComplexitySignals } from '../../integrations/agents-runtime/
 import { classifyComplexity } from '../../integrations/agents-runtime/src/routing-complexity.js'
 import type { AcpProfileRoutingCandidate } from './dz23-acp-profile-routing'
 import { routeAcpProfile } from './dz23-acp-profile-routing'
+import { missionTaskType } from '../shared/mission-task-types'
 
 const COST_CEILING_USD = 0.1
 
@@ -65,7 +66,7 @@ function candidatesFrom(input: readonly AcpAdaptiveCandidateInput[]): AcpProfile
 function assessValidatedMission(input: {
   goal: string
   acceptanceCriteria: readonly string[]
-  plan: {nodes: readonly {depends_on: readonly string[]}[]}
+  plan: {nodes: readonly {depends_on: readonly string[]; role?: unknown; task_type?: unknown}[]}
 }) {
   // Only structural fields from the server-created, validated mission envelope
   // are counted. Missing tool, file-scope, ambiguity and prior-failure fields
@@ -88,7 +89,7 @@ export function selectAcpAdaptiveMissionRoutes(input: {
   candidates: readonly AcpAdaptiveCandidateInput[]
   goal: string
   acceptanceCriteria: readonly string[]
-  plan: {nodes: readonly {depends_on: readonly string[]}[]}
+  plan: {nodes: readonly {depends_on: readonly string[]; role?: unknown; task_type?: unknown}[]}
 }): AcpAdaptiveMissionRoute {
   if (!input || typeof input !== 'object' || !Array.isArray(input.candidates) || input.candidates.length < 2 || input.candidates.length > 64
       || typeof input.goal !== 'string' || !input.goal.trim() || input.goal.length > 8000
@@ -99,20 +100,37 @@ export function selectAcpAdaptiveMissionRoutes(input: {
     throw new TypeError('Invalid adaptive ACP mission routing input')
   }
   const assessment = assessValidatedMission({goal: input.goal.trim(), acceptanceCriteria: input.acceptanceCriteria, plan: input.plan})
+  const workers = input.plan.nodes.filter(node => node.role !== 'reviewer')
+  const taskTypes = new Set(workers.map(node => node.role === undefined && node.task_type === undefined
+    ? 'code' : missionTaskType(node.role ?? 'worker', node.task_type)))
+  if (taskTypes.size > 1 || taskTypes.has('review')) throw new TypeError('ACP mission requires one executor task type')
+  const taskType = [...taskTypes][0] ?? 'code'
   // Candidate order is not part of the adaptive request identity. Canonicalize
   // it before both route selection and exclusions are produced so a retried
   // mission cannot acquire a different decision hash merely from input order.
   const orderedCandidates = [...input.candidates].sort((left, right) =>
     left.profileId < right.profileId ? -1 : left.profileId > right.profileId ? 1 : 0)
   const candidates = candidatesFrom(orderedCandidates)
-  const executorResult = routeAcpProfile(candidates, {taskType: 'code', complexity: assessment.assessment.level,
+  const executorResult = routeAcpProfile(candidates, {taskType, complexity: assessment.assessment.level,
     costCeilingUsd: COST_CEILING_USD, mode: 'executor'})
-  const executor = executorResult.selected
-  if (!executor) throw Object.assign(new Error('No eligible ACP executor profile meets the complexity, availability and declared cost policy'),
+  if (!executorResult.selected) throw Object.assign(new Error('No eligible ACP executor profile meets the complexity, availability and declared cost policy'),
     {code: 'acp_route_unavailable', exclusions: executorResult.exclusions})
-  if (!executor.identity?.vendor || !executor.identity.model) {
-    throw Object.assign(new Error('Selected ACP executor has no declared vendor/model identity'), {code: 'acp_route_identity_missing'})
-  }
+  const distinctReviewer = (forbidden: AcpProfileRoutingCandidate[]) => routeAcpProfile(candidates, {
+    taskType: 'review', complexity: assessment.assessment.level, costCeilingUsd: COST_CEILING_USD,
+    mode: 'independent_auditor', forbiddenIdentities: forbidden.map(item => item.identity!).filter(Boolean),
+  })
+  // Reserve an independent reviewer within the total budget before choosing an
+  // executor. The cheapest executor alone can be the only eligible reviewer.
+  const excludedIds = new Set(executorResult.exclusions.map(item => item.profileId))
+  const eligibleExecutors = candidates.filter(candidate => !excludedIds.has(candidate.profileId)
+    && candidate.identity?.vendor?.trim() && candidate.identity.model?.trim())
+    .sort((a,b) => a.costUsdPerDispatch! - b.costUsdPerDispatch! || (a.profileId < b.profileId ? -1 : a.profileId > b.profileId ? 1 : 0))
+  const executor = eligibleExecutors.find(candidate => {
+    const audit = distinctReviewer([candidate]).selected
+    return audit && candidate.costUsdPerDispatch! + audit.costUsdPerDispatch! <= COST_CEILING_USD
+  })
+  if (!executor) throw Object.assign(new Error('No eligible ACP reviewer with a declared distinct identity is available within the mission cost ceiling'),
+    {code: 'acp_reviewer_route_unavailable', exclusions: executorResult.exclusions})
   const primaryDeclaration = orderedCandidates.find(candidate => candidate.profileId === executor.profileId)!
   const primaryCeiling = Math.max(...primaryDeclaration.supportedComplexity)
   const fallbackCandidates = candidates.filter(candidate => {
@@ -122,14 +140,10 @@ export function selectAcpAdaptiveMissionRoutes(input: {
       && declaration.supportedComplexity.includes(assessment.assessment.level)
   })
   const fallbackResult = fallbackCandidates.length
-    ? routeAcpProfile(fallbackCandidates, {taskType: 'code', complexity: assessment.assessment.level,
-      costCeilingUsd: COST_CEILING_USD, mode: 'executor', forbiddenIdentities: [executor.identity]})
+    ? routeAcpProfile(fallbackCandidates, {taskType, complexity: assessment.assessment.level,
+      costCeilingUsd: COST_CEILING_USD, mode: 'executor', forbiddenIdentities: [executor.identity!]})
     : undefined
   const escalationCandidate = fallbackResult?.selected
-  const distinctReviewer = (forbidden: AcpProfileRoutingCandidate[]) => routeAcpProfile(candidates, {
-    taskType: 'review', complexity: assessment.assessment.level, costCeilingUsd: COST_CEILING_USD,
-    mode: 'independent_auditor', forbiddenIdentities: forbidden.map(item => item.identity!).filter(Boolean),
-  })
   let escalation = escalationCandidate?.identity?.vendor && escalationCandidate.identity.model
     ? escalationCandidate : undefined
   let reviewerResult = distinctReviewer([executor, ...(escalation ? [escalation] : [])])

@@ -17,6 +17,16 @@ const request = (overrides: Partial<AcpProfileRoutingRequest> = {}): AcpProfileR
 })
 
 describe('routeAcpProfile', () => {
+  it('excludes the primary identity from executor escalation candidates too', () => {
+    const result=routeAcpProfile([
+      candidate('same-model',{identity:{vendor:'acme',model:'review 1'}}),
+      candidate('same-binary',{identity:{vendor:'other',model:'other',executableDigest:'sha256:abc'}}),
+      candidate('stronger',{identity:{vendor:'other',model:'strong',executableDigest:'sha256:def'}}),
+    ],request({forbiddenIdentities:[{vendor:'Acme',model:'Review 1',executableDigest:'sha256:abc'}]}))
+    expect(result.selected?.profileId).toBe('stronger')
+    expect(result.exclusions.map(item=>item.reasons)).toEqual([['same_identity'],['same_identity']])
+  })
+
   it('chooses least cost and breaks equal-cost ties by stable profile id', () => {
     const result = routeAcpProfile([candidate('z', { costUsdPerDispatch: 0.1 }), candidate('b', { costUsdPerDispatch: 0.1 }), candidate('a', { costUsdPerDispatch: 0.3 })], request())
     expect(result.selected?.profileId).toBe('b')

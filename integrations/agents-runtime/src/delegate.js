@@ -135,7 +135,7 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
         excluded_targets: selected.exclusions.length
       }, {fence});
     }
-    const escalationTarget = router.cfg.escalationTarget
+    const escalationTarget = !complexityRoute && router.cfg.escalationTarget
       ? candidates.find(candidate => targetKey(candidate) === router.cfg.escalationTarget)
       : null;
     const baselineTarget = candidates.find(candidate => targetKey(candidate) !== router.cfg.escalationTarget) || null;
@@ -148,7 +148,7 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
       }, {fence});
       throw new ToolError('escalation_target_unavailable', 'The operator-selected escalation target is not currently eligible for this task type');
     }
-    const requiresEscalationTarget = target === 'auto' && Boolean(router.cfg.escalationTarget) && router.cfg.escalationTaskTypes?.includes(taskType);
+    const requiresEscalationTarget = !complexityRoute && target === 'auto' && Boolean(router.cfg.escalationTarget) && router.cfg.escalationTaskTypes?.includes(taskType);
     // A confirmed pre-effect inference failure can justify one immediate
     // capability escalation. Unknown outcomes remain fail-closed above; this
     // path is admitted only for an operator-declared strictly stronger target.
@@ -192,11 +192,17 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
     const denials = [];
     const attemptedTargets = new Set();
     let escalationAttempted = false;
+    let adaptiveFallback = null;
+    let adaptiveEscalationClaimed = false;
     let context = await router.contextFor(project_id, mission_id, contextOptions);
     for (let index = 0; index < candidates.length; index++) {
       const candidate = candidates[index];
       throwIfAborted(signal);
-      const isEscalationTarget = candidate === escalationTarget && !escalationWasExplicitlySelected && (prioritizeEscalation || !escalationIsSoleCandidate);
+      const isAdaptiveFallback = candidate === adaptiveFallback;
+      const hasStrongerAdaptiveRoute = Boolean(complexityRoute && candidates.slice(index + 1).some(item =>
+        Math.max(0, ...(router.cfg.inferenceCapabilities?.[targetKey(item)]?.[taskType] || [])) >
+        Math.max(0, ...(router.cfg.inferenceCapabilities?.[targetKey(candidate)]?.[taskType] || []))));
+      const isEscalationTarget = isAdaptiveFallback || (candidate === escalationTarget && !escalationWasExplicitlySelected && (prioritizeEscalation || !escalationIsSoleCandidate));
       if (isEscalationTarget) escalationAttempted = true;
       attemptedTargets.add(targetKey(candidate));
       if (index > 0 && attempts.length) {
@@ -208,6 +214,17 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
         ...(task_attempt_id ? {task_attempt_id, task_generation, plan_hash, dag_task_id: task_id} : {}),
         log, signal, task_type: taskType, fence, disableRetries: disableProviderRetries || isEscalationTarget, claimProviderDispatch: claimDispatch,
         ...(isEscalationTarget ? {beforeProviderDispatch: async () => {
+          if (isAdaptiveFallback) {
+            if (adaptiveEscalationClaimed || (claimEscalation && !(await claimEscalation({target: targetKey(candidate), task_type: taskType})))) {
+              throw new ToolError('escalation_already_claimed', 'The one-use escalation has already been claimed');
+            }
+            adaptiveEscalationClaimed = true;
+            await router.memory.appendEvent(project_id, mission_id, 'delegation_escalation_started', {
+              target: targetKey(candidate), task_type: taskType, trigger: 'confirmed_pre_effect_failure',
+              capability_source: 'operator_declared_complexity_levels'
+            }, {fence});
+            return;
+          }
           if (suppressTaskTypeEscalationAudit && prioritizeEscalation && !forceEscalation) return;
           if (claimEscalation && !(await claimEscalation({target: router.cfg.escalationTarget, task_type: taskType}))) {
             throw new ToolError('escalation_already_claimed', 'The one-use escalation has already been claimed');
@@ -222,13 +239,19 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
             capability_source: 'operator_declared'
           }, {fence});
         }} : {}),
-        ...(escalationTarget && !isEscalationTarget
+        ...(hasStrongerAdaptiveRoute ? {maxRetriesOverride: 0} : escalationTarget && !isEscalationTarget
           ? {maxRetriesOverride: Math.min(router.retry.maxRetries, automaticFailureEscalation && !escalationAttempted ? 0 : 1)}
           : {})});
       attempts.push(...outcome.attempts);
       if (outcome.denied) {
         denials.push(outcome.denied);
         router.metrics?.increment('budget_denials_total', {reason: outcome.denied.reason});
+        if (complexityRoute) {
+          // A denied adaptive dispatch ends this selection. Do not silently
+          // spend on another route after the budget policy refused admission.
+          await router.memory.appendEvent(project_id, mission_id, 'delegation_failed', {reason: 'budget_exceeded', request_id}, {fence});
+          throw new ToolError('budget_exceeded', 'Adaptive route denied by budget policy; no further targets were dispatched', {denials});
+        }
         continue;
       }
       if (outcome.ok) return router.completeDelegation({project_id, mission_id, role, candidate, outcome, attempts, denials, request_id, log, fence});
@@ -246,6 +269,18 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
           target: targetKey(candidate), task_type: taskType, reason: outcome.error.kind
         }, {fence});
         break;
+      }
+      if (complexityRoute) {
+        // Only a proven pre-effect failure can trigger one stronger eligible
+        // route. All candidates already passed capability, cost and identity checks.
+        const levels = router.cfg.inferenceCapabilities?.[targetKey(candidate)]?.[taskType] || [];
+        const ceiling = levels.length ? Math.max(...levels) : 4;
+        const next = outcome.error.effectOutcome === 'failed_before_effect'
+          ? candidates.slice(index + 1).find(item => Math.max(0, ...(router.cfg.inferenceCapabilities?.[targetKey(item)]?.[taskType] || [])) > ceiling)
+          : undefined;
+        if (!next) break;
+        adaptiveFallback = next;
+        candidates.splice(index + 1, candidates.length - index - 1, next);
       }
       if (automaticFailureEscalation && !escalationAttempted && outcome.error.effectOutcome === 'failed_before_effect') {
         // Move the stronger route directly after the first confirmed no-effect

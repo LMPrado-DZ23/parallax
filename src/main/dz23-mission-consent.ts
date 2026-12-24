@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { MISSION_TASK_TYPES, missionTaskType, type MissionComplexity, type MissionTaskType } from '../shared/mission-task-types'
+import { assertMissionOutputSchema } from './dz23-mission-output-schema'
 import { validateDz23ProviderVerificationRequest } from './dz23-provider-verification-consent'
 import type { Dz23MissionBudget } from './dz23-runtime'
 import type { MissionProviderTarget } from './dz23-provider-gateway'
@@ -13,7 +15,7 @@ const NODE_KEYS = new Set(['id', 'title', 'role', 'prompt', 'task_type', 'execut
 export interface Dz23PricedMissionTarget extends MissionProviderTarget {
   inputPricePerMillionUsd: number
   outputPricePerMillionUsd: number
-  complexityByTaskType?: Partial<Record<'code' | 'review', Array<1 | 2 | 3 | 4>>>
+  complexityByTaskType?: MissionComplexity
 }
 
 export interface Dz23ProviderMissionStartRequest {
@@ -90,11 +92,11 @@ export function validateDz23ProviderMissionStart(value: unknown): ValidatedDz23P
     if (target.authSource !== 'key' && target.authSource !== 'oauth') throw new TypeError('Mission target requires an explicit API key or OAuth credential source')
     let complexityByTaskType: Dz23PricedMissionTarget['complexityByTaskType']
     if (target.complexityByTaskType !== undefined) {
-      if (!record(target.complexityByTaskType) || Object.keys(target.complexityByTaskType).some(key => key !== 'code' && key !== 'review')) {
-        throw new TypeError('Mission routing capabilities must contain only code and review task types')
+      if (!record(target.complexityByTaskType) || Object.keys(target.complexityByTaskType).some(key => !MISSION_TASK_TYPES.includes(key as MissionTaskType))) {
+        throw new TypeError('Mission routing capabilities must contain only supported task types')
       }
       complexityByTaskType = {}
-      for (const taskType of ['code', 'review'] as const) {
+      for (const taskType of MISSION_TASK_TYPES) {
         const levels = target.complexityByTaskType[taskType]
         if (levels === undefined) continue
         if (!Array.isArray(levels) || levels.length < 1 || levels.length > 4
@@ -129,6 +131,7 @@ export function validateDz23ProviderMissionStart(value: unknown): ValidatedDz23P
           || (candidate.max_attempts as number) < 1 || (candidate.max_attempts as number) > 3))) {
       throw new TypeError('Provider mission plan node is malformed or selects an unauthorized target')
     }
+    if (candidate.output_schema !== undefined) assertMissionOutputSchema(candidate.output_schema)
     nodeById.set(candidate.id, candidate)
   }
 
@@ -145,6 +148,10 @@ export function validateDz23ProviderMissionStart(value: unknown): ValidatedDz23P
         || !dependencies.some((id: unknown) => typeof id === 'string' && nodeById.get(id)?.role !== 'reviewer')) {
       throw new TypeError('Every reviewer must depend on work from a different provider/model target')
     }
+  }
+  const reviewed = new Set(reviewers.flatMap(reviewer => Array.isArray(reviewer.depends_on) ? reviewer.depends_on : []))
+  if (executors.some(executor => !reviewed.has(executor.id))) {
+    throw new TypeError('Every provider mission executor must have independent reviewer coverage')
   }
   const dependents = new Map(nodes.map(node => [node.id as string, [] as string[]]))
   const indegree = new Map<string, number>()
@@ -173,9 +180,11 @@ export function validateDz23ProviderMissionStart(value: unknown): ValidatedDz23P
       throw new TypeError('Every authorized mission target must appear in the plan')
     }
   } else {
-    const eligibleFor = (taskType: 'code' | 'review') => targets.filter(target => target.complexityByTaskType?.[taskType]?.length)
-    if (eligibleFor('code').length < 1 || eligibleFor('review').length < 2) {
-      throw new TypeError('Adaptive missions require a declared code candidate and two distinct review candidates')
+    const eligibleFor = (taskType: MissionTaskType) => targets.filter(target => target.complexityByTaskType?.[taskType]?.length)
+    if (reviewers.some(node => missionTaskType(node.role, node.task_type) !== 'review')
+        || nodes.some(node => !eligibleFor(missionTaskType(node.role, node.task_type)).length)
+        || eligibleFor('review').length < 2) {
+      throw new TypeError('Adaptive missions require declared candidates for every task type and two distinct review candidates')
     }
   }
 
@@ -218,13 +227,16 @@ export function dz23ProviderMissionConsent(value: ValidatedDz23ProviderMissionSt
   const providerText = targetList.join('\n')
   const rateText = value.budget.targets.map(target =>
     `${target.providerId}:${target.model} — entrada US$ ${target.inputPricePerMillionUsd}/1M tokens; saída US$ ${target.outputPricePerMillionUsd}/1M tokens`).join('\n')
+  const nodeRoutes = value.mission.plan.nodes.map(node =>
+    `${consentTitle(String(node.id))} (${consentTitle(String(node.role ?? 'worker'))}) → ${consentTitle(String(node.target))}`).join('\n')
   return {
     message: `Autorizar a missão “${consentTitle(value.mission.goal)}”?`,
     detail: [
       'Esta missão enviará contexto do projeto e das tarefas aos provedores e modelos selecionados.',
       `Destinos e credenciais escolhidos:\n${providerText}`,
+      ...(value.routingMode === 'manual' ? [`Rota de cada tarefa:\n${nodeRoutes}`] : []),
       `Tarifas informadas:\n${rateText}`,
-      ...(value.routingMode === 'adaptive' ? ['Modo adaptativo: as tarefas serão roteadas apenas entre os destinos listados e autorizados, segundo a complexidade estimada, os níveis de capacidade que você declarou, a verificação de inferência existente e os tetos locais. Identidade e capacidade declaradas não são prova de qualidade, e os tetos não limitam a fatura do provedor. O revisor exclui o destino escolhido para execução quando a rota e a evidência permitem. Escalada automática para outro nível fica desativada neste modo.'] : []),
+      ...(value.routingMode === 'adaptive' ? ['Modo adaptativo: as tarefas serão roteadas apenas entre os destinos listados e autorizados, segundo a complexidade estimada, os níveis de capacidade que você declarou, a verificação de inferência existente e os tetos locais. Identidade e capacidade declaradas não são prova de qualidade, e os tetos não limitam a fatura do provedor. Após falha comprovada sem efeito, uma rota elegível de maior capacidade pode ser tentada uma vez. Resultados incertos exigem reconciliação.'] : []),
       `Limite contábil local por chamada: US$ ${value.budget.callLimitUsd}; por dia: US$ ${value.budget.dailyLimitUsd}; máximo de chamadas no gateway desta missão: ${value.maxCalls}.`,
       'Os limites locais usam as tarifas informadas e o uso retornado pelo runtime. Eles não limitam nem garantem a fatura do provedor; tarifas, tokens faturados e encargos podem diferir. A missão não terá retry automático de um início cujo resultado seja incerto.',
     ].join('\n\n'),

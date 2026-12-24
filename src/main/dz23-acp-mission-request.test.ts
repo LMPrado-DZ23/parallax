@@ -5,6 +5,17 @@ const request = () => ({project_id:`parallax-${'a'.repeat(32)}`,goal:'Implement 
   executor_profile_id:`parallax-acp-${'1'.repeat(32)}`,reviewer_profile_id:`parallax-acp-${'2'.repeat(32)}`})
 
 describe('validateDz23AcpMissionStartRequest',()=>{
+  it('binds the executor specialty to the plan and retry identity',()=>{
+    const payload={...request(),task_type:'security'}
+    const result=validateDz23AcpMissionStartRequest(payload,'mission-123')
+    expect(result.mission.plan.nodes[0]).toMatchObject({task_type:'security',role:'worker'})
+    expect(result.mission.plan.nodes[1]).toMatchObject({task_type:'review',role:'reviewer'})
+    const id='8ac2a930-9b4a-4e74-994b-300f376982eb'
+    expect(deriveDz23McpAcpMissionId(id,payload)).not.toBe(deriveDz23McpAcpMissionId(id,request()))
+    expect(deriveDz23McpAcpMissionId(id,{...request(),task_type:'code'})).toBe(deriveDz23McpAcpMissionId(id,request()))
+    expect(()=>validateDz23AcpMissionStartRequest({...request(),task_type:'review'},'mission-123')).toThrow()
+    expect(()=>validateDz23AcpMissionStartRequest({...request(),task_type:'unknown'},'mission-123')).toThrow()
+  })
   it('derives a stable, content-bound mission ID for MCP retries',()=>{
     const payload=request()
     const requestId='8ac2a930-9b4a-4e74-994b-300f376982eb'

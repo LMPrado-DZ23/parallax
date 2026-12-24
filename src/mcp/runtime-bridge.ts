@@ -1,5 +1,6 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { MISSION_TASK_TYPES, type MissionTaskType } from '../shared/mission-task-types'
 
 const TOKEN = /^[a-f0-9]{64}$/
 const PROJECT_ID = /^parallax-[a-f0-9]{32}$/
@@ -14,13 +15,14 @@ export interface ParallaxRuntimeBridge {
   listAcpProfiles(): Promise<unknown>
   listMissions(input: {project_id:string;limit:number;cursor?:string}): Promise<unknown>
   missionStatus(input: {project_id:string;mission_id:string}): Promise<unknown>
+  startOriginalMission?(input:{request:Record<string,unknown>;policy:unknown},control?:RequestControl):Promise<unknown>
   startProviderMission?(input:{request_id:string;request:Record<string,unknown>},control?:RequestControl):Promise<unknown>
-  startAcpMission(input: {request_id:string;project_id:string;goal:string;acceptance_criteria?:string[];routing_mode?:'manual'|'adaptive';
+  startAcpMission(input: {request_id:string;project_id:string;goal:string;task_type?:Exclude<MissionTaskType,'review'>;acceptance_criteria?:string[];routing_mode?:'manual'|'adaptive';
     executor_profile_id?:string;reviewer_profile_id?:string;candidate_profile_ids?:string[]},control?:RequestControl): Promise<unknown>
   pauseMission(input: {project_id:string;mission_id:string},control?:RequestControl): Promise<unknown>
   resumeMission(input: {project_id:string;mission_id:string},control?:RequestControl): Promise<unknown>
   cancelMission(input: {project_id:string;mission_id:string},control?:RequestControl): Promise<unknown>
-  inspectAgentRuntimeTool?(input:{tool:'cost_estimate'|'routing_explain'|'mission_status_job'|'handoff_export'|'playbook_get'|'account_status'|'discover_models'|'mission_pause'|'mission_resume'|'mission_cancel'|'mission_claim'|'mission_release'|'mission_staged_proposals'|'mission_staged_proposals_discard'|'mission_staged_proposal_read'|'cli_mission_review_start'|'cli_mission_patch_start'|'cli_mission_patch_read'|'budget_reservations_list'|'mission_task_reconciliation_preview'|'mission_task_reconciliation_open'|'mission_task_reconciliation_decide'|'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive_preview'|'mission_task_dlq_redrive'|'memory_erase_preview'|'memory_erase_confirm'|'memory_checkpoint'|'budget_system_reservations_list'|'budget_system_reconcile'|'budget_system_reconcile_decide'|'patch_validate_approve'|'patch_validate'|'patch_validate_status'|'patch_validate_cancel';arguments:Record<string,unknown>},control?:RequestControl):Promise<unknown>
+  inspectAgentRuntimeTool?(input:{tool:'cost_estimate'|'routing_explain'|'mission_status_job'|'handoff_export'|'playbook_get'|'account_status'|'discover_models'|'mission_pause'|'mission_resume'|'mission_cancel'|'mission_claim'|'mission_release'|'mission_staged_proposals'|'mission_staged_proposals_discard'|'mission_staged_proposal_read'|'cli_mission_review_start'|'cli_mission_patch_start'|'cli_mission_patch_audit_start'|'cli_mission_patch_read'|'budget_reservations_list'|'mission_task_reconciliation_preview'|'mission_task_reconciliation_open'|'mission_task_reconciliation_decide'|'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive_preview'|'mission_task_dlq_redrive'|'memory_erase_preview'|'memory_erase_confirm'|'memory_checkpoint'|'budget_system_reservations_list'|'budget_system_reconcile'|'budget_system_reconcile_decide'|'patch_validate_approve'|'patch_validate'|'patch_validate_status'|'patch_validate_cancel';arguments:Record<string,unknown>},control?:RequestControl):Promise<unknown>
   executeConsentedBillableTool?(input:{request_id:string;tool:'delegate'|'consensus'|'swarm_run';arguments:Record<string,unknown>},control?:RequestControl):Promise<unknown>
   inspectWorkspace?(input: {project_id:string; tool:'workspace_read'|'workspace_search'|'git_readonly'; arguments:Record<string,unknown>}): Promise<unknown>
   providerInventory(): Promise<unknown>
@@ -154,10 +156,10 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
       return request('workspace/inspect',input)
     },
     inspectAgentRuntimeTool(input,control) {
-      const allowed=new Set(['cost_estimate','routing_explain','mission_status_job','handoff_export','playbook_get','account_status','discover_models','mission_pause','mission_resume','mission_cancel','mission_claim','mission_release','mission_staged_proposals','mission_staged_proposals_discard','mission_staged_proposal_read','cli_mission_review_start','cli_mission_patch_start','cli_mission_patch_read','budget_reservations_list','mission_task_reconciliation_preview','mission_task_reconciliation_open','mission_task_reconciliation_decide','mission_task_reconciliation_redrive','mission_task_dlq_redrive_preview','mission_task_dlq_redrive','memory_erase_preview','memory_erase_confirm','memory_checkpoint','budget_system_reservations_list','budget_system_reconcile','budget_system_reconcile_decide','patch_validate_approve','patch_validate','patch_validate_status','patch_validate_cancel'])
+      const allowed=new Set(['cost_estimate','routing_explain','mission_status_job','handoff_export','playbook_get','account_status','discover_models','mission_pause','mission_resume','mission_cancel','mission_claim','mission_release','mission_staged_proposals','mission_staged_proposals_discard','mission_staged_proposal_read','cli_mission_review_start','cli_mission_patch_start','cli_mission_patch_audit_start','cli_mission_patch_read','budget_reservations_list','mission_task_reconciliation_preview','mission_task_reconciliation_open','mission_task_reconciliation_decide','mission_task_reconciliation_redrive','mission_task_dlq_redrive_preview','mission_task_dlq_redrive','memory_erase_preview','memory_erase_confirm','memory_checkpoint','budget_system_reservations_list','budget_system_reconcile','budget_system_reconcile_decide','patch_validate_approve','patch_validate','patch_validate_status','patch_validate_cancel'])
       if (!input||!allowed.has(input.tool)||!input.arguments||typeof input.arguments!=='object'||Array.isArray(input.arguments)
           ||Object.keys(input.arguments).length>(input.tool==='memory_checkpoint'?19:['mission_task_reconciliation_decide','mission_task_reconciliation_redrive','mission_task_dlq_redrive'].includes(input.tool)?14:12)) throw new TypeError('invalid Parallax runtime inspection request')
-      const allowedKeys=['cli_mission_review_start','cli_mission_patch_start'].includes(input.tool)?new Set(['project_id','mission_id','goal','prompt','evidence_paths','cli_id','acceptance_criteria','idempotency_key','lease_token'])
+      const allowedKeys=input.tool==='cli_mission_patch_audit_start'?new Set(['project_id','mission_id','source_mission_id','source_sha256','goal','cli_id']):['cli_mission_review_start','cli_mission_patch_start'].includes(input.tool)?new Set(['project_id','mission_id','goal','prompt','evidence_paths','cli_id','acceptance_criteria','idempotency_key','lease_token'])
         :input.tool==='cli_mission_patch_read'?new Set(['mission_id','task_id'])
         :input.tool==='cost_estimate'
         ? new Set(['tool','prompt','prompt_chars','models','roles','max_agents','synthesis','task_type'])
@@ -191,6 +193,14 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
                     :input.tool==='patch_validate_status'||input.tool==='patch_validate_cancel'?new Set(['project_id','job_id'])
                                   :new Set(['job_id','lease_token'])
       if(Object.keys(input.arguments).some(key=>!allowedKeys.has(key))) throw new TypeError('invalid Parallax runtime inspection arguments')
+      if(input.tool==='cli_mission_patch_audit_start') {
+        const a=input.arguments
+        if(typeof a.project_id!=='string'||!PROJECT_ID.test(a.project_id)||typeof a.mission_id!=='string'||!MISSION_ID.test(a.mission_id)
+          ||typeof a.source_mission_id!=='string'||!MISSION_ID.test(a.source_mission_id)||a.mission_id===a.source_mission_id
+          ||typeof a.source_sha256!=='string'||!/^[a-f0-9]{64}$/.test(a.source_sha256)
+          ||typeof a.goal!=='string'||!a.goal.trim()||a.goal.length>8000||a.goal.includes('\0')
+          ||typeof a.cli_id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(a.cli_id)) throw new TypeError('invalid Parallax CLI patch audit request')
+      }
       if(['cli_mission_review_start','cli_mission_patch_start'].includes(input.tool)) {
         const args=input.arguments
         const validIdempotency=args.idempotency_key===undefined||(typeof args.idempotency_key==='string'&&/^[A-Za-z0-9._:-]{8,128}$/.test(args.idempotency_key))
@@ -205,7 +215,7 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
             ||!validIdempotency||!validLease||!validCriteria||(args.evidence_paths!==undefined&&(!Array.isArray(args.evidence_paths)||args.evidence_paths.length>5||args.evidence_paths.some(item=>typeof item!=='string'||item.length<1||item.length>4096)))) throw new TypeError(input.tool==='cli_mission_review_start'?'invalid Parallax CLI review request':'invalid Parallax CLI patch request')
       }
       if(input.tool==='cli_mission_patch_read'&&(typeof input.arguments.mission_id!=='string'||!MISSION_ID.test(input.arguments.mission_id)
-          ||typeof input.arguments.task_id!=='string'||!MISSION_ID.test(input.arguments.task_id))) throw new TypeError('invalid Parallax CLI patch read request')
+          ||input.arguments.task_id!=='cli-patch')) throw new TypeError('invalid Parallax CLI patch read request')
       if(['mission_claim','mission_release','mission_staged_proposals','mission_staged_proposals_discard','mission_staged_proposal_read','mission_task_reconciliation_redrive','mission_task_dlq_redrive','memory_erase_preview','memory_erase_confirm','memory_checkpoint'].includes(input.tool)
           && (typeof input.arguments.mission_id!=='string'||!MISSION_ID.test(input.arguments.mission_id))) throw new TypeError('invalid Parallax runtime mission request')
       if(input.tool==='mission_staged_proposals_discard'&&(typeof input.arguments.expected_digest!=='string'||!/^[a-f0-9]{64}$/.test(input.arguments.expected_digest))) throw new TypeError('invalid Parallax staged proposal discard request')
@@ -242,6 +252,11 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
           || !input.arguments || typeof input.arguments!=='object' || Array.isArray(input.arguments)) throw new TypeError('invalid Parallax consented runtime dispatch request')
       return request('runtime/execute-consented',input,control?.signal,600_000)
     },
+    startOriginalMission(input,control) {
+      if (!input || !input.request || typeof input.request!=='object' || Array.isArray(input.request)
+          || !input.policy || typeof input.policy!=='object' || Array.isArray(input.policy)) throw new TypeError('invalid original mission request')
+      return request('missions/start-original',input,control?.signal)
+    },
     startProviderMission(input,control) {
       if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
           || !input.request || typeof input.request!=='object' || Array.isArray(input.request)) throw new TypeError('invalid Parallax provider mission request')
@@ -259,7 +274,8 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
         && new Set(input.candidate_profile_ids).size===input.candidate_profile_ids.length
       if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
           || !PROJECT_ID.test(input.project_id) || typeof input.goal!=='string' || !input.goal.trim() || input.goal.length>8000
-          || Object.keys(input).some(key=>!['request_id','project_id','goal','acceptance_criteria','routing_mode','executor_profile_id','reviewer_profile_id','candidate_profile_ids'].includes(key))
+          || (input.task_type!==undefined && (!MISSION_TASK_TYPES.includes(input.task_type as MissionTaskType) || (input.task_type as string)==='review'))
+          || Object.keys(input).some(key=>!['request_id','project_id','goal','task_type','acceptance_criteria','routing_mode','executor_profile_id','reviewer_profile_id','candidate_profile_ids'].includes(key))
           || (!manualValid&&!adaptiveValid)
           || (input.acceptance_criteria!==undefined && (!Array.isArray(input.acceptance_criteria)||input.acceptance_criteria.length>10
             || input.acceptance_criteria.some(item=>typeof item!=='string'||!item.trim()||item.length>2000)))) throw new TypeError('invalid Parallax ACP mission request')

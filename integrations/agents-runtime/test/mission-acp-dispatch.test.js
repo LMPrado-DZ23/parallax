@@ -21,6 +21,23 @@ async function makeJob(t, plan) {
 const stopError = () => Object.assign(new Error('cancelled'), {code: 'cancelled'});
 const sha = value => createHash('sha256').update(value).digest('hex');
 
+for (const executor of ['acp', 'cli']) {
+  for (const valid of [true, false]) test(`${executor} structured reviewer ${valid ? 'validates' : 'rejects'} output`, async t => {
+    const schema = {type: 'object', properties: {ok: {type: 'boolean'}}, required: ['ok']};
+    const {s, job} = await makeJob(t, {nodes: [{id: 'review', role: 'reviewer', prompt: 'Review', executor,
+      ...(executor === 'cli' ? {cli_id: 'codex'} : {}), output_schema: schema}]});
+    const execute = async ({task}) => {
+      assert.match(task.prompt, /Return only JSON/);
+      return {status: 'completed', content: valid ? '{"ok":true}' : '{"ok":"wrong"}'};
+    };
+    await runDag(job, {memory: s.memory, router: {cfg: {}, delegate: async () => assert.fail('unexpected delegate')},
+      acpExecutor: execute, cliExecutor: execute, stopError});
+    assert.equal(job.dag.review.status, valid ? 'done' : 'failed');
+    if (valid) assert.deepEqual(job.dag.review.structured_output, {ok: true});
+    else assert.equal(job.dag.review.error, 'response_invalid');
+  });
+}
+
 test('MCP mission_start schema accepts an explicit CLI reviewer node and rejects malformed CLI identity', () => {
   const tool = buildTools().find(entry => entry.name === 'mission_start');
   assert.ok(tool);

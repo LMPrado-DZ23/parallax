@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
+import { MISSION_TASK_TYPES, type MissionTaskType } from '../shared/mission-task-types'
 
 export interface Dz23AcpMissionStartRequest {
   project_id: string
   goal: string
+  task_type?: Exclude<MissionTaskType, 'review'>
   acceptance_criteria?: string[]
   routing_mode?: 'manual' | 'adaptive'
   executor_profile_id?: string
@@ -34,10 +36,11 @@ function record(value: unknown): value is Record<string, unknown> {
 
 /** Build a closed two-profile, offline ACP plan from opaque profile IDs only. */
 export function validateDz23AcpMissionStartRequest(input: unknown, missionId: string): ValidatedDz23AcpMissionStart {
-  if (!record(input) || Object.keys(input).some(key => !['project_id','goal','acceptance_criteria','routing_mode','executor_profile_id','reviewer_profile_id','candidate_profile_ids'].includes(key))
+  if (!record(input) || Object.keys(input).some(key => !['project_id','goal','task_type','acceptance_criteria','routing_mode','executor_profile_id','reviewer_profile_id','candidate_profile_ids'].includes(key))
       || typeof input.project_id !== 'string' || !PROJECT_ID.test(input.project_id)
       || typeof input.goal !== 'string' || !input.goal.trim() || input.goal.length > 8000
       || !MISSION_ID.test(missionId)
+      || (input.task_type !== undefined && (!MISSION_TASK_TYPES.includes(input.task_type as MissionTaskType) || input.task_type === 'review'))
       || (input.routing_mode !== undefined && input.routing_mode !== 'manual' && input.routing_mode !== 'adaptive')) {
     throw new TypeError('Invalid ACP mission request or independent profile selection')
   }
@@ -75,7 +78,7 @@ export function validateDz23AcpMissionStartRequest(input: unknown, missionId: st
       acceptance_criteria: acceptance,
       max_iterations: 1,
       plan: {nodes: [
-        {id:'execute',title:'Executar em staging isolado',role:'worker',task_type:'code',executor:'acp',acp_policy:'STAGED_EXECUTION',prompt:`Execute o objetivo usando somente as capacidades ACP autorizadas. Critérios de aceite:\n${acceptanceText}\n\nObjetivo:\n${goal}`,depends_on:[],max_attempts:1},
+        {id:'execute',title:'Executar em staging isolado',role:'worker',task_type:input.task_type ?? 'code',executor:'acp',acp_policy:'STAGED_EXECUTION',prompt:`Execute o objetivo usando somente as capacidades ACP autorizadas. Critérios de aceite:\n${acceptanceText}\n\nObjetivo:\n${goal}`,depends_on:[],max_attempts:1},
         {id:'review',title:'Revisão em perfil separado, somente leitura',role:'reviewer',task_type:'review',executor:'acp',acp_policy:'READ_ONLY_REVIEW',prompt:`Revise o resultado staged do executor usando o perfil de revisão separado. Não altere arquivos nem solicite capacidades adicionais. Verifique estes critérios:\n${acceptanceText}\n\nObjetivo original:\n${goal}`,depends_on:['execute'],max_attempts:1},
       ]},
     },
@@ -87,7 +90,7 @@ export function validateDz23AcpMissionStartRequest(input: unknown, missionId: st
 /** Stable mission identity for MCP retries; the normalized request content is part of the key. */
 export function deriveDz23McpAcpMissionId(requestId: string, input: unknown): string {
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId)
-      || !record(input) || Object.keys(input).some(key => !['project_id','goal','acceptance_criteria','routing_mode','executor_profile_id','reviewer_profile_id','candidate_profile_ids'].includes(key))) {
+      || !record(input) || Object.keys(input).some(key => !['project_id','goal','task_type','acceptance_criteria','routing_mode','executor_profile_id','reviewer_profile_id','candidate_profile_ids'].includes(key))) {
     throw new TypeError('Invalid MCP ACP request identity')
   }
   const validated=validateDz23AcpMissionStartRequest(input,`mcp-${'0'.repeat(32)}`)
@@ -96,6 +99,7 @@ export function deriveDz23McpAcpMissionId(requestId: string, input: unknown): st
       validated.profileIds!.executor,validated.profileIds!.reviewer]
     : [requestId,validated.mission.project_id,validated.mission.goal,validated.mission.acceptance_criteria,
       'adaptive', [...validated.candidateProfileIds!].sort()]
+  if (input.task_type !== undefined && input.task_type !== 'code') digestInput.push(`task_type:${input.task_type}`)
   const digest=createHash('sha256').update(JSON.stringify(digestInput)).digest('hex').slice(0,32)
   return `mcp-${digest}`
 }

@@ -26,8 +26,8 @@ function throwIfAborted(signal?:AbortSignal):void {
 /** Owner-confirmed MCP control for the existing local OAuth/PKCE flow. Secrets stay in the sidecar. */
 export function createDz23McpProviderOAuth(options:Dz23McpProviderOAuthOptions) {
   const requests=new Map<string,{provider_name:string;result:OAuthResult;active:boolean;oauth_state?:string}>()
-  const inFlightByRequest=new Map<string,Promise<OAuthResult>>()
-  const inFlightCancel=new Map<string,Promise<OAuthResult>>()
+  const inFlightByRequest=new Map<string,{providerName:string;task:Promise<OAuthResult>}>()
+  const inFlightCancel=new Map<string,{providerName:string;task:Promise<OAuthResult>}>()
   const inFlightByProvider=new Set<string>()
 
   function remember(id:string,record:{provider_name:string;result:OAuthResult;active:boolean;oauth_state?:string}) {
@@ -59,7 +59,8 @@ export function createDz23McpProviderOAuth(options:Dz23McpProviderOAuthOptions) 
       return Promise.reject(new TypeError('invalid MCP OAuth begin request'))
     }
     const existing=inFlightByRequest.get(input.request_id)
-    if (existing) return existing
+    if (existing) return existing.providerName===input.provider_name ? existing.task
+      : Promise.reject(new Error('OAuth request id is already bound to another provider'))
     const previous=requests.get(input.request_id)
     if (previous) return previous.provider_name===input.provider_name
       ? Promise.resolve(previous.result) : Promise.reject(new Error('OAuth request id is already bound to another provider'))
@@ -123,7 +124,7 @@ export function createDz23McpProviderOAuth(options:Dz23McpProviderOAuthOptions) 
         inFlightByRequest.delete(input.request_id)
       }
     })()
-    inFlightByRequest.set(input.request_id,task)
+    inFlightByRequest.set(input.request_id,{providerName:input.provider_name,task})
     return task
   }
 
@@ -133,9 +134,11 @@ export function createDz23McpProviderOAuth(options:Dz23McpProviderOAuthOptions) 
     if (!input || !REQUEST_ID.test(input.request_id) || typeof input.provider_name!=='string'
         || !input.provider_name.trim() || input.provider_name.length>100 || /[\0\r\n]/.test(input.provider_name)) return Promise.reject(new TypeError('invalid MCP OAuth cancel request'))
     const inFlight=inFlightCancel.get(input.request_id)
-    if (inFlight) return inFlight
+    if (inFlight) return inFlight.providerName===input.provider_name ? inFlight.task
+      : Promise.reject(new Error('OAuth request id is already bound to another provider'))
     const starting=inFlightByRequest.get(input.request_id)
-    if (starting) return starting.then(result=>{
+    if (starting && starting.providerName!==input.provider_name) return Promise.reject(new Error('OAuth request id is already bound to another provider'))
+    if (starting) return starting.task.then(result=>{
       throwIfAborted(signal)
       return result.status==='started'?cancel(input,control):Promise.resolve({
         status:result.status==='cancelled'?'cancelled':'not_pending',provider_name:input.provider_name,request_id:input.request_id,
@@ -174,7 +177,7 @@ export function createDz23McpProviderOAuth(options:Dz23McpProviderOAuthOptions) 
         return result
       } finally { inFlightCancel.delete(input.request_id) }
     })()
-    inFlightCancel.set(input.request_id,task)
+    inFlightCancel.set(input.request_id,{providerName:input.provider_name,task})
     return task
   }
 

@@ -29,12 +29,13 @@ export interface Dz23McpRuntimeBridgeOptions {
   cancelProviderOAuth(input:{request_id:string;provider_name:string},control:RequestControl): Promise<unknown>
   listMissions(input: {project_id:string; limit:number; cursor?:string}): Promise<unknown>
   missionStatus(input: {project_id:string; mission_id:string}): Promise<unknown>
+  startOriginalMission?(input:{request:unknown;policy:unknown},control:RequestControl):Promise<unknown>
   startProviderMission?(input: {request_id:string; request:unknown},control:RequestControl): Promise<unknown>
   startAcpMission(input: unknown,control:RequestControl): Promise<unknown>
   pauseMission(input: {project_id:string;mission_id:string},control:RequestControl): Promise<unknown>
   resumeMission(input: {project_id:string;mission_id:string},control:RequestControl): Promise<unknown>
   cancelMission(input: {project_id:string;mission_id:string},control:RequestControl): Promise<unknown>
-  inspectAgentRuntimeTool?(input:{tool:'cost_estimate'|'routing_explain'|'mission_status_job'|'handoff_export'|'playbook_get'|'account_status'|'discover_models'|'mission_pause'|'mission_resume'|'mission_cancel'|'mission_claim'|'mission_release'|'mission_staged_proposals'|'mission_staged_proposals_discard'|'mission_staged_proposal_read'|'budget_reservations_list'|'mission_task_reconciliation_preview'|'mission_task_reconciliation_open'|'mission_task_reconciliation_decide'|'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive_preview'|'mission_task_dlq_redrive'|'memory_erase_preview'|'memory_erase_confirm'|'memory_checkpoint'|'budget_system_reservations_list'|'budget_system_reconcile'|'budget_system_reconcile_decide'|'patch_validate_approve'|'patch_validate'|'patch_validate_status'|'patch_validate_cancel';arguments:Record<string,unknown>},control:RequestControl):Promise<unknown>
+  inspectAgentRuntimeTool?(input:{tool:'cost_estimate'|'routing_explain'|'mission_status_job'|'handoff_export'|'playbook_get'|'account_status'|'discover_models'|'cli_mission_review_start'|'cli_mission_patch_start'|'cli_mission_patch_audit_start'|'cli_mission_patch_read'|'mission_pause'|'mission_resume'|'mission_cancel'|'mission_claim'|'mission_release'|'mission_staged_proposals'|'mission_staged_proposals_discard'|'mission_staged_proposal_read'|'budget_reservations_list'|'mission_task_reconciliation_preview'|'mission_task_reconciliation_open'|'mission_task_reconciliation_decide'|'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive_preview'|'mission_task_dlq_redrive'|'memory_erase_preview'|'memory_erase_confirm'|'memory_checkpoint'|'budget_system_reservations_list'|'budget_system_reconcile'|'budget_system_reconcile_decide'|'patch_validate_approve'|'patch_validate'|'patch_validate_status'|'patch_validate_cancel';arguments:Record<string,unknown>},control:RequestControl):Promise<unknown>
   executeConsentedBillableTool?(input:{request_id:string;tool:'delegate'|'consensus'|'swarm_run';arguments:Record<string,unknown>},control:RequestControl):Promise<unknown>
   inspectWorkspace?(input: {project_id:string;tool:'workspace_read'|'workspace_search'|'git_readonly';arguments:Record<string,unknown>}): Promise<unknown>
 }
@@ -481,7 +482,7 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
       if (req.method === 'GET' && req.url === '/v1/providers/desktop-targets') return send(res,200,publicDesktopTargets(await options.listDesktopTargets()))
       if (req.method === 'GET' && req.url === '/v1/providers/catalog') return send(res,200,publicProviderCatalog(await options.providerCatalog()))
       if (req.method === 'GET' && req.url === '/v1/providers/gateway-status') return send(res,200,publicProviderGatewayStatus(await options.providerGatewayStatus()))
-      if (req.method !== 'POST' || !['/v1/projects/initialize','/v1/missions/list','/v1/missions/status','/v1/missions/start-provider','/v1/missions/start-acp','/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel','/v1/workspace/inspect','/v1/runtime/inspect','/v1/runtime/execute-consented','/v1/providers/oauth/begin','/v1/providers/oauth/cancel','/v1/providers/desktop-target-action','/v1/providers/verify-model'].includes(req.url ?? '')) return send(res,404,{error:'not_found'})
+      if (req.method !== 'POST' || !['/v1/projects/initialize','/v1/missions/list','/v1/missions/status','/v1/missions/start-provider','/v1/missions/start-original','/v1/missions/start-acp','/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel','/v1/workspace/inspect','/v1/runtime/inspect','/v1/runtime/execute-consented','/v1/providers/oauth/begin','/v1/providers/oauth/cancel','/v1/providers/desktop-target-action','/v1/providers/verify-model'].includes(req.url ?? '')) return send(res,404,{error:'not_found'})
       const input = await readJson(req,req.url==='/v1/runtime/inspect'||req.url==='/v1/runtime/execute-consented'?MAX_RUNTIME_INSPECT_BYTES:MAX_REQUEST_BYTES)
       if (!input) return send(res,400,{error:'invalid_request'})
       if (controller.signal.aborted) throw new DOMException('MCP runtime request was cancelled','AbortError')
@@ -534,6 +535,14 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
         if (Object.keys(input).some(key=>!['project_id','tool','arguments'].includes(key)) || typeof input.project_id!=='string' || !PROJECT_ID.test(input.project_id)
             || !['workspace_read','workspace_search','git_readonly'].includes(String(input.tool)) || !input.arguments || typeof input.arguments!=='object' || Array.isArray(input.arguments)) return send(res,400,{error:'invalid_request'})
         const args=input.arguments as Record<string,unknown>
+        if(input.tool==='cli_mission_patch_read'&&(typeof args.mission_id!=='string'
+          ||! /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(args.mission_id)||args.task_id!=='cli-patch')) return send(res,400,{error:'invalid_request'})
+        if(input.tool==='cli_mission_patch_audit_start'&&(typeof args.project_id!=='string'||!PROJECT_ID.test(args.project_id)
+          ||typeof args.mission_id!=='string'||! /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(args.mission_id)
+          ||typeof args.source_mission_id!=='string'||! /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(args.source_mission_id)
+          ||args.mission_id===args.source_mission_id||typeof args.source_sha256!=='string'||!/^[a-f0-9]{64}$/.test(args.source_sha256)
+          ||typeof args.goal!=='string'||!args.goal.trim()||args.goal.length>8000||args.goal.includes('\0')
+          ||typeof args.cli_id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(args.cli_id))) return send(res,400,{error:'invalid_request'})
         const keys=input.tool==='workspace_read'?['path']:input.tool==='workspace_search'?['query','regex','max_results']:['operation']
         if (Object.keys(args).some(key=>!keys.includes(key))
             || (input.tool==='workspace_read' && args.path!==undefined && (typeof args.path!=='string' || args.path.length>4096 || args.path.includes('\0')
@@ -546,11 +555,11 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
         return send(res,200,publicWorkspaceResult(result,input.project_id,String(input.tool)))
       }
       if (req.url==='/v1/runtime/inspect') {
-        const tools=new Set(['cost_estimate','routing_explain','mission_status_job','handoff_export','playbook_get','account_status','discover_models','mission_pause','mission_resume','mission_cancel','mission_claim','mission_release','mission_staged_proposals','mission_staged_proposals_discard','mission_staged_proposal_read','budget_reservations_list','mission_task_reconciliation_preview','mission_task_reconciliation_open','mission_task_reconciliation_decide','mission_task_reconciliation_redrive','mission_task_dlq_redrive_preview','mission_task_dlq_redrive','memory_erase_preview','memory_erase_confirm','memory_checkpoint','budget_system_reservations_list','budget_system_reconcile','budget_system_reconcile_decide','patch_validate_approve','patch_validate','patch_validate_status','patch_validate_cancel'])
+        const tools=new Set(['cost_estimate','routing_explain','mission_status_job','handoff_export','playbook_get','account_status','discover_models','cli_mission_review_start','cli_mission_patch_start','cli_mission_patch_audit_start','cli_mission_patch_read','mission_pause','mission_resume','mission_cancel','mission_claim','mission_release','mission_staged_proposals','mission_staged_proposals_discard','mission_staged_proposal_read','budget_reservations_list','mission_task_reconciliation_preview','mission_task_reconciliation_open','mission_task_reconciliation_decide','mission_task_reconciliation_redrive','mission_task_dlq_redrive_preview','mission_task_dlq_redrive','memory_erase_preview','memory_erase_confirm','memory_checkpoint','budget_system_reservations_list','budget_system_reconcile','budget_system_reconcile_decide','patch_validate_approve','patch_validate','patch_validate_status','patch_validate_cancel'])
         if (!options.inspectAgentRuntimeTool || Object.keys(input).some(key=>!['tool','arguments'].includes(key))
             || typeof input.tool!=='string'||!tools.has(input.tool)||!input.arguments||typeof input.arguments!=='object'||Array.isArray(input.arguments)) return send(res,400,{error:'invalid_request'})
         const args=input.arguments as Record<string,unknown>
-        const allowedKeys=input.tool==='cost_estimate'?new Set(['tool','prompt','prompt_chars','models','roles','max_agents','synthesis','task_type'])
+        const allowedKeys=input.tool==='cli_mission_patch_read'?new Set(['mission_id','task_id']):input.tool==='cli_mission_patch_audit_start'?new Set(['project_id','mission_id','source_mission_id','source_sha256','goal','cli_id']):['cli_mission_review_start','cli_mission_patch_start'].includes(input.tool)?new Set(['project_id','mission_id','goal','prompt','evidence_paths','cli_id','acceptance_criteria','idempotency_key','lease_token']):input.tool==='cost_estimate'?new Set(['tool','prompt','prompt_chars','models','roles','max_agents','synthesis','task_type'])
           :input.tool==='routing_explain'?new Set(['task_type','role','target','prompt','goal','complexity_signals'])
             :input.tool==='mission_status_job'?new Set(['job_id','project_id','mission_id'])
               :input.tool==='handoff_export'?new Set(['project_id','mission_id'])
@@ -652,7 +661,7 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
               ||!['confirmed_not_applied','confirmed_applied'].includes(String(args.decision))
               ||(args.decision==='confirmed_applied'&&(!args.usage||typeof args.usage!=='object'||Array.isArray(args.usage)))
               ||(args.decision==='confirmed_not_applied'&&args.usage!==undefined)||systemUsageInvalid))) return send(res,400,{error:'invalid_request'})
-        const result=await options.inspectAgentRuntimeTool({tool:input.tool as 'cost_estimate'|'routing_explain'|'mission_status_job'|'handoff_export'|'playbook_get'|'account_status'|'discover_models'|'mission_pause'|'mission_resume'|'mission_cancel'|'mission_claim'|'mission_release'|'mission_staged_proposals'|'mission_staged_proposals_discard'|'mission_staged_proposal_read'|'budget_reservations_list'|'mission_task_reconciliation_preview'|'mission_task_reconciliation_open'|'mission_task_reconciliation_decide'|'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive_preview'|'mission_task_dlq_redrive'|'memory_erase_preview'|'memory_erase_confirm'|'memory_checkpoint'|'budget_system_reservations_list'|'budget_system_reconcile'|'budget_system_reconcile_decide'|'patch_validate_approve'|'patch_validate'|'patch_validate_status'|'patch_validate_cancel',arguments:args},control)
+        const result=await options.inspectAgentRuntimeTool({tool:input.tool as 'cost_estimate'|'routing_explain'|'mission_status_job'|'handoff_export'|'playbook_get'|'account_status'|'discover_models'|'cli_mission_review_start'|'cli_mission_patch_start'|'cli_mission_patch_audit_start'|'cli_mission_patch_read'|'mission_pause'|'mission_resume'|'mission_cancel'|'mission_claim'|'mission_release'|'mission_staged_proposals'|'mission_staged_proposals_discard'|'mission_staged_proposal_read'|'budget_reservations_list'|'mission_task_reconciliation_preview'|'mission_task_reconciliation_open'|'mission_task_reconciliation_decide'|'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive_preview'|'mission_task_dlq_redrive'|'memory_erase_preview'|'memory_erase_confirm'|'memory_checkpoint'|'budget_system_reservations_list'|'budget_system_reconcile'|'budget_system_reconcile_decide'|'patch_validate_approve'|'patch_validate'|'patch_validate_status'|'patch_validate_cancel',arguments:args},control)
         return send(res,200,{value:input.tool==='account_status'?publicAccountStatus(result):input.tool==='discover_models'?publicModelDiscovery(result):input.tool==='mission_cancel'?publicMissionJobCancel(result):input.tool==='mission_pause'?publicMissionJobPause(result):input.tool==='mission_resume'?publicMissionJobResume(result):result})
       }
       if (req.url==='/v1/runtime/execute-consented') {
@@ -677,6 +686,23 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
         return send(res,200,{status:receipt.status,project_id:input.project_id,mission_id:input.mission_id,job_id:receipt.job_id,
           ...(typeof receipt.job_status==='string'?{job_status:receipt.job_status.slice(0,80)}:{}),
           ...(typeof receipt.pause_requested==='boolean'?{pause_requested:receipt.pause_requested}:{})})
+      }
+      if (req.url === '/v1/missions/start-original') {
+        if (!options.startOriginalMission) return send(res,503,{error:'operation_unavailable'})
+        if (Object.keys(input).some(key=>!['request','policy'].includes(key))
+            || !input.request || typeof input.request!=='object' || Array.isArray(input.request)
+            || !input.policy || typeof input.policy!=='object' || Array.isArray(input.policy)) return send(res,400,{error:'invalid_request'})
+        const result=await options.startOriginalMission({request:input.request,policy:input.policy},control)
+        if (!result || typeof result!=='object' || Array.isArray(result)) return send(res,502,{error:'invalid_response'})
+        const receipt=result as Record<string,unknown>
+        if (receipt.status==='cancelled') return send(res,200,{status:'cancelled'})
+        const original=input.request as Record<string,unknown>
+        if (receipt.status!=='started' || receipt.project_id!==original.project_id || receipt.mission_id!==original.mission_id
+            || typeof receipt.project_id!=='string' || !PROJECT_ID.test(receipt.project_id)
+            || typeof receipt.mission_id!=='string' || !MISSION_ID.test(receipt.mission_id)
+            || typeof receipt.job_id!=='string' || !/^job-[0-9a-f-]{36}$/i.test(receipt.job_id)
+            || typeof receipt.job_status!=='string' || receipt.job_status.length>80) return send(res,502,{error:'invalid_response'})
+        return send(res,200,{status:'started',project_id:receipt.project_id,mission_id:receipt.mission_id,job_id:receipt.job_id,job_status:receipt.job_status})
       }
       if (req.url === '/v1/missions/start-provider') {
         if (!options.startProviderMission) return send(res,503,{error:'operation_unavailable'})

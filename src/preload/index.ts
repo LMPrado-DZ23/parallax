@@ -135,6 +135,7 @@ const bridge: ParallaxBridge = {
     reconcileStart: (projectId, missionId) => ipcRenderer.invoke('dz23:missions:reconcile-start', projectId, missionId) as Promise<Dz23MissionStartReconciliation>,
   },
   dz23AcpProfiles: {
+    verifySelection: (profileIds: string[]) => ipcRenderer.invoke('dz23:acp-profiles:verify-selection', {profileIds}) as Promise<{ready: boolean; checks: Array<{profileId: string; ready: boolean}>; detail: string}>,
     list: () => ipcRenderer.invoke('dz23:acp-profiles:list') as Promise<Dz23AcpProfileDto[]>,
     importProfile: () => ipcRenderer.invoke('dz23:acp-profiles:import') as Promise<Dz23AcpProfileImportResult>,
     remove: (profileId) => ipcRenderer.invoke('dz23:acp-profiles:remove', profileId) as Promise<boolean>,

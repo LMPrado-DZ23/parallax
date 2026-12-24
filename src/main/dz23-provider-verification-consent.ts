@@ -10,7 +10,7 @@ export function validateDz23ProviderVerificationRequest(value: unknown): Dz23Pro
   const input = value as Record<string, unknown>
   if (Object.keys(input).some(key => !['providerId', 'model', 'baseURL', 'inputPricePerMillionUsd', 'outputPricePerMillionUsd'].includes(key))
       || typeof input.providerId !== 'string' || !Object.hasOwn(PROVIDER_PROTOCOLS, input.providerId)
-      || typeof input.model !== 'string' || !input.model.trim() || input.model.length > 256 || /[\r\n\0]/.test(input.model)
+      || typeof input.model !== 'string' || !input.model.trim() || input.model.length > 256 || /[\x00-\x1f\x7f-\x9f]/.test(input.model)
       || typeof input.baseURL !== 'string' || input.baseURL.length > 1024
       || ![input.inputPricePerMillionUsd, input.outputPricePerMillionUsd].every(price => typeof price === 'number' && Number.isFinite(price) && price >= 0 && price <= 1_000_000)) {
     throw new TypeError('A supported provider, model, HTTPS URL and finite per-model rates are required')

@@ -36,6 +36,13 @@ describe('deriveDz23McpProviderMissionId', () => {
 })
 
 describe('DZ23 provider mission consent', () => {
+  it('requires independent review coverage for every executor', () => {
+    const request = baseRequest()
+    request.plan.nodes.push({id:'unreviewed', role:'qa', task_type:'testing', prompt:'Check tests', target:'openai:fixture-executor'})
+    expect(() => validateDz23ProviderMissionStart(request)).toThrow(/independent reviewer coverage/)
+    request.plan.nodes[1].depends_on = ['execute', 'unreviewed']
+    expect(validateDz23ProviderMissionStart(request).mission.plan.nodes).toHaveLength(3)
+  })
   it('validates and separates mission, gateway credential routes, and local price budget without provider access', () => {
     const result = validateDz23ProviderMissionStart(baseRequest())
     expect(result.mission).toMatchObject({project_id: baseRequest().project_id, mission_id: baseRequest().mission_id})
@@ -89,6 +96,17 @@ describe('DZ23 provider mission consent', () => {
     expect(() => validateDz23ProviderMissionStart({...request, extra:'not authorized'})).toThrow(/bounded provider mission/i)
   })
 
+  it('requires and preserves capabilities for specialist task types in adaptive missions', () => {
+    const request = {...baseRequest(), routingMode:'adaptive' as const}
+    request.plan.nodes[0] = {...request.plan.nodes[0], role:'architect', task_type:'design', target:'auto'}
+    request.plan.nodes[1].target = 'auto'
+    request.targets[0].complexityByTaskType = {design:[2,3],review:[1,2,3,4]}
+    request.targets[1].complexityByTaskType = {review:[2,3,4],security:[4]}
+    expect(validateDz23ProviderMissionStart(request).budget.targets[0].complexityByTaskType?.design).toEqual([2,3])
+    request.targets[0].complexityByTaskType = {code:[2],review:[1,2]}
+    expect(() => validateDz23ProviderMissionStart(request)).toThrow(/every task type/)
+  })
+
   it('rejects renderer controlled budget values over the established ceiling before consent', () => {
     expect(() => validateDz23ProviderMissionStart({...baseRequest(), dailyLimitUsd: 0.100001})).toThrow(/budget/i)
     expect(() => validateDz23ProviderMissionStart({...baseRequest(), callLimitUsd: 0.11})).toThrow(/budget/i)
@@ -113,6 +131,8 @@ describe('DZ23 provider mission consent', () => {
     expect(disclosure.detail).toContain('OAuth')
     expect(disclosure.detail).toContain('API key')
     expect(disclosure.detail).toContain('https://api.openai.com/v1')
+    expect(disclosure.detail).toContain('Rota de cada tarefa')
+    expect(disclosure.detail).toContain('execute (backend) → openai:fixture-executor')
     expect(disclosure.detail).toContain('US$ 0.05')
     expect(disclosure.detail).toContain('US$ 0.1')
     expect(disclosure.detail).toContain('não limitam nem garantem a fatura do provedor')

@@ -1,7 +1,7 @@
 export type DesktopTargetId='claude_code'|'claude_desktop'|'codex'
 export type DesktopTargetAction='connect'|'disconnect'
 export type DesktopTargetActionInput={request_id:string;target_id:DesktopTargetId;action:DesktopTargetAction}
-export type DesktopTargetActionResult={status:'connected'|'disconnected'|'already_connected'|'already_disconnected'|'not_installed'|'cancelled'|'busy'|'failed';request_id:string;target_id:DesktopTargetId;action:DesktopTargetAction}
+export type DesktopTargetActionResult={status:'connected'|'disconnected'|'already_connected'|'already_disconnected'|'not_installed'|'cancelled'|'busy'|'failed'|'unconfirmed';request_id:string;target_id:DesktopTargetId;action:DesktopTargetAction}
 
 export interface Dz23McpDesktopTargetOptions {
   getState(targetId:DesktopTargetId):Promise<{installed:boolean|null;connected:boolean}>
@@ -55,6 +55,13 @@ export function createDz23McpDesktopTarget(options:Dz23McpDesktopTargetOptions) 
       if (input.action==='disconnect'&&!current.connected) return remember(input,result(input,'already_disconnected'))
       const response=await (input.action==='connect'?options.connect(input.target_id):options.disconnect(input.target_id))
       if (!response||typeof response!=='object'||Array.isArray(response)||(response as Record<string,unknown>).ok!==true) return remember(input,result(input,'failed'))
+      // A successful write response alone does not establish the resulting profile state.
+      try {
+        const after=await options.getState(input.target_id)
+        if (after.connected!==(input.action==='connect')) return remember(input,result(input,'failed'))
+      } catch {
+        return remember(input,result(input,'unconfirmed'))
+      }
       return remember(input,result(input,input.action==='connect'?'connected':'disconnected'))
     } finally {
       if (targetLocks.get(input.target_id)===input.request_id) targetLocks.delete(input.target_id)

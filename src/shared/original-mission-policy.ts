@@ -1,0 +1,27 @@
+import { z } from 'zod'
+import { MISSION_TASK_TYPES } from './mission-task-types'
+
+const complexityLevels = z.array(z.union([z.literal(1),z.literal(2),z.literal(3),z.literal(4)])).min(1).max(4)
+const missionComplexitySchema = z.partialRecord(z.enum(MISSION_TASK_TYPES), complexityLevels)
+
+const providerMissionTargetSchema = z.object({
+  providerId:z.enum(['openai','anthropic','gemini','gemini_vertex','openrouter','groq','deepseek','mistral','xai','together']),
+  model:z.string().min(1).max(256),
+  baseURL:z.string().min(1).max(1024),
+  authSource:z.enum(['key','oauth']),
+  inputPricePerMillionUsd:z.number().finite().gt(0).max(1_000_000),
+  outputPricePerMillionUsd:z.number().finite().gt(0).max(1_000_000),
+  complexityByTaskType:missionComplexitySchema.optional(),
+}).strict()
+
+
+export const originalMissionPolicySchema = z.object({
+  executorTarget:z.string().min(1).max(320),
+  reviewerTarget:z.string().min(1).max(320),
+  targetByNode:z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/),z.string().min(1).max(320))
+    .refine(value=>Object.keys(value).length<=30).optional(),
+  targets:z.array(providerMissionTargetSchema).min(2).max(7),
+  dailyLimitUsd:z.number().finite().gt(0).max(0.10),
+  callLimitUsd:z.number().finite().gt(0).max(0.10),
+  maxCalls:z.number().int().min(1).max(100),
+}).strict()

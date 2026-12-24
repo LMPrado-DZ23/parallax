@@ -6,6 +6,8 @@ import { deriveDz23McpProviderMissionId, runDz23ProviderMissionAfterConsent } fr
 import { SharedAbortableFlights } from './shared-abortable-flight'
 import { runProviderBridgeOAuthModeIpc, type ProviderBridgeOAuthCredentialMode } from './provider-bridge-oauth-consent'
 import { Dz23MissionRuntimeSession } from './dz23-mission-runtime-session'
+import { createOriginalMissionStart } from './dz23-original-mission-route'
+import { selectDistinctAcpProfiles } from './acp-profile-readiness'
 import { findSelectedMissionJobOwner } from './dz23-mission-job-routing'
 import { controlOwnedMissionJob } from './dz23-owned-mission-job-control'
 import { Dz23MemoryErasureCoordinator } from './dz23-memory-erasure'
@@ -54,6 +56,8 @@ import { ClaudeCode } from './claude-code'
 import { CliAgents, childEnv, definitionFor, systemTool } from './cli-agents'
 import { createCliMissionExecutor, listCliMissionAdapterStatus } from './cli-mission-executor'
 import { runConsentedCliMissionPatch, runConsentedCliMissionReview, runConsentedCliPatchAudit, type CliPatchAuditRequest, type CliPatchStartRequest } from './cli-review-consent'
+import { SingleFlight } from './single-flight'
+import { acpRoutingMetadataDigest } from './acp-routing-binding'
 import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
@@ -166,7 +170,7 @@ const AGENT_MEMORY_ERASE_PREVIEW_GRANT = 'memory-erasure-preview'
 const AGENT_MEMORY_ERASE_CONFIRM_GRANT = 'memory-erasure-confirm'
 const AGENT_SANDBOX_EXECUTE_GRANT = 'sandbox-executor'
 const AGENT_SANDBOX_APPROVE_GRANT = 'sandbox-owner-approver'
-const AGENT_RUNTIME_TOOLS = ['workspace_read', 'workspace_search', 'git_readonly', 'list_models', 'discover_models', 'routing_explain', 'cost_estimate', 'cli_inventory', 'cli_mission_review_start', 'cli_mission_patch_start', 'cli_mission_patch_read', 'mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel', 'mission_claim', 'mission_release', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'memory_erase_preview', 'memory_erase_confirm', 'memory_checkpoint', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_open', 'mission_task_reconciliation_decide', 'mission_task_dlq_redrive_preview', 'budget_reservations_list', 'budget_system_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'handoff_export', 'playbook_get', 'account_status']
+const AGENT_RUNTIME_TOOLS = ['workspace_read', 'workspace_search', 'git_readonly', 'list_models', 'discover_models', 'routing_explain', 'cost_estimate', 'cli_inventory', 'cli_mission_review_start', 'cli_mission_patch_start', 'cli_mission_patch_audit_start', 'cli_mission_patch_read', 'mission_list', 'mission_status', 'mission_status_job', 'mission_pause', 'mission_cancel', 'mission_claim', 'mission_release', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'memory_erase_preview', 'memory_erase_confirm', 'memory_checkpoint', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_open', 'mission_task_reconciliation_decide', 'mission_task_dlq_redrive_preview', 'budget_reservations_list', 'budget_system_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'handoff_export', 'playbook_get', 'account_status']
 let providerBridgeHost: ReturnType<typeof createProviderBridgeHost> | null = null
 const PROVIDER_BRIDGE_METHODS = new Set<ProviderBridgeMethod>([
   'review_synthesize',
@@ -313,9 +317,8 @@ async function performDz23AcpMission(request: unknown, missionId: string, signal
     reviewerId = persistedBinding.reviewer_profile_id
   }
   if (!executorId || !reviewerId) throw new Error('ACP routing did not resolve two mission profiles')
-  const executorDto = profiles.find(profile => profile.id === executorId)
-  const escalationExecutorDto = escalationExecutorId ? profiles.find(profile => profile.id === escalationExecutorId) : undefined
-  const reviewerDto = profiles.find(profile => profile.id === reviewerId)
+  const [executorDto, reviewerDto, escalationExecutorDto] = selectDistinctAcpProfiles(
+    profiles, [executorId, reviewerId, ...(escalationExecutorId ? [escalationExecutorId] : [])])
   if (!executorDto || !reviewerDto || executorDto.id === reviewerDto.id || (escalationExecutorId &&
       (!escalationExecutorDto || escalationExecutorDto.id === executorDto.id || escalationExecutorDto.id === reviewerDto.id))) {
     throw new Error('Selecione perfis ACP cadastrados e distintos para execução, escalada e auditoria')
@@ -331,6 +334,7 @@ async function performDz23AcpMission(request: unknown, missionId: string, signal
       `Projeto autorizado: ${project.name}`,
       `Pasta vinculada: ${project.path}`,
       `Objetivo: ${validated.mission.goal}`,
+      `Tipo da tarefa do executor: ${String(validated.mission.plan.nodes.find(node => node.id === 'execute')?.task_type ?? 'code')}`,
       `Critérios: ${validated.mission.acceptance_criteria.join(' | ') || 'usar o objetivo como critério'}`,
       `Perfil executor: ${executorDto.id} · ${executorDto.image} · ${executorDto.executable}`,
       ...(escalationExecutorDto ? [`Fallback de execução (uma tentativa apenas): ${escalationExecutorDto.id} · ${escalationExecutorDto.image} · ${escalationExecutorDto.executable}. Só será usado após falha comprovada antes de iniciar o agente; nunca após resultado incerto ou cancelamento.`] : []),
@@ -355,9 +359,18 @@ async function performDz23AcpMission(request: unknown, missionId: string, signal
   signal?.throwIfAborted()
   let session!: Dz23MissionRuntimeSession
   let createdBinding=false
+  let consentedMetadataDigest:string|undefined
   await withDz23AcpProfileMutation(async () => {
     if (adaptiveRoute && adaptiveCandidates) {
       const latest = await dz23AcpRoutingMetadata.list()
+      const selectedIds=[adaptiveRoute.executor.profileId,adaptiveRoute.reviewer.profileId,...(adaptiveRoute.escalation?[adaptiveRoute.escalation.profileId]:[])]
+      const originalDigest=adaptiveCandidates.filter(c=>selectedIds.includes(c.profileId)).map(c=>({profileId:c.profileId,declaredVendor:c.declaredVendor,declaredModel:c.declaredModel,
+        executableDigest:c.executableDigest,capabilities:c.capabilities,supportedComplexity:c.supportedComplexity,costSource:c.costSource,
+        usdPerDispatch:c.usdPerDispatch,evidenceReference:{ref:c.evidenceReference,costSource:c.costSource,usdPerDispatch:c.usdPerDispatch},validUntil:c.validUntil}))
+      consentedMetadataDigest=acpRoutingMetadataDigest(selectedIds,originalDigest)
+      if(acpRoutingMetadataDigest(selectedIds,latest)!==consentedMetadataDigest) {
+        throw new Error('ACP routing declarations changed after consent was presented; review the route again')
+      }
       const latestById = new Map(latest.map(item => [item.profileId,item]))
       const latestCandidates: AcpAdaptiveCandidateInput[] = []
       for (const prior of adaptiveCandidates) {
@@ -380,16 +393,23 @@ async function performDz23AcpMission(request: unknown, missionId: string, signal
       dz23AcpProfileCatalog.resolve(executorId!), dz23AcpProfileCatalog.resolve(reviewerId!),
     ])
     const escalationProfile = escalationExecutorId ? await dz23AcpProfileCatalog.resolve(escalationExecutorId) : undefined
+    const routingMetadataSha256=validated.routingMode==='adaptive' ? consentedMetadataDigest : undefined
+    if(validated.routingMode==='adaptive'&&(!routingMetadataSha256||routingMetadataSha256!==acpRoutingMetadataDigest(
+      [executorProfile.id,reviewerProfile.id,...(escalationProfile?[escalationProfile.id]:[])],await dz23AcpRoutingMetadata.list()))) {
+      throw new Error('ACP routing metadata changed before binding; review the route again')
+    }
     const existing = await dz23AcpMissionBindings.get(project.project_id,missionId)
     if (existing && (existing.executor_profile_id!==executorProfile.id || existing.executor_escalation_profile_id!==escalationProfile?.id
         || existing.reviewer_profile_id!==reviewerProfile.id
-        || (existing.routing_mode ?? 'manual')!==validated.routingMode || existing.routing_decision_sha256!==routingDecisionSha256)) {
+        || (existing.routing_mode ?? 'manual')!==validated.routingMode || existing.routing_decision_sha256!==routingDecisionSha256
+        || existing.routing_metadata_sha256!==routingMetadataSha256)) {
       throw new Error('ACP mission idempotency binding conflicts with the selected profiles')
     }
     if (!existing) {
       await dz23AcpMissionBindings.add({project_id:project.project_id,mission_id:missionId,
         executor_profile_id:executorProfile.id,...(escalationProfile ? {executor_escalation_profile_id:escalationProfile.id} : {}),
         reviewer_profile_id:reviewerProfile.id,routing_mode:validated.routingMode,
+        ...(routingMetadataSha256 ? {routing_metadata_sha256:routingMetadataSha256} : {}),
         ...(routingDecisionSha256 ? {routing_decision_sha256:routingDecisionSha256} : {})})
       createdBinding=true
     }
@@ -455,7 +475,7 @@ async function startDz23AcpMission(request: unknown, requestId?: string, signal?
   return operation
 }
 
-async function performDz23ProviderMissionRequest(request: unknown, missionId: string, signal?: AbortSignal, trustedSender?: WebContents) {
+async function performDz23ProviderMissionRequest(request: unknown, missionId: string, signal?: AbortSignal, trustedSender?: WebContents, binding?: string, originalKeyHash?:string) {
   signal?.throwIfAborted()
   const input=request as Record<string,unknown> | null
   if (!input || typeof input!=='object' || Array.isArray(input)) throw new TypeError('Invalid provider mission request')
@@ -465,7 +485,12 @@ async function performDz23ProviderMissionRequest(request: unknown, missionId: st
     signal?.throwIfAborted()
     if (!mainWindow || mainWindow.isDestroyed() || (trustedSender && trustedSender!==mainWindow.webContents)) throw new Error('A trusted Parallax window is required to authorize this mission')
     const choice=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Autorizar missão API/OAuth',message:disclosure.message,
-      detail:disclosure.detail,buttons:['Cancelar','Autorizar e iniciar'],defaultId:0,cancelId:0,noLink:true} satisfies MessageBoxOptions)
+      detail:disclosure.detail + (binding ? `
+
+Original mission_id: ${missionId}
+Política explícita do chamador.
+Destinos por tarefa: ${(request as {plan:{nodes:Array<{id:string;target:string}>}}).plan.nodes.map(n=>`${n.id} → ${n.target}`).join('\n')}
+Identidade da política e solicitação: ${binding}` : ''),buttons:['Cancelar','Autorizar e iniciar'],defaultId:0,cancelId:0,noLink:true} satisfies MessageBoxOptions)
     signal?.throwIfAborted()
     if (!mainWindow || mainWindow.isDestroyed() || (trustedSender && trustedSender!==mainWindow.webContents)) throw new Error('The trusted Parallax window closed before mission consent completed')
     return choice.response===1
@@ -483,7 +508,7 @@ async function performDz23ProviderMissionRequest(request: unknown, missionId: st
     } catch(error) { await gateway.close().catch(()=>undefined); throw error }
     try {
       signal?.throwIfAborted()
-      const started=await session.startMission(validated.mission,()=>true)
+      const started=await session.startMission(validated.mission,()=>true,binding,originalKeyHash)
       dz23ProviderMissions.set(missionId,{projectId:project.project_id,session,gateway,jobId:started.job_id})
       return {project_id:started.project_id,mission_id:started.mission_id,job_id:started.job_id,job_status:started.status}
     } catch(error) {
@@ -516,6 +541,18 @@ async function startDz23ProviderMissionFromMcp(request: unknown, requestId: stri
       job_status:typeof state.status==='string'?state.status:'unknown'}
   }
   return dz23ProviderMissionStarts.run(missionId,flightSignal=>performDz23ProviderMissionRequest(input,missionId,flightSignal),signal)
+}
+
+const originalMissionStart = createOriginalMissionStart({
+  resolveState:async projectId => {
+    const project=await dz23ProjectRegistry.resolve(projectId)
+    return {projectId:project.project_id,stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id)}
+  },
+  start:(request,missionId,signal,binding,keyHash)=>performDz23ProviderMissionRequest(request,missionId,signal,undefined,binding,keyHash),
+})
+
+async function startOriginalMissionFromMcp(input: unknown, policy: unknown, signal?: AbortSignal) {
+  return originalMissionStart(input,policy,signal)
 }
 
 async function resolveSelectedParallaxProject() {
@@ -560,7 +597,7 @@ async function cancelDz23Mission(projectId: string, missionId: string): Promise<
       if (activeAcp?.projectId === project.project_id) {
         dz23AcpMissions.delete(missionId)
         await dz23AcpMissionBindings.remove(project.project_id,missionId)
-        dz23AcpRecoverySessions.delete(`${project.project_id}\0${missionId}`)
+        dz23AcpRecoverySessions.delete(`${project.project_id}\0${missionId}`); acpRecoveryRoots.delete(`${project.project_id}\0${missionId}`)
       }
     }
   }
@@ -794,7 +831,7 @@ function registerIpc() {
       if (closed.cleanupConfirmed) {
         dz23AcpMissions.delete(missionId)
         await dz23AcpMissionBindings.remove(project.project_id, missionId)
-        dz23AcpRecoverySessions.delete(`${project.project_id}\0${missionId}`)
+        dz23AcpRecoverySessions.delete(`${project.project_id}\0${missionId}`); acpRecoveryRoots.delete(`${project.project_id}\0${missionId}`)
       }
     }
     if (!activeAcp && terminal && !hasStagedProposals) {
@@ -803,7 +840,7 @@ function registerIpc() {
       const closed = recovered ? await recovered.close() : {cleanupConfirmed:true,unresolvedMissionIds:[]}
       if (closed.cleanupConfirmed && await dz23AcpMissionBindings.get(project.project_id, missionId)) {
         await dz23AcpMissionBindings.remove(project.project_id, missionId)
-        dz23AcpRecoverySessions.delete(recoveredKey)
+        dz23AcpRecoverySessions.delete(recoveredKey); acpRecoveryRoots.delete(recoveredKey)
       }
     }
     if (terminal && hasStagedProposals) status = {...status, can_discard_staged_proposals: true}
@@ -956,7 +993,7 @@ function registerIpc() {
       if (activeAcp?.projectId === project.project_id) {
         dz23AcpMissions.delete(missionId)
         await dz23AcpMissionBindings.remove(project.project_id, missionId)
-        dz23AcpRecoverySessions.delete(`${project.project_id}\0${missionId}`)
+        dz23AcpRecoverySessions.delete(`${project.project_id}\0${missionId}`); acpRecoveryRoots.delete(`${project.project_id}\0${missionId}`)
       }
     }
     return {...receipt, runtime_cleanup_confirmed: closed.cleanupConfirmed}
@@ -1093,9 +1130,45 @@ function registerIpc() {
     workspace: agentRuntimeWorkspace,
   }))
   handle('agent-runtime:tools', () => visibleAgentRuntimePanelTools(agentRuntimeHost?.listTools() ?? []))
-  registerAgentRuntimeMissionIpc(handle, {
+  registerAgentRuntimeMissionIpc((channel, fn) => {
+    if (channel !== 'agent-runtime:mission-readiness') return handle(channel, fn)
+    handle(channel, async (event, ...args) => {
+      const initial = await fn(event, ...args) as import('./agent-runtime-ipc').AgentRuntimeMissionReadiness
+      const host = agentRuntimeHost
+      const workspace = agentRuntimeWorkspace
+      if (!host || !workspace || initial.projectId !== workspace.projectId) return initial
+      const checks = initial.checks.map(check => ({...check}))
+      const pass = (id: string, detail: string) => {
+        const check = checks.find(item => item.id === id)
+        if (check) { check.status = 'pass'; check.detail = detail }
+      }
+      try {
+        const project = await resolveSelectedParallaxProject()
+        if (project && project.path === workspace.path) {
+          pass('dispatch_permission', 'Projeto registrado; o fluxo dedicado ACP exige consentimento nativo antes do despacho.')
+          // Generic readiness has no selected profile IDs. Actual dispatch verifies
+          // the exact executor and reviewer again after native consent.
+          pass('execution_route', 'A rota ACP local exige seleção e verificação dos perfis específicos no despacho. Cota de CLI não garante custo monetário.')
+        }
+      } catch {
+        // Failed inspection leaves the corresponding checks blocked.
+      }
+      if (agentRuntimeHost !== host || agentRuntimeWorkspace !== workspace) {
+        return {ready: false, checks: [{id: 'workspace', status: 'blocked', detail: 'O workspace mudou durante a verificação.'}]}
+      }
+      return {...initial, checks, ready: checks.every(check => check.status === 'pass')}
+    })
+  }, {
     getHost: () => agentRuntimeHost,
     getWorkspace: () => agentRuntimeWorkspace,
+    getAcpCatalog: () => ({
+      list: () => dz23AcpProfileCatalog.list(),
+      resolve: async id => {
+        const profile = await dz23AcpProfileCatalog.resolve(id)
+        if (typeof profile.id !== 'string') throw new Error('Identidade do perfil ACP inválida.')
+        return {id: profile.id}
+      },
+    }),
     grantId: AGENT_RUNTIME_GRANT,
     acquire: () => {
       if (agentRuntimeBusy) throw new Error('Outra operação do runtime já está em andamento.')
@@ -1119,25 +1192,16 @@ function registerIpc() {
       })
       return decision.response === 1
     },
-    getMissionReadiness: () => {
-      const toolNames = new Set(agentRuntimeHost?.listTools().map((tool: { name: string }) => tool.name) ?? [])
-      const hasMissionDispatch = toolNames.has('mission_start') && toolNames.has('mission_resume')
-      const hasAcpExecutorInjection = agentRuntimeHost?.hasAcpExecutorInjection() === true
-      const checks = [
-          {id: 'workspace', status: 'pass' as const, detail: 'Workspace selecionado e autorizado pelo processo principal.'},
-          {id: 'acp_executor_injection', status: hasAcpExecutorInjection ? 'pass' as const : 'blocked' as const,
-            detail: hasAcpExecutorInjection ? 'Callback ACP fornecido pela composição principal; isto não comprova que exista perfil de runtime operacional.' : 'O Electron ainda não injeta um callback ACP confiável na composição do runtime.'},
-          {id: 'acp_executor', status: 'blocked' as const, detail: 'Nenhum perfil ACP real foi verificado e associado ao executor do Electron.'},
-          {id: 'process_isolation', status: 'blocked' as const, detail: 'A integração Electron não comprovou isolamento de filesystem e rede para um processo ACP real.'},
-          {id: 'cost_bound', status: 'blocked' as const, detail: 'Não há limite finito de custo vinculado à execução; provedores OAuth/API podem gerar cobrança ou consumo de cota.'},
-          {id: 'dispatch_permission', status: hasMissionDispatch ? 'pass' as const : 'blocked' as const,
-            detail: hasMissionDispatch ? 'As ferramentas de despacho estão autorizadas.' : 'mission_start e mission_resume permanecem bloqueadas pela política do runtime.'},
-      ]
-      return {
-        ready: checks.every(check => check.status === 'pass'),
-        checks,
-      }
-    },
+    getMissionReadiness: () => ({
+      ready: false,
+      checks: [
+        {id: 'workspace', status: 'pass' as const, detail: 'Workspace selecionado pelo processo principal.'},
+        {id: 'acp_executor', status: 'blocked' as const, detail: 'A verificação local dos perfis ACP ainda não foi concluída.'},
+        {id: 'process_isolation', status: 'blocked' as const, detail: 'O isolamento depende da verificação dos perfis ACP.'},
+        {id: 'execution_route', status: 'blocked' as const, detail: 'A rota de execução ainda não foi verificada.'},
+        {id: 'dispatch_permission', status: 'blocked' as const, detail: 'O despacho ACP exige projeto registrado e consentimento nativo.'},
+      ],
+    }),
   })
   handle('agent-runtime:select-workspace', async (event) => {
     if (agentRuntimeBusy) throw new Error('Aguarde a operação atual terminar antes de trocar o workspace.')
@@ -1466,7 +1530,8 @@ function registerIpc() {
         throw new Error('Origem de credencial OAuth inválida.')
       }
     } else if (method === 'import_dsh_providers') {
-      if (args.length !== 1 || !Array.isArray(args[0]) || args[0].length < 1 || args[0].length > 50 ||
+      if ((args.length !== 1 && args.length !== 2) || (args.length === 2 && typeof args[1] !== 'boolean') ||
+          !Array.isArray(args[0]) || args[0].length < 1 || args[0].length > 50 ||
           args[0].some(name => typeof name !== 'string' || name.length < 1 || name.length > 100)) {
         throw new Error('Seleção de perfis DSH inválida.')
       }
@@ -1699,12 +1764,26 @@ function getDz23RecoverySession(projectId: string, workspaceRoot: string): Dz23M
   return session
 }
 
+const acpRecoveryInitialization = new SingleFlight<Dz23MissionRuntimeSession>()
+const acpRecoveryRoots = new Map<string,string>()
 async function getDz23AcpRecoverySession(projectId: string, workspaceRoot: string, missionId: string): Promise<Dz23MissionRuntimeSession> {
   const key = `${projectId}\0${missionId}`
+  const existingRoot=acpRecoveryRoots.get(key)
+  if(existingRoot!==undefined&&existingRoot!==workspaceRoot) throw new Error('A missão ACP está vinculada a outro workspace.')
+  acpRecoveryRoots.set(key,workspaceRoot)
+  return acpRecoveryInitialization.run(key, async () => {
+  try {
   let session = dz23AcpRecoverySessions.get(key)
   if (session) return session
   const binding = await dz23AcpMissionBindings.get(projectId, missionId)
   if (!binding) throw new Error('A missão ACP não possui vínculo persistido de perfis; recuperação automática recusada')
+  if(binding.routing_mode==='adaptive') {
+    const digest=acpRoutingMetadataDigest([binding.executor_profile_id,binding.reviewer_profile_id,
+      ...(binding.executor_escalation_profile_id?[binding.executor_escalation_profile_id]:[])],await dz23AcpRoutingMetadata.list())
+    if(!binding.routing_metadata_sha256||digest!==binding.routing_metadata_sha256) {
+      throw new Error('Os metadados da rota ACP mudaram ou não possuem vínculo verificável; recuperação automática recusada.')
+    }
+  }
   const [executorProfile, reviewerProfile, escalationProfile] = await Promise.all([
     dz23AcpProfileCatalog.resolve(binding.executor_profile_id), dz23AcpProfileCatalog.resolve(binding.reviewer_profile_id),
     ...(binding.executor_escalation_profile_id ? [dz23AcpProfileCatalog.resolve(binding.executor_escalation_profile_id)] : [Promise.resolve(undefined)]),
@@ -1722,6 +1801,11 @@ async function getDz23AcpRecoverySession(projectId: string, workspaceRoot: strin
       ...(binding.routing_decision_sha256 ? {routeDecisionSha256:binding.routing_decision_sha256} : {})}})
   dz23AcpRecoverySessions.set(key,session)
   return session
+  } catch(error) {
+    acpRecoveryRoots.delete(key)
+    throw error
+  }
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -2248,6 +2332,7 @@ if (!app.requestSingleInstanceLock()) {
           return getParallaxMissionStatus({stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),
             projectId:project.project_id,missionId:input.mission_id})
         },
+        startOriginalMission:(input,control) => startOriginalMissionFromMcp(input.request,input.policy,control.signal),
         startProviderMission:(input,control) => startDz23ProviderMissionFromMcp(input.request,input.request_id,control.signal),
         startAcpMission:(request,control) => startDz23AcpMission(request,
           request && typeof request==='object' && !Array.isArray(request) && typeof (request as Record<string,unknown>).request_id==='string'
@@ -2383,14 +2468,15 @@ if (!app.requestSingleInstanceLock()) {
           }
           const runtimeTool=input.tool==='mission_staged_proposal_read'?'mission_staged_proposals':input.tool
           const isMissionTaskRedrive=input.tool==='mission_task_reconciliation_redrive'||input.tool==='mission_task_dlq_redrive'
-          if (!host || agentRuntimeBusy || !['cost_estimate','routing_explain','mission_status_job','handoff_export','playbook_get','account_status','discover_models','mission_pause','mission_resume','mission_cancel','mission_claim','mission_release','mission_staged_proposals','mission_staged_proposals_discard','mission_staged_proposal_read','cli_mission_review_start','cli_mission_patch_start','cli_mission_patch_read','budget_reservations_list','budget_system_reservations_list','budget_system_reconcile','budget_system_reconcile_decide','mission_task_reconciliation_preview','mission_task_reconciliation_open','mission_task_reconciliation_decide','mission_task_reconciliation_redrive','mission_task_dlq_redrive_preview','mission_task_dlq_redrive','memory_erase_preview','memory_erase_confirm','memory_checkpoint'].includes(input.tool)
+          if (!host || agentRuntimeBusy || !['cost_estimate','routing_explain','mission_status_job','handoff_export','playbook_get','account_status','discover_models','mission_pause','mission_resume','mission_cancel','mission_claim','mission_release','mission_staged_proposals','mission_staged_proposals_discard','mission_staged_proposal_read','cli_mission_review_start','cli_mission_patch_start','cli_mission_patch_audit_start','cli_mission_patch_read','budget_reservations_list','budget_system_reservations_list','budget_system_reconcile','budget_system_reconcile_decide','mission_task_reconciliation_preview','mission_task_reconciliation_open','mission_task_reconciliation_decide','mission_task_reconciliation_redrive','mission_task_dlq_redrive_preview','mission_task_dlq_redrive','memory_erase_preview','memory_erase_confirm','memory_checkpoint'].includes(input.tool)
               || (!isMissionTaskRedrive&&input.tool!=='mission_resume'&&(!AGENT_RUNTIME_TOOLS.includes(runtimeTool)||!host.listTools().some((tool:{name:string})=>tool.name===runtimeTool)))
               || (isMissionTaskRedrive&&typeof host.executeConsentedMissionTaskRedrive!=='function')
               || (input.tool==='mission_resume'&&typeof host.executeConsentedMissionResume!=='function')) {
             throw new Error('The selected local runtime tool is unavailable or not authorized.')
           }
-          if((input.tool as string)==='cli_mission_review_start'||(input.tool as string)==='cli_mission_patch_start') {
+          if((input.tool as string)==='cli_mission_review_start'||(input.tool as string)==='cli_mission_patch_start'||(input.tool as string)==='cli_mission_patch_audit_start') {
             const patchMode=(input.tool as string)==='cli_mission_patch_start'
+            const auditMode=(input.tool as string)==='cli_mission_patch_audit_start'
             const selected=agentRuntimeWorkspace
             const projectId=input.arguments.project_id
             const missionId=input.arguments.mission_id
@@ -2398,15 +2484,13 @@ if (!app.requestSingleInstanceLock()) {
             const prompt=input.arguments.prompt
             if(!selected||!mainWindow||mainWindow.isDestroyed()||!host.hasCliExecutorInjection()
                 ||projectId!==selected.projectId||typeof missionId!=='string'||typeof cliId!=='string'||typeof prompt!=='string'
-                ||!host.listTools().some((tool:{name:string})=>tool.name===input.tool)) {
+                ||!host.listTools().some((tool:{name:string})=>tool.name===(auditMode?'cli_mission_review_start':input.tool))) {
               throw new Error('The selected project or trusted CLI mission executor is unavailable.')
             }
             agentRuntimeBusy=true
             try {
-              const consentedStart=patchMode?runConsentedCliMissionPatch:runConsentedCliMissionReview
-              const result=await consentedStart({host,cliAgents,workspace:selected,grantId:AGENT_RUNTIME_GRANT,
-                request:{...input.arguments,project_id:selected.projectId} as CliPatchStartRequest,
-                confirm:async disclosure=>{
+              const options={host,cliAgents,workspace:selected,grantId:AGENT_RUNTIME_GRANT,
+                confirm:async (disclosure:Parameters<Parameters<typeof runConsentedCliMissionReview>[0]['confirm']>[0])=>{
                   control.signal.throwIfAborted()
                   const choice=await dialog.showMessageBox(mainWindow!,{type:'warning',title:patchMode?'Autorizar proposta de patch por CLI':'Autorizar revisão independente por CLI',
                     message:patchMode?`Enviar a tarefa e as evidências selecionadas para ${disclosure.cliName} gerar uma proposta de diff?`:`Enviar o texto desta revisão para ${disclosure.cliName}?`,
@@ -2415,7 +2499,11 @@ if (!app.requestSingleInstanceLock()) {
                   control.signal.throwIfAborted()
                   return choice.response===1
                 },
-                isWorkspaceCurrent:()=>agentRuntimeWorkspace?.projectId===selected.projectId&&agentRuntimeWorkspace?.path===selected.path})
+                isWorkspaceCurrent:()=>agentRuntimeWorkspace?.projectId===selected.projectId&&agentRuntimeWorkspace?.path===selected.path}
+              const request={...input.arguments,project_id:selected.projectId}
+              const result=await (auditMode?runConsentedCliPatchAudit({...options,request:request as CliPatchAuditRequest})
+                :patchMode?runConsentedCliMissionPatch({...options,request:request as CliPatchStartRequest})
+                :runConsentedCliMissionReview({...options,request:request as CliPatchStartRequest}))
               if(!result.ok) throw new Error(`The runtime rejected CLI mission: ${sanitizeExternal(result.error.message,1000)}`)
               return result.value
             } finally {agentRuntimeBusy=false}

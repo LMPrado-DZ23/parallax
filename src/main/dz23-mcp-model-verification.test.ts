@@ -10,6 +10,7 @@ describe('DZ23 MCP single-model verification boundary',()=>{
     for(const invalid of [
       {...valid,target:'openai'}, {...valid,target:'openai:gpt-test\nother'}, {...valid,auth_source:undefined},
       {...valid,confirm_billable:false}, {...valid,input_price_per_million_usd:0}, {...valid,unexpected:true},
+      {...valid,target:'openai:gpt-test\u001b[31m'},
     ]) expect(()=>validateDz23McpModelVerification(invalid)).toThrow()
   })
 
@@ -29,6 +30,12 @@ describe('DZ23 MCP single-model verification boundary',()=>{
     const showConsent=vi.fn(async(_disclosure:{message:string;detail:string})=>false)
     await runDz23McpModelVerification({...valid,max_output_tokens:32},showConsent,async()=>({ok:true}))
     expect(showConsent.mock.calls[0][0].detail).toContain('até 32 de saída')
+    expect(showConsent.mock.calls[0][0].detail).toContain('chave de API')
+    expect(showConsent.mock.calls[0][0].detail).toContain('15000 ms')
+    const oauthConsent=vi.fn(async(_disclosure:{message:string;detail:string})=>false)
+    await runDz23McpModelVerification({...valid,auth_source:'oauth',timeout_ms:3000},oauthConsent,async()=>({ok:true}))
+    expect(oauthConsent.mock.calls[0][0].detail).toContain('OAuth conectado')
+    expect(oauthConsent.mock.calls[0][0].detail).toContain('3000 ms')
   })
 
   it('passes cancellation to execution and rejects cancellation before starting it',async()=>{

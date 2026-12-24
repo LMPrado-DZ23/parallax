@@ -19,6 +19,24 @@ function controller(overrides:Partial<Parameters<typeof createDz23McpProviderOAu
 }
 
 describe('MCP provider OAuth consent controller',()=>{
+  it('rejects a different provider reusing an in-flight request id for begin or cancel',async()=>{
+    let entered!:()=>void
+    let approve!:(value:boolean)=>void
+    const reached=new Promise<void>(resolve=>{entered=resolve})
+    const confirmation=new Promise<boolean>(resolve=>{approve=resolve})
+    const {value,calls}=controller({confirm:async action=>{
+      if (action==='begin') {entered();return confirmation}
+      return true
+    }})
+    const start=value.begin({request_id:request,provider_name:'OpenAI'})
+    await reached
+    await expect(value.begin({request_id:request,provider_name:'Gemini'})).rejects.toThrow('already bound')
+    await expect(value.cancel({request_id:request,provider_name:'Gemini'})).rejects.toThrow('already bound')
+    approve(true)
+    await expect(start).resolves.toMatchObject({status:'started',provider_name:'OpenAI'})
+    expect(calls).not.toContain('begin:Gemini')
+  })
+
   it('requires approval, hides URL and OAuth state, and makes the same request idempotent',async()=>{
     const {value,pendingByProvider,calls}=controller()
     const started=await value.begin({request_id:request,provider_name:'OpenAI'})

@@ -317,6 +317,7 @@ export type Dz23AcpProfileImportResult = {cancelled:true} | {cancelled:false; pr
 export interface Dz23AcpMissionStartRequest {
   project_id: string
   goal: string
+  task_type?: Exclude<import('./mission-task-types').MissionTaskType, 'review'>
   acceptance_criteria?: string[]
   routing_mode?: 'manual' | 'adaptive'
   executor_profile_id?: string
@@ -343,7 +344,7 @@ export interface Dz23ProviderMissionTargetRequest {
   inputPricePerMillionUsd: number
   outputPricePerMillionUsd: number
   /** Operator-declared capability; runtime still requires an eligible verified inference route. */
-  complexityByTaskType?: Partial<Record<'code' | 'review', Array<1 | 2 | 3 | 4>>>
+  complexityByTaskType?: import('./mission-task-types').MissionComplexity
 }
 
 export interface Dz23ProviderMissionStartRequest {
@@ -497,6 +498,7 @@ export interface ParallaxBridge {
     reconcileStart(projectId: string, missionId: string): Promise<Dz23MissionStartReconciliation>
   }
   dz23AcpProfiles?: {
+    verifySelection(profileIds: string[]): Promise<{ready: boolean; checks: Array<{profileId: string; ready: boolean}>; detail: string}>
     list(): Promise<Dz23AcpProfileDto[]>
     importProfile(): Promise<Dz23AcpProfileImportResult>
     remove(profileId: string): Promise<boolean>

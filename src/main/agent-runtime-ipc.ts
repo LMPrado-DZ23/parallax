@@ -1,4 +1,5 @@
 import type { AgentRuntimeCallResult, AgentRuntimeWorkspace } from '../shared/bridge'
+import { verifySelectedAcpProfiles } from './acp-selected-profile-readiness'
 
 type RuntimeHost = {
   executeTool(name: string, args: unknown, grantId: string): Promise<any>
@@ -19,6 +20,8 @@ type Dependencies = {
   release(): void
   confirmMissionControl(action: 'pause' | 'cancel', workspace: AgentRuntimeWorkspace, jobId: string): Promise<boolean>
   getMissionReadiness(): AgentRuntimeMissionReadiness
+  /** Supply the main-process ACP catalog. Never accept a verifier from IPC. */
+  getAcpCatalog?(): Parameters<typeof verifySelectedAcpProfiles>[1]
 }
 
 type Register = (channel: string, handler: (...args: any[]) => unknown) => void
@@ -52,6 +55,19 @@ function withRuntime<T>(deps: Dependencies, emptyMessage: string, run: (host: Ru
 
 /** Mission IPC operations. The caller must register handlers through the trusted Electron IPC wrapper. */
 export function registerAgentRuntimeMissionIpc(register: Register, deps: Dependencies) {
+  register('dz23:acp-profiles:verify-selection', async (_event, selection: unknown) => {
+    const host = deps.getHost()
+    const workspace = deps.getWorkspace()
+    const catalog = deps.getAcpCatalog?.()
+    if (!host || !workspace || !catalog) {
+      return {ready: false, checks: [], detail: 'Workspace ou catálogo ACP indisponível.'}
+    }
+    const result = await verifySelectedAcpProfiles(selection, catalog)
+    if (deps.getHost() !== host || deps.getWorkspace() !== workspace) {
+      return {ready: false, checks: [], detail: 'O workspace mudou durante a verificação.'}
+    }
+    return result
+  })
   register('agent-runtime:mission-readiness', () => {
     const workspace = deps.getWorkspace()
     const host = deps.getHost()

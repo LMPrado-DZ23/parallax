@@ -1,9 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { bridge, runtime } from '../../lib/platform'
 import { useStore } from '../../store'
 import { Button, SettingRow, inputClass } from '../ui'
 import type { ProviderBridgeMethod } from '../../../../shared/bridge'
+import { applyBridgeRefresh, createBridgeRefreshGeneration } from './bridge-refresh'
+import { filterBridgeModels, selectVisibleBridgeModels } from './bridge-model-filter'
 
 type BridgeProvider = {
   name: string
@@ -56,6 +58,7 @@ function useBridgeCall() {
 
 export function ProviderBridgePanel() {
   const call = useBridgeCall()
+  const refreshGeneration = useRef(createBridgeRefreshGeneration()).current
   const parallaxProvider = useStore((s) => s.providers.find((provider) => provider.presetId === 'ai-bridge-gateway'))
   const addParallaxProvider = useStore((s) => s.addProvider)
   const updateProvider = useStore((s) => s.updateProvider)
@@ -77,8 +80,10 @@ export function ProviderBridgePanel() {
   const [apiKey, setApiKey] = useState('')
   const [models, setModels] = useState('')
   const [discoveredModels, setDiscoveredModels] = useState<DiscoveredModel[]>([])
+  const [modelSearch, setModelSearch] = useState('')
   const [selectedModels, setSelectedModels] = useState<string[]>([])
   const [onlyFreeModels, setOnlyFreeModels] = useState(false)
+  const visibleModels = filterBridgeModels(discoveredModels, modelSearch, onlyFreeModels)
   const [discoveryMessage, setDiscoveryMessage] = useState('')
   const [connectionMessage, setConnectionMessage] = useState('')
   const [gatewayUrl, setGatewayUrl] = useState('')
@@ -98,6 +103,7 @@ export function ProviderBridgePanel() {
   const [dshProviders, setDshProviders] = useState<DshProvider[] | null>(null)
   const [selectedDshProviders, setSelectedDshProviders] = useState<string[]>([])
   const [dshMessage, setDshMessage] = useState('')
+  const [dshDiscoverModels, setDshDiscoverModels] = useState(false)
   const canProbeProvider = editingAuth === 'api_key' ? Boolean(apiKey) : editingAuth === 'cookie' && Boolean(apiKey || editingName)
   const oauthCatalog = catalog.filter((entry) => entry.kind === 'oauth' && entry.source)
   const filteredOauthCatalog = searchBridgeCatalog(oauthCatalog, catalogSearch)
@@ -112,31 +118,39 @@ export function ProviderBridgePanel() {
   }
 
   const refresh = async () => {
+    const generation = refreshGeneration.start()
     setBusy(true)
     setError('')
     try {
-      const [nextState, nextCatalog, nextTargets, nextSettings] = await Promise.all([
+      const results = await Promise.allSettled([
         call<{ ok: boolean } & BridgeState>('state'),
         call<{ catalog: BridgeCatalogEntry[] }>('catalog'),
         runtime === 'desktop' ? bridge?.providerBridge?.desktopTargets() : Promise.resolve([]),
         call<BridgeDesktopSettings>('get_settings'),
-      ])
-      setState(nextState)
-      setDesktopSettings(nextSettings)
-      setCatalog(nextCatalog.catalog)
-      setDesktopTargets((nextTargets ?? []) as DesktopTarget[])
+      ] as const)
+      if (!refreshGeneration.isCurrent(generation)) return
+      const [stateResult,catalogResult,targetsResult,settingsResult]=results
+      applyBridgeRefresh(stateResult,setState)
+      applyBridgeRefresh(catalogResult,value=>setCatalog(value.catalog))
+      applyBridgeRefresh(targetsResult,value=>setDesktopTargets((value??[]) as DesktopTarget[]))
+      applyBridgeRefresh(settingsResult,setDesktopSettings)
+      const failures=results.filter(result=>result.status==='rejected')
+      if(failures.length) setError(`Não foi possível atualizar ${failures.length} seção(ões) do gateway. Os dados disponíveis foram preservados.`)
       if (runtime === 'desktop') {
-        const credentials = await call<{ tokens: ProxyCredential[] }>('proxy_auth_status')
-        setProxyCredentials(credentials.tokens)
-        setResultsStatus(await call<ResultsStatus>('results_status'))
-        const routing = await call<{ policy: {allow_fallback: boolean; max_attempts: number} }>('routing_status')
-        setRoutingPolicy(routing.policy)
+        const details=await Promise.allSettled([call<{tokens:ProxyCredential[]}>('proxy_auth_status'),
+          call<ResultsStatus>('results_status'),call<{policy:{allow_fallback:boolean;max_attempts:number}}>('routing_status')])
+        if (!refreshGeneration.isCurrent(generation)) return
+        applyBridgeRefresh(details[0],value=>setProxyCredentials(value.tokens))
+        applyBridgeRefresh(details[1],setResultsStatus)
+        applyBridgeRefresh(details[2],value=>setRoutingPolicy(value.policy))
+        if(details.some(result=>result.status==='rejected')) setError('Atualização parcial do gateway. Algumas configurações não puderam ser consultadas.')
       }
-      setOauthPending((current) => current.filter((name) => !nextState.providers.some((provider) => provider.name === name && provider.auth?.connected)))
+      if(stateResult.status==='fulfilled') setOauthPending((current) => current.filter((name) => !stateResult.value.providers.some((provider) => provider.name === name && provider.auth?.connected)))
     } catch (cause) {
+      if (!refreshGeneration.isCurrent(generation)) return
       setError(cause instanceof Error ? cause.message : 'Não foi possível iniciar o gateway local.')
     } finally {
-      setBusy(false)
+      if (refreshGeneration.isCurrent(generation)) setBusy(false)
     }
   }
 
@@ -174,14 +188,14 @@ export function ProviderBridgePanel() {
   }
 
   const importDshProfiles = async () => {
-    if (!selectedDshProviders.length || !window.confirm(`Importar ${selectedDshProviders.length} perfil(is) do DeepSeek Harness para o gateway local?`)) return
+    if (!selectedDshProviders.length || !window.confirm(`Importar ${selectedDshProviders.length} perfil(is) do DeepSeek Harness para o gateway local?${dshDiscoverModels ? ' A descoberta consultará os endpoints dos provedores selecionados.' : ''}`)) return
     setBusy(true)
     setError('')
     setDshMessage('')
     try {
-      const result = await call<{ ok: boolean; imported?: string[]; skipped?: Array<{ name: string; reason: string }> }>('import_dsh_providers', selectedDshProviders)
+      const result = await call<{ ok: boolean; imported?: string[]; skipped?: Array<{ name: string; reason: string }> }>('import_dsh_providers', selectedDshProviders, dshDiscoverModels)
       await refresh()
-      setDshMessage(`${result.imported?.length ?? 0} perfil(is) importado(s). Nenhuma chamada de rede foi feita.`)
+      setDshMessage(`${result.imported?.length ?? 0} perfil(is) importado(s). ${dshDiscoverModels ? 'A descoberta foi solicitada aos provedores.' : 'Nenhuma chamada de rede foi feita.'}`)
       setDshProviders((current) => current?.map((provider) => ({ ...provider, already: provider.already || (result.imported ?? []).includes(provider.name) })) ?? null)
       setSelectedDshProviders([])
     } catch (cause) {
@@ -224,7 +238,10 @@ export function ProviderBridgePanel() {
     } finally { setBusy(false) }
   }
 
-  useEffect(() => { void refresh() }, [])
+  useEffect(() => {
+    void refresh()
+    return () => { refreshGeneration.invalidate() }
+  }, [])
 
   const addProvider = async (event: FormEvent) => {
     event.preventDefault()
@@ -305,6 +322,7 @@ export function ProviderBridgePanel() {
       if (!result.ok) throw new Error(result.error || 'O endpoint não retornou uma lista de modelos.')
       const found = Array.isArray(result.models) ? result.models : []
       setDiscoveredModels(found)
+      setModelSearch('')
       setSelectedModels(found.map((model) => model.id))
       setDiscoveryMessage(`${result.total ?? found.length} modelos encontrados · ${result.free_count ?? 0} gratuitos`)
     } catch (cause) {
@@ -853,12 +871,16 @@ export function ProviderBridgePanel() {
                 <span className="text-sm font-medium">Escolha os modelos para importar</span>
                 <div className="flex gap-2">
                   <label className="flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" checked={onlyFreeModels} onChange={(event) => setOnlyFreeModels(event.target.checked)} />Só gratuitos</label>
-                  <Button type="button" variant="secondary" onClick={() => setSelectedModels(discoveredModels.filter((model) => !onlyFreeModels || model.free).map((model) => model.id))}>Selecionar visíveis</Button>
+                  <Button type="button" variant="secondary" disabled={!visibleModels.length} onClick={() => setSelectedModels(current => selectVisibleBridgeModels(current, visibleModels))}>Selecionar visíveis</Button>
                   <Button type="button" variant="secondary" disabled={!selectedModels.length} onClick={applySelectedModels}>Adicionar selecionados</Button>
                 </div>
               </div>
+              <label className="block text-xs text-muted">Buscar modelo por nome ou ID
+                <input type="search" value={modelSearch} onChange={event => setModelSearch(event.target.value)} className={inputClass} />
+              </label>
+              {!visibleModels.length && <p role="status" className="text-xs text-muted">Nenhum modelo corresponde aos filtros.</p>}
               <ul className="max-h-52 divide-y divide-line overflow-auto">
-                {discoveredModels.filter((model) => !onlyFreeModels || model.free).map((model) => (
+                {visibleModels.map((model) => (
                   <li key={model.id} className="py-1.5">
                     <label className="flex items-center gap-2 text-xs">
                       <input type="checkbox" checked={selectedModels.includes(model.id)} onChange={(event) => setSelectedModels((current) => event.target.checked ? [...new Set([...current, model.id])] : current.filter((id) => id !== model.id))} />
@@ -888,6 +910,7 @@ export function ProviderBridgePanel() {
               {!provider.model_count && <span className="text-xs text-muted">Sem modelos</span>}
             </label>
           )) : <p className="text-sm text-muted">Nenhum perfil compatível encontrado.</p>}
+          <label className="flex items-start gap-2 text-sm text-muted"><input type="checkbox" checked={dshDiscoverModels} disabled={busy} onChange={event => setDshDiscoverModels(event.target.checked)} /> Consultar os provedores para atualizar os modelos durante a importação</label>
           <div className="flex gap-2"><Button disabled={busy || !selectedDshProviders.length} onClick={() => void importDshProfiles()}>Importar selecionados</Button><Button variant="secondary" disabled={busy} onClick={() => { setDshProviders(null); setSelectedDshProviders([]) }}>Fechar</Button></div>
         </section>
       )}

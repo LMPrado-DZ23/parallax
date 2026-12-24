@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "cases": [
+    {"id":"adjust-empty","split":"development","responses":[{"provider":"a","model":"one","content":""}],"expect":{"agreement":"insufficient","contradictions":0}},
+    {"id":"adjust-negation","split":"development","responses":[{"provider":"a","model":"one","content":"The service should enable remote access."},{"provider":"b","model":"two","content":"The service should not enable remote access."}],"expect":{"agreement":"medium","minContradictions":1}},
+    {"id":"holdout-number","split":"holdout","responses":[{"provider":"a","model":"one","content":"The session expires after 30 minutes."},{"provider":"b","model":"two","content":"The session expires after 90 minutes."}],"expect":{"minDivergences":1}},
+    {"id":"holdout-clean","split":"holdout","responses":[{"provider":"a","model":"one","content":"The worker validates the input schema."},{"provider":"b","model":"two","content":"The worker validates the input schema."}],"expect":{"minCommon":1,"contradictions":0,"divergences":0}},
+    {"id":"holdout-claim","split":"holdout","responses":[{"provider":"a","model":"one","content":"All integration tests passed successfully."},{"provider":"b","model":"two","content":"The worker needs an independent review."}],"expect":{"minUnverified":1}}
+  ]
+}

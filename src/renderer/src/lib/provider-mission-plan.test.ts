@@ -72,7 +72,9 @@ describe('buildProviderMissionPlan', () => {
     input.routingMode = 'adaptive'
     input.nodes[1] = {...reviewer, targetIndex: 0}
     expect(buildProviderMissionPlan(input).map(node => node.target)).toEqual(['auto', 'auto'])
-    input.nodes[0] = {...worker('work', 0), taskType: 'design'}
-    expect(() => buildProviderMissionPlan(input)).toThrow(/rota adaptativa.*code.*review/i)
+    input.nodes[0] = {...worker('work', 0), role: 'architect', taskType: 'design'}
+    expect(buildProviderMissionPlan(input)[0]).toMatchObject({role:'architect',task_type:'design',target:'auto'})
+    input.nodes[1] = {...reviewer, taskType:'design'}
+    expect(() => buildProviderMissionPlan(input)).toThrow(/review.*auditores/i)
   })
 })

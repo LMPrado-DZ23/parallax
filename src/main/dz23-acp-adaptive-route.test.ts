@@ -16,6 +16,30 @@ const route = (goal: string, pool = candidates(), acceptanceCriteria = ['Tests p
   selectAcpAdaptiveMissionRoutes({candidates:pool,goal,acceptanceCriteria,plan})
 
 describe('selectAcpAdaptiveMissionRoutes',()=>{
+  it('selects the declared specialty and requires a separate reviewer',()=>{
+    const pool=candidates()
+    pool[0]={...pool[0]!,capabilities:['security']}
+    const result=selectAcpAdaptiveMissionRoutes({candidates:pool,goal:'Inspect access control',acceptanceCriteria:['Report findings'],
+      plan:{nodes:[{role:'worker',task_type:'security',depends_on:[]},{role:'reviewer',task_type:'review',depends_on:['execute']}]}})
+    expect(result.executor.profileId).toBe(pool[0].profileId)
+    expect(result.reviewer.profileId).toBe(pool[1].profileId)
+    expect(()=>route('Local task',pool)).toThrow(/No eligible ACP executor/)
+  })
+  it('reserves the only eligible reviewer even when that profile is the cheapest executor',()=>{
+    const pool=candidates()
+    pool[0]={...pool[0]!,capabilities:['code','review'],usdPerDispatch:0.01}
+    pool[1]={...pool[1]!,capabilities:['code'],usdPerDispatch:0.04}
+    const result=route('Local task',pool)
+    expect(result.executor.profileId).toBe(pool[1].profileId)
+    expect(result.reviewer.profileId).toBe(pool[0].profileId)
+    expect(route('Local task',[...pool].reverse())).toEqual(result)
+  })
+
+  it('rejects a pair whose combined declared cost exceeds the ceiling',()=>{
+    const pool=candidates().map(candidate=>({...candidate,capabilities:['code','review'],usdPerDispatch:0.06}))
+    expect(()=>route('Local task',pool)).toThrow(/within the mission cost ceiling/)
+  })
+
   it('routes a simple task to a capable executor and separate declared reviewer',()=>{
     const result=route('Make a small local change')
     expect(result.executor.profileId).toBe(candidates()[0].profileId)
@@ -112,6 +136,17 @@ describe('selectAcpAdaptiveMissionRoutes',()=>{
     expect(result.escalation?.profileId).toBe(pool[1].profileId)
     expect(result.reviewer.profileId).toBe(pool[2].profileId)
     expect(result.declaredMaximumMissionCostUsd).toBe(0.06)
+  })
+
+  it('does not escalate to a different profile declaring the same model',()=>{
+    const pool=candidates()
+    pool[0]={...pool[0]!,supportedComplexity:[1,2],usdPerDispatch:0.01,capabilities:['code','review']}
+    pool[1]={...pool[0]!,profileId:`parallax-acp-${'3'.repeat(32)}`,supportedComplexity:[1,2,3,4],usdPerDispatch:0.02}
+    pool.push({...pool[0]!,profileId:`parallax-acp-${'4'.repeat(32)}`,declaredVendor:'Other',declaredModel:'Reviewer',capabilities:['review'],usdPerDispatch:0.02})
+    const result=route('Make a small local change',pool)
+    expect(result.executor.profileId).toBe(pool[0].profileId)
+    expect(result.escalation).toBeUndefined()
+    expect(result.reviewer.profileId).toBe(pool[2]!.profileId)
   })
 
   it('omits the optional fallback when primary, fallback and independent review exceed the declared mission ceiling',()=>{

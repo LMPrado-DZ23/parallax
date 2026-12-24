@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { realpath, stat } from 'node:fs/promises'
 import type { CliAgents } from './cli-agents'
 import type { AgentRuntimeCallResult, AgentRuntimeWorkspace } from '../shared/bridge'
 
@@ -138,8 +139,25 @@ export async function runConsentedCliPatchAudit(options: Omit<Parameters<typeof 
   }
   if(artifact.sha256!==request.source_sha256) throw new Error('O diff mudou desde que foi carregado na tela; leia a proposta novamente antes de pedir auditoria.')
   if(artifact.author_cli_id===request.cli_id) throw new Error('A CLI autora do diff não pode auditar a própria proposta.')
+  const verifyExecutables=async()=>{
+    const candidates=await options.cliAgents.scan(true)
+    const author=candidates.find(cli=>cli.id===artifact.author_cli_id)
+    const reviewer=candidates.find(cli=>cli.id===request.cli_id)
+    if(!author?.path||!reviewer?.usable||!reviewer.path) throw new Error('Não foi possível verificar os executáveis da autora e da auditora.')
+    const [authorPath,reviewerPath]=await Promise.all([realpath(author.path),realpath(reviewer.path)])
+    const [authorFile,reviewerFile]=await Promise.all([stat(authorPath,{bigint:true}),stat(reviewerPath,{bigint:true})])
+    if(authorPath===reviewerPath||(authorFile.ino!==0n&&authorFile.dev===reviewerFile.dev&&authorFile.ino===reviewerFile.ino)) {
+      throw new Error('A CLI autora do diff não pode auditar a própria proposta por outro alias.')
+    }
+    return [authorPath,authorFile.dev,authorFile.ino,authorFile.size,authorFile.mtimeNs,reviewerPath,reviewerFile.dev,reviewerFile.ino,reviewerFile.size,reviewerFile.mtimeNs].join('\0')
+  }
+  const executableBinding=await verifyExecutables()
   const prompt=`Auditoria independente do diff da missão ${request.source_mission_id}, proposto pela CLI ${artifact.author_cli_id}. CLI auditora solicitada: ${request.cli_id}. Digest SHA-256 do diff: ${artifact.sha256}. Revise somente o diff integral abaixo. Não presuma aplicação nem testes.\n\n--- BEGIN UNTRUSTED PATCH ---\n${content}\n--- END UNTRUSTED PATCH ---`
   if(prompt.length>32_000) throw new Error('O diff completo excede o limite do contexto de auditoria; ele não será truncado.')
-  return runConsentedCliMissionStart({...options,toolName:'cli_mission_review_start',request:{project_id:workspace.projectId,mission_id:request.mission_id,
+  return runConsentedCliMissionStart({...options,confirm:async disclosure=>{
+    const approved=await options.confirm(disclosure)
+    if(approved&&await verifyExecutables()!==executableBinding) throw new Error('Os executáveis da auditoria mudaram durante a confirmação; solicite nova auditoria.')
+    return approved
+  },toolName:'cli_mission_review_start',request:{project_id:workspace.projectId,mission_id:request.mission_id,
     goal:request.goal,prompt,cli_id:request.cli_id,acceptance_criteria:[`Auditoria vinculada à missão ${request.source_mission_id}`,`CLI autora do diff: ${artifact.author_cli_id}`,`CLI auditora solicitada: ${request.cli_id}`,`SHA-256 do diff auditado: ${artifact.sha256}`]}})
 }

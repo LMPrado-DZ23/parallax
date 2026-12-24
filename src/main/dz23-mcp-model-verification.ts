@@ -60,6 +60,7 @@ export async function runDz23McpModelVerification<T extends object>(value:unknow
   const base=validateDz23ProviderVerificationRequest({providerId:request.providerId,model:request.model,baseURL:request.baseURL,
     inputPricePerMillionUsd:request.inputPricePerMillionUsd,outputPricePerMillionUsd:request.outputPricePerMillionUsd})
   const disclosure=dz23ProviderVerificationConsent(base,request.maxOutputTokens)
+  disclosure.detail += `\nFonte de credencial solicitada: ${request.authSource === 'oauth' ? 'OAuth conectado' : 'chave de API'}.\nTimeout: ${request.timeoutMs} ms.\nID da solicitação: ${request.requestId}.`
   if(!await showConsent(disclosure)) return {status:'cancelled'}
   signal?.throwIfAborted()
   return {status:'verified',result:await execute(request,signal)}

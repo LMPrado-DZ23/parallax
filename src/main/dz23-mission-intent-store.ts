@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, open, readFile, rename, rm, rmdir, stat } from 'node:fs/promises'
 import { isAbsolute, join, parse, resolve } from 'node:path'
 
 const PROJECT_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/
@@ -9,10 +9,13 @@ const JOB_ID = /^job-[0-9a-f-]{36}$/i
 const JOB_STATUSES = new Set(['queued','running','iteration_completed','retry_wait','awaiting_acceptance','completed','failed','failed_safe','cancelled','deadline_exceeded','resumed','paused','cancelling','superseded'])
 const MAX_OPERATIONS = 10_000
 const MAX_FILE_BYTES = 2 * 1024 * 1024
+// Sessions in the desktop main process may share the same project ledger.
+const fileQueues = new Map<string, Promise<void>>()
 
 export interface Dz23MissionIntent {
   project_id: string
   mission_id: string
+  original_key_sha256?: string
   idempotency_key_sha256: string
   phase: 'pending' | 'admitted'
   created_at: string
@@ -40,6 +43,7 @@ function validateFile(value: unknown, projectId: string): IntentFile {
     const item = raw as Record<string, unknown>
     if (item.project_id !== projectId || typeof item.mission_id !== 'string' || !MISSION_ID.test(item.mission_id)
         || typeof item.idempotency_key_sha256 !== 'string' || !HASH.test(item.idempotency_key_sha256)
+        || (item.original_key_sha256 !== undefined && (typeof item.original_key_sha256 !== 'string' || !HASH.test(item.original_key_sha256)))
         || !['pending', 'admitted'].includes(String(item.phase)) || !validTimestamp(item.created_at) || !validTimestamp(item.updated_at)
         || (item.job_id !== undefined && (typeof item.job_id !== 'string' || !JOB_ID.test(item.job_id)))
         || (item.job_status !== undefined && (typeof item.job_status !== 'string' || !JOB_STATUSES.has(item.job_status)))) {
@@ -49,6 +53,7 @@ function validateFile(value: unknown, projectId: string): IntentFile {
       throw new Error('DZ23 admitted mission intent lacks its job receipt')
     }
     return {project_id: projectId, mission_id: item.mission_id, idempotency_key_sha256: item.idempotency_key_sha256,
+      ...(typeof item.original_key_sha256 === 'string' ? {original_key_sha256:item.original_key_sha256} : {}),
       phase: item.phase as Dz23MissionIntent['phase'], created_at: item.created_at, updated_at: item.updated_at,
       ...(typeof item.job_id === 'string' ? {job_id: item.job_id} : {}),
       ...(typeof item.job_status === 'string' ? {job_status: item.job_status} : {})}
@@ -60,7 +65,6 @@ function validateFile(value: unknown, projectId: string): IntentFile {
 
 /** Durable local intent ledger. It stores identifiers and digests only, never prompts or credentials. */
 export class Dz23MissionIntentStore {
-  private queue: Promise<void> = Promise.resolve()
   private readonly filePath: string
 
   constructor(private readonly stateDir: string, private readonly projectId: string) {
@@ -70,21 +74,38 @@ export class Dz23MissionIntentStore {
     this.filePath = join(resolve(stateDir), 'parallax-mission-intents.json')
   }
 
-  async prepare(missionId: string, keyHash: string): Promise<Dz23MissionIntent> {
+  async prepare(missionId: string, keyHash: string, originalKeyHash?:string): Promise<Dz23MissionIntent> {
     return this.exclusive(async () => {
       this.validateOperation(missionId, keyHash)
       const file = await this.read()
+      if (originalKeyHash !== undefined && !HASH.test(originalKeyHash)) throw new TypeError('invalid original key hash')
+      const keyOwner=originalKeyHash && file.operations.find(item=>item.original_key_sha256===originalKeyHash)
+      if (keyOwner && (keyOwner.mission_id!==missionId || keyOwner.idempotency_key_sha256!==keyHash)) throw new Error('original idempotency key conflict')
       const existing = file.operations.find(item => item.mission_id === missionId && item.idempotency_key_sha256 === keyHash)
+      if (existing?.phase === 'pending') throw new Error('mission start is already pending; reconcile before retry')
       if (existing) return existing
       if (file.operations.some(item => item.mission_id === missionId && item.phase === 'pending')) {
-        throw new Error('another mission start is unresolved for this mission; reconcile it before submitting different arguments')
+        throw new Error('another mission start is unresolved for this mission; reconcile before retry')
+      }
+      if (file.operations.some(item => item.mission_id === missionId)) {
+        throw new Error('mission idempotency conflict: reconcile the existing mission before submitting different arguments')
       }
       if (file.operations.length >= MAX_OPERATIONS) throw new Error('DZ23 mission intent store reached its fixed capacity')
       const now = new Date().toISOString()
       const intent: Dz23MissionIntent = {project_id: this.projectId, mission_id: missionId,
+        ...(originalKeyHash ? {original_key_sha256:originalKeyHash} : {}),
         idempotency_key_sha256: keyHash, phase: 'pending', created_at: now, updated_at: now}
       await this.write({...file, operations: [...file.operations, intent]})
       return intent
+    })
+  }
+
+  async getByOriginalKey(hash:string):Promise<Dz23MissionIntent|null> {
+    if (!HASH.test(hash)) throw new TypeError('invalid original key hash')
+    return this.exclusive(async()=>{
+      const matches=(await this.read()).operations.filter(item=>item.original_key_sha256===hash)
+      if (matches.length>1) throw new Error('duplicate original idempotency key; reconciliation required')
+      return matches[0] ?? null
     })
   }
 
@@ -109,6 +130,8 @@ export class Dz23MissionIntentStore {
       const file = await this.read()
       const index = file.operations.findIndex(item => item.mission_id === missionId && item.idempotency_key_sha256 === keyHash)
       if (index < 0) throw new Error('mission start intent must be durable before accepting its receipt')
+      const prior = file.operations[index]
+      if (prior.phase === 'admitted' && prior.job_id !== jobId) throw new Error('conflicting mission receipt; reconciliation required')
       const intent: Dz23MissionIntent = {...file.operations[index], phase:'admitted', job_id:jobId, job_status:status, updated_at:new Date().toISOString()}
       const operations = [...file.operations]
       operations[index] = intent
@@ -152,10 +175,32 @@ export class Dz23MissionIntentStore {
   }
 
   private async exclusive<T>(operation: () => Promise<T>): Promise<T> {
-    const previous = this.queue
+    const queueKey = process.platform === 'win32' ? this.filePath.toLowerCase() : this.filePath
+    const previous = fileQueues.get(queueKey) ?? Promise.resolve()
     let release!: () => void
-    this.queue = new Promise<void>(resolveQueue => { release = resolveQueue })
+    const current = new Promise<void>(resolveQueue => { release = resolveQueue })
+    fileQueues.set(queueKey, current)
     await previous
-    try { return await operation() } finally { release() }
+    let locked = false
+    const lockPath = `${this.filePath}.lock`
+    try {
+      await mkdir(this.stateDir, {recursive:true})
+      const deadline = Date.now() + 5000
+      while (!locked) {
+        try { await mkdir(lockPath); locked = true }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+          if (Date.now() >= deadline) throw new Error('mission intent ledger is locked; inspect before retry')
+          await new Promise(resolveDelay => setTimeout(resolveDelay, 25))
+        }
+      }
+      return await operation()
+    } finally {
+      try { if (locked) await rmdir(lockPath) }
+      finally {
+        release()
+        if (fileQueues.get(queueKey) === current) fileQueues.delete(queueKey)
+      }
+    }
   }
 }

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rmdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -13,6 +13,40 @@ async function store() {
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 describe('Dz23AcpMissionBindings', () => {
+  it('waits for an external binding lock before reading', async () => {
+    const {file,bindings}=await store()
+    await mkdir(join(file,'..'),{recursive:true})
+    await mkdir(`${file}.lock`)
+    let settled=false
+    const pending=bindings.get('project-a','mission-a').then(value=>{settled=true;return value})
+    await new Promise(done=>setTimeout(done,75))
+    expect(settled).toBe(false)
+    await rmdir(`${file}.lock`)
+    await expect(pending).resolves.toBeUndefined()
+  })
+
+  it('preserves concurrent bindings from separate instances', async () => {
+    const {file,bindings} = await store()
+    const second = new Dz23AcpMissionBindings(file)
+    const profiles = {executor_profile_id:`parallax-acp-${'a'.repeat(32)}`, reviewer_profile_id:`parallax-acp-${'b'.repeat(32)}`}
+    await Promise.all([
+      bindings.add({project_id:'project-a',mission_id:'mission-a',...profiles}),
+      second.add({project_id:'project-a',mission_id:'mission-b',...profiles}),
+    ])
+    await expect(bindings.get('project-a','mission-a')).resolves.toMatchObject({mission_id:'mission-a'})
+    await expect(second.get('project-a','mission-b')).resolves.toMatchObject({mission_id:'mission-b'})
+  })
+
+  it('persists the adaptive metadata digest and rejects it for manual bindings',async()=>{
+    const {file,bindings}=await store()
+    const input={project_id:'project-a',mission_id:'mission-a',executor_profile_id:`parallax-acp-${'a'.repeat(32)}`,
+      reviewer_profile_id:`parallax-acp-${'b'.repeat(32)}`,routing_decision_sha256:'c'.repeat(64),routing_metadata_sha256:'d'.repeat(64)}
+    await expect(bindings.add({...input,routing_mode:'manual'})).rejects.toThrow('invalid')
+    const saved=await bindings.add({...input,routing_mode:'adaptive'})
+    await expect(new Dz23AcpMissionBindings(file).get('project-a','mission-a')).resolves.toEqual(saved)
+    expect(saved.routing_metadata_sha256).toBe(input.routing_metadata_sha256)
+  })
+
   it('persists only opaque profile IDs and restores a binding across store instances', async () => {
     const first = await store()
     const value = await first.bindings.add({ project_id: 'project-a', mission_id: 'mission-a',

@@ -16,12 +16,17 @@ type Job = { project_id: string; mission_id: string; lease_token: string; status
 type CloseResult = {cleanupConfirmed: boolean; unresolvedMissionIds: string[]}
 export type MissionStartReconciliation = {missionId: string; outcome: 'admitted' | 'unknown'; evidence: 'exact_idempotency_receipt' | 'persisted_job_records' | 'persisted_job_records_history_truncated' | 'mission_not_found' | 'mission_found_without_job_receipts' | 'history_truncated' | 'read_failed' | 'duplicate_idempotency_receipts'; jobs: Array<{job_id: string; status: Dz23PersistedJobStatus}>}
 
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) => item && typeof item === 'object' && !Array.isArray(item)
     ? Object.fromEntries(Object.keys(item as Record<string, unknown>).sort().map(key => [key, (item as Record<string, unknown>)[key]])) : item)
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
+
+export function missionStartIntentHash(mission: MissionArgs, binding?: string): string {
+  const key = `parallax-${sha256(stableJson(binding ? [mission, binding] : mission))}`
+  return sha256(key)
+}
 
 async function withTimeout<T>(operation: Promise<T>, timeoutMs: number, message: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined
@@ -75,19 +80,24 @@ export class Dz23MissionRuntimeSession {
     this.intentStore = new Dz23MissionIntentStore(resolve(options.stateDir), options.projectId)
   }
 
-  async startMission(args: MissionArgs, authorizeStart: (args: MissionArgs) => boolean): Promise<{job_id: string; project_id: string; mission_id: string; status: string}> {
+  async startMission(args: MissionArgs, authorizeStart: (args: MissionArgs) => boolean, binding?: string, originalKeyHash?:string): Promise<{job_id: string; project_id: string; mission_id: string; status: string}> {
     return this.exclusive(async () => {
       if (this.closed) throw new Error('mission runtime session is closed')
       const mission = structuredClone(args)
       this.validate(mission)
       if (this.localMissionControlMissionId && this.localMissionControlMissionId !== mission.mission_id) throw new Error('mission runtime session is bound to a different local-control mission')
-      const idempotencyKey = `parallax-${sha256(stableJson(mission))}`
+      const idempotencyKey = `parallax-${sha256(stableJson(binding ? [mission, binding] : mission))}`
       mission.idempotency_key = idempotencyKey
       const idempotencyHash = sha256(idempotencyKey)
       if (typeof authorizeStart !== 'function' || authorizeStart(structuredClone(mission)) !== true) throw new Error('mission start is not authorized')
       this.localMissionControlMissionId = mission.mission_id
       await this.ensureStarted()
-      await this.intentStore.prepare(mission.mission_id!, idempotencyHash)
+      const intent = await this.intentStore.prepare(mission.mission_id!, idempotencyHash, originalKeyHash)
+      if (intent.phase === 'admitted' && intent.job_id && intent.job_status) {
+        this.jobs.set(intent.job_id, {project_id:this.options.projectId,mission_id:mission.mission_id!,
+          lease_token:'',status:intent.job_status,ownedBySession:false})
+        return {project_id:this.options.projectId,mission_id:mission.mission_id!,job_id:intent.job_id,status:intent.job_status}
+      }
       let response: unknown
       try { response = await this.call('mission_start', mission) }
       catch (cause) { throw this.markStartUncertain(mission.mission_id!, idempotencyHash, cause) }

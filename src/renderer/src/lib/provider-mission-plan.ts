@@ -51,9 +51,8 @@ export function buildProviderMissionPlan(input: {
   const workers = nodes.filter(node => node.role !== 'reviewer')
   const reviewers = nodes.filter(node => node.role === 'reviewer')
   if (!workers.length || !reviewers.length) throw new TypeError('Inclua trabalho de execução e ao menos um auditor independente.')
-  if (routingMode === 'adaptive' && nodes.some(node => (node.taskType !== 'code' && node.taskType !== 'review')
-      || (node.role === 'reviewer' && node.taskType !== 'review'))) {
-    throw new TypeError('A rota adaptativa API/OAuth exige etapas code e auditores review; outros tipos precisam de rota manual verificada.')
+  if (routingMode === 'adaptive' && nodes.some(node => node.role === 'reviewer' && node.taskType !== 'review')) {
+    throw new TypeError('A rota adaptativa exige task_type review para auditores independentes.')
   }
   if (reviewers.some(reviewer => !reviewer.dependsOn.some(id => {
     const work = byId.get(id)

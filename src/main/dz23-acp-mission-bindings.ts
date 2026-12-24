@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { mkdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 
 const MAX_BINDINGS = 512
 const MAX_BYTES = 256 * 1024
@@ -15,6 +15,7 @@ export interface Dz23AcpMissionBinding {
   reviewer_profile_id: string
   routing_mode?: 'manual' | 'adaptive'
   routing_decision_sha256?: string
+  routing_metadata_sha256?: string
   created_at: string
 }
 
@@ -28,8 +29,10 @@ function validateBinding(value: unknown): Dz23AcpMissionBinding {
   const manualKeys='created_at,executor_profile_id,mission_id,project_id,reviewer_profile_id,routing_mode'
   const currentKeys='created_at,executor_profile_id,mission_id,project_id,reviewer_profile_id,routing_decision_sha256,routing_mode'
   const escalationKeys='created_at,executor_escalation_profile_id,executor_profile_id,mission_id,project_id,reviewer_profile_id,routing_decision_sha256,routing_mode'
+  const metadataKeys='created_at,executor_profile_id,mission_id,project_id,reviewer_profile_id,routing_decision_sha256,routing_metadata_sha256,routing_mode'
+  const escalationMetadataKeys='created_at,executor_escalation_profile_id,executor_profile_id,mission_id,project_id,reviewer_profile_id,routing_decision_sha256,routing_metadata_sha256,routing_mode'
   const routingMode=item.routing_mode === undefined ? 'manual' : item.routing_mode
-  if ((keys.join(',') !== legacyKeys && keys.join(',') !== manualKeys && keys.join(',') !== currentKeys && keys.join(',') !== escalationKeys) ||
+  if ((![legacyKeys,manualKeys,currentKeys,escalationKeys,metadataKeys,escalationMetadataKeys].includes(keys.join(','))) ||
       typeof item.project_id !== 'string' || !ID.test(item.project_id) ||
       typeof item.mission_id !== 'string' || !ID.test(item.mission_id) ||
       typeof item.executor_profile_id !== 'string' || !PROFILE_ID.test(item.executor_profile_id) ||
@@ -41,6 +44,7 @@ function validateBinding(value: unknown): Dz23AcpMissionBinding {
       (routingMode !== 'manual' && routingMode !== 'adaptive') ||
       (routingMode === 'adaptive' && (typeof item.routing_decision_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.routing_decision_sha256))) ||
       (routingMode === 'manual' && item.routing_decision_sha256 !== undefined) ||
+      (item.routing_metadata_sha256!==undefined&&(routingMode!=='adaptive'||typeof item.routing_metadata_sha256!=='string'||!/^[a-f0-9]{64}$/.test(item.routing_metadata_sha256))) ||
       typeof item.created_at !== 'string' || !Number.isFinite(Date.parse(item.created_at)) ||
       new Date(item.created_at).toISOString() !== item.created_at) {
     throw new Error('ACP mission binding is invalid; preserved without overwrite')
@@ -50,16 +54,34 @@ function validateBinding(value: unknown): Dz23AcpMissionBinding {
     ...(typeof item.executor_escalation_profile_id === 'string' ? {executor_escalation_profile_id:item.executor_escalation_profile_id} : {}),
     ...(item.routing_mode === undefined ? {} : {routing_mode:routingMode}),
     ...(typeof item.routing_decision_sha256 === 'string' ? {routing_decision_sha256:item.routing_decision_sha256} : {}),
+    ...(typeof item.routing_metadata_sha256 === 'string' ? {routing_metadata_sha256:item.routing_metadata_sha256} : {}),
     created_at: item.created_at }
 }
 
+const bindingQueues = new Map<string, Promise<unknown>>()
+
 export class Dz23AcpMissionBindings {
-  private queue: Promise<unknown> = Promise.resolve()
   constructor(private readonly filePath: string) {}
 
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(fn)
-    this.queue = next.catch(() => undefined)
+    const key = process.platform === 'win32' ? resolve(this.filePath).toLowerCase() : resolve(this.filePath)
+    const next = (bindingQueues.get(key) ?? Promise.resolve()).then(async () => {
+      await mkdir(dirname(this.filePath), {recursive:true})
+      const lock = `${this.filePath}.lock`
+      const deadline = Date.now() + 5000
+      for (;;) {
+        try { await mkdir(lock); break }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+          if (Date.now() >= deadline) throw new Error('ACP binding store is locked; inspect before retry')
+          await new Promise(resolveDelay => setTimeout(resolveDelay, 25))
+        }
+      }
+      try { return await fn() } finally { await rmdir(lock) }
+    })
+    const tail = next.catch(() => undefined)
+    bindingQueues.set(key, tail)
+    void tail.then(() => { if (bindingQueues.get(key) === tail) bindingQueues.delete(key) })
     return next
   }
 

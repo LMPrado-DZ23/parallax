@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { delimiter, isAbsolute, join, parse, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { MISSION_TASK_TYPES, type MissionComplexity, type MissionTaskType } from '../shared/mission-task-types'
 
 const execFileAsync = promisify(execFile)
 const MIN_NODE_MAJOR = 22
@@ -27,7 +28,7 @@ export interface Dz23ProviderVerificationBudget {
 }
 export interface Dz23MissionBudget {
   targets: Array<{providerId: string; model: string; inputPricePerMillionUsd: number; outputPricePerMillionUsd: number;
-    complexityByTaskType?: Partial<Record<'code' | 'review', Array<1 | 2 | 3 | 4>>>}>
+    complexityByTaskType?: MissionComplexity}>
   dailyLimitUsd: number
   callLimitUsd: number
   routingMode?: 'manual' | 'adaptive'
@@ -240,7 +241,7 @@ export function dz23RuntimeEnvironment(env: NodeJS.ProcessEnv, stateDir: string,
     }
     const prices: Record<string, {input_per_million_usd: number; output_per_million_usd: number}> = Object.create(null)
     const selectedTargets = new Set<string>()
-    const inferenceCapabilities: Record<string, Partial<Record<'code' | 'review', Array<1 | 2 | 3 | 4>>>> = Object.create(null)
+    const inferenceCapabilities: Record<string, MissionComplexity> = Object.create(null)
     for (const target of targets) {
       if (!target || typeof target.providerId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(target.providerId)
           || typeof target.model !== 'string' || !target.model.trim() || target.model.length > 256 || /[\r\n,\0]/.test(target.model)) {
@@ -256,10 +257,10 @@ export function dz23RuntimeEnvironment(env: NodeJS.ProcessEnv, stateDir: string,
       prices[identity] = {input_per_million_usd: target.inputPricePerMillionUsd, output_per_million_usd: target.outputPricePerMillionUsd}
       if (target.complexityByTaskType !== undefined) {
         if (!target.complexityByTaskType || typeof target.complexityByTaskType !== 'object' || Array.isArray(target.complexityByTaskType)
-            || Object.keys(target.complexityByTaskType).some(key => key !== 'code' && key !== 'review')) {
+            || Object.keys(target.complexityByTaskType).some(key => !MISSION_TASK_TYPES.includes(key as MissionTaskType))) {
           throw new TypeError('DZ23 adaptive mission capabilities are invalid')
         }
-        for (const taskType of ['code', 'review'] as const) {
+        for (const taskType of MISSION_TASK_TYPES) {
           const levels = target.complexityByTaskType[taskType]
           if (levels !== undefined && (!Array.isArray(levels) || levels.length < 1 || levels.length > 4
               || levels.some(level => !Number.isInteger(level) || level < 1 || level > 4)
@@ -280,9 +281,9 @@ export function dz23RuntimeEnvironment(env: NodeJS.ProcessEnv, stateDir: string,
     runtimeEnv.DZ23_MAX_CALL_COST_USD = String(missionBudget.callLimitUsd)
     runtimeEnv.DZ23_PRICES = JSON.stringify(prices)
     if (missionBudget.routingMode === 'adaptive') {
-      if (!targets.some(target => inferenceCapabilities[`${target.providerId}:${target.model}`]?.code?.length)
+      if (!targets.some(target => MISSION_TASK_TYPES.some(type => type !== 'review' && inferenceCapabilities[`${target.providerId}:${target.model}`]?.[type]?.length))
           || targets.filter(target => inferenceCapabilities[`${target.providerId}:${target.model}`]?.review?.length).length < 2) {
-        throw new TypeError('DZ23 adaptive mission requires explicit code and independent-review capability declarations')
+        throw new TypeError('DZ23 adaptive mission requires explicit worker and independent-review capability declarations')
       }
       runtimeEnv.DZ23_ADAPTIVE_ROUTING = 'true'
       runtimeEnv.DZ23_ROUTING_POLICY = 'free-first'

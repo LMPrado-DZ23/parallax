@@ -3,8 +3,13 @@ import logging
 import os
 import time
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Optional
+from threading import RLock
+
+# Acquired after any provider guard. Never acquire a provider guard while held.
+CONFIG_LOCK = RLock()
 
 _keyring_error: str = ''
 
@@ -53,7 +58,7 @@ def load() -> dict:
         return _default()
     try:
         data = json.loads(CONFIG_FILE.read_text('utf-8'))
-    except Exception:
+    except json.JSONDecodeError:
         # Configuração corrompida: preserva o arquivo para diagnóstico em vez de
         # apagá-lo silenciosamente, e segue com os padrões.
         try:
@@ -79,21 +84,32 @@ def get_settings() -> dict:
 
 
 def update_settings(**changes) -> dict:
-    settings = get_settings()
-    for key, value in changes.items():
-        if key in SETTINGS_DEFAULTS:
-            settings[key] = bool(value) if isinstance(SETTINGS_DEFAULTS[key], bool) else value
-    data = load()
-    data['settings'] = settings
-    save(data)
-    return settings
+    with CONFIG_LOCK:
+        data = load()
+        stored = data.get('settings') if isinstance(data.get('settings'), dict) else {}
+        settings = {**SETTINGS_DEFAULTS, **{k: v for k, v in stored.items() if k in SETTINGS_DEFAULTS}}
+        for key, value in changes.items():
+            if key in SETTINGS_DEFAULTS:
+                settings[key] = bool(value) if isinstance(SETTINGS_DEFAULTS[key], bool) else value
+        data['settings'] = settings
+        save(data)
+        return settings
 
 
 def save(data: dict):
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = CONFIG_DIR / f'.tmp-{os.getpid()}'
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), 'utf-8')
-    tmp.replace(CONFIG_FILE)
+    # Concurrent saves in the same process must never share a temporary file.
+    # Replacement remains on the same filesystem for atomic publication.
+    fd, path = tempfile.mkstemp(prefix='.config-', suffix='.tmp', dir=CONFIG_DIR)
+    tmp = Path(path)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            json.dump(data, stream, indent=2, ensure_ascii=False)
+        # Windows may deny simultaneous replacements of the same destination.
+        with CONFIG_LOCK:
+            tmp.replace(CONFIG_FILE)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 # ─── Keyring helpers ────────────────────────────────────────────────────────
@@ -123,6 +139,15 @@ def _delete_key(name: str):
         keyring.delete_password(_KEYRING_SERVICE, name)
     except Exception:
         pass
+
+
+def _get_key_for_removal(name: str) -> str:
+    if not _KEYRING_AVAILABLE:
+        raise RuntimeError('O armazenamento seguro do sistema está indisponível.')
+    try:
+        return keyring.get_password(_KEYRING_SERVICE, name) or ''
+    except Exception as exc:
+        raise RuntimeError('Não foi possível consultar as credenciais locais.') from exc
 
 
 def _restore_oauth_session_after_failed_config_save(name: str, token: str, cause: Exception):
@@ -246,7 +271,7 @@ def add_provider(name: str, base_url: str, api_key: str, models: list,
     when no key is kept in the keyring.
     """
     from . import oauth
-    with oauth.provider_guard(name):
+    with oauth.provider_guard(name), CONFIG_LOCK:
         _add_provider_locked(name, base_url, api_key, models, auth, protocol, env_key, cookie)
 
 
@@ -309,18 +334,36 @@ def _add_provider_locked(name: str, base_url: str, api_key: str, models: list,
 
 def remove_provider(name: str):
     from . import oauth
-    with oauth.provider_guard(name):
-        _delete_key(name)
-        _delete_key(f'oauth-session::{name}')
+    with oauth.provider_guard(name), CONFIG_LOCK:
         data = load()
         data['providers'] = [p for p in data.get('providers', []) if p['name'] != name]
-        save(data)
+        keys = (name, _cookie_key(name), f'oauth-session::{name}')
+        previous = {key: _get_key_for_removal(key) for key in keys}
+        try:
+            for key in keys:
+                _delete_key(key)
+                if _get_key_for_removal(key):
+                    raise RuntimeError('O sistema não confirmou a remoção das credenciais locais.')
+            save(data)
+        except Exception as exc:
+            restore_failed = False
+            for key, token in previous.items():
+                if token:
+                    _set_key(key, token)
+                    try:
+                        restore_failed |= _get_key_for_removal(key) != token
+                    except RuntimeError:
+                        restore_failed = True
+            if restore_failed:
+                raise RuntimeError('Não foi possível confirmar a restauração das credenciais locais.') from exc
+            raise
+        oauth.invalidate(name)
 
 
 def set_oauth_auth(name: str, auth: dict):
     """Update only the OAuth auth metadata for an existing provider."""
     from . import oauth
-    with oauth.provider_guard(name):
+    with oauth.provider_guard(name), CONFIG_LOCK:
         data = load()
         provider = next((p for p in data.get('providers', []) if p.get('name') == name), None)
         if not provider or str((provider.get('auth') or {}).get('kind', '')).lower() != 'oauth':
@@ -354,11 +397,12 @@ def get_active_model() -> str:
 
 
 def set_active_model(value: str):
-    if not any(model['value'] == value for model in all_picker_models()):
-        raise ValueError('O modelo selecionado não existe nos provedores salvos.')
-    data = load()
-    data['active_model'] = value
-    save(data)
+    with CONFIG_LOCK:
+        if not any(model['value'] == value for model in all_picker_models()):
+            raise ValueError('O modelo selecionado não existe nos provedores salvos.')
+        data = load()
+        data['active_model'] = value
+        save(data)
 
 
 def _claude_desktop_alias_map() -> dict:

@@ -136,7 +136,7 @@ export function routeAcpProfile(
     if (request.mode === 'independent_auditor' && !hasReviewerIdentity(candidate.identity)) {
       reasons.push('reviewer_identity_unverified')
     }
-    if (request.mode === 'independent_auditor' && hasReviewerIdentity(candidate.identity) &&
+    if (hasIdentity(candidate.identity) &&
         (request.forbiddenIdentities ?? []).some(identity => hasIdentity(identity) && sameIdentity(candidate.identity!, identity))) {
       reasons.push('same_identity')
     }

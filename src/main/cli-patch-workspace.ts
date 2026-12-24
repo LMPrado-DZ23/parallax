@@ -1,6 +1,7 @@
 import { lstat, open, realpath, stat } from 'node:fs/promises'
 import { constants as fsConstants } from 'node:fs'
 import { execFile } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { promisify } from 'node:util'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -82,7 +83,7 @@ async function openPatchWorkspace(root: string): Promise<NativeWorkspaceHandle> 
 function safeGitEnvironment(): NodeJS.ProcessEnv {
   const allowed = /^(?:PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|OS)$/i
   return {...Object.fromEntries(Object.entries(process.env).filter(([key, value]) => allowed.test(key) && value !== undefined)),
-    GIT_CONFIG_NOSYSTEM:'1',GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'}
+    GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:join(process.cwd(), `.parallax-no-config-${randomUUID()}`),GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'}
 }
 
 async function runGit(root: string, args: string[]): Promise<string> {
@@ -143,7 +144,7 @@ export async function readCliPatchBaseFiles(workspaceRoot: string, patch: string
     if (bytes.byteLength > MAX_FILE_BYTES || bytes.byteLength > remainingBytes) throw new RangeError('CLI patch base files exceed the read limit.')
     totalBytes += bytes.byteLength
     let content: string
-    try { content = new TextDecoder('utf-8', {fatal: true}).decode(bytes) }
+    try { content = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes) }
     catch { throw new TypeError('CLI patch accepts UTF-8 text files only.') }
     map.set(target.path, content)
   } } finally { await handle.close() }
@@ -158,8 +159,41 @@ export async function readCliPatchBaseSnapshot(workspaceRoot: string, patch: str
   const targets=listCliUnifiedDiffTargets(patch)
   const head=(await runGit(root,['rev-parse','--verify','HEAD'])).trim()
   if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(head)) throw new Error('CLI patch validation requires a readable Git HEAD.')
-  const status=(await runGit(root,['status','--porcelain=v1','--untracked-files=all','--',...targets.map(target=>target.path)])).trim()
+  // Avoid `git status`: it can invoke repository-configured clean filters.
+  // Compare the index to HEAD without inspecting or transforming worktree files.
+  const status=(await runGit(root,['diff-index','--cached','--raw','--no-ext-diff','--no-textconv',head,'--',...targets.map(target=>target.path)])).trim()
   if(status) throw new Error('CLI patch targets have uncommitted or untracked changes; commit or restore them before preparing this patch.')
+  // Ignored files do not appear in status. Require each existing target to be
+  // tracked, and each create target to be absent from the index.
+  const tracked=(await runGit(root,['ls-files','--stage','-z','--',...targets.map(target=>target.path)]))
+  const indexed=new Map(tracked.split('\0').filter(Boolean).map(entry=>{
+    const tab=entry.indexOf('\t')
+    return [entry.slice(tab+1),entry.slice(0,tab)] as const
+  }))
+  for(const target of targets) {
+    const entry=indexed.get(target.path)
+    if(target.operation==='create' ? entry!==undefined : !entry || !/^100(?:644|755) [a-f0-9]+ 0$/.test(entry)) {
+      throw new Error('CLI patch targets must match regular tracked files or new untracked paths.')
+    }
+  }
   const baseFiles=await readCliPatchBaseFiles(root,patch)
+  // Git status can omit changes to assume-unchanged or skip-worktree entries.
+  // Bind the actual bytes read to the indexed blob before accepting a base.
+  for (const [name, content] of baseFiles) {
+    const oid = indexed.get(name)?.split(' ')[1]
+    if (!oid) throw new Error('CLI patch base is not tracked.')
+    const bytes = Buffer.from(content, 'utf8')
+    const blobHash = (value: Buffer) => createHash(oid.length === 64 ? 'sha256' : 'sha1')
+      .update(`blob ${value.length}\0`).update(value).digest('hex')
+    // Windows checkouts may use CRLF for an LF blob. Permit only that
+    // deterministic text conversion, without invoking repository Git filters.
+    const normalized = Buffer.from(content.replace(/\r\n/g, '\n'), 'utf8')
+    if (blobHash(bytes) !== oid && blobHash(normalized) !== oid) {
+      throw new Error('CLI patch base bytes differ from the Git index; prepare a clean checkout.')
+    }
+  }
+  const finalHead=(await runGit(root,['rev-parse','--verify','HEAD'])).trim()
+  const finalStatus=(await runGit(root,['diff-index','--cached','--raw','--no-ext-diff','--no-textconv',head,'--',...targets.map(target=>target.path)])).trim()
+  if(finalHead!==head || finalStatus) throw new Error('CLI patch workspace changed while reading the base snapshot; prepare the patch again.')
   return {head,baseFiles}
 }

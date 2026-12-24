@@ -12,6 +12,8 @@ import { AskJob, GroupJob, JobStore, type AnyJob, type GroupMember } from './job
 import { startKeyPage, type KeyPage } from './keypage'
 import { envValue, Registry, type ProviderState, type ResolvedModel } from './providers'
 import { createParallaxRuntimeBridge, type ParallaxRuntimeBridge } from './runtime-bridge'
+import { originalMissionPolicySchema } from '../shared/original-mission-policy'
+import { analyzeOriginalMissionStart, originalMissionStartSchema } from './mission-start-analysis'
 
 export interface ParallaxServerOptions {
   env?: NodeJS.ProcessEnv
@@ -160,7 +162,7 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     if (!runtimeBridge.inspectWorkspace) throw new Error('The Parallax desktop workspace bridge is unavailable.')
     return runtimeBridge.inspectWorkspace(input)
   }
-  async function inspectAgentRuntimeTool(input:{tool:'cost_estimate'|'routing_explain'|'mission_status_job'|'handoff_export'|'playbook_get'|'account_status'|'discover_models'|'mission_pause'|'mission_resume'|'mission_cancel'|'mission_claim'|'mission_release'|'mission_staged_proposals'|'mission_staged_proposals_discard'|'mission_staged_proposal_read'|'budget_reservations_list'|'mission_task_reconciliation_preview'|'mission_task_reconciliation_open'|'mission_task_reconciliation_decide'|'mission_task_reconciliation_redrive'|'mission_task_dlq_redrive_preview'|'mission_task_dlq_redrive'|'memory_erase_preview'|'memory_erase_confirm'|'memory_checkpoint'|'budget_system_reservations_list'|'budget_system_reconcile'|'budget_system_reconcile_decide'|'patch_validate_approve'|'patch_validate'|'patch_validate_status'|'patch_validate_cancel';arguments:Record<string,unknown>},control?:{signal?:AbortSignal}):Promise<CallToolResult> {
+  async function inspectAgentRuntimeTool(input:Parameters<NonNullable<ParallaxRuntimeBridge['inspectAgentRuntimeTool']>>[0],control?:{signal?:AbortSignal}):Promise<CallToolResult> {
     if (!runtimeBridge.inspectAgentRuntimeTool) return text('The selected Parallax desktop runtime does not expose this DZ23 tool.',true)
     return readRuntime(()=>runtimeBridge.inspectAgentRuntimeTool!(input,control),control?.signal)
   }
@@ -460,6 +462,29 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
   }, async (input,extra)=>inspectAgentRuntimeTool({tool:'playbook_get',arguments:input},{signal:extra.signal}))
 
   const runtimeWorkId=z.string().min(1).max(120).regex(/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/)
+  const cliMissionFields={project_id:runtimeWorkId,mission_id:runtimeWorkId,
+    goal:z.string().min(1).max(8000).regex(/\S/),prompt:z.string().min(1).max(32000).regex(/\S/),
+    cli_id:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/),
+    evidence_paths:z.array(z.string().min(1).max(4096)).max(5).optional(),
+    acceptance_criteria:z.array(z.string().min(1).max(2000)).max(30).optional(),
+    idempotency_key:z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/).optional(),lease_token:z.string().min(1).max(512).optional()}
+  for (const tool of ['cli_mission_review_start','cli_mission_patch_start'] as const) {
+    server.registerTool(tool,{
+      title:tool==='cli_mission_review_start'?'Request a CLI review':'Request a CLI patch proposal',
+      description:'Requests native Parallax owner consent before sending the prompt and explicitly selected evidence to a local CLI. The CLI uses its own session and may incur charges. A patch is a proposal only and is never applied automatically.',
+      inputSchema:cliMissionFields,annotations:{readOnlyHint:false,openWorldHint:true,destructiveHint:false},
+    },async (input,extra)=>inspectAgentRuntimeTool({tool,arguments:input},{signal:extra.signal}))
+  }
+  server.registerTool('cli_mission_patch_read',{
+    title:'Read a CLI patch proposal',description:'Read the bounded patch artifact for a mission in the selected project. This does not apply the patch.',
+    inputSchema:{mission_id:runtimeWorkId,task_id:z.literal('cli-patch')},annotations:{readOnlyHint:true,openWorldHint:false},
+  },async (input,extra)=>inspectAgentRuntimeTool({tool:'cli_mission_patch_read',arguments:input},{signal:extra.signal}))
+  server.registerTool('cli_mission_patch_audit_start',{
+    title:'Request an independent CLI patch audit',description:'Requests native consent for an independent CLI to review the exact source patch digest. The author CLI cannot audit its own patch. CLI sessions may incur charges.',
+    inputSchema:{project_id:runtimeWorkId,mission_id:runtimeWorkId,source_mission_id:runtimeWorkId,
+      source_sha256:z.string().regex(/^[a-f0-9]{64}$/),goal:z.string().min(1).max(8000).regex(/\S/),
+      cli_id:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)},annotations:{readOnlyHint:false,openWorldHint:true,destructiveHint:false},
+  },async (input,extra)=>inspectAgentRuntimeTool({tool:'cli_mission_patch_audit_start',arguments:input},{signal:extra.signal}))
   const runtimeContext=z.object({files:z.array(z.string().min(1).max(4096)).max(50).optional(),
     search:z.object({query:z.string().min(1).max(2000).regex(/\S/),regex:z.boolean().default(false),max_results:z.number().int().min(1).max(100).default(50)}).strict().optional(),
     git_diff:z.boolean().default(false)}).strict().optional()
@@ -537,6 +562,22 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     annotations:{readOnlyHint:true,openWorldHint:true},
   }, async (input,extra)=>inspectAgentRuntimeTool({tool:'discover_models',arguments:input},{signal:extra.signal}))
 
+  server.registerTool('mission_start_analyze', {
+    title:'Analyze the original DZ23 mission_start contract',
+    description:'Validates the original mission_start request and reports compatibility blockers locally. This read-only tool never starts, resumes, routes or charges for a mission. Use the separate consented Parallax mission tools for execution.',
+    inputSchema:originalMissionStartSchema,
+    annotations:{readOnlyHint:true,openWorldHint:false,idempotentHint:true},
+  }, async input=>text(JSON.stringify(analyzeOriginalMissionStart(input))))
+
+  server.registerTool('mission_start_original', {
+    title:'Start a bounded original DZ23 mission',
+    description:'Requests a bounded provider DAG with specialist roles and independent review of each worker using an explicit API/OAuth policy. Supply registered project_id, original mission_id, targets, prices and local limits. Optional targetByNode overrides the default executorTarget and reviewerTarget for individual node IDs. The desktop displays destinations and limits for owner consent. Unsupported original fields or plans are rejected. Reuse the identical request and policy for retries. No CLI execution is implied.',
+    inputSchema:{request:originalMissionStartSchema,policy:originalMissionPolicySchema},
+    annotations:{readOnlyHint:false,openWorldHint:true,destructiveHint:false},
+  },async(input,extra)=>runtimeBridge.startOriginalMission
+    ? readRuntime(()=>runtimeBridge.startOriginalMission!(input,{signal:extra.signal}))
+    : text('Original mission dispatch is unavailable in this runtime.',true))
+
   server.registerTool('mission_start_provider', {
     title:'Start a consented API/OAuth provider mission',
     description:'Requests a bounded API/OAuth mission for a registered Parallax project. Include 2-30 DAG nodes, at least one executor and one distinct reviewer, 2-7 targets, declared per-target rates, and an explicit budget. Parallax validates it and displays a native owner-consent dialog before accessing credentials or contacting providers. Reuse the same request_id only when retrying the identical request. This route is distinct from local CLI/ACP execution.',
@@ -553,6 +594,7 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
       request_id:z.string().uuid(),
       project_id:z.string().regex(/^parallax-[a-f0-9]{32}$/),
       goal:z.string().min(1).max(8000),
+      task_type:z.enum(['general','code','design','security','testing','ops','summary']).optional(),
       acceptance_criteria:z.array(z.string().min(1).max(2000)).max(10).optional(),
       routing_mode:z.enum(['manual','adaptive']).optional(),
       executor_profile_id:z.string().regex(/^parallax-acp-[a-f0-9]{32}$/).optional(),
@@ -633,6 +675,10 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
               .catch(() => undefined)
           })
     try {
+      if (progressToken !== undefined) {
+        const {done, total, message} = job.progress
+        await extra.sendNotification({method:'notifications/progress', params:{progressToken,progress:done,total,message}}).catch(() => undefined)
+      }
       await job.wait(waitMs, extra.signal)
     } finally {
       stopProgress()
@@ -836,14 +882,16 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
       title: 'Get results',
       description:
         'Collects answers from an ask_models or group_discussion job that was still running, waiting a while for more. ' +
-        'Without job_id it uses the most recent job, which also helps when a call timed out before returning its job_id.',
+        'Without job_id it uses the most recent job, which also helps when a call timed out before returning its job_id. ' +
+        'Stopping a job cancels its remaining requests.',
       inputSchema: {
         job_id: z.string().optional().describe('The job_id from ask_models or group_discussion.'),
         stop: z.boolean().optional().describe('Stop the job now and return what it has.'),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async ({ job_id, stop }, extra) => {
+      if (stop && !job_id?.trim()) return text('An explicit job_id is required to stop a job.', true)
       const job = job_id ? jobs.get(job_id) : jobs.latest()
       if (!job) {
         return text(job_id ? `No job "${job_id}". Jobs are kept for 30 minutes after they finish.` : 'There are no Parallax jobs yet.', true)

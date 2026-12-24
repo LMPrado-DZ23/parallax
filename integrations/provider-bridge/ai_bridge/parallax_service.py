@@ -267,13 +267,15 @@ def dispatch(method: str, args: list[Any]) -> Any:
             for item in result.get('providers', [])
         ]}
     if method == 'import_dsh_providers':
-        if len(args) != 1 or not isinstance(args[0], list) or not 1 <= len(args[0]) <= 50:
+        if (len(args) not in {1, 2} or not isinstance(args[0], list) or not 1 <= len(args[0]) <= 50
+                or (len(args) == 2 and not isinstance(args[1], bool))):
             raise ValueError('import_dsh_providers requires a non-empty list of provider names')
         names = args[0]
         if any(not isinstance(name, str) or not name or len(name) > 100 for name in names) or len(set(names)) != len(names):
             raise ValueError('DSH provider names are invalid')
         from .bridge import Bridge
-        return Bridge().import_dsh_providers(names, discover_models=False)
+        # Discovery contacts provider endpoints and must be explicitly requested.
+        return Bridge().import_dsh_providers(names, discover_models=args[1] if len(args) == 2 else False)
     if method == 'presets':
         if args:
             raise ValueError('presets accepts no arguments')
@@ -570,7 +572,7 @@ def dispatch(method: str, args: list[Any]) -> Any:
             models.append({'id': model_id, 'label': str(item.get('label') or model_id)[:300] if isinstance(item, dict) else model_id})
         if not models:
             return {'ok': False, 'error': 'Catálogo inválido; o perfil foi preservado.'}
-        with oauth.provider_guard(args[0]):
+        with oauth.provider_guard(args[0]), cfg.CONFIG_LOCK:
             data = cfg.load()
             current = next((p for p in data.get('providers', []) if p.get('name') == args[0]), None)
             if not current or current.get('base_url') != provider.get('base_url') or current.get('auth') != provider.get('auth'):

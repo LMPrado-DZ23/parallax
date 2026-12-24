@@ -202,7 +202,7 @@ describe('DZ23 standalone Node runtime', () => {
     expect(runtime.ANTHROPIC_API_KEY).toBeUndefined()
     expect(() => dz23RuntimeEnvironment({},'state',false,{url:'http://127.0.0.1:49152/v1/request',token:'e'.repeat(64),routes},undefined,
       {routingMode:'adaptive',targets:[
-        {providerId:'openai',model:'gpt-executor',inputPricePerMillionUsd:2,outputPricePerMillionUsd:8,complexityByTaskType:{code:[2]}},
+        {providerId:'openai',model:'gpt-executor',inputPricePerMillionUsd:2,outputPricePerMillionUsd:8,complexityByTaskType:{design:[2]}},
         {providerId:'anthropic',model:'claude-reviewer',inputPricePerMillionUsd:3,outputPricePerMillionUsd:15,complexityByTaskType:{review:[2]}},
       ],dailyLimitUsd:0.1,callLimitUsd:0.04})).toThrow(/independent-review capability declarations/i)
   })

@@ -17,6 +17,25 @@ function controller(overrides:Partial<Parameters<typeof createDz23McpDesktopTarg
 }
 
 describe('MCP desktop destination action consent controller',()=>{
+  it('does not report a connection when the resulting profile state does not change',async()=>{
+    const {value}=controller({connect:async()=>({ok:true})})
+    await expect(value.execute({request_id:requestId,target_id:'codex',action:'connect'})).resolves.toMatchObject({status:'failed'})
+  })
+
+  it('does not report a disconnection when the profile remains connected',async()=>{
+    const {value}=controller({getState:async()=>({installed:true,connected:true}),disconnect:async()=>({ok:true})})
+    await expect(value.execute({request_id:requestId,target_id:'codex',action:'disconnect'})).resolves.toMatchObject({status:'failed'})
+  })
+
+  it('reports uncertainty when the post-write state cannot be read',async()=>{
+    let reads=0
+    const {value}=controller({getState:async()=>{
+      if (++reads>2) throw new Error('inventory unavailable')
+      return {installed:true,connected:false}
+    }})
+    await expect(value.execute({request_id:requestId,target_id:'codex',action:'connect'})).resolves.toMatchObject({status:'unconfirmed'})
+  })
+
   it('requires owner confirmation and returns only bounded status fields',async()=>{
     const {value,calls}=controller()
     const input={request_id:requestId,target_id:'codex' as const,action:'connect' as const}
@@ -31,7 +50,8 @@ describe('MCP desktop destination action consent controller',()=>{
   })
 
   it('requires owner confirmation before restoring a connected destination',async()=>{
-    const {value,calls}=controller({getState:async()=>({installed:true,connected:true})})
+    const {value,calls,setState}=controller()
+    setState({installed:true,connected:true})
     const input={request_id:requestId,target_id:'claude_desktop' as const,action:'disconnect' as const}
     await expect(value.execute(input)).resolves.toEqual({status:'disconnected',...input})
     expect(calls).toEqual(['confirm:disconnect:claude_desktop','disconnect'])

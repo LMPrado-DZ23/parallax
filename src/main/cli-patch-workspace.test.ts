@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { link, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -18,6 +18,68 @@ async function initRepo(root:string):Promise<void> {
 }
 
 describe('readCliPatchBaseFiles', () => {
+  it('does not execute repository clean filters while preparing a snapshot', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'parallax-cli-patch-git-'))
+    try {
+      await initRepo(root)
+      await writeFile(join(root, '.gitattributes'), 'tracked.txt filter=probe\n', 'utf8')
+      await git('git', ['config', 'filter.probe.clean', 'node -e "process.exit(42)"'], {cwd: root})
+      await git('git', ['config', 'filter.probe.required', 'true'], {cwd: root})
+      const patch = '--- a/tracked.txt\n+++ b/tracked.txt\n@@ -1 +1 @@\n-base\n+proposed\n'
+      expect((await readCliPatchBaseSnapshot(root, patch)).baseFiles.get('tracked.txt')).toBe('base\n')
+    } finally { await rm(root, {recursive: true, force: true}) }
+  }, 60_000)
+
+  it('preserves the UTF-8 byte order mark when binding tracked content', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'parallax-cli-patch-git-'))
+    try {
+      await initRepo(root)
+      await writeFile(join(root, 'tracked.txt'), '\uFEFFbase\n', 'utf8')
+      await git('git', ['add', 'tracked.txt'], {cwd: root})
+      await git('git', ['commit', '-qm', 'UTF-8 BOM base'], {cwd: root})
+      const patch = '--- a/tracked.txt\n+++ b/tracked.txt\n@@ -1 +1 @@\n-base\n+proposed\n'
+      expect((await readCliPatchBaseSnapshot(root, patch)).baseFiles.get('tracked.txt')).toBe('\uFEFFbase\n')
+    } finally { await rm(root, {recursive: true, force: true}) }
+  }, 60_000)
+
+  it('rejects modified bytes hidden from Git status by assume-unchanged', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'parallax-cli-patch-git-'))
+    try {
+      await initRepo(root)
+      await git('git', ['update-index', '--assume-unchanged', 'tracked.txt'], {cwd: root})
+      await writeFile(join(root, 'tracked.txt'), 'hidden change\n', 'utf8')
+      const status = await git('git', ['status', '--porcelain', '--', 'tracked.txt'], {cwd: root})
+      expect(status.stdout.trim()).toBe('')
+      const patch = '--- a/tracked.txt\n+++ b/tracked.txt\n@@ -1 +1 @@\n-base\n+proposed\n'
+      await expect(readCliPatchBaseSnapshot(root, patch)).rejects.toThrow(/differ from the Git index/i)
+    } finally { await rm(root, {recursive: true, force: true}) }
+  }, 60_000)
+
+  it('rejects ignored files as patch bases', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'parallax-cli-patch-git-'))
+    try {
+      await initRepo(root)
+      await writeFile(join(root, '.gitignore'), 'ignored.txt\n')
+      await writeFile(join(root, 'ignored.txt'), 'base\n')
+      const patch = '--- a/ignored.txt\n+++ b/ignored.txt\n@@ -1 +1 @@\n-base\n+new\n'
+      await expect(readCliPatchBaseSnapshot(root, patch)).rejects.toThrow()
+    } finally { await rm(root, {recursive: true, force: true}) }
+  }, 60_000)
+
+  it('rejects hardlinked files even when their workspace path is regular', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'parallax-cli-patch-read-'))
+    const outside = await mkdtemp(join(tmpdir(), 'parallax-cli-patch-outside-'))
+    try {
+      await writeFile(join(outside, 'private.txt'), 'private\n')
+      await link(join(outside, 'private.txt'), join(root, 'linked.txt'))
+      const patch = '--- a/linked.txt\n+++ b/linked.txt\n@@ -1 +1 @@\n-private\n+changed\n'
+      await expect(readCliPatchBaseFiles(root, patch)).rejects.toThrow()
+    } finally {
+      await rm(root, {recursive: true, force: true})
+      await rm(outside, {recursive: true, force: true})
+    }
+  })
+
   it('reads only existing safe text targets and leaves create targets absent', async () => {
     const root = await mkdtemp(join(tmpdir(), 'parallax-cli-patch-read-'))
     try {
@@ -71,7 +133,7 @@ describe('readCliPatchBaseFiles', () => {
       expect(snapshot.head).toMatch(/^[a-f0-9]{40,64}$/i)
       expect(snapshot.baseFiles.get('tracked.txt')).toBe('base\n')
       await writeFile(join(root,'tracked.txt'),'local edit\n','utf8')
-      await expect(readCliPatchBaseSnapshot(root,patch)).rejects.toThrow(/uncommitted or untracked/i)
+      await expect(readCliPatchBaseSnapshot(root,patch)).rejects.toThrow(/differ from the Git index/i)
     } finally { await rm(root,{recursive:true,force:true}) }
   }, 60_000)
 })

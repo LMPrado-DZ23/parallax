@@ -79,6 +79,18 @@ afterAll(async () => {
 })
 
 describe('Parallax MCP server', () => {
+  it('analyzes original mission requests without dispatching a runtime mission', async () => {
+    const { client } = await connect()
+    const result = await call(client,'mission_start_analyze',{
+      goal:'Review',plan:{nodes:[{id:'review',prompt:'Review',role:'reviewer',executor:'cli',cli_id:'codex'}]},
+    })
+    expect(result.isError).toBe(false)
+    expect(JSON.parse(result.text)).toMatchObject({contract_valid:true,executable:false,execution_performed:false})
+    const invalid = await call(client,'mission_start_analyze',{goal:'Review',plan:{nodes:[
+      {id:'review',prompt:'Review',executor:'cli',cli_id:'--unsafe'},
+    ]}})
+    expect(invalid.isError).toBe(true)
+  })
   it('offers chat and unified desktop mission tools', async () => {
     const providerRequests:unknown[]=[]
     const { client } = await connect({runtimeBridge:{
@@ -123,7 +135,7 @@ describe('Parallax MCP server', () => {
           : {operation:String(input.arguments.operation??'status'),output:' M src/file.ts'},
     }})
     const { tools } = await client.listTools()
-    expect(tools.map((t) => t.name).sort()).toEqual(['account_status', 'acp_profiles', 'ask_models', 'budget_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'budget_system_reservations_list', 'cli_inventory', 'configure_keys', 'consensus', 'cost_estimate', 'delegate', 'desktop_target_action', 'desktop_targets', 'discover_models', 'get_results', 'git_readonly', 'group_discussion', 'handoff_export', 'list_models', 'list_projects', 'memory_checkpoint', 'memory_erase_confirm', 'memory_erase_preview', 'mission_cancel', 'mission_claim', 'mission_list', 'mission_pause', 'mission_release', 'mission_resume', 'mission_staged_proposal_read', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'mission_start_acp', 'mission_start_provider', 'mission_status', 'mission_status_job', 'mission_task_dlq_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_open', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_redrive', 'patch_validate', 'patch_validate_approve', 'patch_validate_cancel', 'patch_validate_status', 'playbook_get', 'project_init', 'provider_catalog', 'provider_gateway_status', 'provider_inventory', 'provider_oauth_begin', 'provider_oauth_cancel', 'routing_explain', 'swarm_run', 'verify_model', 'workspace_read', 'workspace_search'])
+    expect(tools.map((t) => t.name).sort()).toEqual(['account_status', 'acp_profiles', 'ask_models', 'budget_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'budget_system_reservations_list', 'cli_inventory', 'cli_mission_patch_audit_start', 'cli_mission_patch_read', 'cli_mission_patch_start', 'cli_mission_review_start', 'configure_keys', 'consensus', 'cost_estimate', 'delegate', 'desktop_target_action', 'desktop_targets', 'discover_models', 'get_results', 'git_readonly', 'group_discussion', 'handoff_export', 'list_models', 'list_projects', 'memory_checkpoint', 'memory_erase_confirm', 'memory_erase_preview', 'mission_cancel', 'mission_claim', 'mission_list', 'mission_pause', 'mission_release', 'mission_resume', 'mission_staged_proposal_read', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'mission_start_acp', 'mission_start_analyze', 'mission_start_original', 'mission_start_provider', 'mission_status', 'mission_status_job', 'mission_task_dlq_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_open', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_redrive', 'patch_validate', 'patch_validate_approve', 'patch_validate_cancel', 'patch_validate_status', 'playbook_get', 'project_init', 'provider_catalog', 'provider_gateway_status', 'provider_inventory', 'provider_oauth_begin', 'provider_oauth_cancel', 'routing_explain', 'swarm_run', 'verify_model', 'workspace_read', 'workspace_search'])
     const delegateTool=tools.find(t=>t.name==='delegate')!
     expect(delegateTool.inputSchema.required).toContain('prompt')
     type Dz23Tool={name:string;inputSchema:{properties?:Record<string,unknown>;required?:string[]}}
@@ -516,6 +528,9 @@ describe('Parallax MCP server', () => {
 
     // Without a job id, the latest job is used.
     expect((await call(client, 'get_results')).text).toContain('Nothing new')
+    const implicitStop = await call(client, 'get_results', { stop: true })
+    expect(implicitStop.isError).toBe(true)
+    expect(implicitStop.text).toContain('explicit job_id')
     expect((await call(client, 'get_results', { job_id: 'nope' })).isError).toBe(true)
   })
 
