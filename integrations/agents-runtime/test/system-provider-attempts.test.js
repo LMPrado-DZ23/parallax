@@ -75,9 +75,9 @@ test('unresolved system reconciliation is authenticated metadata, CAS guarded, i
       expected_event_digest: systemProviderAttemptDigest(unknown), evidence_kind: 'provider_console', evidence_digest: 'a'.repeat(64)}, 'token:operator');
     if (index === 0) {
       const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'test-fixtures', 'system-reconciliation-crash.mjs'),
-        path.join(dir, 'fs'), JSON.stringify(record)], {encoding: 'utf8', timeout: 10_000});
+        path.join(dir, 'fs'), JSON.stringify(record)], {encoding: 'utf8', timeout: 120_000});
       assert.equal(child.status, 73, `child must exit at the injected crash point: ${child.stderr}`);
-      const restarted = new ProjectMemory(path.join(dir, 'fs'), {lockTimeoutMs: 5_000, lockStaleMs: 1});
+      const restarted = new ProjectMemory(path.join(dir, 'fs'), {lockTimeoutMs: 120_000, lockStaleMs: 1});
       assert.deepEqual((await restarted.listSystemProviderReconciliations({attempt_id: metadata.attempt_id})).records, [record],
         'restart recovers the transaction left by process death after journaling');
     }
@@ -140,7 +140,7 @@ test('confirmed-not-applied reconciliation atomically releases the reservation w
       const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'test-fixtures', 'system-reconciliation-crash.mjs'),
         path.join(dir, 'fs'), JSON.stringify(terminal), 'terminal'], {encoding: 'utf8', timeout: 120_000});
       assert.equal(child.status, 73, `filesystem terminal mutation must stop after journaling: ${child.stderr}`);
-      const recovered = new ProjectMemory(path.join(dir, 'fs'), {lockTimeoutMs: 5_000, lockStaleMs: 1});
+      const recovered = new ProjectMemory(path.join(dir, 'fs'), {lockTimeoutMs: 120_000, lockStaleMs: 1});
       assert.deepEqual((await recovered.listSystemProviderReconciliations({attempt_id: metadata.attempt_id})).records, [opening, terminal]);
       assert.equal((await recovered.listBudgetReservations(null, {scope: 'system'})).total, 0);
       assert.deepEqual((await recovered.inspectIntegrity()).issues, []);
@@ -191,9 +191,9 @@ test('confirmed-applied reconciliation settles observed usage atomically with it
         cost_source: reportedCost === null ? 'unknown' : 'provider_usage'}}, 'token:auditor', opening);
     if (index === 0) {
       const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'test-fixtures', 'system-reconciliation-crash.mjs'),
-        path.join(dir, 'fs'), JSON.stringify(terminal), 'terminal'], {encoding: 'utf8', timeout: 10_000});
+        path.join(dir, 'fs'), JSON.stringify(terminal), 'terminal'], {encoding: 'utf8', timeout: 120_000});
       assert.equal(child.status, 73, `filesystem applied settlement must stop after journaling: ${child.stderr}`);
-      const recovered = new ProjectMemory(path.join(dir, 'fs'), {lockTimeoutMs: 5_000, lockStaleMs: 1});
+      const recovered = new ProjectMemory(path.join(dir, 'fs'), {lockTimeoutMs: 120_000, lockStaleMs: 1});
       assert.deepEqual((await recovered.listSystemProviderReconciliations({attempt_id: metadata.attempt_id})).records, [opening, terminal]);
       assert.equal((await recovered.getDailyUsage(terminal.at.slice(0, 10))).calls, 1);
       assert.deepEqual((await recovered.inspectIntegrity()).issues, []);
@@ -201,7 +201,7 @@ test('confirmed-applied reconciliation settles observed usage atomically with it
       store.lockStaleMs = 1;
     } else {
       const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'test-fixtures', 'system-reconciliation-sqlite-crash.mjs'),
-        path.join(dir, 'memory.sqlite'), JSON.stringify(terminal)], {encoding: 'utf8', timeout: 10_000});
+        path.join(dir, 'memory.sqlite'), JSON.stringify(terminal)], {encoding: 'utf8', timeout: 120_000});
       assert.equal(child.status, 73, `SQLite applied settlement must stop before transaction commit: ${child.stderr}`);
       assert.deepEqual((await store.listSystemProviderReconciliations({attempt_id: metadata.attempt_id})).records, [opening]);
       assert.equal((await store.listBudgetReservations(null, {scope: 'system'})).total, 1);

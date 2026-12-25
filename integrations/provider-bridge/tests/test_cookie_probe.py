@@ -56,7 +56,8 @@ def test_cookie_probe_requires_stored_cookie(monkeypatch):
     # provedor sem cookie no keyring
     config.add_provider('SemCookie', 'http://127.0.0.1:9/v1', '', [{'id': 'm1'}],
                         auth={'kind': 'cookie'}, cookie='x')
-    # simula keyring vazio (conftest já devolve '' para _get_key)
+    # Simula a perda do cookie após salvar o perfil.
+    monkeypatch.setattr(config, '_get_key', lambda _name: '')
     res = bridge_mod.Bridge().test_provider('', '', 'SemCookie')
     assert res['ok'] is False
     assert res.get('auth_required') is True
