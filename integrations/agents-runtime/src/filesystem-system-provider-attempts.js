@@ -7,7 +7,7 @@ import {withUsageTransactions} from './usage-transactions.js';
 import {assertSystemProviderAttemptTransition, validateSystemProviderAttemptEvent, validateSystemProviderAttemptHistory, SYSTEM_PROVIDER_ATTEMPT_LIMIT} from './system-provider-attempts.js';
 import {assertTerminalSystemProviderReconciliation, assertUnresolvedSystemProviderReconciliation,
   systemProviderReconciliationUsageRecord, validateSystemProviderReconciliation, validateSystemProviderReconciliationHistory} from './system-provider-reconciliations.js';
-import {assertUsageSchema, assertBucketMatchesLedger, allBudgetReservations, readFilesystemActiveBudgetLedger, prepareFilesystemBudgetSettlementWrite} from './memory-budget-reservations.js';
+import {assertUsageSchema, assertBucketMatchesLedger, allBudgetReservations, readFilesystemActiveBudgetLedger, prepareFilesystemBudgetSettlementWrite} from './filesystem-budget-ledger.js';
 
 const SYSTEM_PROVIDER_ATTEMPT_SCHEMA = 1;
 function systemProviderAttemptFile(memory) { return path.join(memory.root, 'usage', 'system-provider-attempts.json'); }
