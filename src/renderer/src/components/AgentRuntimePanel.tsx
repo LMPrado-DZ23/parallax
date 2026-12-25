@@ -41,7 +41,7 @@ export type AgentRuntimePanelProps = {
   onAuditCliPatch?: (artifact: RuntimeCliPatchArtifact, reviewerCliId: string) => void
   onRefreshCliReviewers?: () => void
   onCancel?: (id: string) => void
-  onSaveResult?: (content: string) => Promise<void>
+  onSaveResult?: (content: string, kind?: 'synthesis') => Promise<void>
 }
 
 export function submitRuntimeTool(name: string, text: string, callback?: AgentRuntimePanelProps['onCallTool']): string | null {
@@ -53,6 +53,15 @@ export function submitRuntimeTool(name: string, text: string, callback?: AgentRu
   return null
 }
 
+export async function saveConsensus(result: unknown, save: (content: string) => Promise<void>): Promise<string> {
+  try {
+    await save(JSON.stringify(result, null, 2))
+    return 'Síntese guardada localmente.'
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Falha ao guardar síntese.'
+  }
+}
+
 export function AgentRuntimePanel({
   connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, missionReadiness, cliReviewers = [], cliPatchArtifact, error,
   onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onStartCliReview, onReadCliPatch, onAuditCliPatch, onRefreshCliReviewers, onCancel, onSaveResult,
@@ -61,9 +70,12 @@ export function AgentRuntimePanel({
   const [consensusResult, setConsensusResult] = useState<unknown>(null)
   const [consensusError, setConsensusError] = useState('')
   const [consensusBusy, setConsensusBusy] = useState(false)
+  const [consensusSaveStatus, setConsensusSaveStatus] = useState('')
+  const [consensusSaving, setConsensusSaving] = useState(false)
   async function synthesizeOpinions() {
     setConsensusError('')
     setConsensusResult(null)
+    setConsensusSaveStatus('')
     let opinions: unknown
     try { opinions = JSON.parse(opinionsText) } catch {
       setConsensusError('JSON inválido.')
@@ -79,7 +91,8 @@ export function AgentRuntimePanel({
     }
     setConsensusBusy(true)
     try {
-      const response = await bridge.providerBridge.call('review_synthesize', opinions) as { result?: unknown }
+      const response = await bridge.providerBridge.call('review_synthesize', opinions) as { ok?: boolean; error?: string; result?: unknown }
+      if (!response.ok || response.result == null) throw new Error(response.error || 'Síntese indisponível.')
       setConsensusResult(response.result)
     } catch (error) {
       setConsensusError(error instanceof Error ? error.message : 'Falha ao sintetizar pareceres.')
@@ -106,7 +119,7 @@ export function AgentRuntimePanel({
   return (
     <section className="runtime-panel" aria-labelledby="runtime-title">
       <header className="runtime-header">
-        <div><p className="runtime-eyebrow">PARALLAX · AGENTES</p><h1 id="runtime-title">Projeto e missões</h1><p className="runtime-empty">O runtime pode ler o workspace e o Git, atualizar a memória de agentes do projeto e consultar missões. Revisões CLI recebem somente texto e não escrevem no workspace. Execução de tarefas com acesso ao projeto continua bloqueada até conectar um executor isolado.</p></div>
+        <div><p className="runtime-eyebrow">PARALLAX · AGENTES</p><h1 id="runtime-title">Ferramentas e auditoria</h1><p className="runtime-empty">O runtime pode ler o workspace e o Git, atualizar a memória de agentes do projeto e consultar missões. Revisões por CLI recebem o texto informado. Para execução ACP com propostas de arquivos, abra Projetos e missões e configure perfis autorizados.</p></div>
         <span className={`runtime-status ${connected ? 'is-connected' : ''}`} role="status">
           <i aria-hidden="true" />{connected ? 'Conectado' : 'Desconectado'}
         </span>
@@ -201,13 +214,23 @@ export function AgentRuntimePanel({
       <section className="runtime-missions" aria-labelledby="runtime-consensus-title">
         <div className="runtime-section-heading"><div><h2 id="runtime-consensus-title">Síntese de pareceres</h2>
           <p className="runtime-empty">Agregue pareceres existentes em JSON. A síntese não executa revisores e não autoriza alterações. As linhas dos arquivos ficam sem verificação neste painel.</p></div></div>
-        <label>Pareceres JSON<textarea rows={5} maxLength={32000} spellCheck={false} value={opinionsText}
-          onChange={event => { setOpinionsText(event.target.value); setConsensusResult(null); setConsensusError('') }}
+        <label>Pareceres JSON<textarea rows={5} maxLength={32000} spellCheck={false} value={opinionsText} disabled={consensusBusy || consensusSaving}
+          onChange={event => { setOpinionsText(event.target.value); setConsensusResult(null); setConsensusError(''); setConsensusSaveStatus('') }}
           placeholder={'[{"reviewer":"revisor-1","verdict":"approve","findings":[]}]'} /></label>
         <button type="button" className="runtime-button" disabled={consensusBusy || !opinionsText.trim()}
           onClick={() => void synthesizeOpinions()}>Sintetizar pareceres</button>
         {consensusError && <p role="alert">{consensusError}</p>}
-        {consensusResult != null && <pre role="status" className="runtime-schema">{JSON.stringify(consensusResult, null, 2)}</pre>}
+        {consensusResult != null && <>
+          <pre role="status" className="runtime-schema">{JSON.stringify(consensusResult, null, 2)}</pre>
+          {onSaveResult && <button type="button" className="runtime-button" disabled={consensusSaving || consensusBusy} onClick={async () => {
+            setConsensusSaving(true)
+            setConsensusSaveStatus('')
+            try {
+              setConsensusSaveStatus(await saveConsensus(consensusResult, content => onSaveResult(content, 'synthesis')))
+            } finally { setConsensusSaving(false) }
+          }}>Guardar síntese localmente</button>}
+          {consensusSaveStatus && <p role="status">{consensusSaveStatus}</p>}
+        </>}
       </section>
 
       <div className="runtime-tools"><div className="runtime-section-heading"><h2>Ferramentas disponíveis</h2><span>{tools?.length ?? '—'}</span></div>

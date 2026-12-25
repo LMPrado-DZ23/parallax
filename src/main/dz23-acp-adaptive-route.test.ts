@@ -10,12 +10,56 @@ const candidates = (): AcpAdaptiveCandidateInput[] => [
     evidenceReference:'owner-declared:b',validUntil:'2099-01-01T00:00:00.000Z',available:true},
 ]
 
-type TestPlan = {nodes: readonly {depends_on: readonly string[]}[]}
-const defaultPlan: TestPlan = {nodes:[{depends_on:[]},{depends_on:['execute']}]}
+type TestPlan = {nodes: readonly {depends_on: readonly string[]; role?: string; task_type?: string; output_schema?: unknown}[]}
+const defaultPlan: TestPlan = {nodes:[{role:'worker',depends_on:[]},{role:'reviewer',depends_on:['execute']}]}
 const route = (goal: string, pool = candidates(), acceptanceCriteria = ['Tests pass'], plan: TestPlan = defaultPlan) =>
-  selectAcpAdaptiveMissionRoutes({candidates:pool,goal,acceptanceCriteria,plan})
+  selectAcpAdaptiveMissionRoutes({candidates:pool,goal,acceptanceCriteria,plan:{nodes:plan.nodes.map(node=>
+    node.role==='worker' && !node.task_type ? {...node,task_type:'code'} : node)}})
 
 describe('selectAcpAdaptiveMissionRoutes',()=>{
+  it('never revives an ambiguous profile as an escalation after role filtering', () => {
+    const [primary, reviewer] = candidates()
+    const duplicate = {...primary, profileId:`parallax-acp-${'3'.repeat(32)}`, declaredVendor:'C', declaredModel:'C'}
+    const pool = [
+      {...primary, supportedComplexity:[2] as const},
+      {...reviewer, supportedComplexity:[2] as const},
+      {...duplicate, supportedComplexity:[1] as const, evidenceReference:'ambiguous-first'},
+      {...duplicate, supportedComplexity:[2,3] as const, evidenceReference:'ambiguous-second'},
+    ]
+    const result = route('Local task', pool)
+    expect(result.executor.profileId).toBe(primary.profileId)
+    expect(result.reviewer.profileId).toBe(reviewer.profileId)
+    expect(result.escalation).toBeUndefined()
+    expect(route('Local task', [...pool].reverse())).toEqual(result)
+  })
+
+  it('includes all tasks and structured corrections in the declared cost ceiling',()=>{
+    const pool=candidates().map(candidate=>({...candidate,usdPerDispatch:0.03}))
+    const plan:TestPlan={nodes:[{role:'worker',depends_on:[],output_schema:{type:'object'}},
+      {role:'reviewer',depends_on:['execute'],output_schema:{type:'object'}}]}
+    expect(()=>route('Local task',pool,['Done'],plan)).toThrow(/mission cost ceiling/)
+    const cheaper=pool.map(candidate=>({...candidate,usdPerDispatch:0.02}))
+    expect(route('Local task',cheaper,['Done'],plan).declaredMaximumMissionCostUsd).toBe(0.08)
+  })
+
+  it('accounts for every executor and reviewer in a multi-task plan',()=>{
+    const pool=candidates().map(candidate=>({...candidate,usdPerDispatch:0.03}))
+    const plan:TestPlan={nodes:[{role:'worker',depends_on:[]},{role:'worker',depends_on:[]},
+      {role:'reviewer',depends_on:['one','two']},{role:'reviewer',depends_on:['one','two']}]}
+    expect(()=>route('Local task',pool,['Done'],plan)).toThrow(/mission cost ceiling/)
+  })
+  it('keeps a feasible fallback when the cheapest fallback is the only independent reviewer',()=>{
+    const pool: AcpAdaptiveCandidateInput[] = [
+      {profileId:`parallax-acp-${'1'.repeat(32)}`,declaredVendor:'A',declaredModel:'small',capabilities:['code'],supportedComplexity:[2],costSource:'operator_declared',usdPerDispatch:0.01,evidenceReference:'a',validUntil:'2099-01-01T00:00:00.000Z',available:true},
+      {profileId:`parallax-acp-${'2'.repeat(32)}`,declaredVendor:'B',declaredModel:'review',capabilities:['code','review'],supportedComplexity:[2,3],costSource:'operator_declared',usdPerDispatch:0.02,evidenceReference:'b',validUntil:'2099-01-01T00:00:00.000Z',available:true},
+      {profileId:`parallax-acp-${'3'.repeat(32)}`,declaredVendor:'C',declaredModel:'large',capabilities:['code'],supportedComplexity:[2,3,4],costSource:'operator_declared',usdPerDispatch:0.03,evidenceReference:'c',validUntil:'2099-01-01T00:00:00.000Z',available:true},
+    ]
+    const result=route('Local task',pool)
+    expect(result.executor.profileId).toBe(pool[0].profileId)
+    expect(result.escalation?.profileId).toBe(pool[2].profileId)
+    expect(result.reviewer.profileId).toBe(pool[1].profileId)
+    expect(route('Local task',[...pool].reverse())).toEqual(result)
+  })
   it('selects the declared specialty and requires a separate reviewer',()=>{
     const pool=candidates()
     pool[0]={...pool[0]!,capabilities:['security']}
@@ -66,17 +110,16 @@ describe('selectAcpAdaptiveMissionRoutes',()=>{
 
   it('changes counts only when validated plan structure or acceptance criteria change',()=>{
     const base=route('Check behavior').executor
-    const oneNode=route('Check behavior',candidates(),['Tests pass'],{nodes:[{depends_on:[]}]}).executor
+    expect(()=>route('Check behavior',candidates(),['Tests pass'],{nodes:[{role:'worker',depends_on:[]}]})).toThrow(/reviewer/)
     const threeNodesSameDependencies=route('Check behavior',candidates(),['Tests pass'],
-      {nodes:[{depends_on:[]},{depends_on:['execute']},{depends_on:[]}]}).executor
+      {nodes:[{role:'worker',depends_on:[]},{role:'reviewer',depends_on:['execute']},{role:'worker',depends_on:[]}]}).executor
     const twoCriteria=route('Check behavior',candidates(),['Tests pass','No regression'],defaultPlan).executor
-    const noDependency=route('Check behavior',candidates(),['Tests pass'],{nodes:[{depends_on:[]},{depends_on:[]}]}).executor
+    const noDependency=route('Check behavior',candidates(),['Tests pass'],{nodes:[{role:'worker',depends_on:[]},{role:'reviewer',depends_on:[]}]}).executor
     expect(base.signals).toEqual({steps:2,constraints:1,dependencies:1})
-    expect(oneNode.signals).toEqual({steps:1,constraints:1,dependencies:0})
     expect(threeNodesSameDependencies.signals).toEqual({steps:3,constraints:1,dependencies:1})
     expect(twoCriteria.signals).toEqual({steps:2,constraints:2,dependencies:1})
     expect(noDependency.signals).toEqual({steps:2,constraints:1,dependencies:0})
-    expect(base.unknownSignals).toEqual(oneNode.unknownSignals)
+    expect(base.unknownSignals).toEqual(twoCriteria.unknownSignals)
   })
 
   it('routes high-risk work only when the selected candidates declare level four',()=>{

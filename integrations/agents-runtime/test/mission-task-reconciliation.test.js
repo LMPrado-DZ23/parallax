@@ -589,7 +589,7 @@ for (const memoryStore of ['filesystem', 'sqlite-wal']) test(`concurrent termina
   assert.equal((await s.memory.getMission('p', 'm')).task_reconciliations.filter(item => item.schema === 2).length, 1);
 });
 
-for (const memoryStore of ['filesystem', 'sqlite-wal']) test(`terminal CAS rejects a duplicate reservation inserted after preview on ${memoryStore}`, async t => {
+for (const memoryStore of ['filesystem', 'sqlite-wal']) test(`duplicate reservation is rejected after snapshot on ${memoryStore}`, async t => {
   const s = await stack(t, {cfg: memoryStore === 'sqlite-wal' ? {memoryStore} : {}});
   const seeded = await seedUncertainTask(s.memory);
   const initial = await s.tool('mission_task_reconciliation_preview', seeded.input, principal);
@@ -601,21 +601,22 @@ for (const memoryStore of ['filesystem', 'sqlite-wal']) test(`terminal CAS rejec
   const decision = {...taskInput, action_id: 'decision-duplicate-reservation', resolves_action_id: preview.open_action_id,
     expected_open_digest: preview.open_record_digest, decision: 'confirmed_not_applied', expected_call_set_digest: preview.call_set_digest,
     reason: 'Provider confirmed no effect', evidence_kind: 'provider_status', evidence_digest: 'c'.repeat(64)};
-  const list = s.memory.listBudgetReservations.bind(s.memory);
+  const list = s.memory.snapshotMissionReservations.bind(s.memory);
   let inserted = false;
-  s.memory.listBudgetReservations = async (...args) => {
+  s.memory.snapshotMissionReservations = async (...args) => {
     const page = await list(...args);
     if (!inserted) {
       inserted = true;
       const duplicate = {...seeded.reservation, id: 'reservation-duplicate', usage_id: 'reservation-duplicate'};
-      assert.equal((await s.memory.reserveBudgetReservation(duplicate, {})).ok, true);
+      await assert.rejects(() => s.memory.reserveBudgetReservation(duplicate, {}), error => error.code === 'idempotency_conflict');
     }
     return page;
   };
   const result = await s.tool('mission_task_reconciliation_decide', decision, approver);
-  assert.equal(result.error?.code, 'mission_reconciliation_unavailable');
-  assert.equal((await list('p')).total, 2);
-  assert.equal((await s.memory.getMission('p', 'm')).task_reconciliations.length, 1);
+  assert.equal(inserted, true);
+  assert.equal(result.decided, true, JSON.stringify(result));
+  assert.equal((await list('p', 'm')).length, 0);
+  assert.equal((await s.memory.getMission('p', 'm')).task_reconciliations.length, 2);
 });
 
 for (const memoryStore of ['filesystem', 'sqlite-wal']) test(`confirmed_not_applied fails closed when any correlated call succeeded on ${memoryStore}`, async t => {

@@ -17,6 +17,16 @@ const request = (overrides: Partial<AcpProfileRoutingRequest> = {}): AcpProfileR
 })
 
 describe('routeAcpProfile', () => {
+  it('rejects every duplicate profile even when declarations differ or discovery order changes', () => {
+    const items = [candidate('duplicate', {costUsdPerDispatch: 0.01}), candidate('duplicate', {costUsdPerDispatch: 0.9}), candidate('unique')]
+    for (const ordered of [items, [...items].reverse()]) {
+      const result = routeAcpProfile(ordered, request())
+      expect(result.selected?.profileId).toBe('unique')
+      expect(result.exclusions.filter(item => item.profileId === 'duplicate')).toEqual([
+        {profileId:'duplicate', reasons:['invalid_profile_id']}, {profileId:'duplicate', reasons:['invalid_profile_id']},
+      ])
+    }
+  })
   it('excludes the primary identity from executor escalation candidates too', () => {
     const result=routeAcpProfile([
       candidate('same-model',{identity:{vendor:'acme',model:'review 1'}}),

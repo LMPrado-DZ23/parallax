@@ -204,7 +204,7 @@ export async function withDirLock(dir, fn, {timeoutMs = DEFAULT_LOCK_TIMEOUT_MS,
   }
   if (!currentHostIdentityLoaded) {
     currentHostIdentity = await hostIdentity();
-    currentHostIdentityLoaded = true;
+    currentHostIdentityLoaded = Boolean(currentHostIdentity);
   }
   const owner = {lock_version: SCHEMA_VERSIONS.lock, owner_token: crypto.randomUUID(), pid: process.pid, hostname: os.hostname(), created_at: createdAt, updated_at: createdAt,
     process_started_at: PROCESS_STARTED_AT, process_start_identity: currentProcessStartIdentity || null,

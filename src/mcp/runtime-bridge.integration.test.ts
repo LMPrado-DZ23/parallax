@@ -35,6 +35,7 @@ describe('MCP desktop runtime integration over authenticated loopback HTTP',()=>
     const providerStarts:unknown[]=[]
     const initializedProjects:unknown[]=[]
     let projectInitFailure:unknown
+    let desktopWriteUncertain=false
     const missions=new Map<string,{project_id:string;mission_id:string;status:string;goal:string;next_action:string}>()
     missions.set('mission-existing',{project_id:projectId,mission_id:'mission-existing',status:'paused',goal:'Existing mission',next_action:'review'})
     const registeredWorkspace=join(root,'registered-workspace')
@@ -63,7 +64,7 @@ describe('MCP desktop runtime integration over authenticated loopback HTTP',()=>
       providerCatalog:async()=>({ok:true,catalog:[{id:'openai',label:'OpenAI',kind:'api_key',protocol:'chat',base_url:'https://private.example/v1',description:'hidden',env_key:'PRIVATE_KEY',models:'gpt-test|GPT Test'}]}),
       providerGatewayStatus:async()=>({ok:true,running:true,requests:7,errors:0,avg_ms:8.5,uptime_s:300,port:4321,by_provider:{OpenAI:7},events:[{path:'private',prompt:'secret'}]}),
       listDesktopTargets:async()=>({ok:true,targets:[{id:'claude_code',name:'Claude Code',desc:'Terminal e IDEs',protocol:'anthropic',installed:true,connected:false,gateway_running:false},{id:'claude_desktop',name:'Claude Desktop',desc:'App para computador',protocol:'anthropic',installed:false,connected:false,gateway_running:false,profile_found:false},{id:'codex',name:'Codex Desktop',desc:'App para computador',protocol:'openai',installed:true,connected:false,gateway_running:false,port:4321}]}),
-      changeDesktopTarget:async input=>({status:input.action==='connect'?'connected':'disconnected',...input,port:4321}),
+      changeDesktopTarget:async input=>({status:desktopWriteUncertain?'unconfirmed':input.action==='connect'?'connected':'disconnected',...input,port:4321}),
       beginProviderOAuth:async input=>({status:'started',...input,source:'codex',url:'https://auth.example/private',state:'private-oauth-state'}),
       cancelProviderOAuth:async input=>({status:'cancelled',...input,state:'private-oauth-state'}),
       listMissions:async input=>({missions:[...missions.values()].filter(item=>item.project_id===input.project_id),total:missions.size}),
@@ -165,6 +166,11 @@ describe('MCP desktop runtime integration over authenticated loopback HTTP',()=>
     const targetAction=await client.callTool({name:'desktop_target_action',arguments:{request_id:'8ac2a930-9b4a-4e74-994b-300f376982ed',target_id:'codex',action:'connect'}})
     expect(JSON.stringify(targetAction)).toContain('connected')
     expect(JSON.stringify(targetAction)).not.toContain('4321')
+    desktopWriteUncertain=true
+    const uncertain=await client.callTool({name:'desktop_target_action',arguments:{request_id:'8ac2a930-9b4a-4e74-994b-300f376982ee',target_id:'codex',action:'connect'}})
+    expect(uncertain.isError).not.toBe(true)
+    expect(JSON.stringify(uncertain)).toContain('unconfirmed')
+    expect(JSON.stringify(uncertain)).not.toContain('4321')
     const oauth=await client.callTool({name:'provider_oauth_begin',arguments:{request_id:'8ac2a930-9b4a-4e74-994b-300f376982eb',provider_name:'OpenAI'}})
     expect(JSON.stringify(oauth)).toContain('started')
     expect(JSON.stringify(oauth)).not.toContain('private-oauth-state')

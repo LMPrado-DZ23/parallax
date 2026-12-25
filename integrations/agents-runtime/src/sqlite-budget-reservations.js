@@ -1,4 +1,5 @@
 import {ToolError} from './errors.js';
+import {assertDistinctReservationIdentity, assertReservationSubmission} from './budget-reservation-identity.js';
 import {emptyUsage} from './usage.js';
 import {SCHEMA_VERSIONS} from './constants.js';
 import {migrateProject, migrateMission} from './memory-schema.js';
@@ -122,6 +123,12 @@ export async function reserveSQLiteBudgetReservation(store, reservation, limits,
       if (JSON.stringify(existing) !== JSON.stringify(reservation)) throw new ToolError('idempotency_conflict', 'Budget reservation id was reused with different data');
       return {ok: true, idempotent: true};
     }
+    if (reservation.attempt_id || reservation.provider_call_id) {
+      const matches = queryReservations(store,
+        "(? IS NOT NULL AND json_extract(data, '$.attempt_id') = ?) OR (? IS NOT NULL AND json_extract(data, '$.provider_call_id') = ?)",
+        [reservation.attempt_id ?? null, reservation.attempt_id ?? null, reservation.provider_call_id ?? null, reservation.provider_call_id ?? null]);
+      assertDistinctReservationIdentity(reservation, matches);
+    }
     if (Object.keys(reservations).length >= MAX_BUDGET_RESERVATIONS_PER_DAY) throw new ToolError('budget_reservations_full', 'Daily budget reservation ledger reached its fixed safety limit');
     if (store.db.prepare('SELECT count(*) AS count FROM budget_reservations').get().count >= MAX_BUDGET_RESERVATIONS_TOTAL) throw new ToolError('budget_reservations_full', 'Active budget ledger reached its fixed safety limit');
     const pendingToday = queryReservations(store, 'day = ?', [reservation.day]);
@@ -174,6 +181,7 @@ export async function updateSQLiteBudgetReservation(store, id, update) {
   return store.transaction(() => {
     const reservation = queryReservations(store, 'reservation_id = ?', [id])[0];
     if (!reservation) return false;
+    assertReservationSubmission(reservation, update);
     const day = reservation.day;
     const daily = store.dailyUsageStored(day);
     const reservations = reservationsOf(daily);
@@ -211,6 +219,16 @@ export async function listSQLiteBudgetReservations(store, projectId, {limit = 10
   for (const day of days) assertDailyBucketComplete(store, day, reservationsOf(store.dailyUsageStored(day)));
   items.sort((left, right) => left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id));
   return {total: items.length, items: items.slice(offset, offset + limit)};
+}
+
+/** Read all reservations for a mission in one SQLite snapshot. */
+export function snapshotSQLiteMissionReservations(store, projectId, missionId) {
+  return store.readTransaction(() => {
+    const items = queryReservations(store, 'scope = ? AND project_id = ? AND mission_id = ?', ['mission', projectId, missionId]);
+    assertReservationMirrors(store, items);
+    for (const day of new Set(items.map(item => item.day))) assertDailyBucketComplete(store, day, reservationsOf(store.dailyUsageStored(day)));
+    return items;
+  });
 }
 
 /** List system-scope reservations across UTC days for an authorized operator. */

@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import {snapshotFilesystemMissionReservations} from './memory-budget-reservations.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {ToolError} from './errors.js';
@@ -110,6 +111,10 @@ async function listIds(dir) {
  * usage/daily/<YYYY-MM-DD>.json and providers/status.json.
  */
 export class ProjectMemory {
+  async snapshotMissionReservations(projectId, missionId) {
+    this.projectDir(projectId);
+    return snapshotFilesystemMissionReservations(this, projectId, missionId);
+  }
   constructor(root, options = {}) {
     this.storeApiVersion = MEMORY_STORE_API_VERSION;
     this.maintenanceApiVersion = MEMORY_STORE_MAINTENANCE_API_VERSION;

@@ -27,6 +27,7 @@
     "build:plugin": "node scripts/build-plugin.mjs",
     "pack:mcpb": "node scripts/build-plugin.mjs && node scripts/pack-mcpb.mjs",
     "test": "vitest run",
+    "smoke:agent-navigation": "node scripts/smoke-agent-navigation.mjs",
     "start": "electron .",
     "dist:win": "npm run build:agents-runtime-native && npm run check:agents-runtime-native && npm run check:agents-runtime-bundle && npm run build:provider-bridge && npm run build && electron-builder --win --x64",
     "mock": "node scripts/mock-llm-server.mjs",

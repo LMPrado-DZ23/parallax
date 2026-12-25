@@ -1,10 +1,48 @@
 import test from 'node:test';
-import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
-import {nodePrompt} from '../src/mission-dag-support.js';
 import {validatePlan} from '../src/mission-dag.js';
 
+test('CLI reviewer cannot reuse an indirect upstream CLI identity', () => {
+  const nodes = [
+    {id:'first',prompt:'Implement',role:'worker',executor:'cli',cli_id:'codex'},
+    {id:'middle',prompt:'Prepare',role:'worker',depends_on:['first']},
+    {id:'audit',prompt:'Review',role:'reviewer',executor:'cli',cli_id:'codex',depends_on:['middle']},
+  ];
+  assert.throws(() => validatePlan({nodes}), error => error.code === 'invalid_plan');
+  assert.doesNotThrow(() => validatePlan({nodes:nodes.map(node => node.id === 'audit' ? {...node,cli_id:'gemini'} : node)}));
+});
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {nodePrompt, reviewStagedChanges} from '../src/mission-dag-support.js';
+
 const digest = value => createHash('sha256').update(value).digest('hex');
+
+test('ACP review rejects duplicate staged paths across tasks', () => {
+  const nodes = [{id:'a',depends_on:[]},{id:'b',depends_on:['a']},{id:'review',depends_on:['b']}];
+  const change = {path:'src/a.js',baseSha256:'a'.repeat(64),stagedSha256:'b'.repeat(64),content:'new'};
+  const state = {a:{staged_changes:[change]},b:{staged_changes:[{...change}]}};
+  assert.throws(() => reviewStagedChanges(nodes[2],nodes,state), {code:'review_artifact_conflict'});
+  state.b.staged_changes[0] = {...change,content:'different'};
+  assert.throws(() => reviewStagedChanges(nodes[2],nodes,state), {code:'review_artifact_conflict'});
+});
+
+test('reviewers receive transitive artifacts without upstream conclusions', () => {
+  const nodes = validatePlan({nodes:[
+    {id:'first',prompt:'Implement',role:'worker',executor:'cli',cli_id:'codex'},
+    {id:'middle',prompt:'Prepare',depends_on:['first']},
+    {id:'audit',prompt:'Review',role:'reviewer',executor:'cli',cli_id:'gemini',depends_on:['middle']},
+  ]});
+  const patch = 'diff --git a/a.js b/a.js\n';
+  const state = {first:{output:patch},middle:{output:'PRIVATE_CONCLUSION'}};
+  const prompt = nodePrompt('Review change',nodes[2],nodes,state);
+  assert.ok(prompt.includes(patch));
+  assert.doesNotMatch(prompt,/PRIVATE_CONCLUSION/);
+  assert.match(prompt,new RegExp(`sha256=${digest(patch)}`));
+  const acpNodes = nodes.map(node => node.id === 'audit' ? {...node,executor:'acp'} : node);
+  const staged = {path:'a.js',baseSha256:'a'.repeat(64),stagedSha256:'b'.repeat(64)};
+  const acpPrompt = nodePrompt('Review change',acpNodes[2],acpNodes,{...state,first:{staged_changes:[staged]}});
+  assert.match(acpPrompt,/a\.js/);
+  assert.doesNotMatch(acpPrompt,/PRIVATE_CONCLUSION/);
+});
 
 test('CLI reviewer receives only the raw dependent CLI worker patch, bound to its digest and untrusted markers', () => {
   const nodes = validatePlan({nodes: [

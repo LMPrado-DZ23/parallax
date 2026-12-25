@@ -1,0 +1,353 @@
+{
+  "source_commit": "2a2c8085b7e41a52154f54d48647158780845191",
+  "source_sha256": "25e9b8acc39500cfcaba1fd9159b6f23b32c8d7577406a2cfaf5f3119817881f",
+  "catalog": [
+    {
+      "id": "claude-code",
+      "aliases": [
+        "claude"
+      ],
+      "label": "Claude Code",
+      "category": "official"
+    },
+    {
+      "id": "codex-cli",
+      "aliases": [
+        "codex"
+      ],
+      "label": "OpenAI Codex CLI",
+      "category": "official"
+    },
+    {
+      "id": "antigravity",
+      "aliases": [
+        "agy"
+      ],
+      "label": "Google Antigravity CLI",
+      "category": "official"
+    },
+    {
+      "id": "gemini-cli",
+      "aliases": [
+        "gemini"
+      ],
+      "label": "Gemini CLI",
+      "category": "official"
+    },
+    {
+      "id": "copilot-cli",
+      "aliases": [
+        "copilot"
+      ],
+      "label": "GitHub Copilot CLI",
+      "category": "official"
+    },
+    {
+      "id": "github-cli",
+      "aliases": [
+        "gh"
+      ],
+      "label": "GitHub CLI (not Copilot agent capability)",
+      "category": "utility"
+    },
+    {
+      "id": "kiro",
+      "aliases": [
+        "kiro",
+        "kiro-cli"
+      ],
+      "label": "Kiro CLI",
+      "category": "official"
+    },
+    {
+      "id": "mistral-vibe",
+      "aliases": [
+        "vibe"
+      ],
+      "label": "Mistral Vibe CLI",
+      "category": "official"
+    },
+    {
+      "id": "qwen-code",
+      "aliases": [
+        "qwen"
+      ],
+      "label": "Qwen Code",
+      "category": "official"
+    },
+    {
+      "id": "kimi-code",
+      "aliases": [
+        "kimi"
+      ],
+      "label": "Kimi Code",
+      "category": "official"
+    },
+    {
+      "id": "grok-build",
+      "aliases": [
+        "grok"
+      ],
+      "label": "Grok Build CLI",
+      "category": "official"
+    },
+    {
+      "id": "opencode",
+      "aliases": [
+        "opencode"
+      ],
+      "label": "OpenCode",
+      "category": "multi-provider"
+    },
+    {
+      "id": "aider",
+      "aliases": [
+        "aider"
+      ],
+      "label": "Aider",
+      "category": "multi-provider"
+    },
+    {
+      "id": "goose",
+      "aliases": [
+        "goose"
+      ],
+      "label": "Goose",
+      "category": "multi-provider"
+    },
+    {
+      "id": "cline",
+      "aliases": [
+        "cline"
+      ],
+      "label": "Cline CLI",
+      "category": "multi-provider"
+    },
+    {
+      "id": "kilo",
+      "aliases": [
+        "kilo"
+      ],
+      "label": "Kilo CLI",
+      "category": "multi-provider"
+    },
+    {
+      "id": "continue",
+      "aliases": [
+        "cn"
+      ],
+      "label": "Continue CLI",
+      "category": "multi-provider"
+    },
+    {
+      "id": "crush",
+      "aliases": [
+        "crush"
+      ],
+      "label": "Crush",
+      "category": "multi-provider"
+    },
+    {
+      "id": "pi",
+      "aliases": [
+        "pi"
+      ],
+      "label": "Pi",
+      "category": "multi-provider"
+    },
+    {
+      "id": "openhands",
+      "aliases": [
+        "openhands"
+      ],
+      "label": "OpenHands",
+      "category": "multi-provider"
+    },
+    {
+      "id": "hermes",
+      "aliases": [
+        "hermes"
+      ],
+      "label": "Hermes Agent",
+      "category": "multi-provider"
+    },
+    {
+      "id": "amp",
+      "aliases": [
+        "amp"
+      ],
+      "label": "Amp",
+      "category": "multi-provider"
+    },
+    {
+      "id": "deepseek-harness",
+      "aliases": [
+        "deepseek"
+      ],
+      "label": "DeepSeek Harness",
+      "category": "multi-provider"
+    },
+    {
+      "id": "cursor-agent",
+      "aliases": [
+        "cursor-agent"
+      ],
+      "label": "Cursor Agent",
+      "category": "official"
+    },
+    {
+      "id": "cursor-editor",
+      "aliases": [
+        "cursor"
+      ],
+      "label": "Cursor editor launcher (agent capability unverified)",
+      "category": "utility"
+    },
+    {
+      "id": "roo-code",
+      "aliases": [
+        "roo",
+        "roo-code"
+      ],
+      "label": "Roo Code",
+      "category": "official"
+    },
+    {
+      "id": "openbot",
+      "aliases": [
+        "openbot"
+      ],
+      "label": "OpenBot",
+      "category": "multi-provider"
+    },
+    {
+      "id": "quest",
+      "aliases": [
+        "quest"
+      ],
+      "label": "Quest",
+      "category": "multi-provider"
+    },
+    {
+      "id": "qoder",
+      "aliases": [
+        "qoder"
+      ],
+      "label": "Qoder",
+      "category": "official"
+    },
+    {
+      "id": "windsurf",
+      "aliases": [
+        "windsurf"
+      ],
+      "label": "Windsurf",
+      "category": "official"
+    },
+    {
+      "id": "augment-code",
+      "aliases": [
+        "auggie"
+      ],
+      "label": "Augment Code",
+      "category": "official"
+    },
+    {
+      "id": "factory-droid",
+      "aliases": [
+        "droid"
+      ],
+      "label": "Factory Droid",
+      "category": "official"
+    },
+    {
+      "id": "plandex",
+      "aliases": [
+        "plandex"
+      ],
+      "label": "Plandex",
+      "category": "multi-provider"
+    },
+    {
+      "id": "sourcegraph-cody",
+      "aliases": [
+        "cody"
+      ],
+      "label": "Sourcegraph Cody",
+      "category": "official"
+    },
+    {
+      "id": "qodo",
+      "aliases": [
+        "qodo"
+      ],
+      "label": "Qodo",
+      "category": "official"
+    },
+    {
+      "id": "ollama",
+      "aliases": [
+        "ollama"
+      ],
+      "label": "Ollama",
+      "category": "local-runtime"
+    },
+    {
+      "id": "llama-cpp",
+      "aliases": [
+        "llama-cli",
+        "llama-server"
+      ],
+      "label": "llama.cpp",
+      "category": "local-runtime"
+    },
+    {
+      "id": "lm-studio",
+      "aliases": [
+        "lms"
+      ],
+      "label": "LM Studio CLI",
+      "category": "local-runtime"
+    },
+    {
+      "id": "llm",
+      "aliases": [
+        "llm"
+      ],
+      "label": "LLM CLI",
+      "category": "utility"
+    },
+    {
+      "id": "shell-gpt",
+      "aliases": [
+        "sgpt"
+      ],
+      "label": "ShellGPT",
+      "category": "utility"
+    },
+    {
+      "id": "fabric",
+      "aliases": [
+        "fabric"
+      ],
+      "label": "Fabric",
+      "category": "utility"
+    },
+    {
+      "id": "mods",
+      "aliases": [
+        "mods"
+      ],
+      "label": "Mods",
+      "category": "utility"
+    },
+    {
+      "id": "amux",
+      "aliases": [
+        "amux"
+      ],
+      "label": "amux",
+      "category": "orchestration"
+    }
+  ]
+}

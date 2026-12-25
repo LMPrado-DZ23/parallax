@@ -105,19 +105,15 @@ function deadLetterProof(mission, input, nodes) {
 }
 
 async function assertNoActiveReservations(memory, input, proof) {
-  if (typeof memory.listBudgetReservations !== 'function') throw new ToolError('mission_reconciliation_unavailable', 'Budget reservation inventory is required to verify dead-letter redrive');
-  let offset = 0;
-  let total = 0;
-  do {
-    const page = await memory.listBudgetReservations(input.project_id, {limit: 200, offset});
-    for (const reservation of page.items) if (reservation.scope === 'mission' && reservation.mission_id === input.mission_id &&
-        proof.provider_attempt_ids.includes(reservation.attempt_id) && ['reserved', 'submitted'].includes(reservation.status)) {
-      throw new ToolError('mission_reconciliation_unavailable', 'An earlier provider call still has an active budget reservation');
-    }
-    total = page.total;
-    offset += page.items.length;
-    if (!page.items.length && offset < total) throw new ToolError('mission_reconciliation_unavailable', 'Budget inventory pagination did not advance');
-  } while (offset < total);
+  if (typeof memory.snapshotMissionReservations !== 'function') throw new ToolError('mission_reconciliation_unavailable', 'Budget reservation snapshot is required to verify dead-letter redrive');
+  const items = await memory.snapshotMissionReservations(input.project_id, input.mission_id);
+  if (!Array.isArray(items) || items.some(item => !item || item.scope !== 'mission' || item.project_id !== input.project_id
+      || item.mission_id !== input.mission_id || !['reserved','submitted'].includes(item.status))) {
+    throw new ToolError('mission_reconciliation_unavailable', 'Budget reservation snapshot is invalid');
+  }
+  if (items.some(item => proof.provider_attempt_ids.includes(item.attempt_id))) {
+    throw new ToolError('mission_reconciliation_unavailable', 'An earlier provider call still has an active budget reservation');
+  }
 }
 
 export function previewMissionDlqRedrive(memory, input, ctx) {

@@ -17,6 +17,37 @@ function controller(overrides:Partial<Parameters<typeof createDz23McpDesktopTarg
 }
 
 describe('MCP desktop destination action consent controller',()=>{
+  it('binds confirmation to a snapshot even when the caller mutates the request',async()=>{
+    let release!:(approved:boolean)=>void
+    let entered!:()=>void
+    const reached=new Promise<void>(resolve=>{entered=resolve})
+    const approval=new Promise<boolean>(resolve=>{release=resolve})
+    const {value,calls}=controller({confirm:async(_action,target)=>{expect(target).toBe('codex');entered();return approval}})
+    const input={request_id:requestId,target_id:'codex' as 'codex'|'claude_code',action:'connect' as const}
+    const pending=value.execute(input)
+    await reached
+    input.target_id='claude_code'
+    release(true)
+    await expect(pending).resolves.toMatchObject({target_id:'codex',status:'connected'})
+    expect(calls).toEqual(['connect'])
+    await expect(value.execute(input)).rejects.toThrow('already bound')
+  })
+  it('keeps a lost write acknowledgement unconfirmed and does not repeat it on retry',async()=>{
+    const connect=async()=>{throw new Error('acknowledgement lost')}
+    const write=controller({connect})
+    const input={request_id:requestId,target_id:'codex' as const,action:'connect' as const}
+    await expect(write.value.execute(input)).resolves.toMatchObject({status:'unconfirmed'})
+    await expect(write.value.execute(input)).resolves.toMatchObject({status:'unconfirmed'})
+    expect(write.calls.filter(call=>call.startsWith('confirm:'))).toHaveLength(1)
+  })
+
+  it('releases the in-flight request after an initial state read fails',async()=>{
+    let reads=0
+    const {value}=controller({getState:async()=>{if (++reads===1) throw new Error('read failed');return {installed:true,connected:true}}})
+    const input={request_id:requestId,target_id:'codex' as const,action:'connect' as const}
+    await expect(value.execute(input)).rejects.toThrow('read failed')
+    await expect(value.execute(input)).resolves.toMatchObject({status:'already_connected'})
+  })
   it('does not report a connection when the resulting profile state does not change',async()=>{
     const {value}=controller({connect:async()=>({ok:true})})
     await expect(value.execute({request_id:requestId,target_id:'codex',action:'connect'})).resolves.toMatchObject({status:'failed'})

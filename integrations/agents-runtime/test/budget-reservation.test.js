@@ -17,6 +17,25 @@ const reservation = (id, day = DAY) => ({id, usage_id: id, day, scope: 'mission'
   attempt_id: `attempt-${id}`, provider_call_id: `call-${id}`, provider: 'fixture', model: 'fixture-model'});
 const systemReservation = (id, day = DAY) => ({id, usage_id: id, day, scope: 'system', calls: 1, tokens: 10, cost: 0.1,
   input_tokens: 2, status: 'submitted', created_at: '2026-12-11T12:00:00.000Z', provider: 'fixture', model: 'fixture-model'});
+
+for (const backend of ['filesystem', 'sqlite']) {
+  test(`${backend} rejects reused provider identities across active reservations`, async t => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'parallax-reservation-identity-'));
+    const store = backend === 'filesystem' ? new ProjectMemory(dir) : new SQLiteMemory(path.join(dir, 'memory.sqlite'));
+    t.after(async () => { if (backend === 'sqlite') store.close(); await fs.rm(dir, {recursive: true, force: true}); });
+    await store.startMission('p', 'm');
+    const first = reservation('first');
+    const generous = {...limits, missionCalls: 10};
+    assert.equal((await store.reserveBudgetReservation(first, generous)).ok, true);
+    assert.equal((await store.reserveBudgetReservation(first, generous)).idempotent, true);
+    const submission = {day:DAY, status:'submitted', updated_at:new Date().toISOString()};
+    assert.equal(await store.updateBudgetReservation(first.id, submission), true);
+    await assert.rejects(store.updateBudgetReservation(first.id, submission), {code:'idempotency_conflict'});
+    await assert.rejects(store.reserveBudgetReservation({...reservation('second'), attempt_id:first.attempt_id}, generous), {code:'idempotency_conflict'});
+    await assert.rejects(store.reserveBudgetReservation({...reservation('third'), provider_call_id:first.provider_call_id}, generous), {code:'idempotency_conflict'});
+    assert.equal((await store.reserveBudgetReservation(reservation('fourth'), generous)).ok, true);
+  });
+}
 const workerPath = fileURLToPath(new URL('../test-fixtures/budget-reservation-worker.mjs', import.meta.url));
 const nextDay = day => {
   const value = new Date(`${day}T00:00:00.000Z`);

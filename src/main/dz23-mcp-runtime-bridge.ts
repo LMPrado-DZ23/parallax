@@ -164,7 +164,7 @@ function publicDesktopTargets(value:unknown):Record<string,unknown> {
 function publicDesktopTargetAction(value:unknown,input:{request_id:string;target_id:'claude_code'|'claude_desktop'|'codex';action:'connect'|'disconnect'}):Record<string,unknown> {
   if (!value||typeof value!=='object'||Array.isArray(value)) throw new Error('desktop target action result is invalid')
   const result=value as Record<string,unknown>
-  const statuses=['connected','disconnected','already_connected','already_disconnected','not_installed','cancelled','busy','failed']
+  const statuses=['connected','disconnected','already_connected','already_disconnected','not_installed','cancelled','busy','failed','unconfirmed']
   if (!statuses.includes(String(result.status))||result.request_id!==input.request_id||result.target_id!==input.target_id||result.action!==input.action) throw new Error('desktop target action result is invalid')
   return {status:result.status,request_id:input.request_id,target_id:input.target_id,action:input.action}
 }

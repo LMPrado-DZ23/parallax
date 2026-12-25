@@ -323,7 +323,8 @@ test('ACP auditor fails closed when different dependencies propose the same path
       return {status: 'completed', content: 'completed', ...(task.role === 'reviewer' ? {} : {staged_changes: [change]})};
     }, stopError});
   assert.equal(result.status, 'failed');
-  assert.equal(job.dag.review.status, 'uncertain');
+  assert.equal(job.dag.review.status, 'failed');
+  assert.equal(job.dag.review.error, 'review_artifact_conflict');
   assert.equal(calls.includes('review'), false);
 });
 

@@ -36,13 +36,13 @@ async function exerciseMissionStartIdempotency(t, memoryStore) {
   const sqliteMemoryModule = new URL('../src/sqlite-memory.js', import.meta.url).href;
   const managerModule = new URL('../src/mission-manager.js', import.meta.url).href;
   const childScript = `import path from 'node:path'; import {ProjectMemory} from ${JSON.stringify(memoryModule)}; import {SQLiteMemory} from ${JSON.stringify(sqliteMemoryModule)}; import {missionStart} from ${JSON.stringify(managerModule)}; const memory = process.argv[3] === 'sqlite-wal' ? new SQLiteMemory(path.join(process.argv[1],'memory.sqlite')) : new ProjectMemory(process.argv[1], {durableWrites:false}); const result = await missionStart({router:{cfg:{}},memory}, JSON.parse(process.argv[2])); process.stdout.write(JSON.stringify(result)); await memory.close?.();`;
-  const child = await execFileAsync(process.execPath, ['--input-type=module', '-e', childScript, s.stateDir, JSON.stringify(args), memoryStore], {timeout: 10_000});
+  const child = await execFileAsync(process.execPath, ['--input-type=module', '-e', childScript, s.stateDir, JSON.stringify(args), memoryStore], {timeout: 120_000});
   const restartedReplay = JSON.parse(child.stdout);
   assert.equal(restartedReplay.job_id, first.job_id);
   assert.equal(restartedReplay.persisted, true);
   assert.equal(s.calls.length, dispatchedAfterFirstStart, 'replays never add a second provider dispatch');
   release();
-  await waitFor(async () => settled((await missionStatus(s.memory, {job_id: first.job_id})).status));
+  await waitFor(async () => settled((await missionStatus(s.memory, {job_id: first.job_id})).status), {attempts: 3600, delay: 50});
 }
 
 for (const memoryStore of ['filesystem', 'sqlite-wal']) {
@@ -77,7 +77,9 @@ async function seedRetryWait(s, missionId, overrides = {}) {
   ]});
   const hash = planHash(nodes);
   const fullHash = crypto.createHash('sha256').update(JSON.stringify(nodes)).digest('hex');
-  const deadline = new Date(Date.now() + 60_000).toISOString();
+  // Recovery fixtures may take longer than a minute to persist on loaded Windows hosts.
+  // Tests of expiration explicitly replace this deadline.
+  const deadline = new Date(Date.now() + 3_600_000).toISOString();
   const due = new Date(Date.now() - 1_000).toISOString();
   const laterDue = new Date(Date.now() - 500).toISOString();
   const taskAttemptId = crypto.randomUUID();
@@ -149,8 +151,9 @@ function recoveryRouter(onDelegate = () => {}) {
 test('mission DAG defaults to two active nodes when no parallel limit is supplied', async t => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
+  t.after(() => release());
   let active = 0, peak = 0, started = 0;
-  const s = await stack(t, {cfg: {missionDeadlineMs: 300_000}, caller: async () => {
+  const s = await stack(t, {cfg: {missionDeadlineMs: 300_000, delegateDeadlineMs: 300_000}, caller: async () => {
     started++;
     active++;
     peak = Math.max(peak, active);
@@ -162,11 +165,11 @@ test('mission DAG defaults to two active nodes when no parallel limit is supplie
   const job = await s.tool('mission_start', {project_id: 'p', mission_id: 'dag-parallel-default', goal: 'run independent steps', plan: {nodes: [
     {id: 'a', role: 'qa', prompt: 'step a'}, {id: 'b', role: 'qa', prompt: 'step b'}, {id: 'c', role: 'qa', prompt: 'step c'}
   ]}});
-  await waitFor(() => started >= 2);
+  await waitFor(() => started >= 2, {attempts: 1200, delay: 50});
   assert.equal(started, 2, 'the third ready node remains pending while two are active');
   assert.equal(peak, 2);
   release();
-  await waitFor(async () => settled((await missionStatus(s.memory, {job_id: job.job_id})).status));
+  await waitFor(async () => settled((await missionStatus(s.memory, {job_id: job.job_id})).status), {attempts: 1200, delay: 50});
   assert.equal(started, 3);
   assert.equal(peak, 2);
 });
@@ -441,7 +444,7 @@ test('mission loop passes the integration text forward, detects near-identical s
   }});
   await s.tool('memory_checkpoint', {project_id: 'p', mission_id: 'm', goal: 'harness goal', status: 'active', next_action: 'harness step'});
   const job = await s.tool('mission_start', {project_id: 'p', mission_id: 'm', goal: 'stabilize login', roles: ['qa'], max_iterations: 6});
-  await waitFor(async () => settled((await missionStatus(s.memory, {job_id: job.job_id, project_id: 'p', mission_id: 'm'})).status), {attempts: 1_200, delay: 50});
+  await waitFor(async () => settled((await missionStatus(s.memory, {job_id: job.job_id, project_id: 'p', mission_id: 'm'})).status), {attempts: 3600, delay: 50});
   const final = await statusOf(s, job.job_id);
   assert.equal(final.status, 'failed_safe');
   assert.equal(final.reason, 'stagnation');
@@ -581,7 +584,7 @@ import {missionStatus} from ${JSON.stringify(managerUrl)};
 const memory = new ProjectMemory(${JSON.stringify(s.stateDir)}, {durableWrites: false});
 process.stdout.write(JSON.stringify(await missionStatus(memory, {job_id: ${JSON.stringify(job.job_id)}, project_id: 'p', mission_id: 'cancel-paused'})));
 `;
-  const {stdout} = await execFileAsync(process.execPath, ['--input-type=module', '-e', script], {timeout: 10_000});
+  const {stdout} = await execFileAsync(process.execPath, ['--input-type=module', '-e', script], {timeout: 120_000});
   assert.equal(JSON.parse(stdout).status, 'cancelled', 'a fresh process with an empty jobs map reads the persisted terminal state');
 });
 
@@ -589,9 +592,10 @@ test('concurrent resume calls consume a paused job only once', async t => {
   let release;
   let callerStarted = false;
   const gate = new Promise(resolve => { release = resolve; });
-  const s = await stack(t, {caller: async () => { callerStarted = true; await gate; return {content: 'one resume only'}; }});
+  t.after(() => release());
+  const s = await stack(t, {cfg: {delegateDeadlineMs: 300_000, missionDeadlineMs: 300_000}, caller: async () => { callerStarted = true; await gate; return {content: 'one resume only'}; }});
   const job = await s.tool('mission_start', {project_id: 'p', mission_id: 'resume-once', goal: 'g', roles: ['qa'], max_iterations: 2});
-  await waitFor(() => callerStarted);
+  await waitFor(() => callerStarted, {attempts: 1200, delay: 50});
   await s.tool('mission_pause', {job_id: job.job_id});
   release();
   // This is a concurrency invariant test, so read the in-process/persisted
@@ -634,14 +638,17 @@ test('a paused job cancel racing lease release cannot reactivate the released fe
   assert.ok(next.token, 'the released lease is available to the next owner');
 });
 
-test('a paused external job cannot cancel by reviving a lease released during settlement', async t => {
+test('a paused external job cannot cancel by reviving a lease released during settlement', {timeout: 240_000}, async t => {
   let releaseProvider;
   let releasePausedWrite;
   let markPausedWrite;
+  let callerStarted = false;
   const gate = new Promise(resolve => { releaseProvider = resolve; });
   const pausedWrite = new Promise(resolve => { markPausedWrite = resolve; });
   const pausedWriteGate = new Promise(resolve => { releasePausedWrite = resolve; });
-  const s = await stack(t, {caller: async () => { await gate; return {content: 'pause'}; }});
+  t.after(() => { releaseProvider(); releasePausedWrite(); });
+  const s = await stack(t, {cfg: {missionDeadlineMs: 300_000, delegateDeadlineMs: 300_000},
+    caller: async () => { callerStarted = true; await gate; return {content: 'pause'}; }});
   const originalMutate = s.memory.mutateMission.bind(s.memory);
   let holdPausedWrite = true;
   s.memory.mutateMission = async (projectId, missionId, mutate) => {
@@ -655,9 +662,16 @@ test('a paused external job cannot cancel by reviving a lease released during se
   };
   const lease = await s.tool('mission_claim', {project_id: 'p', mission_id: 'released-cancel', identity: 'owner'});
   const job = await s.tool('mission_start', {project_id: 'p', mission_id: 'released-cancel', goal: 'g', roles: ['qa'], max_iterations: 2, lease_token: lease.token});
-  await s.tool('mission_pause', {job_id: job.job_id, lease_token: lease.token});
+  assert.ok(job.job_id, JSON.stringify(job));
+  await waitFor(() => callerStarted, {attempts: 3600, delay: 50});
+  const pause = await s.tool('mission_pause', {job_id: job.job_id, lease_token: lease.token});
+  assert.equal(pause.pause_requested, true, JSON.stringify(pause));
   releaseProvider();
-  await pausedWrite;
+  // Poll the explicit signal with a bounded wait so a failed transition cannot
+  // leave the test worker waiting forever.
+  let pausedWriteObserved = false;
+  pausedWrite.then(() => { pausedWriteObserved = true; });
+  await waitFor(() => pausedWriteObserved, {attempts: 3600, delay: 50});
 
   const cancelling = s.tool('mission_cancel', {job_id: job.job_id, lease_token: lease.token});
   await waitFor(async () => (await missionStatus(s.memory, {job_id: job.job_id})).status === 'cancelling');

@@ -66,7 +66,7 @@ function candidatesFrom(input: readonly AcpAdaptiveCandidateInput[]): AcpProfile
 function assessValidatedMission(input: {
   goal: string
   acceptanceCriteria: readonly string[]
-  plan: {nodes: readonly {depends_on: readonly string[]; role?: unknown; task_type?: unknown}[]}
+  plan: {nodes: readonly {depends_on: readonly string[]; role?: unknown; task_type?: unknown; output_schema?: unknown}[]}
 }) {
   // Only structural fields from the server-created, validated mission envelope
   // are counted. Missing tool, file-scope, ambiguity and prior-failure fields
@@ -89,7 +89,7 @@ export function selectAcpAdaptiveMissionRoutes(input: {
   candidates: readonly AcpAdaptiveCandidateInput[]
   goal: string
   acceptanceCriteria: readonly string[]
-  plan: {nodes: readonly {depends_on: readonly string[]; role?: unknown; task_type?: unknown}[]}
+  plan: {nodes: readonly {depends_on: readonly string[]; role?: unknown; task_type?: unknown; output_schema?: unknown}[]}
 }): AcpAdaptiveMissionRoute {
   if (!input || typeof input !== 'object' || !Array.isArray(input.candidates) || input.candidates.length < 2 || input.candidates.length > 64
       || typeof input.goal !== 'string' || !input.goal.trim() || input.goal.length > 8000
@@ -105,12 +105,27 @@ export function selectAcpAdaptiveMissionRoutes(input: {
     ? 'code' : missionTaskType(node.role ?? 'worker', node.task_type)))
   if (taskTypes.size > 1 || taskTypes.has('review')) throw new TypeError('ACP mission requires one executor task type')
   const taskType = [...taskTypes][0] ?? 'code'
+  // Structured tasks may send one correction in the same session. Account for
+  // every task, including independent reviews, before authorizing any route.
+  const reviewers = input.plan.nodes.filter(node => node.role === 'reviewer')
+  const dispatches = (nodes: typeof workers) => nodes.reduce((sum, node) => sum + (node.output_schema === undefined ? 1 : 2), 0)
+  const workerDispatches = dispatches(workers)
+  const reviewerDispatches = dispatches(reviewers)
+  if (!workers.length || !reviewers.length) throw new TypeError('ACP mission requires executor and reviewer tasks')
+  const baseCost = (executor: AcpProfileRoutingCandidate, reviewer: AcpProfileRoutingCandidate) =>
+    executor.costUsdPerDispatch! * workerDispatches + reviewer.costUsdPerDispatch! * reviewerDispatches
+  const fallbackCost = (candidate: AcpProfileRoutingCandidate) => candidate.costUsdPerDispatch! * workerDispatches
   // Candidate order is not part of the adaptive request identity. Canonicalize
   // it before both route selection and exclusions are produced so a retried
   // mission cannot acquire a different decision hash merely from input order.
   const orderedCandidates = [...input.candidates].sort((left, right) =>
     left.profileId < right.profileId ? -1 : left.profileId > right.profileId ? 1 : 0)
-  const candidates = candidatesFrom(orderedCandidates)
+  // Ambiguity is a property of the original pool. Filtering a candidate for
+  // a particular role must never make its duplicate appear unique again.
+  const profileCounts = new Map<string, number>()
+  for (const candidate of orderedCandidates) profileCounts.set(candidate.profileId, (profileCounts.get(candidate.profileId) ?? 0) + 1)
+  const uniqueDeclarations = orderedCandidates.filter(candidate => profileCounts.get(candidate.profileId) === 1)
+  const candidates = candidatesFrom(uniqueDeclarations)
   const executorResult = routeAcpProfile(candidates, {taskType, complexity: assessment.assessment.level,
     costCeilingUsd: COST_CEILING_USD, mode: 'executor'})
   if (!executorResult.selected) throw Object.assign(new Error('No eligible ACP executor profile meets the complexity, availability and declared cost policy'),
@@ -127,8 +142,13 @@ export function selectAcpAdaptiveMissionRoutes(input: {
     .sort((a,b) => a.costUsdPerDispatch! - b.costUsdPerDispatch! || (a.profileId < b.profileId ? -1 : a.profileId > b.profileId ? 1 : 0))
   const executor = eligibleExecutors.find(candidate => {
     const audit = distinctReviewer([candidate]).selected
-    return audit && candidate.costUsdPerDispatch! + audit.costUsdPerDispatch! <= COST_CEILING_USD
+    return audit && baseCost(candidate, audit) <= COST_CEILING_USD
   })
+  if (!executor && eligibleExecutors.some(candidate => {
+    const audit = distinctReviewer([candidate]).selected
+    return audit && baseCost(candidate, audit) > COST_CEILING_USD
+  })) throw Object.assign(new Error('No eligible ACP executor and reviewer pair is within the mission cost ceiling'),
+    {code:'acp_route_cost_ceiling_exceeded'})
   if (!executor) throw Object.assign(new Error('No eligible ACP reviewer with a declared distinct identity is available within the mission cost ceiling'),
     {code: 'acp_reviewer_route_unavailable', exclusions: executorResult.exclusions})
   const primaryDeclaration = orderedCandidates.find(candidate => candidate.profileId === executor.profileId)!
@@ -143,7 +163,12 @@ export function selectAcpAdaptiveMissionRoutes(input: {
     ? routeAcpProfile(fallbackCandidates, {taskType, complexity: assessment.assessment.level,
       costCeilingUsd: COST_CEILING_USD, mode: 'executor', forbiddenIdentities: [executor.identity!]})
     : undefined
-  const escalationCandidate = fallbackResult?.selected
+  // A cheaper fallback may consume the only independent reviewer. Search the
+  // eligible fallback list for a complete, affordable route before dropping it.
+  const escalationCandidate = fallbackResult?.eligible?.find(candidate => {
+    const audit = distinctReviewer([executor, candidate]).selected
+    return audit && baseCost(executor, audit) + fallbackCost(candidate) <= COST_CEILING_USD
+  })
   let escalation = escalationCandidate?.identity?.vendor && escalationCandidate.identity.model
     ? escalationCandidate : undefined
   let reviewerResult = distinctReviewer([executor, ...(escalation ? [escalation] : [])])
@@ -151,7 +176,7 @@ export function selectAcpAdaptiveMissionRoutes(input: {
   // The fallback is optional. Drop it when we cannot reserve a distinct auditor
   // or when the declared worst-case total exceeds the owner-authorized ceiling.
   if (escalation && (!reviewer?.identity?.vendor || !reviewer.identity.model
-      || executor.costUsdPerDispatch! + escalation.costUsdPerDispatch! + reviewer.costUsdPerDispatch! > COST_CEILING_USD)) {
+      || baseCost(executor, reviewer) + fallbackCost(escalation) > COST_CEILING_USD)) {
     escalation = undefined
     reviewerResult = distinctReviewer([executor])
     reviewer = reviewerResult.selected
@@ -160,8 +185,8 @@ export function selectAcpAdaptiveMissionRoutes(input: {
     throw Object.assign(new Error('No eligible ACP reviewer with a declared distinct identity is available'),
       {code: 'acp_reviewer_route_unavailable', exclusions: reviewerResult.exclusions})
   }
-  const declaredMaximumMissionCostUsd = executor.costUsdPerDispatch! + reviewer.costUsdPerDispatch!
-    + (escalation ? escalation.costUsdPerDispatch! : 0)
+  const declaredMaximumMissionCostUsd = baseCost(executor, reviewer)
+    + (escalation ? fallbackCost(escalation) : 0)
   if (declaredMaximumMissionCostUsd > COST_CEILING_USD) {
     throw Object.assign(new Error('Declared ACP mission cost exceeds the authorized ceiling'), {code: 'acp_route_cost_ceiling_exceeded'})
   }

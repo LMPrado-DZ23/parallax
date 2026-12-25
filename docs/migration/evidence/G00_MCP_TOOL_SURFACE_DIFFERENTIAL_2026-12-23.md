@@ -154,3 +154,42 @@ budget-reconciliation cases.
 No files in the DZ23 source checkout or canonical matrix cells were changed.
 The destination runtime/test edits are described above. No paid provider calls
 were made.
+
+## Active source worktree recheck
+
+Directly loaded `toolDefinitions()` from the active owner checkout
+`C:/Users/lmpra/.codex/worktrees/goal-dz23/dz23-subagents-universal-mcp/src/mcp.js`
+at HEAD `2a2c8085b7e41a52154f54d48647158780845191` and the integrated runtime.
+The source exposed 41 names and the destination 48. No source names were absent.
+The seven destination-only names were `mission_staged_proposals`,
+`mission_staged_proposals_discard`, `mission_cancel_local`,
+`cli_mission_review_start`, `cli_mission_patch_start`, `cli_mission_patch_read`
+and `cli_inventory`.
+
+Deep strict comparison of input/output schemas and annotations identified
+differences in `delegate`, `mission_start`, `routing_explain`,
+`account_status`, `patch_validate_approve` and `patch_validate`.
+The active source differs from the clean-source frozen fixture. This comparison
+does not validate handler behavior. Review the active-source schema changes
+and required approval fields before claiming compatibility.
+
+The active schemas are frozen in
+`integrations/agents-runtime/test/fixtures/dz23-active-mcp-tool-contracts.json`
+with the source MCP file SHA-256. A regression test now checks the active
+surface as well as the clean-source fixture. The comparison identified a
+missing legacy status enum value in `account_status`, which was added to
+the destination output schema. Input optionality is checked for backwards
+acceptance, while output required fields must remain guaranteed.
+
+`node --test integrations/agents-runtime/test/mcp.test.js` passed 7/7,
+exit 0. The schema check permits the explicit approval-token security
+requirement for legacy patch validation. It does not establish handler
+equivalence or prove real CLI execution.
+
+The active CLI discovery catalog was also compared by ID, aliases, label and
+category. All 43 source entries are retained among 44 destination entries.
+The additional destination entry is `aichat`.
+`node --test integrations/agents-runtime/test/active-cli-catalog.test.js`
+passed 1/1. The source snapshot and source file hash are recorded in
+`test/fixtures/dz23-active-cli-catalog.json`. Discovery entries do not prove
+authentication, sandboxing or task execution.

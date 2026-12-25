@@ -5,7 +5,6 @@ import {
   Bot,
   Cpu,
   Ellipsis,
-  ListChecks,
   MessageSquare,
   PanelLeftClose,
   Pencil,
@@ -56,7 +55,7 @@ function NavButton({ icon, label, hint, active, onClick }: { icon: ReactNode; la
   )
 }
 
-function SessionItem({ session, active, visible }: { session: Session; active: boolean; visible: boolean }) {
+function SessionItem({ session, active, visible, onOpenChat }: { session: Session; active: boolean; visible: boolean; onOpenChat?: () => void }) {
   const openSession = useStore((s) => s.openSession)
   const updateSession = useStore((s) => s.updateSession)
   const renameSession = useStore((s) => s.renameSession)
@@ -94,7 +93,7 @@ function SessionItem({ session, active, visible }: { session: Session; active: b
     >
       <button
         type="button"
-        onClick={(e) => openSession(session.id, e.ctrlKey || e.metaKey ? 'split' : 'replace')}
+        onClick={(e) => { onOpenChat?.(); openSession(session.id, e.ctrlKey || e.metaKey ? 'split' : 'replace') }}
         title={features.splitView ? 'Ctrl+clique para abrir ao lado da conversa atual' : undefined}
         className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left"
       >
@@ -113,7 +112,7 @@ function SessionItem({ session, active, visible }: { session: Session; active: b
       </button>
       <div className={cn('hidden shrink-0 items-center pr-1 group-hover:flex group-focus-within:flex', menu && 'flex')}>
         {features.splitView && !visible && (
-          <IconButton label="Abrir ao lado da conversa atual" className="size-7" onClick={() => openSession(session.id, 'split')}>
+          <IconButton label="Abrir ao lado da conversa atual" className="size-7" onClick={() => { onOpenChat?.(); openSession(session.id, 'split') }}>
             <Columns2 className="size-3.5" />
           </IconButton>
         )}
@@ -146,13 +145,12 @@ function SessionItem({ session, active, visible }: { session: Session; active: b
   )
 }
 
-export function Sidebar({ onOpenInference, inferenceActive = false, onOpenAgents, agentsActive = false, onOpenMissions, missionsActive = false }: {
+export function Sidebar({ onOpenChat, onOpenInference, inferenceActive = false, onOpenAgents, agentsActive = false }: {
+  onOpenChat?: () => void
   onOpenInference?: () => void
   inferenceActive?: boolean
   onOpenAgents?: () => void
   agentsActive?: boolean
-  onOpenMissions?: () => void
-  missionsActive?: boolean
 }) {
   const open = useStore((s) => s.sidebarOpen)
   const sessions = useStore((s) => s.sessions)
@@ -160,6 +158,9 @@ export function Sidebar({ onOpenInference, inferenceActive = false, onOpenAgents
   const focusedPane = useStore((s) => s.focusedPane)
   const createSession = useStore((s) => s.createSession)
   const toggleSidebar = useStore((s) => s.toggleSidebar)
+  const closeMobileNavigation = () => {
+    if (window.matchMedia('(max-width: 639px)').matches && useStore.getState().sidebarOpen) toggleSidebar()
+  }
   const openSettings = useStore((s) => s.openSettings)
   const setNewCompareOpen = useStore((s) => s.setNewCompareOpen)
   const readyCount = useStore((s) => s.providers.filter((p) => p.kind !== 'demo' && providerReady(s, p)).length)
@@ -195,23 +196,23 @@ export function Sidebar({ onOpenInference, inferenceActive = false, onOpenAgents
           icon={<SquarePen className="size-4" />}
           label="Nova conversa"
           hint="Ctrl+N"
-          onClick={() => createSession({ kind: 'chat', placement: 'replace' })}
+          onClick={() => { onOpenChat?.(); createSession({ kind: 'chat', placement: 'replace' }) }}
         />
         {features.groupChat && (
           <NavButton
             icon={<Users className="size-4" />}
             label="Nova conversa em grupo"
-            onClick={() =>
+            onClick={() => {
+              onOpenChat?.()
               createSession({ kind: 'group', models: suggestGroupModels(useStore.getState()), placement: 'replace' })
-            }
+            }}
           />
         )}
         {features.broadcast && (
-          <NavButton icon={<Columns3 className="size-4" />} label="Comparar modelos" onClick={() => setNewCompareOpen(true)} />
+          <NavButton icon={<Columns3 className="size-4" />} label="Comparar modelos" onClick={() => { onOpenChat?.(); setNewCompareOpen(true) }} />
         )}
-        {onOpenInference && <NavButton icon={<Cpu className="size-4" />} label="Inferência" active={inferenceActive} onClick={onOpenInference} />}
-        {onOpenAgents && <NavButton icon={<Bot className="size-4" />} label="Agentes" active={agentsActive} onClick={onOpenAgents} />}
-        {onOpenMissions && <NavButton icon={<ListChecks className="size-4" />} label="Missões do projeto" active={missionsActive} onClick={onOpenMissions} />}
+        {onOpenInference && <NavButton icon={<Cpu className="size-4" />} label="Inferência" active={inferenceActive} onClick={()=>{onOpenInference();closeMobileNavigation()}} />}
+        {onOpenAgents && <NavButton icon={<Bot className="size-4" />} label="Agentes" active={agentsActive} onClick={()=>{onOpenAgents();closeMobileNavigation()}} />}
       </nav>
 
       <div className="px-2 pt-3">
@@ -238,6 +239,7 @@ export function Sidebar({ onOpenInference, inferenceActive = false, onOpenAgents
                 <SessionItem
                   key={session.id}
                   session={session}
+                  onOpenChat={onOpenChat}
                   active={session.id === focusedPane}
                   visible={panes.includes(session.id)}
                 />

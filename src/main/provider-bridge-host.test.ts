@@ -37,6 +37,54 @@ describe('Provider bridge host', () => {
     await Promise.all(hosts.splice(0).map(host => host.shutdown()))
   })
 
+  it('starts a fresh sidecar after an unexpected exit without replaying requests', async () => {
+    const first = new FakePythonChild()
+    const second = new FakePythonChild()
+    const spawnProcess = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second)
+    const host = createProviderBridgeHost({userData:path.resolve('test-user-data'), integrationDir:path.resolve('integrations/provider-bridge'),
+      pythonExecutable:path.resolve('python.exe'), spawnProcess:spawnProcess as never})
+    hosts.push(host)
+    await host.call('ping')
+    first.emit('exit', 1, null)
+    await expect(host.call('ping')).resolves.toMatchObject({ok:true})
+    expect(spawnProcess).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not dispatch a completion after cancellation during proxy startup', async () => {
+    const child = new FakePythonChild()
+    const host = createProviderBridgeHost({userData:path.resolve('test-user-data'), integrationDir:path.resolve('integrations/provider-bridge'),
+      pythonExecutable:path.resolve('python.exe'), spawnProcess:vi.fn(() => child) as never})
+    hosts.push(host)
+    const controller = new AbortController()
+    controller.abort()
+    await expect(host.completeChat({providerName:'fixture',modelId:'model',protocol:'chat',
+      messages:[{role:'user',content:'test'}],options:{signal:controller.signal}})).rejects.toMatchObject({name:'AbortError'})
+    expect(child.stdin.readableLength).toBe(0)
+  })
+
+  it('cancels while proxy startup is pending without sending a completion', async () => {
+    const child = new FakePythonChild()
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const host = createProviderBridgeHost({userData:path.resolve('test-user-data'), integrationDir:path.resolve('integrations/provider-bridge'),
+      pythonExecutable:path.resolve('python.exe'), spawnProcess:vi.fn(() => child) as never})
+    hosts.push(host)
+    const start = vi.spyOn(globalThis, 'fetch')
+    const original = child.stdout.write.bind(child.stdout)
+    child.stdout.write = ((...args: Parameters<typeof original>) => {
+      void gate.then(() => original(...args))
+      return true
+    }) as typeof child.stdout.write
+    try {
+      const controller = new AbortController()
+      const call = host.completeChat({providerName:'fixture',modelId:'model',protocol:'chat',
+        messages:[{role:'user',content:'test'}],options:{signal:controller.signal}})
+      controller.abort()
+      await expect(call).rejects.toMatchObject({name:'AbortError'})
+      expect(start).not.toHaveBeenCalled()
+    } finally { release(); start.mockRestore() }
+  })
+
   it('uses a shell-free JSONL subprocess with isolated OAuth and config paths', async () => {
     const previousSecret = process.env.AI_BRIDGE_TEST_SECRET
     process.env.AI_BRIDGE_TEST_SECRET = 'must-not-reach-sidecar'

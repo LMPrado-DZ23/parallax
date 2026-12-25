@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, readFile, rmdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rmdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
@@ -13,6 +13,36 @@ async function setup() {
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, {recursive:true, force:true}) })
 
 describe('Dz23MissionIntentStore', () => {
+  it('preserves and rejects a corrupted ledger with duplicate mission receipts', async () => {
+    const {root,store} = await setup()
+    await store.prepare('mission-one','a'.repeat(64))
+    const path=resolve(root,'parallax-mission-intents.json')
+    const file=JSON.parse(await readFile(path,'utf8'))
+    file.operations.push({...file.operations[0],idempotency_key_sha256:'b'.repeat(64)})
+    const corrupted=JSON.stringify(file)
+    await writeFile(path,corrupted)
+    await expect(store.pending()).rejects.toThrow(/duplicate/)
+    await expect(store.prepare('mission-two','c'.repeat(64))).rejects.toThrow(/duplicate/)
+    expect(await readFile(path,'utf8')).toBe(corrupted)
+  })
+  it('rejects a job receipt already bound to another mission', async () => {
+    const {store} = await setup()
+    const job = `job-${'a'.repeat(36)}`
+    await store.prepare('mission-one','a'.repeat(64))
+    await store.prepare('mission-two','b'.repeat(64))
+    await store.admit('mission-one','a'.repeat(64),job,'running')
+    await expect(store.admit('mission-two','b'.repeat(64),job,'running')).rejects.toThrow(/another mission/)
+    expect(await store.pending()).toMatchObject([{mission_id:'mission-two',phase:'pending'}])
+  })
+
+  it('rejects changing the original key of an admitted intent', async () => {
+    const {store} = await setup()
+    await store.prepare('mission-one','a'.repeat(64),'b'.repeat(64))
+    await store.admit('mission-one','a'.repeat(64),`job-${'c'.repeat(36)}`,'running')
+    await expect(store.prepare('mission-one','a'.repeat(64),'d'.repeat(64))).rejects.toThrow(/key conflict/)
+    await expect(store.prepare('mission-one','a'.repeat(64))).rejects.toThrow(/key conflict/)
+    await expect(store.prepare('mission-one','a'.repeat(64),'b'.repeat(64))).resolves.toMatchObject({phase:'admitted'})
+  })
   it('rejects reuse of an original key across missions even with concurrent stores', async () => {
     const {root,store}=await setup()
     const other=new Dz23MissionIntentStore(root,'parallax-0123456789abcdef0123456789abcdef')

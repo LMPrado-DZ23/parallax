@@ -128,7 +128,7 @@ const OUTPUT_SCHEMAS = {
       authentication_state: {type: 'string', enum: ['not_checked']}, task_adapter_state: {type: 'string', enum: ['unavailable']},
       verification_state: {type: 'string', enum: ['not_run']},
       next_check: {type: 'string', enum: ['install_cli_then_refresh', 'text_response_only_task_adapter_unavailable', 'task_adapter_and_policy_verification_required']},
-      status: {type: 'string', enum: ['cli_not_detected', 'text_response_adapter_only', 'cli_detected_task_execution_unavailable']}
+      status: {type: 'string', enum: ['cli_not_detected', 'text_response_adapter_only', 'cli_detected_task_execution_unavailable', 'agent_execution_unsupported_until_adapter_and_policy_verified']}
     }, ['id', 'aliases', 'label', 'category', 'installed', 'matches', 'text_response_adapter', 'agent_task_adapter', 'capability', 'authentication_state', 'task_adapter_state', 'verification_state', 'next_check', 'status'])),
     selection: {type: 'string'},
     gateways: outArrayOf(outObject({provider: {type: 'string'}, configured: {type: 'boolean'}, base_url: {type: 'string'}, tier: {type: 'string'}})),

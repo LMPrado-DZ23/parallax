@@ -52,14 +52,21 @@ function validateFile(value: unknown, projectId: string): IntentFile {
     if (item.phase === 'admitted' && (typeof item.job_id !== 'string' || typeof item.job_status !== 'string')) {
       throw new Error('DZ23 admitted mission intent lacks its job receipt')
     }
+    if (item.phase === 'pending' && (item.job_id !== undefined || item.job_status !== undefined)) {
+      throw new Error('DZ23 pending mission intent contains an unconfirmed job receipt')
+    }
     return {project_id: projectId, mission_id: item.mission_id, idempotency_key_sha256: item.idempotency_key_sha256,
       ...(typeof item.original_key_sha256 === 'string' ? {original_key_sha256:item.original_key_sha256} : {}),
       phase: item.phase as Dz23MissionIntent['phase'], created_at: item.created_at, updated_at: item.updated_at,
       ...(typeof item.job_id === 'string' ? {job_id: item.job_id} : {}),
       ...(typeof item.job_status === 'string' ? {job_status: item.job_status} : {})}
   })
-  const unique = new Set(operations.map(item => `${item.mission_id}:${item.idempotency_key_sha256}`))
-  if (unique.size !== operations.length) throw new Error('DZ23 mission intent store contains duplicate operation keys')
+  const missions = new Set(operations.map(item => item.mission_id))
+  const originalKeys = operations.flatMap(item => item.original_key_sha256 ? [item.original_key_sha256] : [])
+  const jobs = operations.flatMap(item => item.job_id ? [item.job_id] : [])
+  if (missions.size !== operations.length || new Set(originalKeys).size !== originalKeys.length || new Set(jobs).size !== jobs.length) {
+    throw new Error('DZ23 mission intent store contains duplicate operation keys or receipts')
+  }
   return {version: 1, project_id: projectId, operations}
 }
 
@@ -82,6 +89,7 @@ export class Dz23MissionIntentStore {
       const keyOwner=originalKeyHash && file.operations.find(item=>item.original_key_sha256===originalKeyHash)
       if (keyOwner && (keyOwner.mission_id!==missionId || keyOwner.idempotency_key_sha256!==keyHash)) throw new Error('original idempotency key conflict')
       const existing = file.operations.find(item => item.mission_id === missionId && item.idempotency_key_sha256 === keyHash)
+      if (existing && existing.original_key_sha256 !== originalKeyHash) throw new Error('original idempotency key conflict')
       if (existing?.phase === 'pending') throw new Error('mission start is already pending; reconcile before retry')
       if (existing) return existing
       if (file.operations.some(item => item.mission_id === missionId && item.phase === 'pending')) {
@@ -132,6 +140,9 @@ export class Dz23MissionIntentStore {
       if (index < 0) throw new Error('mission start intent must be durable before accepting its receipt')
       const prior = file.operations[index]
       if (prior.phase === 'admitted' && prior.job_id !== jobId) throw new Error('conflicting mission receipt; reconciliation required')
+      if (file.operations.some((item, position) => position !== index && item.job_id === jobId)) {
+        throw new Error('mission job receipt belongs to another mission; reconciliation required')
+      }
       const intent: Dz23MissionIntent = {...file.operations[index], phase:'admitted', job_id:jobId, job_status:status, updated_at:new Date().toISOString()}
       const operations = [...file.operations]
       operations[index] = intent

@@ -105,15 +105,22 @@ test('every target rejecting the input as too large reports context_too_large', 
 
 test('an abort during retry backoff stops the call immediately', async t => {
   const memory = new ProjectMemory(await tempDir(t), {durableWrites: false});
+  let backoffEntered = false;
+  let backoffInterrupted = false;
   const router = new Router({rotation: ['p1:m1'], policy: 'free-first', maxConcurrency: 2, maxWorkersPerTarget: 2, timeoutMs: 1000, maxContextChars: 20000, maxRetries: 2, retryAfterCapMs: 30_000,
     budget: {prices: {'p1:*': {input_per_million_usd: 0, output_per_million_usd: 0}}}},
-    memory, {registry, caller: async () => { throw new ProviderError({kind: 'rate_limited', provider: 'p1', model: 'm1', status: 429, retryAfterMs: 20_000, effectOutcome: 'failed_before_effect'}); }});
+    memory, {registry, caller: async () => { throw new ProviderError({kind: 'rate_limited', provider: 'p1', model: 'm1', status: 429, retryAfterMs: 20_000, effectOutcome: 'failed_before_effect'}); },
+      sleep: (ms, signal) => new Promise(resolve => {
+        backoffEntered = true;
+        const timer = setTimeout(resolve, ms);
+        signal?.addEventListener('abort', () => { backoffInterrupted = true; clearTimeout(timer); resolve(); }, {once:true});
+        queueMicrotask(() => controller.abort());
+      })});
   const controller = new AbortController();
-  const started = Date.now();
   const work = router.delegate({project_id: 'p', mission_id: 'm', prompt: 'x', signal: controller.signal});
-  setTimeout(() => controller.abort(), 100);
   await assert.rejects(work, error => error.code === 'cancelled');
-  assert.ok(Date.now() - started < 5000, 'backoff must not wait for Retry-After after cancellation');
+  assert.equal(backoffEntered, true);
+  assert.equal(backoffInterrupted, true, 'backoff must be interrupted by cancellation');
 });
 
 test('a failed usage write is retried once before becoming a warning', async t => {
@@ -133,7 +140,7 @@ test('a cancelled post-dispatch call keeps its reservation, so it cannot bypass 
   const router = makeRouter(memory, (target, messages, options) => { calls.push(target.name); return cancellable(target, messages, options); }, {budget, maxOutputTokens: 1000});
   const controller = new AbortController();
   const work = router.delegate({project_id: 'p', mission_id: 'm', prompt: 'x', signal: controller.signal});
-  await waitFor(() => calls.length === 1);
+  await waitFor(() => calls.length === 1, 24000);
   controller.abort();
   await assert.rejects(work, error => error.code === 'cancelled');
   assert.deepEqual(await memory.usageRecords('p', 'm'), [], 'ambiguous cancellation is not recorded as observed usage');

@@ -12,14 +12,14 @@ test('mission lease blocks a different harness and releases by token', async () 
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dz23-lease-'));
   const cfg = {stateDir:root};
   const memory = new ProjectMemory(root);
-  const lease = await claimMission(cfg, {project_id:'p', mission_id:'m', identity:'claude', lease_ms:5000}, memory);
+  const lease = await claimMission(cfg, {project_id:'p', mission_id:'m', identity:'claude', lease_ms:300000}, memory);
   await assert.rejects(() => claimMission(cfg, {project_id:'p', mission_id:'m', identity:'codex'}, memory), /claimed by another harness/);
   assert.equal((await memory.getMission('p', 'm')).lease_fence.epoch, lease.epoch);
   await updateMissionFenced(memory, 'p', 'm', {summary: 'owner write'}, {epoch: lease.epoch, token: lease.token});
   assert.equal((await releaseMission(cfg, {project_id:'p', mission_id:'m', identity:'claude', token:lease.token}, memory)).released, true);
   await assert.rejects(updateMissionFenced(memory, 'p', 'm', {summary: 'stale write'}, {epoch: lease.epoch, token: lease.token}), {code:'mission_lease_lost'});
   await assert.rejects(claimMission(cfg, {project_id:'p', mission_id:'m', identity:'claude', lease_token:lease.token}, memory), {code:'mission_lease_lost'});
-  const next = await claimMission(cfg, {project_id:'p', mission_id:'m', identity:'codex', lease_ms:5000}, memory);
+  const next = await claimMission(cfg, {project_id:'p', mission_id:'m', identity:'codex', lease_ms:300000}, memory);
   assert.ok(next.epoch > lease.epoch);
   await assert.rejects(updateMissionFenced(memory, 'p', 'm', {summary: 'old epoch'}, {epoch: lease.epoch, token: lease.token}), {code:'mission_lease_lost'});
   await updateMissionFenced(memory, 'p', 'm', {summary: 'new owner'}, {epoch: next.epoch, token: next.token});

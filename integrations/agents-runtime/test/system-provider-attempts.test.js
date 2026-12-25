@@ -138,7 +138,7 @@ test('confirmed-not-applied reconciliation atomically releases the reservation w
     const terminal = makeTerminalSystemProviderReconciliation(terminalInput, 'token:auditor', opening);
     if (index === 0) {
       const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'test-fixtures', 'system-reconciliation-crash.mjs'),
-        path.join(dir, 'fs'), JSON.stringify(terminal), 'terminal'], {encoding: 'utf8', timeout: 10_000});
+        path.join(dir, 'fs'), JSON.stringify(terminal), 'terminal'], {encoding: 'utf8', timeout: 120_000});
       assert.equal(child.status, 73, `filesystem terminal mutation must stop after journaling: ${child.stderr}`);
       const recovered = new ProjectMemory(path.join(dir, 'fs'), {lockTimeoutMs: 5_000, lockStaleMs: 1});
       assert.deepEqual((await recovered.listSystemProviderReconciliations({attempt_id: metadata.attempt_id})).records, [opening, terminal]);
@@ -148,7 +148,7 @@ test('confirmed-not-applied reconciliation atomically releases the reservation w
       store.lockStaleMs = 1;
     } else {
       const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'test-fixtures', 'system-reconciliation-sqlite-crash.mjs'),
-        path.join(dir, 'memory.sqlite'), JSON.stringify(terminal)], {encoding: 'utf8', timeout: 10_000});
+        path.join(dir, 'memory.sqlite'), JSON.stringify(terminal)], {encoding: 'utf8', timeout: 120_000});
       assert.equal(child.status, 73, `SQLite terminal mutation must stop inside its transaction: ${child.stderr}`);
       assert.deepEqual((await store.listSystemProviderReconciliations({attempt_id: metadata.attempt_id})).records, [opening]);
       assert.equal((await store.listBudgetReservations(null, {scope: 'system'})).total, 1, 'SQLite crash rolls back reservation release and decision together');

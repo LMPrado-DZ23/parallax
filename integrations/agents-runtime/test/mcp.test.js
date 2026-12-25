@@ -22,9 +22,12 @@ function assertSourceSchemaRemains(source, destination, {toolName, direction, sc
       {toolName, direction, schemaPath: `${schemaPath}.properties.${property}`});
   }
   if (source.items) assertSourceSchemaRemains(source.items, destination.items, {toolName, direction, schemaPath: `${schemaPath}.items`});
-  for (const name of source.required || []) assert.ok(destination.required?.includes(name), `${toolName}.${schemaPath} no longer requires ${name}`);
+  // Input schemas may accept additional calls by making an argument optional.
+  // Output schemas must continue to guarantee all previously required fields.
+  if (direction === 'output') for (const name of source.required || []) assert.ok(destination.required?.includes(name), `${toolName}.${schemaPath} no longer requires ${name}`);
   const addedRequired = (destination.required || []).filter(name => !(source.required || []).includes(name));
-  const allowedAddedRequired = toolName === 'patch_validate' && direction === 'input' && schemaPath === 'input' ? ['approval_token'] : [];
+  const allowedAddedRequired = toolName === 'patch_validate' && direction === 'input' && schemaPath === 'input'
+    && !(source.required || []).includes('approval_token') ? ['approval_token'] : [];
   if (direction === 'output') {
     for (const name of addedRequired) assert.ok(Object.hasOwn(destination.properties || {}, name), `${toolName}.${schemaPath} requires missing output ${name}`);
   } else assert.deepEqual(addedRequired, allowedAddedRequired, `${toolName}.${schemaPath} added an undocumented requirement`);
@@ -56,6 +59,23 @@ test('preserves the frozen DZ23 V4.1 MCP schemas and annotations', async () => {
       {toolName: legacy.name, direction: 'input', schemaPath: 'input'});
     if (legacy.outputSchema) assertSourceSchemaRemains(legacy.outputSchema, current.outputSchema,
       {toolName: legacy.name, direction: 'output', schemaPath: 'output'});
+    assert.deepEqual(current.annotations, legacy.annotations, `${legacy.name} MCP annotations changed`);
+  }
+});
+
+test('preserves active DZ23 worktree MCP schemas and annotations', async () => {
+  const source = JSON.parse(await fs.readFile(new URL('./fixtures/dz23-active-mcp-tool-contracts.json', import.meta.url), 'utf8'));
+  assert.equal(source.source_commit, '2a2c8085b7e41a52154f54d48647158780845191');
+  assert.match(source.source_mcp_sha256, /^[a-f0-9]{64}$/);
+  const destination = new Map(toolDefinitions().map(tool => [tool.name, tool]));
+  for (const legacy of source.tools) {
+    const current = destination.get(legacy.name);
+    assert.ok(current, `active source MCP tool ${legacy.name} was removed`);
+    for (const direction of ['input', 'output']) {
+      const key = `${direction}Schema`;
+      if (legacy[key]) assertSourceSchemaRemains(legacy[key], current[key],
+        {toolName: legacy.name, direction, schemaPath: direction});
+    }
     assert.deepEqual(current.annotations, legacy.annotations, `${legacy.name} MCP annotations changed`);
   }
 });

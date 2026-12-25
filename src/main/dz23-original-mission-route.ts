@@ -30,25 +30,21 @@ export function createOriginalMissionStart(options:{
       if (prior && prior!==binding) throw new Error('mission idempotency conflict')
       bindings.set(flightKey,binding)
       return flights.run(flightKey,async flightSignal=>{
-        try {
-          const state=await options.resolveState(projectId)
-          if (state.projectId!==projectId) throw new Error('Project identity changed')
-          const validated=validateDz23ProviderMissionStart(adapted)
-          const store=new Dz23MissionIntentStore(state.stateDir,state.projectId)
-          const keyOwner=originalKeyHash ? await store.getByOriginalKey(originalKeyHash) : null
-          if (keyOwner && keyOwner.mission_id!==key) throw new Error('original idempotency key conflict')
-          const intent=await store.get(key)
-          if (intent) {
-            if (intent.idempotency_key_sha256!==missionStartIntentHash(validated.mission,binding)) throw new Error('mission idempotency conflict')
-            if (intent.phase!=='admitted' || !intent.job_id || !intent.job_status) throw new Error('Original mission start is unresolved; reconcile before retry')
-            return {status:'started',project_id:state.projectId,mission_id:key,job_id:intent.job_id,job_status:intent.job_status}
-          }
-          flightSignal.throwIfAborted()
-          return await options.start(adapted,key,flightSignal,binding,originalKeyHash)
-        } finally {
-          if (bindings.get(flightKey)===binding) bindings.delete(flightKey)
+        const state=await options.resolveState(projectId)
+        if (state.projectId!==projectId) throw new Error('Project identity changed')
+        const validated=validateDz23ProviderMissionStart(adapted)
+        const store=new Dz23MissionIntentStore(state.stateDir,state.projectId)
+        const keyOwner=originalKeyHash ? await store.getByOriginalKey(originalKeyHash) : null
+        if (keyOwner && keyOwner.mission_id!==key) throw new Error('original idempotency key conflict')
+        const intent=await store.get(key)
+        if (intent) {
+          if (intent.idempotency_key_sha256!==missionStartIntentHash(validated.mission,binding)) throw new Error('mission idempotency conflict')
+          if (intent.phase!=='admitted' || !intent.job_id || !intent.job_status) throw new Error('Original mission start is unresolved; reconcile before retry')
+          return {status:'started',project_id:state.projectId,mission_id:key,job_id:intent.job_id,job_status:intent.job_status}
         }
-      },signal)
+        flightSignal.throwIfAborted()
+        return await options.start(adapted,key,flightSignal,binding,originalKeyHash)
+      },signal,()=>{ if (bindings.get(flightKey)===binding) bindings.delete(flightKey) })
     })
   }
 }

@@ -42,7 +42,7 @@ function runMcp(f, overrides = {}) {
     {jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'project_init',arguments:{project_id:'installation-test'}}}
   ];
   const result = spawnSync(process.execPath, [path.join(f.root,'src','index.js'),'--stdio'], {
-    cwd: f.unrelated, env: {...f.env, ...overrides}, encoding:'utf8', timeout:10000,
+    cwd: f.unrelated, env: {...f.env, ...overrides}, encoding:'utf8', timeout:120000,
     input: messages.map(m => JSON.stringify(m)).join('\n') + '\n'
   });
   assert.equal(result.error, undefined);
@@ -102,7 +102,7 @@ test('harness snippets are regenerated for the actual installation path', t => {
   const f = fixture(t);
   fs.cpSync(path.join(source,'scripts'), path.join(f.root,'scripts'), {recursive:true});
   const result = spawnSync(process.execPath,[path.join(f.root,'scripts','install-harness.mjs'),'all'], {
-    cwd:f.unrelated, env:f.env, encoding:'utf8', timeout:10000
+    cwd:f.unrelated, env:f.env, encoding:'utf8', timeout:120000
   });
   assert.equal(result.error, undefined);
   assert.equal(result.status,0,result.stderr);

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import {isPortableProposalPath, proposalPathKey} from './staged-proposal-path'
 
 const ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/
 const SHA256 = /^[a-f0-9]{64}$/
@@ -29,23 +30,23 @@ function checkedManifest(value:unknown,projectId:string,missionId:string):{propo
   let stagedTotal=0,baseTotal=0
   const proposals:Proposal[]=[]
   const taskIds=new Set<string>()
+  const paths=new Set<string>()
   for (const candidate of raw.proposals) {
     if (!candidate||typeof candidate!=='object'||Array.isArray(candidate)) throw new Error('DZ23 staged proposal response is invalid')
     const item=candidate as Record<string,unknown>
     if (Object.keys(item).some(key=>!['task_id','title','changes'].includes(key))||typeof item.task_id!=='string'||!ID.test(item.task_id)
         || taskIds.has(item.task_id)||typeof item.title!=='string'||item.title.length>200||!Array.isArray(item.changes)||item.changes.length>128) throw new Error('DZ23 staged proposal response is invalid')
     taskIds.add(item.task_id)
-    const paths=new Set<string>()
     const changes:Change[]=[]
     for (const candidateChange of item.changes) {
       if (!candidateChange||typeof candidateChange!=='object'||Array.isArray(candidateChange)) throw new Error('DZ23 staged proposal response is invalid')
       const change=candidateChange as Record<string,unknown>
-      const safePath=typeof change.path==='string'&&change.path.length<=4096&&!change.path.includes('\\')&&!change.path.includes('\0')
-        && !change.path.startsWith('/')&&!/^[A-Za-z]:/.test(change.path)&&change.path.split('/').every(part=>part!==''&&part!=='.'&&part!=='..')
+      const safePath=isPortableProposalPath(change.path)
       if (Object.keys(change).some(key=>!['path','baseSha256','stagedSha256','content','baseContent'].includes(key))||!safePath
           || typeof change.content!=='string'||!SHA256.test(String(change.baseSha256))||!SHA256.test(String(change.stagedSha256))) throw new Error('DZ23 staged proposal response is invalid')
-      if (paths.has(change.path as string)) throw new Error('DZ23 staged proposal response is invalid')
-      paths.add(change.path as string)
+      const pathKey=proposalPathKey(change.path as string)
+      if (paths.has(pathKey)) throw new Error('DZ23 staged proposal response is invalid')
+      paths.add(pathKey)
       const stagedBytes=Buffer.byteLength(change.content,'utf8')
       stagedTotal+=stagedBytes
       if (stagedBytes>FILE_BYTES||stagedTotal>TOTAL_BYTES||digest(change.content)!==change.stagedSha256) throw new Error('DZ23 staged proposal response is invalid')

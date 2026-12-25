@@ -341,7 +341,7 @@ describe('Dz23MissionRuntimeSession', () => {
     await expect(session.startMission({project_id:'session-test',goal:'retry must not spawn',plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}},()=>true)).rejects.toThrow(/session is closed/)
   })
   it('keeps one runtime, fails closed for ACP without executor and hides lease token', async () => {
-    const s = await setup()
+    const s = await setup('session-test', {timeoutMs: 30_000})
     const started = await s.startMission({project_id:'session-test',mission_id:'closed-fail',goal:'closed fail test',plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}}, () => true)
     expect(started).not.toHaveProperty('lease_token')
     let state = await s.status(started.job_id)
@@ -352,7 +352,7 @@ describe('Dz23MissionRuntimeSession', () => {
     expect(state).not.toHaveProperty('lease_token')
     expect(state.project_id).toBe('session-test')
     expect(state.mission_id).toBe('closed-fail')
-    expect(['failed','completed','awaiting_acceptance']).toContain(state.status)
+    expect(state.status).toBe('failed')
   }, 60_000)
   // The assertion covers the session's full 30 s process-cleanup bound under CI load.
   it('keeps cancellation scoped to its owned terminal job and confirms runtime cleanup', async () => {

@@ -394,17 +394,13 @@ export async function openMissionTaskReconciliation(memory, input, ctx) {
   return record ? {opened: true, replayed, record} : {opened: false};
 }
 
-async function allMissionReservations(memory, projectId) {
-  const items = [];
-  let offset = 0;
-  let total = 0;
-  do {
-    const page = await memory.listBudgetReservations(projectId, {limit: 200, offset});
-    items.push(...page.items);
-    total = page.total;
-    offset += page.items.length;
-    if (!page.items.length && offset < total) throw new ToolError('mission_reconciliation_unavailable', 'Budget reservation inventory pagination did not advance');
-  } while (offset < total);
+async function allMissionReservations(memory, projectId, missionId) {
+  if (typeof memory.snapshotMissionReservations !== 'function') throw new ToolError('mission_reconciliation_unavailable', 'Budget reservation snapshot is required');
+  const items = await memory.snapshotMissionReservations(projectId, missionId);
+  if (!Array.isArray(items) || items.some(item => !item || item.scope !== 'mission' || item.project_id !== projectId
+      || item.mission_id !== missionId || !['reserved','submitted'].includes(item.status))) {
+    throw new ToolError('mission_reconciliation_unavailable', 'Budget reservation snapshot is invalid');
+  }
   return items;
 }
 
@@ -437,7 +433,7 @@ export async function decideMissionTaskReconciliation(memory, input, ctx) {
     throw new ToolError('mission_reconciliation_unavailable', 'Decision requires exactly one unknown call and only proven pre-effect failures otherwise');
   }
   const unknown = correlated.calls.find(call => call.state === 'unknown');
-  const reservations = await allMissionReservations(memory, input.project_id);
+  const reservations = await allMissionReservations(memory, input.project_id, input.mission_id);
   const matches = reservations.filter(item => item.scope === 'mission' && item.project_id === input.project_id && item.mission_id === input.mission_id &&
     item.status === 'submitted' && item.attempt_id === unknown.attempt_id && item.provider_call_id === unknown.provider_call_id &&
     item.provider === unknown.provider && item.model === unknown.model);

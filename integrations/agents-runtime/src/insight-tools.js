@@ -73,7 +73,12 @@ export async function estimateCost(router, {tool = 'delegate', prompt = '', prom
 
 /** Account providers: installed CLI auth/key state and the OmniRoute gateway; never exposes credential values. */
 export function accountStatusEntry(account, selected) {
-  return {...account, verified_adapter: account.verified_text_response_adapter === true, selected: selected.has(account.provider)};
+  // Project the public contract explicitly. Provider diagnostics may acquire
+  // private fields without making those fields part of the MCP response.
+  const publicFields = ['provider', 'label', 'installed', 'logged_in', 'credential_configured',
+    'credential_verified', 'method', 'policy_blocked', 'login', 'verified_text_response_adapter', 'tier'];
+  const projected = Object.fromEntries(publicFields.filter(key => Object.hasOwn(account, key)).map(key => [key, account[key]]));
+  return {...projected, verified_adapter: account.verified_text_response_adapter === true, selected: selected.has(account.provider)};
 }
 
 export async function accountStatus(router, {refresh = false} = {}) {
@@ -92,14 +97,14 @@ export async function listMissionsTool(memory, {project_id, limit = 50, cursor} 
   if (project_id && projectIds && !projectIds.has(project_id)) return {missions: [], ...(cursor ? {nextCursor: null} : {})};
   const projects = project_id ? [project_id] : projectIds ? [...projectIds] : await memory.listProjects();
   const all = [];
-  for (const project of projects) for (const mission of await memory.listMissions(project).catch(() => [])) all.push([project, mission]);
+  for (const project of projects) for (const mission of await memory.listMissions(project)) all.push([project, mission]);
   const start = cursor ? Number.parseInt(cursor, 10) : 0;
   if (!Number.isInteger(start) || start < 0) throw new ToolError('invalid_request', 'invalid cursor');
   const page = all.slice(start, start + limit);
   const missions = [];
   for (const [project, mission] of page) {
-    const state = await memory.getMission(project, mission).catch(() => null);
-    if (!state) continue;
+    const state = await memory.getMission(project, mission);
+    if (!state) throw new ToolError('mission_list_changed', 'Mission inventory changed during listing; retry the request');
     const dag = state.dag_state?.nodes ? Object.values(state.dag_state.nodes) : null;
     missions.push({project_id: project, mission_id: mission, status: state.status, goal: safeText(state.goal || '', 200), next_action: safeText(state.next_action || '', 200),
       updated_at: state.updated_at, ...(state.loop_state ? {loop_status: state.loop_state.status} : {}),

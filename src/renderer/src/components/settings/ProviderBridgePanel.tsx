@@ -29,7 +29,7 @@ type ProviderDetail = {
 type BridgeState = { providers: BridgeProvider[]; active_model: string; models: Array<{ value: string; label: string }> }
 type BridgeDesktopSettings = { settings: { close_to_tray: boolean; start_with_windows: boolean; start_minimized?: boolean }; port?: number | null; running?: boolean; autostart?: boolean; autostart_supported?: boolean }
 type BridgeCatalogEntry = { id: string; label: string; kind: string; source?: string; description?: string; base_url?: string; protocol?: string; models?: string }
-type DesktopTarget = { id: 'claude_code' | 'claude_desktop' | 'codex'; name: string; desc: string; protocol: string; installed: boolean | null; profile_found?: boolean; connected: boolean; gateway_running: boolean }
+type DesktopTarget = { id: 'claude_code' | 'claude_desktop' | 'codex'; name: string; desc: string; protocol: string; installed: boolean | null; profile_found?: boolean; connected: boolean; gateway_running: boolean; mode?: string; restart_required?: boolean }
 type ProxyCredential = { id: string; name: string; scopes: string[]; state: string }
 type StoredResult = { id: string; job_id: string; agent: string; bytes: number; content?: string }
 type ResultsStatus = { enabled: boolean; items: StoredResult[] }
@@ -810,7 +810,8 @@ export function ProviderBridgePanel() {
                 <div className="min-w-0 flex-1">
                   <h4 className="text-sm font-medium">{target.name}</h4>
                   <p className="mt-1 text-xs text-muted">{target.desc} · {target.connected ? `Perfil configurado · gateway ${target.gateway_running ? 'ativo' : 'parado'}` : target.installed === true ? 'Aplicativo instalado' : target.installed === false ? (target.id === 'claude_code' ? 'CLI não encontrada no PATH' : target.profile_found ? 'Perfil local encontrado; aplicativo não instalado' : 'Aplicativo não instalado') : 'Instalação não detectada neste sistema'}</p>
-                  {target.id === 'claude_desktop' && target.connected && <p className="mt-1 text-xs text-muted">Feche e reabra o Claude Desktop para carregar a configuração.</p>}
+                  {target.mode && <p className="mt-1 text-xs text-muted">Modo informado pelo serviço · {target.mode === 'bridge' ? 'Gateway' : target.mode === 'original' ? 'Original' : target.mode}</p>}
+                  {target.restart_required && <p className="mt-1 text-xs text-muted">Reinicie o aplicativo para carregar a configuração atual.</p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="secondary" disabled={busy || runtime !== 'desktop' || target.installed !== true || !state.models.length} onClick={() => void activateDesktopTarget(target, 'bridge')}>Ativar gateway e abrir</Button>

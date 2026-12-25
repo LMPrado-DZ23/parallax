@@ -136,7 +136,7 @@ function fixture() {
 
 test('dead-letter preview and authorization bind every retry call, attempt, plan and sequence', async () => {
   const {mission, input, nodes, attemptIds} = fixture();
-  const memory = {getMission: async () => mission, listBudgetReservations: async () => ({items: [], total: 0})};
+  const memory = {getMission: async () => mission, snapshotMissionReservations: async () => []};
   const preview = await previewMissionDlqRedrive(memory, input, actor);
   assert.equal(preview.provider_calls.length, 2);
   assert.deepEqual(new Set(preview.provider_calls.map(call => call.attempt_id)), new Set(mission.provider_attempt_events.map(event => event.attempt_id)));
@@ -181,8 +181,8 @@ test('dead-letter redrive rejects unknown provider effects, active reservations 
   malformed.mission.task_attempts[0].status = 'error_returned';
   await assert.rejects(() => previewMissionDlqRedrive({getMission: async () => malformed.mission}, malformed.input, actor), /attempt sequence/);
   const active = fixture();
-  const memory = {getMission: async () => active.mission, listBudgetReservations: async () => ({items: [{scope: 'mission', mission_id: 'm',
-    attempt_id: active.mission.provider_attempt_events[0].attempt_id, status: 'reserved'}], total: 1})};
+  const memory = {getMission: async () => active.mission, snapshotMissionReservations: async () => [{scope: 'mission', project_id:'p', mission_id: 'm',
+    attempt_id: active.mission.provider_attempt_events[0].attempt_id, status: 'reserved'}]};
   await assert.rejects(() => previewMissionDlqRedrive(memory, active.input, actor), /active budget reservation/);
   const stale = fixture();
   stale.mission.sequence++;
@@ -190,17 +190,26 @@ test('dead-letter redrive rejects unknown provider effects, active reservations 
 });
 
 test('dead-letter recovery blocks a reservation without a prepared ledger event', async () => {
-  const memory = {listBudgetReservations: async () => ({items: [{scope: 'mission', project_id: 'p', mission_id: 'm', status: 'reserved'}], total: 1})};
+  const memory = {snapshotMissionReservations: async () => [{id:'reservation-1', scope: 'mission', project_id: 'p', mission_id: 'm', status: 'reserved'}]};
   await assert.rejects(() => assertNoActiveMissionReservations(memory, 'p', 'm'), /active budget reservation/);
-  await assertNoActiveMissionReservations({listBudgetReservations: async () => ({items: [], total: 0})}, 'p', 'm');
-  await assert.rejects(() => assertNoActiveMissionReservations({listBudgetReservations: async () => {throw new Error('unavailable');}}, 'p', 'm'),
+  await assertNoActiveMissionReservations({snapshotMissionReservations: async () => []}, 'p', 'm');
+  await assert.rejects(() => assertNoActiveMissionReservations({snapshotMissionReservations: async () => {throw new Error('unavailable');}}, 'p', 'm'),
     /inventory is unavailable/);
+});
+
+test('redrive reservation snapshot rejects duplicates and foreign entries', async () => {
+  const item = {id:'r1',scope:'mission',project_id:'p',mission_id:'m',status:'reserved'};
+  for (const snapshot of [[item,item],[{...item,project_id:'other'}],[{...item,mission_id:'other'}],null]) {
+    await assert.rejects(()=>assertNoActiveMissionReservations({snapshotMissionReservations:async()=>snapshot},'p','m'),
+      error=>error.code==='mission_redrive_recovery_invalid');
+  }
+  await assertNoActiveMissionReservations({snapshotMissionReservations:async()=>[]},'p','m');
 });
 
 for (const memoryStore of ['filesystem', 'sqlite-wal']) test(`recovery closes a pre-budget prepared call and resumes DLQ redrive on ${memoryStore}`, async t => {
   const s = await stack(t, {cfg: memoryStore === 'sqlite-wal' ? {memoryStore} : {}});
   const {mission, input, nodes} = fixture();
-  const preview = await previewMissionDlqRedrive({getMission: async () => mission, listBudgetReservations: async () => ({items: [], total: 0})}, input, actor);
+  const preview = await previewMissionDlqRedrive({getMission: async () => mission, snapshotMissionReservations: async () => []}, input, actor);
   const redrive = {project_id: 'p', mission_id: 'm', action_id: `recovery-${memoryStore}`, source_state: 'dead_letter',
     expected_task_digest: preview.source_task_digest, task_id: 'task', task_attempt_id: input.task_attempt_id, task_generation: 1,
     next_generation: 2, plan_hash: input.plan_hash, expected_sequence: input.expected_sequence,
@@ -239,7 +248,7 @@ for (const memoryStore of ['filesystem', 'sqlite-wal']) test(`recovery closes a 
 
 test('dead-letter operation returns the same job on action replay and blocks conflicting reuse', async () => {
   const {mission, input} = fixture();
-  const memory = {getMission: async () => mission, listBudgetReservations: async () => ({items: [], total: 0})};
+  const memory = {getMission: async () => mission, snapshotMissionReservations: async () => []};
   const preview = await previewMissionDlqRedrive(memory, input, actor);
   const args = {...input, action_id: 'dlq-replay', expected_task_digest: preview.source_task_digest,
     expected_call_set_digest: preview.call_set_digest, reason: 'Retry after safe terminal failures', evidence_kind: 'provider_ledger', evidence_digest: 'b'.repeat(64)};
@@ -258,7 +267,7 @@ test('dead-letter operation returns the same job on action replay and blocks con
 
 test('dead-letter schema 4 pre-dispatch recovery accepts only a new fenced attempt before provider dispatch', async () => {
   const {mission, input, nodes} = fixture();
-  const memory = {getMission: async () => mission, listBudgetReservations: async () => ({items: [], total: 0})};
+  const memory = {getMission: async () => mission, snapshotMissionReservations: async () => []};
   const preview = await previewMissionDlqRedrive(memory, input, actor);
   const redrive = {project_id: 'p', mission_id: 'm', action_id: 'dlq-crash', source_state: 'dead_letter',
     expected_task_digest: preview.source_task_digest, task_id: 'task', task_attempt_id: input.task_attempt_id, task_generation: 1,

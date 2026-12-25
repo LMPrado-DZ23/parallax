@@ -90,28 +90,27 @@ export async function closePreparedRedriveProviderAttempts(memory, mission, jobI
 }
 
 export async function assertNoActiveMissionReservations(memory, projectId, missionId) {
-  if (typeof memory?.listBudgetReservations !== 'function') {
-    throw new ToolError('mission_redrive_recovery_invalid', 'Redrive recovery requires a durable budget reservation inventory');
+  if (typeof memory?.snapshotMissionReservations !== 'function') {
+    throw new ToolError('mission_redrive_recovery_invalid', 'Redrive recovery requires a durable budget reservation inventory snapshot');
   }
-  let offset = 0;
-  let total = 0;
-  do {
-    let page;
-    try { page = await memory.listBudgetReservations(projectId, {limit: 200, offset}); }
-    catch { throw new ToolError('mission_redrive_recovery_invalid', 'Budget reservation inventory is unavailable; redrive recovery is blocked'); }
-    if (!page || !Array.isArray(page.items) || !Number.isSafeInteger(page.total) || page.total < 0) {
-      throw new ToolError('mission_redrive_recovery_invalid', 'Budget reservation inventory returned an invalid page; redrive recovery is blocked');
+  let items;
+  try { items = await memory.snapshotMissionReservations(projectId, missionId); }
+  catch { throw new ToolError('mission_redrive_recovery_invalid', 'Budget reservation inventory is unavailable; redrive recovery is blocked'); }
+  if (!Array.isArray(items) || items.length > 100_000) {
+    throw new ToolError('mission_redrive_recovery_invalid', 'Budget reservation inventory returned an invalid snapshot; redrive recovery is blocked');
+  }
+  const seen = new Set();
+    for (const item of items) {
+      if (!item || typeof item.id !== 'string' || !item.id || seen.has(item.id)
+          || item.scope !== 'mission' || item.project_id !== projectId || item.mission_id !== missionId
+          || !['reserved', 'submitted'].includes(item.status)) {
+        throw new ToolError('mission_redrive_recovery_invalid', 'Budget reservation inventory returned inconsistent entries; redrive recovery is blocked');
+      }
+      seen.add(item.id);
     }
-    if (page.items.some(item => item.scope === 'mission' && item.project_id === projectId && item.mission_id === missionId &&
-        ['reserved', 'submitted'].includes(item.status))) {
+    if (items.length) {
       throw new ToolError('mission_redrive_recovery_invalid', 'An active budget reservation blocks pre-dispatch redrive recovery');
     }
-    total = page.total;
-    offset += page.items.length;
-    if (!page.items.length && offset < total) {
-      throw new ToolError('mission_redrive_recovery_invalid', 'Budget reservation pagination did not advance; redrive recovery is blocked');
-    }
-  } while (offset < total);
 }
 
 export function prepareMissionTaskRedriveDag(nodes, dag, redrive, {recovered = false} = {}) {

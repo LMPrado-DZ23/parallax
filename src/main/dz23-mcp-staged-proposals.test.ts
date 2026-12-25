@@ -9,6 +9,17 @@ const proposals=[{task_id:'task-a',title:'Update source',changes:[{path:'src/a.t
 const fixture={project_id:projectId,mission_id:missionId,plan_hash:sha('plan'),proposal_digest:sha(JSON.stringify(proposals)),proposals}
 
 describe('MCP staged proposal projection',()=>{
+  it.each(['src/file.ts:stream','src/CON.txt','src/file. ','src/line\nfeed'])('rejects nonportable path %s',path=>{
+    const invalid=[{...proposals[0],changes:[{...proposals[0]!.changes[0],path}]}]
+    expect(()=>projectStagedProposalManifest({...fixture,proposals:invalid,proposal_digest:sha(JSON.stringify(invalid))},projectId,missionId)).toThrow('invalid')
+  })
+
+  it('rejects cross-task paths that collide on Windows or after Unicode normalization',()=>{
+    const first={...proposals[0]!,changes:[{...proposals[0]!.changes[0]!,path:'src/café.ts'}]}
+    const second={...first,task_id:'task-b',changes:[{...first.changes[0]!,path:'SRC/cafe\u0301.ts'}]}
+    const collision=[first,second]
+    expect(()=>projectStagedProposalManifest({...fixture,proposals:collision,proposal_digest:sha(JSON.stringify(collision))},projectId,missionId)).toThrow('invalid')
+  })
   it('returns bounded metadata and individually readable hashed content without paths or content in the manifest',()=>{
     const manifest=projectStagedProposalManifest(fixture,projectId,missionId)
     expect(manifest).toMatchObject({project_id:projectId,mission_id:missionId,proposal_digest:fixture.proposal_digest,

@@ -16,6 +16,7 @@ import {DEFAULT_MAX_LIST_ITEMS, mergeCheckpointFields} from './memory.js';
 import {inspectSQLiteIntegrity, repairSQLiteIntegrity} from './sqlite-memory-integrity.js';
 import {backupSQLiteDatabase, restoreSQLiteDatabase} from './sqlite-memory-backup.js';
 import {runSQLiteReadTransaction, runSQLiteTransaction} from './sqlite-memory-transactions.js';
+import {snapshotSQLiteMissionReservations} from './sqlite-budget-reservations.js';
 import {migrateSQLiteDatabase} from './sqlite-memory-migration.js';
 import {enableWal} from './sqlite-wal.js';
 import {reserveSQLiteBudgetReservation, updateSQLiteBudgetReservation, listSQLiteBudgetReservations, listSQLiteSystemBudgetReservations, findSQLiteBudgetReservationDay, assertSQLiteBudgetReservationMatch} from './sqlite-budget-reservations.js';
@@ -26,6 +27,7 @@ import {publicDailyUsage, dailyTotalsOnly, budgetReservations, systemProviderAtt
 import {appendSQLiteSystemProviderAttemptEvent, appendSQLiteSystemProviderAttemptSettlementInTransaction, appendSQLiteSystemProviderAppliedReconciliationInTransaction,
   listSQLiteSystemProviderAttemptEvents, appendSQLiteSystemProviderReconciliation, appendSQLiteSystemProviderTerminalReconciliation, listSQLiteSystemProviderReconciliations} from './sqlite-system-provider-attempts.js';
 import {withMemoryMissionAdmissionLock} from './mission-admission-lock.js'; import {reconcileSQLiteMissionTask} from './sqlite-mission-task-reconciliation.js';
+import {recoverImportPolicy} from './sqlite-import-policy-journal.js';
 
 const ID = /^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$/;
 const RESERVED_ID = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?$/i;
@@ -56,6 +58,10 @@ function checkId(value) {
 
 /** Local SQLite prototype. WAL databases must live on a local filesystem. */
 export class SQLiteMemory {
+  snapshotMissionReservations(projectId, missionId) {
+    this.assertProjectId(projectId);
+    return snapshotSQLiteMissionReservations(this, projectId, missionId);
+  }
   constructor(file, {busyTimeoutMs = 5000, caseInsensitive, readOnly = false, readOnlySnapshot = false, maxJournalBytes = 1024 * 1024, maxStoredOutputChars = 12_000, maxAgentOutputs = 16, maxCheckpoints = 8, maxStateBytes = 4 * 1024 * 1024, maxListItems = DEFAULT_MAX_LIST_ITEMS, lockTimeoutMs, lockStaleMs = DEFAULT_LOCK_STALE_MS} = {}) {
     this.storeApiVersion = MEMORY_STORE_API_VERSION;
     this.maintenanceApiVersion = MEMORY_STORE_MAINTENANCE_API_VERSION;
@@ -126,7 +132,12 @@ export class SQLiteMemory {
   lockAt(directory, fn) {
     return withDirLock(directory, fn, {timeoutMs: this.lockTimeoutMs, staleMs: this.lockStaleMs});
   }
-  withMissionAdmissionLock(callback) { return withMemoryMissionAdmissionLock(this, callback); }
+  withMissionAdmissionLock(callback) {
+    return withMemoryMissionAdmissionLock(this, async directory => {
+      await recoverImportPolicy(this, directory);
+      return callback(directory);
+    });
+  }
   withProjectLock(projectId, missionId, fn) {
     return this.lockAt(this.projectDir(projectId), async () => {
       await assertNoErasureGuardAt(this.root, projectId, missionId);

@@ -149,6 +149,12 @@ export async function startLocalProviderGateway(options: GatewayOptions): Promis
   const token = randomBytes(32).toString('hex')
   let closePromise: Promise<void> | undefined
   let authorizedCalls = 0
+  // A provider call receipt is single-use for the lifetime of this gateway.
+  // Keep it consumed even if credential resolution or transport fails, since
+  // retrying an uncertain external effect could duplicate a billed request.
+  const consumedCallIds = new Set<string>()
+  const consumedReservationIds = new Set<string>()
+  const consumedAttemptIds = new Set<string>()
   const active = new Set<AbortController>()
   const activeWaiters: Array<() => void> = []
   const fetcher = options.fetcher ?? fetch
@@ -168,7 +174,10 @@ export async function startLocalProviderGateway(options: GatewayOptions): Promis
       abort.abort()
       if (!requestBodyComplete || !upstreamStarted) req.destroy()
     }, timeoutMs)
-    req.on('aborted', () => abort.abort())
+    const onRequestAborted = () => abort.abort()
+    const onResponseClosed = () => { if (!res.writableEnded) abort.abort() }
+    req.on('aborted', onRequestAborted)
+    res.on('close', onResponseClosed)
     try {
       const chunks: Buffer[] = []; let size = 0
       for await (const part of req) { size += part.length; if (size > BODY_LIMIT) { abort.abort(); return json(res, 413, safeError()) }; chunks.push(Buffer.from(part)) }
@@ -229,11 +238,28 @@ export async function startLocalProviderGateway(options: GatewayOptions): Promis
       }
       catch (error) { authorizedCalls -= 1; throw error }
       if (!permitted) { authorizedCalls -= 1; return json(res, 403, safeError()) }
+      if (dispatchContext) {
+        if (consumedCallIds.has(dispatchContext.provider_call_id) || consumedReservationIds.has(dispatchContext.reservation_id)
+            || consumedAttemptIds.has(dispatchContext.attempt_id)) {
+          authorizedCalls -= 1
+          return json(res, 409, safeError())
+        }
+        consumedCallIds.add(dispatchContext.provider_call_id)
+        consumedReservationIds.add(dispatchContext.reservation_id)
+        consumedAttemptIds.add(dispatchContext.attempt_id)
+      }
       const request = { id: 'gateway', url: url.href, method: input.method as string, headers: headers as Record<string,string>, body: input.body as string | undefined, auth: pinnedAuth }
       const upstream = await raceAbort(prepareUpstream(request, options.keys, options.chatgpt, options.oauth), abort.signal)
       if (abort.signal.aborted) throw new Error('request timed out or cancelled')
       upstreamStarted = true
-      const response = await fetcher(upstream.url, { ...upstream.init, signal: abort.signal, redirect: 'error' })
+      const transport = fetcher(upstream.url, { ...upstream.init, signal: abort.signal, redirect: 'error' })
+      // A transport that resolves after cancellation must release its response body.
+      let response: Response
+      try { response = await raceAbort(transport, abort.signal) }
+      catch (error) {
+        await transport.then(late => late.body?.cancel().catch(() => undefined), () => undefined)
+        throw error
+      }
       if (abort.signal.aborted) { await response.body?.cancel().catch(() => undefined); throw new Error('request timed out or cancelled') }
       const declaredHeader = response.headers.get('content-length')
       if (declaredHeader !== null && (!/^\d+$/.test(declaredHeader) || Number(declaredHeader) > RESPONSE_LIMIT)) {
@@ -274,6 +300,8 @@ export async function startLocalProviderGateway(options: GatewayOptions): Promis
     } catch { if (!res.headersSent && !res.destroyed) json(res, timedOut ? 504 : 502, safeError()); else res.destroy() }
     finally {
       if (timer) clearTimeout(timer)
+      req.off('aborted', onRequestAborted)
+      res.off('close', onResponseClosed)
       active.delete(abort)
       if (active.size === 0) for (const resolve of activeWaiters.splice(0)) resolve()
     }

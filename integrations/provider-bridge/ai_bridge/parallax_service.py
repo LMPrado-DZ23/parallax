@@ -23,7 +23,7 @@ DESKTOP_TARGET_IDS = frozenset({'claude_code', 'claude_desktop', 'codex'})
 def _desktop_targets() -> list[dict[str, Any]]:
     from . import bridge
 
-    visible = ('id', 'name', 'desc', 'icon', 'protocol', 'installed', 'profile_found', 'connected', 'port', 'mode')
+    visible = ('id', 'name', 'desc', 'icon', 'protocol', 'installed', 'profile_found', 'connected', 'port', 'mode', 'restart_required')
     result = []
     installation_states = bridge.launchers.desktop_app_installation_states()
     for meta in bridge._TARGETS_META:

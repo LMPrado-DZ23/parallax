@@ -116,7 +116,6 @@ export function createCliMissionExecutor(cliAgents: Pick<CliAgents, 'stream' | '
           done = true
         }
       })
-      await cliAgents.whenClean()
       if (signal.aborted) throw Object.assign(new Error('CLI reviewer was cancelled'), { code: 'cli_cancelled' })
       if (failure) throw failure
       if (!done || !output.trim()) throw Object.assign(new Error('CLI returned no completed mission result'), { code: 'cli_invalid_result' })
@@ -126,6 +125,7 @@ export function createCliMissionExecutor(cliAgents: Pick<CliAgents, 'stream' | '
       return { status: 'completed', content: output, provider: 'cli', model: task.cli_id }
     } finally {
       signal.removeEventListener('abort', onAbort)
+      await cliAgents.whenClean()
     }
   }
 }

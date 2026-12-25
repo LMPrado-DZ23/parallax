@@ -112,6 +112,15 @@ describe('createCliMissionExecutor', () => {
     await expect(incompleteRun({ ...input, signal: new AbortController().signal })).rejects.toMatchObject({ code: 'cli_invalid_result' })
   })
 
+  it('waits for cleanup even when the CLI stream rejects', async () => {
+    const whenClean = vi.fn(async () => undefined)
+    const run = createCliMissionExecutor({
+      stream: async () => { throw new Error('transport failed') }, cancel: vi.fn(), whenClean,
+    } as never)
+    await expect(run({...input, signal:new AbortController().signal})).rejects.toThrow('transport failed')
+    expect(whenClean).toHaveBeenCalledOnce()
+  })
+
   it('propagates cancellation to the CLI and waits for its cleanup before settling', async () => {
     let emit: ((event: CliAgentEvent) => void) | undefined
     let resolveStream: (() => void) | undefined

@@ -36,8 +36,19 @@ jobs:
       - run: npm run check:agents-runtime-bundle
       - name: Verify the committed plugin bundle is current
         run: |
+          node scripts/plugin-bundle-inventory.mjs "$RUNNER_TEMP/parallax-plugin-inventory.json"
           npm run build:plugin
           git diff --exit-code -- plugins/ || { echo "::error::Run npm run build:plugin and commit the generated plugin files."; exit 1; }
+      - name: Test distribution inventory
+        run: python3 -m unittest discover -s scripts -p 'test_distribution_inventory_unittest.py'
+      - name: Test candidate link reconciliation
+        run: python3 -m unittest discover -s scripts -p 'test_reconcile_candidate_links.py'
+      - name: Verify frozen V4.1 specification
+        run: |
+          python3 scripts/verify_v41_spec_snapshot.py
+          python3 -m unittest discover -s scripts -p 'test_verify_v41_spec_snapshot.py'
+      - name: Test source comparison
+        run: python3 -m unittest discover -s scripts -p 'test_compare_migration_source.py'
       - name: Check the web build
         run: npm run build:web
 

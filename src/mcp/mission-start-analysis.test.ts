@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { analyzeOriginalMissionStart, originalMissionStartSchema } from './mission-start-analysis'
 
 describe('original mission_start analysis', () => {
+  it('reports output schemas rejected by the actual mission validator without dispatching', () => {
+    const input = originalMissionStartSchema.parse({goal:'Check output',plan:{nodes:[
+      {id:'work',prompt:'Work',output_schema:{type:'object',required:['missing']}},
+      {id:'review',role:'reviewer',prompt:'Review',depends_on:['work'],output_schema:{type:'boolean'}},
+    ]}})
+    const result = analyzeOriginalMissionStart(input)
+    expect(result.issues).toEqual(['invalid_output_schema:work'])
+    expect(result).toMatchObject({contract_valid:false, executable:false, execution_performed:false})
+    input.plan!.nodes[0]!.output_schema = {type:'string'}
+    expect(analyzeOriginalMissionStart(input)).toMatchObject({contract_valid:true, issues:[]})
+  })
   it('reports explicit execution and fencing gaps without dispatch', () => {
     const input = originalMissionStartSchema.parse({
       project_id:'project', mission_id:'mission', goal:'Review', resume_plan:true,

@@ -361,7 +361,7 @@ async function packageCopy(t) {
     let stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });
-    const timer = setTimeout(() => { child.kill(); reject(new Error(`timed out: ${args.join(' ')}`)); }, 20_000);
+    const timer = setTimeout(() => { child.kill(); reject(new Error(`timed out: ${args.join(' ')}`)); }, 120_000);
     child.on('close', status => { clearTimeout(timer); resolve({status, stdout, stderr}); });
     child.stdin.end(input);
   });

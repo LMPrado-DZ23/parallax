@@ -17,6 +17,19 @@ const request=()=>({project_id:projectId,mission_id:'mission-one',idempotency_ke
 afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>rm(root,{recursive:true,force:true})))})
 
 describe('original mission route',()=>{
+  it('releases the request binding when cancellation precedes the start microtask',async()=>{
+    const root=await mkdtemp(join(tmpdir(),'parallax-original-cancel-'));roots.push(root)
+    const start=vi.fn(async()=>({status:'cancelled' as const}))
+    const route=createOriginalMissionStart({resolveState:async()=>({projectId,stateDir:root}),start})
+    const controller=new AbortController()
+    const first=route(request(),policy,controller.signal)
+    controller.abort()
+    await expect(first).rejects.toMatchObject({name:'AbortError'})
+    await vi.waitFor(async()=>{
+      await expect(route({...request(),goal:'New request'},policy)).resolves.toEqual({status:'cancelled'})
+    })
+    expect(start).toHaveBeenCalledOnce()
+  })
   it('keeps identical mission identifiers isolated between projects',async()=>{
     const root=await mkdtemp(join(tmpdir(),'parallax-original-projects-'));roots.push(root)
     const secondProject='parallax-abcdef0123456789abcdef0123456789'

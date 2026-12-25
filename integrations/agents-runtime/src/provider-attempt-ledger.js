@@ -103,7 +103,12 @@ export async function appendProviderAttemptEvent(memory, projectId, missionId, m
     if (!Array.isArray(events) || events.length > PROVIDER_ATTEMPT_EVENT_LIMIT) {
       throw new ToolError('memory_integrity', 'Provider attempt ledger has an invalid size or shape');
     }
-    for (const stored of events) validateEvent(stored);
+    for (const stored of events) {
+      validateEvent(stored);
+      if (stored.project_id !== projectId || stored.mission_id !== missionId) {
+        throw new ToolError('memory_integrity', 'Provider attempt ledger contains an event outside its mission scope');
+      }
+    }
 
     const duplicate = events.find(item => item.attempt_id === metadata.attempt_id && item.state === state);
     if (duplicate) {
@@ -113,6 +118,9 @@ export async function appendProviderAttemptEvent(memory, projectId, missionId, m
       return current;
     }
     if (state === 'prepared') {
+      if (events.some(item => item.provider_call_id === metadata.provider_call_id && item.attempt_id !== metadata.attempt_id)) {
+        throw new ToolError('provider_attempt_conflict', 'Provider call identity already belongs to a different historical attempt');
+      }
       const latestByAttempt = new Map();
       for (const item of events) latestByAttempt.set(item.attempt_id, item);
       if ([...latestByAttempt.values()].some(item => item.task_id === metadata.task_id && item.state !== 'failed_before_effect')) {

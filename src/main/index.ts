@@ -57,7 +57,7 @@ import { CliAgents, childEnv, definitionFor, systemTool } from './cli-agents'
 import { createCliMissionExecutor, listCliMissionAdapterStatus } from './cli-mission-executor'
 import { runConsentedCliMissionPatch, runConsentedCliMissionReview, runConsentedCliPatchAudit, type CliPatchAuditRequest, type CliPatchStartRequest } from './cli-review-consent'
 import { SingleFlight } from './single-flight'
-import { acpRoutingMetadataDigest } from './acp-routing-binding'
+import { acpRouteDecisionDigest, acpRoutingMetadataDigest } from './acp-routing-binding'
 import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
@@ -300,8 +300,7 @@ async function performDz23AcpMission(request: unknown, missionId: string, signal
     executorId = adaptiveRoute.executor.profileId
     escalationExecutorId = adaptiveRoute.escalation?.profileId
     reviewerId = adaptiveRoute.reviewer.profileId
-    routingDecisionSha256=createHash('sha256').update(JSON.stringify({schema:1,policy:'acp-complexity-cost-v1',
-      candidateProfileIds:[...candidateIds].sort(),candidates,route:adaptiveRoute})).digest('hex')
+    routingDecisionSha256=acpRouteDecisionDigest(candidates,adaptiveRoute)
     if (persistedBinding && (executorId!==persistedBinding.executor_profile_id || escalationExecutorId!==persistedBinding.executor_escalation_profile_id
         || reviewerId!==persistedBinding.reviewer_profile_id
         || (persistedBinding.routing_mode ?? 'manual')!=='adaptive' || persistedBinding.routing_decision_sha256!==routingDecisionSha256)) {
@@ -385,7 +384,7 @@ async function performDz23AcpMission(request: unknown, missionId: string, signal
       }
       const rechecked = selectAcpAdaptiveMissionRoutes({candidates:latestCandidates,goal:validated.mission.goal,
         acceptanceCriteria:validated.mission.acceptance_criteria,plan:validated.mission.plan})
-      if (JSON.stringify(rechecked)!==JSON.stringify(adaptiveRoute)) {
+      if (acpRouteDecisionDigest(latestCandidates,rechecked)!==routingDecisionSha256) {
         throw new Error('ACP adaptive route changed after consent was presented; no mission was started')
       }
     }

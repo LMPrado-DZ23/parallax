@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {acpWorkspaceRelativePath, createAcpReadOnlyFileReader} from '../src/acp-readonly-filesystem.js';
 import {maskSecrets} from '../src/privacy.js';
+import {resolveNativeWorkspaceAddonPath} from '../src/native-workspace.js';
+import {existsSync} from 'node:fs';
 
 test('secret masking redacts credentials embedded in common database and service URIs', () => {
   const source = 'postgres://alice:s3cr3t@db.internal/app redis://:cache-pass@cache.internal:6379/0 https://user:token@example.test/private';
@@ -39,7 +41,8 @@ test('ACP workspace reader fails closed when the native workspace backend is dis
 });
 
 test('ACP workspace reader pins the configured native root and reads only an authorized file', async t => {
-  if (process.env.DZ23_WORKSPACE_BACKEND !== 'native' || !path.isAbsolute(process.env.DZ23_WORKSPACE_NATIVE_ADDON || '')) {
+  const addon = resolveNativeWorkspaceAddonPath();
+  if (process.env.DZ23_WORKSPACE_BACKEND !== 'native' || !addon || !existsSync(addon)) {
     t.skip('native workspace addon is not configured for this process');
     return;
   }

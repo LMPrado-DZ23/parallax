@@ -14,26 +14,9 @@ const CLI_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const MAX_NODES = 30;
 const OUTPUT_CHARS = 4000;
 const CLI_PATCH_OUTPUT_CHARS = 64_000;
-import {missionTaskComplexitySignals, planHash, fullPlanHash, nodePrompt, safeDagRetryDelay, safeDagRetryFailure, waitForDagRetry, validateAcpRouteEscalation, validateRouteAttemptEvents, createRouteAttemptRecorder, assertAcpRouteEscalation, validateCliReviewerDistinctCliId} from './mission-dag-support.js';
-export {missionTaskComplexitySignals, planHash, fullPlanHash} from './mission-dag-support.js';
+import {missionTaskComplexitySignals, planHash, fullPlanHash, nodePrompt, safeDagRetryDelay, safeDagRetryFailure, waitForDagRetry, validateAcpRouteEscalation, validateRouteAttemptEvents, createRouteAttemptRecorder, assertAcpRouteEscalation, validateCliReviewerDistinctCliId, assertDagTransition, reviewAncestorTargets, reviewStagedChanges} from './mission-dag-support.js';
+export {missionTaskComplexitySignals, planHash, fullPlanHash, dagSummary, assertDagTransition} from './mission-dag-support.js';
 export const TASK_ATTEMPT_LIMIT = 10_000;
-const DAG_TRANSITIONS = Object.freeze({
-  pending: new Set(['pending', 'running', 'skipped']),
-  running: new Set(['running', 'pending', 'retry_wait', 'done', 'failed', 'uncertain', 'dead_letter']),
-  retry_wait: new Set(['retry_wait', 'pending', 'cancelled']),
-  done: new Set(['done']),
-  failed: new Set(['failed']),
-  skipped: new Set(['skipped']),
-  uncertain: new Set(['uncertain']),
-  cancelled: new Set(['cancelled']),
-});
-
-export function assertDagTransition(from, to) {
-  if (!DAG_TRANSITIONS[from]?.has(to)) {
-    throw new ToolError('invalid_task_transition', 'Mission task state transition is not allowed', {from, to});
-  }
-}
-
 function setDagStatus(entry, status, fields = {}) {
   assertDagTransition(entry.status, status);
   Object.assign(entry, fields, {status});
@@ -250,9 +233,17 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
             task: {id: node.id, title: node.title, role: node.role, task_type: node.task_type,
               prompt: taskPrompt(), attempt: entry.attempts, attempt_id: entry.attempt_id,
               generation: entry.generation, plan_hash: fullPlanHash(nodes),
+              ...(node.output_schema !== undefined ? {output_schema: node.output_schema} : {}),
               recordRouteAttempt: createRouteAttemptRecorder(entry, persist),
+              claimDispatch: async () => {
+                const used = Number.isSafeInteger(entry.provider_dispatches) && entry.provider_dispatches >= 0 ? entry.provider_dispatches : MAX_PROVIDER_DISPATCHES_PER_TASK;
+                if (used >= MAX_PROVIDER_DISPATCHES_PER_TASK) return false;
+                entry.provider_dispatches = used + 1;
+                await persist();
+                return true;
+              },
               ...(node.executor === 'acp' && node.role === 'reviewer'
-                ? {review_changes: validateAcpStagedChanges(node.depends_on.flatMap(id => state[id].staged_changes || []))} : {})},
+                ? {review_changes: validateAcpStagedChanges(reviewStagedChanges(node, nodes, state))} : {})},
             // The trusted ACP composition binds runtime profiles to the complete, validated DAG.
             // Pass the manager-owned normalized nodes; never reconstruct this mapping from caller data.
             job: {id: job.id, project_id: job.project_id, mission_id: job.mission_id, nodes},
@@ -313,11 +304,7 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
           // Keep the stable DAG task identity for recovery/ledger correlation; make each schema repair a distinct request.
           request_id: value.task_id?.startsWith('structured-attempt-') ? `${job.id}:${node.id}:${value.task_id}` : job.id,
           task_id: node.id, task_attempt_id: entry.attempt_id, task_generation: entry.generation, plan_hash: fullPlanHash(nodes), signal, fence: job.fence,
-          ...(node.role === 'reviewer' ? {independent: true, forbiddenTargets: node.depends_on.flatMap(id => {
-            const completed = state[id];
-            return typeof completed.provider === 'string' && typeof completed.model === 'string'
-              ? [`${completed.provider}:${completed.model}`] : [];
-          })} : {}),
+            ...(node.role === 'reviewer' ? {independent: true, forbiddenTargets: reviewAncestorTargets(node, nodes, state)} : {}),
           complexity_signals: missionTaskComplexitySignals(node, attempt, job.goal),
           claimEscalation: async () => {
             if (entry.escalation_claimed) return false;
@@ -504,12 +491,4 @@ export function initialDagState(nodes, persisted, hash) {
       ...escalationClaim, ...providerDispatchState, ...routeAttemptFields,
       ...(old?.error ? {error: old.error} : {})}];
   }));
-}
-
-export function dagSummary(state) {
-  const nodes = Object.values(state || {});
-  const count = status => nodes.filter(n => n.status === status).length;
-  return {nodes: nodes.length, done: count('done'), running: count('running'), pending: count('pending'), failed: count('failed'),
-    ...(count('dead_letter') ? {dead_letter: count('dead_letter')} : {}), skipped: count('skipped'),
-    ...(count('uncertain') ? {uncertain: count('uncertain')} : {})};
 }

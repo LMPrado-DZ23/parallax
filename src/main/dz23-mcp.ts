@@ -252,7 +252,7 @@ export async function listParallaxMissions(options: {
   const transport = new StdioClientTransport({command: runtime.executable, args: [resolve(runtimeRoot, 'src/index.js'), '--stdio', '--read-only'],
     cwd: runtimeRoot, env: dz23RuntimeEnvironment(env, resolve(options.stateDir), runtime.runAsElectron), stderr: 'pipe'})
   const client = new Client({name: 'parallax-dz23-mission-reader', version: '0.4.6'}, {capabilities: {}})
-  const timeoutMs = options.timeoutMs ?? 10_000
+  const timeoutMs = options.timeoutMs ?? 30_000
   try {
     await withTimeout(client.connect(transport), timeoutMs, 'DZ23 mission list connection timed out')
     const response = await withTimeout(client.callTool({name: 'mission_list', arguments: {

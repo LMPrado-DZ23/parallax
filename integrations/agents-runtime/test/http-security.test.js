@@ -507,8 +507,17 @@ test('graceful shutdown finishes in-flight work and refuses new requests', async
   const {url, server, rpc} = await serve(t, {caller: async () => { entered.resolve(); await gate.promise; return {content: 'done'}; }});
   const inflight = rpc(toolCall(1, 'delegate', {project_id: 'p', mission_id: 'm', prompt: 'x'}));
   await entered.promise;
-  const closed = server.shutdown(5000);
-  const late = await fetch(`${url}/healthz`, {headers: {authorization: `Bearer ${TOKEN}`}}).then(r => r.status, () => 'refused');
+  const closed = server.shutdown(60000);
+  // Use a separate connection so the late request cannot queue behind the
+  // deliberately blocked in-flight request in the shared fetch pool.
+  const late = await new Promise(resolve => {
+    const req = request(`${url}/healthz`, {agent: false, headers: {authorization: `Bearer ${TOKEN}`}}, res => {
+      res.resume();
+      res.once('end', () => resolve(res.statusCode));
+    });
+    req.once('error', () => resolve('refused'));
+    req.end();
+  });
   assert.ok(late === 503 || late === 'refused', `unexpected ${late}`);
   gate.resolve();
   const response = await inflight;

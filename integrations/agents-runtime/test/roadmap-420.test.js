@@ -8,6 +8,25 @@ import {validatePlan, planHash, fullPlanHash, initialDagState, runDag, assertDag
 import {assertMissionTaskTransition, taskTransitionReason, TASK_TRANSITION_LIMIT} from '../src/mission-task-state.js';
 import {assertJobTransition, jobStateForLoopStatus} from '../src/mission-job-state.js';
 import {ToolError} from '../src/errors.js';
+import {listMissionsTool} from '../src/insight-tools.js';
+import {reviewAncestorTargets} from '../src/mission-dag-support.js';
+
+test('review excludes transitive executor identities and rejects missing evidence', () => {
+  const nodes = [{id:'a',depends_on:[]},{id:'b',depends_on:['a']},{id:'review',depends_on:['b']}];
+  const state = {a:{status:'done',provider:'one',model:'small'},b:{status:'done',provider:'two',model:'large'}};
+  assert.deepEqual(reviewAncestorTargets(nodes[2], nodes, state), ['one:small','two:large']);
+  assert.throws(() => reviewAncestorTargets(nodes[2], nodes, {...state,a:{status:'done'}}),
+    error => error.code === 'review_identity_unverified');
+});
+
+test('mission listing reports storage failures instead of returning an empty inventory', async () => {
+  const failure = new ToolError('memory_integrity', 'corrupt');
+  await assert.rejects(() => listMissionsTool({listMissions: async () => { throw failure; }}, {project_id: 'p'}), error => error === failure);
+  await assert.rejects(() => listMissionsTool({listMissions: async () => ['m'], getMission: async () => { throw failure; }},
+    {project_id: 'p'}), error => error === failure);
+  await assert.rejects(() => listMissionsTool({listMissions: async () => ['m'], getMission: async () => null}, {project_id: 'p'}),
+    error => error.code === 'mission_list_changed');
+});
 
 const registry = {fast: entry('fast'), slow: entry('slow'), paid: entry('paid', 'paid'), local: entry('local', 'local', 'local')};
 const settled = s => ['completed', 'awaiting_acceptance', 'failed', 'failed_safe', 'cancelled', 'deadline_exceeded', 'paused'].includes(s);

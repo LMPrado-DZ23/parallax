@@ -4,6 +4,19 @@ import type {Dz23MissionStatus} from '../shared/bridge'
 import {createStagedProposalReviewExport, saveStagedProposalReviewBundle} from './dz23-proposal-export'
 
 function sha(content: string): string { return createHash('sha256').update(content).digest('hex') }
+
+describe('proposal path validation', () => {
+  it('rejects case-insensitive duplicates across tasks', () => {
+    const value = status()
+    value.staged_proposals.push({task_id:'task-b', title:'Other task', changes:[{...value.staged_proposals[0]!.changes[0]!, path:'SRC/File.ts'}]})
+    expect(() => createStagedProposalReviewExport(value, value.proposal_digest!)).toThrow(/mesmo caminho/)
+  })
+  it.each(['C:/outside.ts', 'src/file.ts:stream', 'src/CON.txt', 'src/file. ', '../outside'])('rejects ambiguous path %s', path => {
+    const value = status()
+    value.staged_proposals[0]!.changes[0]!.path = path
+    expect(() => createStagedProposalReviewExport(value, value.proposal_digest!)).toThrow(/caminho.*inválido/)
+  })
+})
 function status(base = 'before\n', proposed = 'after\n'): Dz23MissionStatus {
   return {
     project_id: 'project-a', mission_id: 'mission-a', status: 'completed', goal: '', next_action: '',

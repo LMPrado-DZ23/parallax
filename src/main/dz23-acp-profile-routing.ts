@@ -64,6 +64,7 @@ export type AcpProfileRoutingExclusion = Readonly<{
 
 export type AcpProfileRoutingResult = Readonly<{
   selected?: AcpProfileRoutingCandidate
+  eligible: readonly AcpProfileRoutingCandidate[]
   exclusions: readonly AcpProfileRoutingExclusion[]
   independenceStatus?: 'not_established' | 'declared_distinct_only'
 }>
@@ -114,7 +115,12 @@ export function routeAcpProfile(
 
   const exclusions: AcpProfileRoutingExclusion[] = []
   const eligible: AcpProfileRoutingCandidate[] = []
-  const ids = new Set<string>()
+  // Reject every declaration of an ambiguous profile, including the first.
+  // Discovery order must not decide which identity or price is authorized.
+  const idCounts = new Map<string, number>()
+  for (const candidate of candidates) {
+    if (candidate && nonEmpty(candidate.profileId)) idCounts.set(candidate.profileId, (idCounts.get(candidate.profileId) ?? 0) + 1)
+  }
   for (const rawCandidate of candidates) {
     const reasons: AcpProfileRoutingExclusionReason[] = []
     if (!rawCandidate || typeof rawCandidate !== 'object' || Array.isArray(rawCandidate)) {
@@ -123,8 +129,7 @@ export function routeAcpProfile(
     }
     const candidate = rawCandidate as AcpProfileRoutingCandidate
     if (!nonEmpty(candidate.profileId)) reasons.push('invalid_profile_id')
-    else if (ids.has(candidate.profileId)) reasons.push('invalid_profile_id')
-    else ids.add(candidate.profileId)
+    else if (idCounts.get(candidate.profileId) !== 1) reasons.push('invalid_profile_id')
     if (!nonEmpty(candidate.provider)) reasons.push('invalid_provider')
     if (!Array.isArray(candidate.capabilities) || !candidate.capabilities.includes(request.taskType)) reasons.push('unsupported_capability')
     if (!Array.isArray(candidate.supportedComplexity) || !candidate.supportedComplexity.includes(request.complexity)) reasons.push('unsupported_complexity')
@@ -160,6 +165,6 @@ export function routeAcpProfile(
   eligible.sort((a, b) => a.costUsdPerDispatch! - b.costUsdPerDispatch! ||
     (a.profileId < b.profileId ? -1 : a.profileId > b.profileId ? 1 : 0))
   const selected = eligible[0]
-  return { selected, exclusions,
+  return { selected, eligible, exclusions,
     ...(request.mode === 'independent_auditor' ? {independenceStatus: selected ? 'declared_distinct_only' : 'not_established'} : {}) }
 }

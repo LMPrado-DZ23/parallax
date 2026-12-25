@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { assertMissionOutputSchema } from '../main/dz23-mission-output-schema'
 
 const role = z.enum(['worker','architect','backend','frontend','security','qa','devops','reviewer'])
 const id = z.string().min(1).max(120).regex(/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/)
@@ -31,6 +32,10 @@ export function analyzeOriginalMissionStart(input: z.infer<typeof originalMissio
   if (byId.size!==nodes.length) issues.push('duplicate_node_id')
   if (input.idempotency_key && !input.mission_id) issues.push('idempotency_requires_mission_id')
   for (const node of nodes) {
+    if (node.output_schema !== undefined) {
+      try { assertMissionOutputSchema(node.output_schema) }
+      catch { issues.push(`invalid_output_schema:${node.id}`) }
+    }
     if (node.executor==='cli' && (!node.cli_id || !['worker','reviewer'].includes(node.role ?? 'worker'))) issues.push(`invalid_cli_selection:${node.id}`)
     if (node.executor!=='cli' && node.cli_id!==undefined) issues.push(`unexpected_cli_id:${node.id}`)
     if (node.depends_on?.some(dep=>dep===node.id || !byId.has(dep))) issues.push(`invalid_dependency:${node.id}`)

@@ -291,7 +291,7 @@ describe('Parallax to DZ23 MCP process bridge', () => {
       expect(listed.tools.map((tool) => tool.name).sort()).toEqual(['budget_reservations_list', 'cli_inventory', 'mission_list', 'mission_staged_proposals', 'mission_status'])
       await expect(client.callTool({name: 'mission_start', arguments: {goal: 'must be rejected before admission'}})).rejects.toMatchObject({code: -32602})
       const missions = await listParallaxMissions({stateDir, projectId: 'parallax-0123456789abcdef0123456789abcdef',
-        runtimeRoot, env: {PARALLAX_DZ23_NODE: process.execPath, PATH: dirname(process.execPath)}})
+        runtimeRoot, env: {PARALLAX_DZ23_NODE: process.execPath, PATH: dirname(process.execPath)}, timeoutMs: 30_000})
       expect(missions.total).toBe(0)
     } finally {
       await client.close().catch(() => undefined)

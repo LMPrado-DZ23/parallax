@@ -53,8 +53,14 @@ export function createDz23McpDesktopTarget(options:Dz23McpDesktopTargetOptions) 
       throwIfAborted(signal)
       if (input.action==='connect'&&(current.installed!==true||current.connected)) return remember(input,result(input,current.connected?'already_connected':'not_installed'))
       if (input.action==='disconnect'&&!current.connected) return remember(input,result(input,'already_disconnected'))
-      const response=await (input.action==='connect'?options.connect(input.target_id):options.disconnect(input.target_id))
-      if (!response||typeof response!=='object'||Array.isArray(response)||(response as Record<string,unknown>).ok!==true) return remember(input,result(input,'failed'))
+      let response:unknown
+      try {
+        response=await (input.action==='connect'?options.connect(input.target_id):options.disconnect(input.target_id))
+      } catch {
+        // The local write may have committed before its acknowledgement failed.
+        return remember(input,result(input,'unconfirmed'))
+      }
+      if (!response||typeof response!=='object'||Array.isArray(response)||(response as Record<string,unknown>).ok!==true) return remember(input,result(input,'unconfirmed'))
       // A successful write response alone does not establish the resulting profile state.
       try {
         const after=await options.getState(input.target_id)
@@ -73,13 +79,15 @@ export function createDz23McpDesktopTarget(options:Dz23McpDesktopTargetOptions) 
     if (!value||!ID.test(value.request_id)||!TARGETS.has(value.target_id)||!ACTIONS.has(value.action)) {
       return Promise.reject(new TypeError('invalid desktop target action request'))
     }
+    // Bind consent, locks and receipts to the validated values even if the caller mutates its object.
+    value={request_id:value.request_id,target_id:value.target_id,action:value.action}
     const active=inFlight.get(value.request_id)
     if (active) return same(active.input,value)?active.promise:Promise.reject(new Error('desktop target request id is already bound'))
     const prior=completed.get(value.request_id)
     if (prior) return same(prior.input,value)?Promise.resolve(prior.result):Promise.reject(new Error('desktop target request id is already bound'))
     if (targetLocks.has(value.target_id)) return Promise.resolve(result(value,'busy'))
     targetLocks.set(value.target_id,value.request_id)
-    const task=run(value,control?.signal)
+    const task=Promise.resolve().then(()=>run(value,control?.signal))
     inFlight.set(value.request_id,{input:value,promise:task})
     return task
   }

@@ -33,6 +33,45 @@ function metadata(overrides = {}) {
 const append = (f, state, data = metadata(), fence = f.fence) =>
   appendProviderAttemptEvent(f.memory, 'project', 'mission', data, state, {fence});
 
+test('rejects a persisted event from another mission before appending', async t => {
+  const f = await fixture(t);
+  const prepared = await append(f, 'prepared');
+  await f.memory.updateMission('project', 'mission', {provider_attempt_events: [{...prepared, mission_id:'other-mission'}]});
+  await assert.rejects(append(f, 'submitted'), {code:'memory_integrity'});
+  assert.equal((await f.memory.getMission('project', 'mission')).provider_attempt_events.length, 1);
+});
+
+test('a historical provider call cannot be reused by another attempt after settlement', async t => {
+  const f = await fixture(t);
+  await append(f, 'prepared');
+  await append(f, 'submitted');
+  await append(f, 'succeeded');
+  await assert.rejects(append(f, 'prepared', metadata({attempt_id:'attempt-2', task_id:'task-2'})),
+    {code:'provider_attempt_conflict'});
+  assert.equal((await append(f, 'prepared', metadata({attempt_id:'attempt-2', task_id:'task-2', provider_call_id:'call-2'}))).state, 'prepared');
+});
+
+for (const backend of ['filesystem', 'sqlite-wal']) {
+  test(`historical provider call identity survives reopening ${backend}`, {skip: backend === 'sqlite-wal' && !sqliteAvailable}, async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'parallax-attempt-reopen-'));
+    let store;
+    t.after(async () => { store?.close?.(); await fs.rm(root, {recursive:true, force:true, maxRetries:10, retryDelay:50}); });
+    const open = async () => backend === 'filesystem' ? new ProjectMemory(root, {durableWrites:false})
+      : createMemoryStore({stateDir:root, memoryStore:backend});
+    store = await open();
+    await store.initProject('project');
+    await store.startMission('project', 'mission');
+    for (const state of ['prepared','submitted','succeeded']) {
+      await appendProviderAttemptEvent(store, 'project', 'mission', metadata(), state);
+    }
+    store.close?.();
+    store = await open();
+    await assert.rejects(appendProviderAttemptEvent(store, 'project', 'mission',
+      metadata({attempt_id:'attempt-2', task_id:'task-2'}), 'prepared'), {code:'provider_attempt_conflict'});
+    assert.equal((await store.getMission('project','mission')).provider_attempt_events.length, 3);
+  });
+}
+
 test('appends lifecycle events in order with schema v1 and metadata only', async t => {
   const f = await fixture(t);
   const prepared = await append(f, 'prepared');
@@ -149,11 +188,11 @@ test('fails closed at the fixed event cap without dropping prior history', async
   const f = await fixture(t);
   const base = metadata();
   const events = Array.from({length: PROVIDER_ATTEMPT_EVENT_LIMIT}, (_, index) => ({
-    schema: 1, ...base, attempt_id: `attempt-${index}`, task_id: `task-${index}`, project_id: 'project', mission_id: 'mission',
+      schema: 1, ...base, attempt_id: `attempt-${index}`, provider_call_id:`call-${index}`, task_id: `task-${index}`, project_id: 'project', mission_id: 'mission',
     state: 'prepared', at: new Date(0).toISOString()
   }));
   await f.memory.updateMission('project', 'mission', {provider_attempt_events: events});
-  await assert.rejects(append(f, 'prepared', metadata({attempt_id: 'attempt-over-cap', task_id: 'task-over-cap'})), {code: 'provider_attempt_ledger_full'});
+  await assert.rejects(append(f, 'prepared', metadata({attempt_id: 'attempt-over-cap', provider_call_id:'call-over-cap', task_id: 'task-over-cap'})), {code: 'provider_attempt_ledger_full'});
   const stored = (await f.memory.getMission('project', 'mission')).provider_attempt_events;
   assert.equal(stored.length, PROVIDER_ATTEMPT_EVENT_LIMIT);
   assert.equal(stored[0].attempt_id, 'attempt-0');
@@ -317,8 +356,9 @@ test('a failed terminal ledger append preserves the answer and reports a memory 
   assert.deepEqual((await f.memory.getMission('project', 'mission')).provider_attempt_events.map(item => item.state), ['prepared', 'submitted']);
 });
 
-test('mission DAG persists ambiguous provider effects as uncertain instead of scheduling another attempt', async t => {
-  const f = await stack(t, {caller: async () => { throw new Error('connection reset'); }});
+test('mission DAG persists ambiguous provider effects as uncertain instead of scheduling another attempt', {skip: !sqliteAvailable && 'node:sqlite requires Node 22.13+ or 24+'}, async t => {
+  const f = await stack(t, {cfg: {memoryStore:'sqlite-wal', delegateDeadlineMs: 300_000, missionDeadlineMs: 300_000},
+    caller: async () => { throw new Error('connection reset'); }});
   const started = await f.tool('mission_start', {project_id: 'project', mission_id: 'dag-unknown', goal: 'execute once',
     plan: {nodes: [{id: 'effect', prompt: 'possibly effectful', max_attempts: 3}]}});
   await waitFor(async () => ['failed', 'cancelled'].includes((await f.tool('mission_status_job', {job_id: started.job_id})).status), {attempts: 3_000});

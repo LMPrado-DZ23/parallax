@@ -5,7 +5,7 @@ import {decodePortableFilesystemSnapshot} from './memory-snapshot-filesystem.js'
 import {normalizeEvent, migrateMission, migrateProject} from './memory-schema.js';
 import {isPlainObject} from './schema.js';
 import {withDirLock} from './locks.js';
-import {atomicJson} from './fsutil.js';
+import {beginImportPolicy, recoverImportPolicy, markImportPolicyCommitted} from './sqlite-import-policy-journal.js';
 import {validateMissionTaskRedriveState} from './mission-task-reconciliation.js';
 
 const parse = (text, filename) => {
@@ -117,12 +117,28 @@ export async function importSQLiteMemory(memory, snapshot) {
   const parent = path.dirname(path.resolve(memory.file));
   await fs.mkdir(parent, {recursive: true});
   return memory.withMissionAdmissionLock(async admissionDir => {
-    if (indexed.missionAdmissionPolicy) await atomicJson(path.join(admissionDir, 'policy.json'), indexed.missionAdmissionPolicy);
-    return withDirLock(parent, () => importIndexedSQLiteMemory(memory, snapshot, indexed, parent));
+    return withDirLock(parent, async () => {
+      // Validate the destination before touching its admission policy. The
+      // database import validates emptiness again inside its transaction.
+      const tables = ['projects', 'missions', 'events', 'usage_daily', 'usage_records', 'checkpoints', 'provider_status', 'recovery_archive', 'budget_reservations', 'system_provider_attempt_events', 'system_provider_reconciliations'];
+      if (!memory.db || tables.some(table => memory.db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count)) {
+        throw new Error('SQLite snapshot import requires an empty destination store');
+      }
+      const policyId = indexed.missionAdmissionPolicy ? await beginImportPolicy(memory, admissionDir, indexed.missionAdmissionPolicy) : undefined;
+      try {
+        const result = await importIndexedSQLiteMemory(memory, snapshot, indexed, parent, policyId);
+        await recoverImportPolicy(memory, admissionDir);
+        return result;
+      } catch (error) {
+        if (policyId) try { await recoverImportPolicy(memory, admissionDir); }
+        catch (recoveryError) { throw new AggregateError([error, recoveryError], 'SQLite import policy recovery failed'); }
+        throw error;
+      }
+    });
   });
 }
 
-async function importIndexedSQLiteMemory(memory, snapshot, indexed, parent) {
+async function importIndexedSQLiteMemory(memory, snapshot, indexed, parent, policyId) {
   if (!memory.db || !memory.file) throw new TypeError('SQLite import requires an open, empty SQLiteMemory destination');
   if (memory.transactionActive || memory.db.isTransaction) throw new Error('Snapshot import cannot run inside an open SQLite transaction');
   const destination = path.resolve(memory.file);
@@ -204,12 +220,13 @@ async function importIndexedSQLiteMemory(memory, snapshot, indexed, parent) {
         if (memory.db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('SQLite snapshot import failed foreign key validation');
         const checks = memory.db.prepare('PRAGMA integrity_check').all();
         if (checks.length !== 1 || checks[0].integrity_check !== 'ok') throw new Error('SQLite snapshot import failed database integrity validation');
+        const destinationReport = memory.inspectIntegrity({inTransaction:true});
+        if (destinationReport.issues.length) throw new Error('SQLite snapshot import failed destination semantic inspection');
+        markImportPolicyCommitted(memory.db, policyId);
       });
     } finally {
       memory.db.exec('DETACH DATABASE snapshot_import');
     }
-    const destinationReport = memory.inspectIntegrity();
-    if (destinationReport.issues.length) throw new Error('SQLite snapshot import failed destination semantic inspection');
     return {imported: true, projects: indexed.projects.size, missions: indexed.missions.size, sha256: snapshot.sha256};
   } finally {
     try { imported?.close(); } catch { /* preserve the import failure */ }

@@ -1,0 +1,8 @@
+# Roteamento ACP e concorrência de metadados
+
+- Uma revisão independente por agente identificou por inspeção estática a possibilidade de um ID duplicado voltar à seleção de escalada depois de filtrado. A correção exclui IDs ambíguos do conjunto original antes de qualquer seleção. O teste reproduz o cenário em ambas as ordens. A revisão foi de um agente da mesma família, sem diversidade de modelo comprovada.
+- A persistência de metadados utilizava uma fila apenas no processo. Duas instâncias podiam ler o mesmo estado e perder uma alteração. A mutação agora usa também um diretório de exclusão entre processos, com espera limitada e sem tomada de locks existentes. Um teste inicia seis processos Node e confirma a preservação dos seis perfis após liberação de um lock externo.
+- `node ./node_modules/vitest/vitest.mjs run src/main/dz23-acp-adaptive-route.test.ts src/main/dz23-acp-routing-metadata.process.test.ts src/renderer/src/components/AgentRuntimePanel.test.ts --reporter=dot` passou 34 testes em 3 arquivos, exit 0. `npm run typecheck` passou, exit 0.
+- A validação é local. Não comprova despacho real, identidade de modelos, recuperação automática de locks abandonados ou homologação integral de ROUTE-01. Locks abandonados exigem inspeção manual. A matriz permanece sem promoção.
+- A regressão completa `npm test -- --reporter=dot` passou em 96 arquivos, 867 testes aprovados e 2 ignorados, exit 0. Houve avisos de ambiente de teste sobre credenciais simuladas e localStorage.
+- `python -m pytest integrations/provider-bridge/tests -q -p no:cacheprovider --basetemp <diretório temporário exclusivo>` passou com 483 aprovados e 2 ignorados, exit 0. O pytest-asyncio emitiu aviso de configuração futura. Não foram chamados provedores pagos.

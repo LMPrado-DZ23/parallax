@@ -5,12 +5,19 @@ const PROVIDER_PROTOCOLS: Readonly<Record<string, 'openai' | 'anthropic'>> = Obj
   deepseek: 'openai', mistral: 'openai', xai: 'openai', together: 'openai',
 })
 
+function containsControlCharacter(value: string): boolean {
+  return Array.from(value).some(character => {
+    const code = character.codePointAt(0)!
+    return code <= 0x1f || (code >= 0x7f && code <= 0x9f)
+  })
+}
+
 export function validateDz23ProviderVerificationRequest(value: unknown): Dz23ProviderVerificationRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('A model verification request is invalid')
   const input = value as Record<string, unknown>
   if (Object.keys(input).some(key => !['providerId', 'model', 'baseURL', 'inputPricePerMillionUsd', 'outputPricePerMillionUsd'].includes(key))
       || typeof input.providerId !== 'string' || !Object.hasOwn(PROVIDER_PROTOCOLS, input.providerId)
-      || typeof input.model !== 'string' || !input.model.trim() || input.model.length > 256 || /[\x00-\x1f\x7f-\x9f]/.test(input.model)
+      || typeof input.model !== 'string' || !input.model.trim() || input.model.length > 256 || containsControlCharacter(input.model)
       || typeof input.baseURL !== 'string' || input.baseURL.length > 1024
       || ![input.inputPricePerMillionUsd, input.outputPricePerMillionUsd].every(price => typeof price === 'number' && Number.isFinite(price) && price >= 0 && price <= 1_000_000)) {
     throw new TypeError('A supported provider, model, HTTPS URL and finite per-model rates are required')

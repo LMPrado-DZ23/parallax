@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AgentRuntimePanel, type RuntimeCli, type RuntimeCliPatchArtifact, type RuntimeMission, type RuntimeMissionReadiness, type RuntimeOperation, type RuntimeTool, type RuntimeWorkspace } from './components/AgentRuntimePanel'
+import { AgentWorkspace } from './components/AgentWorkspace'
 import { ChatGPTWelcome } from './components/ChatGPTWelcome'
 import { CompareDialog } from './components/CompareDialog'
 import { Dz23Missions } from './components/Dz23Missions'
@@ -10,6 +11,7 @@ import { Sidebar, suggestGroupModels } from './components/Sidebar'
 import { Logo } from './components/ui'
 import { Workspace } from './components/Workspace'
 import { startDemo } from './lib/engine'
+import { saveProviderResult } from './lib/save-provider-result'
 import { linkPreparedCliPatchApproval } from './cli-patch-approval-link'
 import { useStore } from './store'
 
@@ -31,7 +33,7 @@ function useTheme() {
   }, [theme])
 }
 
-function useShortcuts() {
+function useShortcuts(onOpenChat: () => void) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
@@ -39,9 +41,11 @@ function useShortcuts() {
       const key = event.key.toLowerCase()
       if (key === 'n' && !event.shiftKey) {
         event.preventDefault()
+        onOpenChat()
         state.createSession({ kind: 'chat', placement: 'replace' })
       } else if (key === 'n' && event.shiftKey && state.settings.features.groupChat) {
         event.preventDefault()
+        onOpenChat()
         state.createSession({ kind: 'group', models: suggestGroupModels(state), placement: 'replace' })
       } else if (key === 'b') {
         event.preventDefault()
@@ -54,7 +58,7 @@ function useShortcuts() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [onOpenChat])
 }
 
 let demoStarted = false
@@ -74,7 +78,8 @@ function useCliRescan(hydrated: boolean) {
 
 export default function App() {
   const hydrated = useStore((s) => s.hydrated)
-  const [view, setView] = useState<'chat' | 'inference' | 'agents' | 'missions'>('chat')
+  const [view, setView] = useState<'chat' | 'inference' | 'agents'>('chat')
+  const openChat = useCallback(() => setView('chat'), [])
   const [runtimeConnected, setRuntimeConnected] = useState(false)
   const [runtimeWorkspace, setRuntimeWorkspace] = useState<RuntimeWorkspace | null>(null)
   const [runtimeTools, setRuntimeTools] = useState<RuntimeTool[]>([])
@@ -89,7 +94,7 @@ export default function App() {
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
   const runtimeGeneration = useRef(0)
   useTheme()
-  useShortcuts()
+  useShortcuts(openChat)
   useCliRescan(hydrated)
 
   const refreshMissions = async () => {
@@ -433,11 +438,10 @@ export default function App() {
 
   return (
     <div className="relative flex h-full">
-      <Sidebar onOpenInference={() => setView('inference')} inferenceActive={view === 'inference'}
-        onOpenAgents={() => setView('agents')} agentsActive={view === 'agents'}
-        onOpenMissions={() => setView('missions')} missionsActive={view === 'missions'} />
-      {view === 'inference' ? <InferencePanel /> : view === 'missions' ? <main className="min-w-0 flex-1 overflow-auto bg-app"><Dz23Missions /></main> : view === 'agents' ? (
-        <main className="min-w-0 flex-1 overflow-auto bg-app">
+      <Sidebar onOpenChat={openChat} onOpenInference={() => setView('inference')} inferenceActive={view === 'inference'}
+        onOpenAgents={() => setView('agents')} agentsActive={view === 'agents'} />
+      {view === 'inference' ? <InferencePanel /> : view === 'agents' ? (
+        <AgentWorkspace missions={<Dz23Missions />} runtime={
           <AgentRuntimePanel
             connected={runtimeConnected}
             workspace={runtimeWorkspace}
@@ -450,12 +454,10 @@ export default function App() {
             cliPatchArtifact={cliPatchArtifact}
             operation={runtimeOperation}
             result={runtimeResult}
-            onSaveResult={async (content) => {
+            onSaveResult={async (content, kind) => {
               const api = window.parallax?.providerBridge
               if (!api) throw new Error('Gateway desktop indisponível.')
-              const response = await api.call('results_save', selectedMissionId || 'runtime-result', 'Parallax runtime', content) as { ok: boolean; cancelled?: boolean; error?: string }
-              if (response.cancelled) throw new Error('Armazenamento cancelado.')
-              if (!response.ok) throw new Error(response.error === 'disabled' ? 'Ative o armazenamento de resultados nas configurações.' : response.error || 'Falha ao guardar resultado.')
+              await saveProviderResult((method, ...args) => api.call(method, ...args), content, selectedMissionId, kind)
             }}
             error={runtimeError}
             onSelectWorkspace={() => void selectRuntimeWorkspace()}
@@ -470,7 +472,7 @@ export default function App() {
             onAuditCliPatch={auditCliPatch}
             onRefreshCliReviewers={() => void refreshCliReviewers()}
           />
-        </main>
+        } />
       ) : <Workspace />}
       <SettingsDialog />
       <CompareDialog />

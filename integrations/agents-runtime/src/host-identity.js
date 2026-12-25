@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 
 const execFileAsync = promisify(execFile);
 let cached;
+let pending;
 
 function digest(value) {
   const normalized = String(value || '').trim();
@@ -54,7 +55,19 @@ async function readHostIdentity() {
 
 /** Stable, hashed host identity; null means this platform could not prove one. */
 export async function hostIdentity() {
-  if (cached !== undefined) return cached;
-  cached = await readHostIdentity();
-  return cached;
+  if (cached) return cached;
+  if (!pending) {
+    pending = (async () => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const identity = await readHostIdentity();
+        if (identity) {
+          cached = identity;
+          return identity;
+        }
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 100 * (attempt + 1)));
+      }
+      return null;
+    })().finally(() => { pending = undefined; });
+  }
+  return pending;
 }

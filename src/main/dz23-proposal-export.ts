@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto'
 import {createTwoFilesPatch} from 'diff'
 import type {Dz23MissionStatus} from '../shared/bridge'
+import {isPortableProposalPath, proposalPathKey} from './staged-proposal-path'
 
 const TERMINAL_STATUSES = new Set(['completed', 'awaiting_acceptance', 'failed', 'failed_safe', 'cancelled', 'deadline_exceeded', 'superseded'])
 
@@ -25,11 +26,15 @@ export function createStagedProposalReviewExport(status: Dz23MissionStatus, expe
   }
   if (status.staged_proposals.length === 0) throw new Error('Não há propostas staged para exportar.')
 
+  const seenPaths = new Set<string>()
   const changes = status.staged_proposals.flatMap(proposal => proposal.changes.map(change => {
-    if (!change.path || change.path.startsWith('/') || change.path.includes('\\') || [...change.path].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
-        || change.path.split('/').some(part => !part || part === '.' || part === '..')) {
+    if (!isPortableProposalPath(change.path)) {
       throw new Error('O runtime retornou um caminho de proposta inválido.')
     }
+    // Review bundles can be opened on Windows even when exported elsewhere.
+    const key = proposalPathKey(change.path)
+    if (seenPaths.has(key)) throw new Error('Duas propostas alteram o mesmo caminho. Resolva o conflito antes de exportar.')
+    seenPaths.add(key)
     if (!/^[a-f0-9]{64}$/.test(change.baseSha256) || !/^[a-f0-9]{64}$/.test(change.stagedSha256)
         || hash(change.content) !== change.stagedSha256) {
       throw new Error('O runtime retornou uma proposta com hash inválido.')

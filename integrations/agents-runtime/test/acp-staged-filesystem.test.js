@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {existsSync} from 'node:fs';
+import {resolveNativeWorkspaceAddonPath} from '../src/native-workspace.js';
 import {createAcpStagedFilesystem, createAcpStagedOverlay} from '../src/acp-staged-filesystem.js';
 import {validateAcpStagedChanges} from '../src/acp-staged-proposal.js';
 
@@ -27,7 +29,8 @@ test('production staged filesystem fails closed without native backend', async (
 });
 
 test('production staged filesystem releases its pinned native workspace when discarded', async t => {
-  if (process.env.DZ23_WORKSPACE_BACKEND !== 'native' || !path.isAbsolute(process.env.DZ23_WORKSPACE_NATIVE_ADDON || '')) {
+  const addon = resolveNativeWorkspaceAddonPath();
+  if (process.env.DZ23_WORKSPACE_BACKEND !== 'native' || !addon || !existsSync(addon)) {
     t.skip('native workspace addon is not configured for this process');
     return;
   }

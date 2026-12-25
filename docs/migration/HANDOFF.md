@@ -1,5 +1,78 @@
 # Continuidade do Parallax V4.1
 
+## Atualização do gate de runtime
+
+O gate registrou falhas nos testes de recuperação de exclusão e leitura
+concorrente. A reprodução mostrou timeout explícito de 60 s na escrita
+concorrente. Foram ampliados o prazo desse teste e o prazo de saída do
+subprocesso de recuperação. Os dois casos passaram em
+`dist/memory-repro-fixed.log`. O gate foi interrompido sem aprovação.
+
+## Checkpoint local 2026-12-24
+
+## Rechecagem local 2026-12-25
+
+O gate integral foi interrompido após espera prolongada no arquivo de missões. A reprodução isolada identificou uma corrida no teste de cancelamento com lease externo. O teste agora aguarda o início do provedor simulado, verifica a resposta de pausa e libera os sinais na limpeza. Passou 1/1. Os três testes relacionados passaram 3/3. O bundle foi regenerado com `npm run check:agents-runtime-bundle`, exit 0, e seu smoke local passou. A aprovação integral do gate continua pendente.
+
+O inventário `--include-untracked` comparou o checkout ativo DZ23 com o runtime integrado. Encontrou 279 caminhos idênticos, 98 diferentes e nenhuma ausência. Os dois testes do comparador passaram. A análise funcional das diferenças permanece necessária.
+
+Foi adicionada uma fixture dos 41 contratos MCP do checkout ativo com hash do arquivo de origem. A comparação identificou um enum legado ausente em `account_status`, agora incluído no esquema. O arquivo de testes MCP passou 7/7. A prova de esquema não substitui testes de comportamento.
+
+O gate completo foi reiniciado e segue em execução local com log `dist/runtime-gate-recheck.log`. A execução começou antes da adição do novo teste MCP, portanto será necessária uma verificação final do estado atualizado. Sem push ou chamadas pagas.
+
+A suíte de missões atualizada concluiu 42/42, exit 0, em
+`dist/audit-missions-final.log`. O gate integral atualizado está em
+`dist/runtime-gate-final.log`. Os testes MCP do desktop estão em execução em
+`dist/mcp-integration-final.log`. Conversas salvas pelo renderer ficam no
+IndexedDB e não são expostas diretamente pelo MCP. O acesso a histórico
+privado exige um contrato explícito de autorização antes de exposição.
+
+Os testes MCP desktop concluíram 22/22, exit 0. A operação de histórico
+persistido via MCP continua sem prova de paridade. Os contratos existentes
+de conversa e debate não demonstram acesso a sessões salvas.
+
+O gate integral registrou duas falhas de fixtures de swarm e uma de
+inicialização stdio. Os três casos passaram isoladamente. Os prazos de teste
+foram ampliados em `audit-410-tools.test.js` e `installation.test.js`.
+O gate em execução começou antes desses ajustes e não comprova o estado final.
+Essa execução foi interrompida após as falhas conhecidas. O log está em
+`dist/runtime-gate-final.log`. Os três testes passaram novamente no estado
+atual. O gate integral atualizado continua pendente.
+
+A projeção de contas MCP passou a usar uma lista explícita de campos públicos.
+O teste de compatibilidade e exclusão de campos privados passou 2/2.
+`npm run check:agents-runtime-bundle` passou após regeneração.
+O gate em `dist/runtime-gate-post-fixes.log` começou antes desta última
+alteração de projeção. Revalidar os trechos alterados e o gate antes de homologar.
+
+`node --test integrations/agents-runtime/test/mcp.test.js` passou 7/7
+após a projeção explícita. `npm run build:web` passou com exit 0.
+O gate em execução ainda não cobre integralmente a última alteração.
+
+O gate registrou falha na espera de despacho do teste de reserva após
+cancelamento. A espera específica foi ampliada e o caso passou isoladamente,
+preservando as asserções de orçamento. O gate ativo começou antes desse ajuste.
+
+Branch `codex/v41-parallax-integration`, HEAD `6c655cd97482f9b528b810910eab778e948a3cd3`. Há alterações locais não publicadas. O pacote Windows fresco passou no smoke de navegação e IPC local descrito em `evidence/WINDOWS_DISTRIBUTION_ISOLATED_20261224.md`.
+
+O resolvedor `scripts/reconcile_candidate_links.py` relaciona 151 candidatos documentais à matriz sem conceder aprovação funcional. Dois vínculos documentais GOAL seguem sem ID de linha. Os dois testes do resolvedor passaram. O CI foi configurado para executá-los. O progresso obrigatório global permanece NOT_VERIFIED até revisão da decomposição e aceite dos requisitos. Próximo passo revisar equivalências e resíduos por candidato e vincular evidência executável aos requisitos obrigatórios. Revisões externas seguem pendentes.
+
+Não houve push neste checkpoint. O GOAL atual restringe publicação e gastos.
+
+O comando `npm test` concluiu com exit 0 neste checkout, com 97 arquivos aprovados, 871 testes aprovados e 2 ignorados. O Vitest registrou duração de 363,61 s e avisos de localStorage experimental do Node. Testes não equivalem à homologação integral da matriz.
+
+O gate completo do runtime foi interrompido após mais de 20 minutos, sem resumo final, depois de falhas observadas em testes de paralelismo, cancelamento e retomada. A reprodução focada identificou espera insuficiente e timeout de subprocesso em dois casos. Foram ampliados limites de espera dos testes e adicionada liberação dos gates simulados na limpeza. A última execução focada dos três casos passou com exit 0, 3/3. O gate completo ainda precisa terminar com sucesso. A carga do sistema é uma hipótese para os tempos elevados, sem causa comprovada.
+
+Na repetição, o gate completo voltou a registrar falhas e foi interrompido após ausência prolongada de saída. Log local em `dist/runtime-gate-v41.log`, sem resumo de erros completo. Uma reprodução com cobertura de dois casos de recuperação passou 2/2, exit 0, em `dist/runtime-coverage-repro.log`. A causa das falhas no conjunto permanece NOT_VERIFIED. Próximo passo executar grupos limitados com captura de erros e investigar interferência entre testes antes de repetir o gate.
+
+`python -m pytest integrations/provider-bridge/tests/ -q --basetemp=dist/pytest-v41-final` concluiu com 483 aprovados, 2 ignorados e exit 0. Log local em `dist/provider-gate-v41.log`.
+
+Na reprodução ampliada com cobertura, 10 testes passaram e 2 falharam na espera de estado terminal. Foram ampliadas as esperas específicas de idempotência e estagnação e o timeout do subprocesso de idempotência. A reprodução posterior desses dois casos passou, exit 0, em `dist/runtime-terminal-repro.log`. As asserções de comportamento foram preservadas. A causa definitiva da lentidão ainda é NOT_VERIFIED. O gate completo continua pendente.
+
+`npm run typecheck` e `npm run lint` concluíram com exit 0 no estado local deste checkpoint. O gate integral do runtime não foi aprovado. Não houve push, publicação ou chamada paga.
+
+A revisão local do resolvedor acrescentou um teste de abreviações e IDs inexistentes. `python -m unittest discover -s scripts -p test_reconcile_candidate_links.py` passou 3/3. A tentativa de delegar uma revisão adicional falhou pelo limite de agentes da sessão. A revisão independente deste trecho permanece pendente.
+
 Destino: LMPrado-DZ23/parallax
 Branch de trabalho: codex/v41-parallax-integration
 Base anterior ao checkpoint: 8cc94e6f148bff9c317721c68c1e2db1af08c0b5

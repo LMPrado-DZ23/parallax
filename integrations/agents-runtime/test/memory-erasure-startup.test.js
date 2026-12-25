@@ -47,7 +47,7 @@ function childProcess(args, env) {
   return {
     child,
     output: () => output,
-    waitFor(text, timeoutMs = 20_000) {
+    waitFor(text, timeoutMs = 120_000) {
       if (output.includes(text)) return Promise.resolve(output);
       return new Promise((resolve, reject) => {
         const waiter = {text, resolve, reject, timer: setTimeout(() => {

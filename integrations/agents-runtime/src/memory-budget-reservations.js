@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {assertDistinctReservationIdentity, assertReservationSubmission} from './budget-reservation-identity.js';
 import {ToolError} from './errors.js';
 import {emptyUsage} from './usage.js';
 import {SCHEMA_VERSIONS} from './constants.js';
@@ -11,11 +12,9 @@ import {assertSystemProviderAttemptTransition, validateSystemProviderAttemptEven
 import {assertFilesystemSystemProviderAttemptsConsistent as assertFilesystemSystemProviderAttemptsConsistentImpl} from './filesystem-system-provider-integrity.js';
 import {assertTerminalSystemProviderReconciliation, assertUnresolvedSystemProviderReconciliation,
   systemProviderReconciliationUsageRecord, validateSystemProviderReconciliation, validateSystemProviderReconciliationHistory} from './system-provider-reconciliations.js';
-
 const MAX_BUDGET_RESERVATIONS_PER_DAY = 10_000;
 const MAX_BUDGET_RESERVATIONS_TOTAL = 100_000;
 const BUDGET_LEDGER_SCHEMA = 1;
-
 function reservationsOf(value) {
   const reservations = value?._budget_reservations;
   if (reservations !== undefined && (!reservations || typeof reservations !== 'object' || Array.isArray(reservations))) {
@@ -189,6 +188,21 @@ export async function listFilesystemBudgetReservations(memory, projectId, {limit
     }
     items.sort((left, right) => left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id));
     return {total: items.length, items: items.slice(offset, offset + limit)};
+  });
+}
+
+/** Read the mission's active reservations under one usage lock. */
+export async function snapshotFilesystemMissionReservations(memory, projectId, missionId) {
+  return withUsageTransactions(memory, async transactions => {
+    const ledger = await readFilesystemActiveBudgetLedger(memory, transactions);
+    const items = indexedReservations(ledger, 'by_mission', missionIndexKey({project_id:projectId, mission_id:missionId}),
+      item => item.scope === 'mission' && item.project_id === projectId && item.mission_id === missionId);
+    for (const day of new Set(items.map(item => item.day))) {
+      const daily = await readJson(path.join(memory.usageDir(), `${day}.json`), null, {root:memory.root});
+      assertUsageSchema(daily);
+      assertBucketMatchesLedger(daily, day, ledger);
+    }
+    return items.map(item => ({...item}));
   });
 }
 
@@ -420,6 +434,7 @@ export async function reserveFilesystemBudgetReservation(memory, reservation, li
         if (JSON.stringify(existing) !== JSON.stringify(reservation)) throw new ToolError('idempotency_conflict', 'Budget reservation id was reused with different data');
         return {ok: true, idempotent: true};
       }
+      assertDistinctReservationIdentity(reservation, Object.values(ledger.reservations));
       if (Object.keys(reservations).length >= MAX_BUDGET_RESERVATIONS_PER_DAY) throw new ToolError('budget_reservations_full', 'Daily budget reservation ledger reached its fixed safety limit');
       if (ledger.count >= MAX_BUDGET_RESERVATIONS_TOTAL) throw new ToolError('budget_reservations_full', 'Active budget ledger reached its fixed safety limit');
       const pendingToday = indexedReservations(ledger, 'by_day', reservation.day, item => item.day === reservation.day);
@@ -471,6 +486,7 @@ export async function updateFilesystemBudgetReservation(memory, id, update) {
     const ledger = await readFilesystemActiveBudgetLedger(memory, transactions);
     const reservation = ledger.reservations[id];
     if (!reservation) return false;
+    assertReservationSubmission(reservation, update);
     const file = path.join(memory.usageDir(), `${reservation.day}.json`);
     const daily = await readJson(file, null, {root: memory.root});
     assertUsageSchema(daily);

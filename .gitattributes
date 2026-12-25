@@ -3,9 +3,11 @@
 *.ico binary
 
 # Canonical user-provided V4.1 source snapshots are hashed as source bytes.
-docs/migration/specs/v4.1/* -text -eol
+docs/migration/specs/v4.1/* -text -eol whitespace=cr-at-eol
 docs/migration/sources/v3/* -text -eol
 docs/migration/evidence/g00-inputs/* -text -eol
+docs/migration/evidence/G00_MATRIX_WORKING_20261224.csv -text -eol
 
 # The plugin's bundled server is generated (npm run build:plugin); CI checks it is up to date.
 plugins/parallax/server/* -diff linguist-generated=true
+docs/migration/evidence/G00_MATRIX_WORKING_20261224.csv whitespace=cr-at-eol

@@ -26,7 +26,7 @@ test('4.0.0 contract: delegate returns the full answer unless the caller asks fo
 });
 
 test('output_schema keeps the swarm integration and consensus synthesis instead of erasing them', async t => {
-  const s = await stack(t, {caller: async () => ({content: '```json\n{"verdict":"ok"}\n```'})});
+  const s = await stack(t, {cfg: {delegateDeadlineMs: 300_000}, caller: async () => ({content: '```json\n{"verdict":"ok"}\n```'})});
   const schema = {type: 'object', required: ['verdict'], properties: {verdict: {type: 'string'}}};
   const swarm = await s.tool('swarm_run', {project_id: 'p', mission_id: 'm', goal: 'g', roles: ['qa'], output_schema: schema});
   assert.equal(swarm.integration.provider !== undefined, true);
@@ -40,7 +40,7 @@ test('output_schema keeps the swarm integration and consensus synthesis instead 
 });
 
 test('swarm output_schema reports invalid worker and integration outputs without removing the synthesis', async t => {
-  const s = await stack(t, {caller: async () => ({content: 'not JSON'})});
+  const s = await stack(t, {cfg: {delegateDeadlineMs: 300_000}, caller: async () => ({content: 'not JSON'})});
   const schema = {type: 'object', properties: {verdict: {type: 'string'}}};
   const swarm = await s.tool('swarm_run', {project_id: 'p', mission_id: 'invalid-swarm-output', goal: 'g', roles: ['qa'], output_schema: schema});
   assert.equal(swarm.workers[0].schema_error, 'Provider did not return valid JSON for output_schema');

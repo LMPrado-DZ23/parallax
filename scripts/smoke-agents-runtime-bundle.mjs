@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-const runtimeRoot = resolve('dist/dz23-runtime')
+const runtimeRoot = resolve(process.argv[2] || 'dist/dz23-runtime')
 const runtimeEntry = resolve(runtimeRoot, 'src/index.js')
 const verifierEntry = resolve(runtimeRoot, 'src/profile-verifier-cli.js')
 const stateDir = await mkdtemp(join(tmpdir(), 'parallax-runtime-bundle-'))

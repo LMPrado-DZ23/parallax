@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 
 export const ACP_ROUTING_METADATA_VERSION = 1
@@ -142,7 +142,7 @@ export class AcpRoutingMetadataStore {
 
   async set(input: AcpRoutingMetadataInput, authorize: AcpRoutingAuthorization): Promise<AcpRoutingMetadata> {
     const prevalidated = validateAcpRoutingMetadataInput(input)
-    return serialized(this.filePath, async () => {
+    return this.exclusive(async () => {
       if (typeof authorize !== 'function' || await authorize('set', prevalidated.profileId) !== true) throw new Error('ACP routing metadata mutation unauthorized')
       const profile = validateAcpRoutingMetadataInput(input)
       const store = await this.read()
@@ -157,13 +157,34 @@ export class AcpRoutingMetadataStore {
 
   async remove(profileId: string, authorize: AcpRoutingAuthorization): Promise<boolean> {
     validateProfileId(profileId)
-    return serialized(this.filePath, async () => {
+    return this.exclusive(async () => {
       if (typeof authorize !== 'function' || await authorize('remove', profileId) !== true) throw new Error('ACP routing metadata mutation unauthorized')
       const store = await this.read()
       const profiles = store.profiles.filter(item => item.profileId !== profileId)
       if (profiles.length === store.profiles.length) return false
       await this.persist({ version: ACP_ROUTING_METADATA_VERSION, profiles })
       return true
+    })
+  }
+
+  // Serialize read-modify-write across application processes as well as within
+  // this process. Never steal a lock whose owner may still be running.
+  private async exclusive<T>(action: () => Promise<T>): Promise<T> {
+    const key = process.platform === 'win32' ? this.filePath.toLowerCase() : this.filePath
+    return serialized(key, async () => {
+      await mkdir(dirname(this.filePath), {recursive: true})
+      const lock = `${this.filePath}.lock`
+      const deadline = Date.now() + 5000
+      while (true) {
+        try { await mkdir(lock); break }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+          if (Date.now() >= deadline) throw new Error('ACP routing metadata is locked; inspect before retry')
+          await new Promise(resolveDelay => setTimeout(resolveDelay, 25))
+        }
+      }
+      try { return await action() }
+      finally { await rmdir(lock) }
     })
   }
 

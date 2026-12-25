@@ -5,6 +5,13 @@ const request = {providerId:'openai',model:'fixture-model',baseURL:'https://api.
   inputPricePerMillionUsd:1,outputPricePerMillionUsd:2}
 
 describe('DZ23 provider verification consent', () => {
+  it('rejects control characters in model IDs before displaying consent', () => {
+    for (const code of [0, 10, 31, 127, 159]) {
+      expect(() => validateDz23ProviderVerificationRequest({...request, model: `model${String.fromCodePoint(code)}name`}))
+        .toThrow('required')
+    }
+  })
+
   it('validates a closed request and renders the exact endpoint, prices, and estimate caveat', () => {
     const checked = validateDz23ProviderVerificationRequest(request)
     const disclosure = dz23ProviderVerificationConsent(checked)

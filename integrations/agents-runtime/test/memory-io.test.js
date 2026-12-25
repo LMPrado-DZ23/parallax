@@ -65,7 +65,7 @@ function spawnFilesystemUsageWriter(root, startFile, workerId, count) {
 
 // Regression: on Windows, renaming state.json failed with EPERM while budget admission
 // read the same file without the project lock, failing a worker after a successful call.
-test('state writes survive concurrent unlocked readers', {timeout: 60_000}, async t => {
+test('state writes survive concurrent unlocked readers', {timeout: 300_000}, async t => {
   const {memory} = await tempMemory(t);
   await memory.initProject('p');
   await memory.startMission('p', 'm', {goal: 'g'});

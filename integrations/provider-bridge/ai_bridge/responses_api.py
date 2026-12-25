@@ -332,6 +332,10 @@ def to_chat_request(data: dict, upstream_model: str, supports_reasoning: bool = 
                     },
                 })
         request["tools"] = tools
+    choice = data.get("tool_choice")
+    if isinstance(choice, dict) and choice.get("type") == "function" and "name" in choice:
+        # Responses uses a flat function selector; Chat Completions nests it.
+        request["tool_choice"] = {"type": "function", "function": {"name": choice["name"]}}
     reasoning = data.get("reasoning")
     # Most OpenAI-compatible chat backends reject an effort they do not know
     # (Ollama answers 400 "does not support thinking"), so the field is only

@@ -22,8 +22,12 @@ def digest(root, relative):
     return hashlib.sha256(raw).hexdigest(), hashlib.sha256(normalized).hexdigest(), 'FILE'
 
 
-def compare(source, destination):
-    paths = sorted(p.decode('utf-8', 'surrogateescape') for p in git(source, 'ls-files', '-z').split(b'\0') if p)
+def compare(source, destination, include_untracked=False):
+    tracked = {p.decode('utf-8', 'surrogateescape') for p in git(source, 'ls-files', '-z').split(b'\0') if p}
+    untracked = ({p.decode('utf-8', 'surrogateescape') for p in
+                  git(source, 'ls-files', '--others', '--exclude-standard', '-z').split(b'\0') if p}
+                 if include_untracked else set())
+    paths = sorted(tracked | untracked)
     entries = []
     for relative in paths:
         if Path(relative).is_absolute() or '..' in Path(relative).parts:
@@ -33,17 +37,21 @@ def compare(source, destination):
         status = ('SOURCE_' + src_state if src_state != 'FILE' else
                   'DESTINATION_' + dst_state if dst_state != 'FILE' else
                   'IDENTICAL' if src == dst else 'NEWLINE_ONLY' if src_normalized == dst_normalized else 'DIFFERENT')
-        entries.append({'path': relative, 'status': status, 'source_sha256': src, 'destination_sha256': dst})
+        entries.append({'path': relative, 'origin': 'UNTRACKED' if relative in untracked else 'TRACKED',
+                        'status': status, 'source_sha256': src, 'destination_sha256': dst})
     from collections import Counter
     return {'source_head': git(source, 'rev-parse', 'HEAD').decode().strip(),
             'source_worktree_dirty': bool(git(source, 'status', '--porcelain', '-z')),
             'counts': dict(Counter(item['status'] for item in entries)), 'entries': entries,
-            'scope': 'tracked paths only; byte comparison does not establish functional parity'}
+            'scope': ('tracked and non-ignored untracked paths' if include_untracked else 'tracked paths only')
+                     + '; byte comparison does not establish functional parity'}
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('destination', type=Path)
+    parser.add_argument('--include-untracked', action='store_true',
+                        help='Include non-ignored untracked source files')
     args = parser.parse_args()
-    print(json.dumps(compare(args.source, args.destination), ensure_ascii=True, indent=2))
+    print(json.dumps(compare(args.source, args.destination, args.include_untracked), ensure_ascii=True, indent=2))

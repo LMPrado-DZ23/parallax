@@ -7,3 +7,7 @@ EVIDENCE: comparação local dos checkouts `source-ai-bridge-current` (HEAD `e5a
 EVIDENCE: `python -m unittest discover -s scripts -p test_compare_migration_source.py` | PASS | 0 | teste de hashes e finais de linha. `git diff --check` | PASS | 0.
 
 O destino está no HEAD base `8cc94e6f148bff9c317721c68c1e2db1af08c0b5` com alterações locais. Diferença de bytes exige análise de contrato e comportamento. Identidade de bytes tampouco comprova integração funcional. O checkout ativo do proprietário deve ser reconciliado separadamente. G00 permanece NOT_VERIFIED.
+
+## Rechecagem do checkout ativo
+
+O comparador agora aceita `--include-untracked`, incluindo arquivos não rastreados e não ignorados. A execução contra o worktree ativo DZ23, HEAD `2a2c8085b7e41a52154f54d48647158780845191`, comparou 377 caminhos com o runtime integrado. Foram 279 idênticos e 98 diferentes, sem ausências ou não rastreados observados. O conteúdo do worktree foi usado, incluindo alterações preparadas e não preparadas. O relatório JSON local está em `dist/dz23-active-parity-recheck.json`. Dois testes do comparador passaram com exit 0. O resultado não comprova paridade funcional dos 98 caminhos diferentes.

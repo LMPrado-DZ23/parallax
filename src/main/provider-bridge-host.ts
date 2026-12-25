@@ -104,6 +104,10 @@ export function createProviderBridgeHost(options: Options) {
       item.reject(error)
     }
     pending.clear()
+    const previous = child
+    child = undefined
+    receiveBuffer = Buffer.alloc(0)
+    previous?.kill()
   }
 
   function acceptLine(line: Buffer) {
@@ -150,8 +154,10 @@ export function createProviderBridgeHost(options: Options) {
 
   function start(): Child {
     if (closed) throw new Error('AI Bridge host is shut down.')
-    if (failed) throw failed
     if (child) return child
+    // A new explicit call may start a fresh sidecar. Pending calls were already
+    // rejected and are never replayed after an uncertain external effect.
+    failed = undefined
     if (!options.userData || !options.integrationDir || !options.pythonExecutable || options.pythonExecutable.includes('\0')) {
       throw new Error('AI Bridge host requires trusted process paths.')
     }
@@ -163,10 +169,10 @@ export function createProviderBridgeHost(options: Options) {
       shell: false,
     }) as Child
     child = processChild
-    processChild.stdout.on('data', onStdout)
+    processChild.stdout.on('data', (chunk: Buffer) => { if (child === processChild) onStdout(chunk) })
     processChild.stderr.on('data', () => { /* Never forward provider or credential diagnostics to the renderer. */ })
-    processChild.on('error', () => fail(new Error('AI Bridge sidecar could not start.')))
-    processChild.on('exit', () => fail(new Error('AI Bridge sidecar exited.')))
+    processChild.on('error', () => { if (child === processChild) fail(new Error('AI Bridge sidecar could not start.')) })
+    processChild.on('exit', () => { if (child === processChild) fail(new Error('AI Bridge sidecar exited.')) })
     return processChild
   }
 
@@ -247,15 +253,23 @@ export function createProviderBridgeHost(options: Options) {
         ? { model: request.modelId, messages: conversation, max_tokens: maxTokens, ...(system ? { system } : {}) }
         : { model: request.modelId, messages, max_tokens: maxTokens })
     if (Buffer.byteLength(body, 'utf8') > 1_048_576) throw new Error('Provider completion request exceeded the size limit.')
-    const endpoint = await startProxy()
     const controller = new AbortController()
     const parent = request.options.signal as AbortSignal | undefined
-    if (parent?.aborted) throw new Error('Provider completion cancelled.')
+    if (parent?.aborted) throw Object.assign(new Error('Provider completion cancelled.'), { name: 'AbortError' })
     const onAbort = () => controller.abort()
     parent?.addEventListener('abort', onAbort, { once: true })
     const timeoutMs = Number.isInteger(request.options.timeoutMs) ? Math.min(300_000, Math.max(1, Number(request.options.timeoutMs))) : 120_000
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
+      // Startup is part of the request deadline. A late startup must never dispatch
+      // a completion after the caller has cancelled or the deadline has elapsed.
+      const endpoint = await new Promise<{baseUrl:string}>((resolve, reject) => {
+        const aborted = () => reject(new Error('Provider startup cancelled.'))
+        controller.signal.addEventListener('abort', aborted, {once:true})
+        if (controller.signal.aborted) aborted()
+        startProxy().then(resolve, reject).finally(() => controller.signal.removeEventListener('abort', aborted))
+      })
+      controller.signal.throwIfAborted()
       const path = isResponses ? '/responses' : isAnthropic ? '/messages' : '/chat/completions'
       let response: globalThis.Response
       try {

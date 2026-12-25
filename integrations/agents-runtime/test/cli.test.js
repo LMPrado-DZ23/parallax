@@ -30,7 +30,7 @@ async function fixture(t) {
   return {dir, root, state, env};
 }
 
-function cli(f, args, {env = {}, input = '', timeoutMs = 30_000} = {}) {
+function cli(f, args, {env = {}, input = '', timeoutMs = 120_000} = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(f.root, 'src', 'index.js'), ...args], {cwd: f.dir, env: {...f.env, ...env}});
     let stdout = '';

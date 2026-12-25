@@ -196,7 +196,8 @@ def test_desktop_target_status_is_read_only_and_whitelisted(monkeypatch):
         calls.append(target_id)
         return {
             'id': target_id, 'name': 'Local target', 'desc': 'Desktop', 'installed': True,
-            'profile_found': True, 'connected': False, 'port': None, 'private_path': 'must-not-escape',
+            'profile_found': True, 'connected': False, 'port': None, 'mode': 'original',
+            'restart_required': True, 'private_path': 'must-not-escape',
         }
 
     monkeypatch.setattr(bridge_mod, '_target_state', lambda target_id, _installations=None: state(target_id))
@@ -209,6 +210,7 @@ def test_desktop_target_status_is_read_only_and_whitelisted(monkeypatch):
     assert all(target['connected'] is False for target in result['targets'])
     assert all(target['gateway_running'] is False for target in result['targets'])
     assert all(target['profile_found'] is True for target in result['targets'])
+    assert all(target['mode'] == 'original' and target['restart_required'] is True for target in result['targets'])
     assert not cfg.CONFIG_FILE.exists()
 
 

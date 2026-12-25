@@ -27,6 +27,24 @@ describe('Provider Bridge sidecar integration', () => {
   const packagedExe = process.env.PARALLAX_PROVIDER_BRIDGE_TEST_EXE
     ? path.resolve(process.env.PARALLAX_PROVIDER_BRIDGE_TEST_EXE)
     : path.resolve('integrations/provider-bridge/dist/ParallaxProviderBridge.exe')
+  it.skipIf(!python)('persists opt-in task results across a sidecar restart', async () => {
+    const userData = await mkdtemp(path.join(os.tmpdir(), 'parallax-results-integration-'))
+    const open = () => createProviderBridgeHost({userData, integrationDir:path.resolve('integrations/provider-bridge'), pythonExecutable:python!})
+    let host = open()
+    try {
+      expect(await host.call('results_save', 'mission-test', 'Parallax', 'local result')).toMatchObject({ok:false,error:'disabled'})
+      expect(await host.call('results_set_enabled', true)).toMatchObject({ok:true,enabled:true})
+      const saved = await host.call('results_save', 'mission-test', 'Parallax', 'local result') as {ok:boolean;result:{id:string}}
+      expect(saved.ok).toBe(true)
+      await host.shutdown()
+      host = open()
+      expect(await host.call('results_read', saved.result.id)).toMatchObject({ok:true,result:{content:'local result'}})
+      expect(await host.call('results_delete', saved.result.id)).toMatchObject({ok:true})
+    } finally {
+      await host.shutdown()
+      await rm(userData, {recursive:true,force:true})
+    }
+  }, 90_000)
   it.skipIf(!python)('starts the actual local Python service with isolated storage and returns catalog/state', async () => {
     const userData = await mkdtemp(path.join(os.tmpdir(), 'parallax-provider-bridge-'))
     const host = createProviderBridgeHost({

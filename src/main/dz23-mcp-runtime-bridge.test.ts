@@ -56,6 +56,13 @@ async function fixture(overrides: Partial<Parameters<typeof startDz23McpRuntimeB
 afterEach(async()=>{for(const item of active.splice(0)){await item.close();await rm(item.root,{recursive:true,force:true})}})
 
 describe('Parallax desktop runtime MCP bridge',()=>{
+  it('preserves an uncertain desktop write outcome without reporting a transport failure',async()=>{
+    const {descriptor}=await fixture({changeDesktopTarget:async input=>({status:'unconfirmed',...input})})
+    const input={request_id:'8ac2a930-9b4a-4e74-994b-300f376982ed',target_id:'codex',action:'connect'}
+    const response=await http(`${descriptor.url}/v1/providers/desktop-target-action`,descriptor.token,input)
+    expect(response.status).toBe(200)
+    expect(response.body).toEqual({status:'unconfirmed',...input})
+  })
   it('forwards one bounded model verification and exposes only its validated receipt',async()=>{
     const calls:unknown[]=[]
     const {descriptor}=await fixture({verifyModel:async input=>{calls.push(input);return {status:'verified',inference_verified:true,provider:'openai',model:'gpt-test',

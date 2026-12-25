@@ -14,7 +14,7 @@ function abortError(): Error {
 export class SharedAbortableFlights<T> {
   private readonly flights = new Map<string, Flight<T>>()
 
-  run(key: string, start: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  run(key: string, start: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal, onSettled?: () => void): Promise<T> {
     if (!key) return Promise.reject(new TypeError('flight key is required'))
     if (signal?.aborted) return Promise.reject(abortError())
 
@@ -30,6 +30,7 @@ export class SharedAbortableFlights<T> {
         return start(created.controller.signal)
       }).finally(() => {
         if (this.flights.get(key) === created) this.flights.delete(key)
+        onSettled?.()
       })
       flight = created
     }

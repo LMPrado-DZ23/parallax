@@ -57,11 +57,14 @@ describe('SharedAbortableFlights', () => {
     const flights = new SharedAbortableFlights<string>()
     const controller = new AbortController()
     const start = vi.fn(async () => 'must not start')
-    const operation = flights.run('same', start, controller.signal)
+    const settled = vi.fn()
+    const operation = flights.run('same', start, controller.signal, settled)
     controller.abort()
     await expect(operation).rejects.toMatchObject({ name: 'AbortError' })
     await Promise.resolve()
     expect(start).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce())
+    await expect(flights.run('same', async () => 'new')).resolves.toBe('new')
   })
 
   it('refuses a retry until an aborted but non-cooperative operation settles', async () => {

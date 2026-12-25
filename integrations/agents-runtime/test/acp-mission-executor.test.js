@@ -54,6 +54,168 @@ function dependencies(agent, calls = {}) {
   };
 }
 
+test('drains in-flight staged writes before accepting an agent response and seals the broker', async () => {
+  const agent = fixtureAgent();
+  const changes = [];
+  let broker;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const deps = dependencies(agent);
+  deps.createStagedFilesystem = async () => ({readTextFile:async()=>'',
+    writeTextFile:async request=>{ await gate; changes.push(request.content); },
+    listChanges:()=>[...changes], discard:async()=>{}});
+  deps.startIsolatedProcess = async options => { broker=options.writeTextFile; return agent; };
+  agent.prompt = async () => {
+    void broker({path:'example',content:'staged'});
+    setTimeout(release, 25);
+    agent.session.emit('update',{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'done'}});
+    return {stopReason:'end_turn'};
+  };
+  const result = await executeAcpMissionTask(task({policy:'STAGED_EXECUTION', capabilities:[
+    {name:'fs.readTextFile',mode:'read'},{name:'fs.writeTextFile',mode:'write'}]}), deps);
+  assert.deepEqual(result.staged_changes,['staged']);
+  assert.throws(()=>broker({path:'example',content:'late'}), error=>error.code==='acp_capability_denied');
+});
+
+test('a rejected broker write prevents accepting an otherwise successful response', async () => {
+  const agent = fixtureAgent();
+  let broker;
+  const deps = dependencies(agent);
+  deps.createStagedFilesystem = async () => ({readTextFile:async()=>'',
+    writeTextFile:async()=>{throw new Error('write denied');}, listChanges:()=>[], discard:async()=>{}});
+  deps.startIsolatedProcess = async options => { broker=options.writeTextFile; return agent; };
+  agent.prompt = async () => {
+    await broker({path:'example',content:'staged'}).catch(()=>{});
+    agent.session.emit('update',{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'done'}});
+    return {stopReason:'end_turn'};
+  };
+  await assert.rejects(executeAcpMissionTask(task({policy:'STAGED_EXECUTION',capabilities:[
+    {name:'fs.readTextFile',mode:'read'},{name:'fs.writeTextFile',mode:'write'}]}),deps),
+    error=>error.code==='acp_task_failed_or_uncertain' && error.cleanup?.confirmed===true);
+});
+
+test('requires a dispatch claim for each prompt, including structured correction', async () => {
+  const agent = fixtureAgent({text:'invalid'});
+  let claims = 0;
+  await assert.rejects(executeAcpMissionTask(task({outputSchema:{type:'object'}}), {
+    ...dependencies(agent), claimDispatch:async () => ++claims === 1
+  }), error => error.code === 'acp_dispatch_limit' && error.cleanup?.confirmed === true);
+  assert.equal(claims, 2);
+  assert.equal(agent.calls.prompt, 1);
+  assert.equal(agent.calls.close, 1);
+});
+
+test('does not dispatch when the initial claim is denied or cancelled', async () => {
+  const agent = fixtureAgent();
+  await assert.rejects(executeAcpMissionTask(task(), {...dependencies(agent), claimDispatch:async () => false}),
+    error => error.code === 'acp_dispatch_limit');
+  assert.equal(agent.calls.prompt, 0);
+  const cancelled = fixtureAgent();
+  const controller = new AbortController();
+  await assert.rejects(executeAcpMissionTask(task(), {...dependencies(cancelled), signal:controller.signal,
+    claimDispatch:async () => { controller.abort(); return true; }}), () => true);
+  assert.equal(cancelled.calls.prompt, 0);
+});
+
+test('corrects invalid structured output once within the same isolated session', async () => {
+  const agent = fixtureAgent();
+  const prompts = [];
+  agent.prompt = async prompt => {
+    prompts.push(prompt);
+    agent.session.emit('update', {sessionUpdate:'agent_message_chunk', content:{type:'text',text:prompts.length === 1 ? 'invalid' : '{"ok":true}'}});
+    return {stopReason:'end_turn'};
+  };
+  const result = await executeAcpMissionTask(task({outputSchema:{type:'object',properties:{ok:{type:'boolean'}},required:['ok']}}), dependencies(agent));
+  assert.equal(result.content, '{"ok":true}');
+  assert.equal(prompts.length, 2);
+  assert.equal(agent.calls.close, 1);
+  assert.match(prompts[1], /Previous response/);
+});
+
+test('stops after one failed structured correction and confirms cleanup', async () => {
+  const agent = fixtureAgent({text:'still invalid'});
+  await assert.rejects(executeAcpMissionTask(task({outputSchema:{type:'object',properties:{ok:{type:'boolean'}},required:['ok']}}), dependencies(agent)),
+    error => error.code === 'acp_structured_output_invalid' && error.cleanup?.confirmed === true);
+  assert.equal(agent.calls.prompt, 2);
+  assert.equal(agent.calls.close, 1);
+});
+
+test('does not correct or escalate invalid output with staged changes', async () => {
+  const agent = fixtureAgent({text: 'invalid'});
+  const deps = dependencies(agent);
+  let discarded = false;
+  deps.createStagedFilesystem = async () => ({readTextFile: async () => '', writeTextFile: async () => true,
+    listChanges: () => [{path: 'changed.js'}], discard: async () => { discarded = true; }});
+  await assert.rejects(executeAcpMissionTask(task({policy: 'STAGED_EXECUTION', outputSchema: {type: 'object'},
+    capabilities: [{name: 'fs.readTextFile', mode: 'read'}, {name: 'fs.writeTextFile', mode: 'write'}]}), deps),
+  error => error.code === 'acp_task_failed_or_uncertain' && error.effects === 'unknown' && error.cleanup?.confirmed);
+  assert.equal(agent.calls.prompt, 1);
+  assert.equal(discarded, true);
+});
+
+test('structured correction shares the deadline and cannot access files', async () => {
+  const agent = fixtureAgent();
+  const calls = {};
+  let turns = 0;
+  agent.prompt = async (_prompt, options) => {
+    turns++;
+    assert.ok(options.timeoutMs > 0 && options.timeoutMs <= 5000);
+    if (turns === 2) await assert.rejects(async () => calls.launch.readTextFile({path: 'anything'}),
+      error => error.code === 'acp_capability_denied');
+    if (turns === 2) agent.session.emit('update', {sessionUpdate:'agent_message_chunk', content:{type:'text', text:'{}'}});
+    return {stopReason:'end_turn'};
+  };
+  const result = await executeAcpMissionTask(task({outputSchema: {type:'object'}}), dependencies(agent, calls));
+  assert.equal(result.content, '{}');
+  assert.equal(turns, 2);
+});
+
+test('a prelaunch error with failed workspace cleanup cannot authorize fallback', async () => {
+  const agent = fixtureAgent();
+  let fallback = 0;
+  const executor = createAcpDagExecutor({...dependencies(agent), runtimeId:'primary-v1', resolveWorkspace:()=>process.cwd(),
+    routeDecisionSha256:'f'.repeat(64), resolveRuntimeId:({task}) => {
+      if (task.attempt === 2) { fallback++; return 'fallback-v1'; }
+      return 'primary-v1';
+    }, createStagedFilesystem:async()=>({readTextFile:async()=>'', writeTextFile:async()=>true, listChanges:()=>[],
+      discard:async()=>{throw new Error('discard failed');}}),
+    resolveRuntime:async()=>null});
+  await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute'},
+    job:{id:'job-1',mission_id:'mission-1'}}));
+  assert.equal(fallback, 0);
+});
+
+test('never corrects structured output after staged changes', async () => {
+  const agent = fixtureAgent({text:'invalid'});
+  const deps = dependencies(agent);
+  deps.createStagedFilesystem = async () => ({readTextFile:async () => '',writeTextFile:async () => true,
+    listChanges:() => [{path:'changed.js'}],discard:async () => {}});
+  await assert.rejects(executeAcpMissionTask(task({policy:'STAGED_EXECUTION',outputSchema:{type:'object'},capabilities:[
+    {name:'fs.readTextFile',mode:'read'},{name:'fs.writeTextFile',mode:'write'}]}), deps),
+    error => error.effects === 'unknown');
+  assert.equal(agent.calls.prompt, 1);
+  assert.equal(agent.calls.close, 1);
+});
+
+test('denies broker writes during structured correction', async () => {
+  const agent = fixtureAgent();
+  const calls = {};
+  const deps = dependencies(agent, calls);
+  let writes = 0, prompts = 0;
+  deps.createStagedFilesystem = async () => ({readTextFile:async () => '',writeTextFile:async () => {writes++;},
+    listChanges:() => [],discard:async () => {}});
+  agent.prompt = async () => {
+    prompts++;
+    if (prompts === 2) await assert.rejects(async () => calls.launch.writeTextFile({path:'ignored'}), {code:'acp_capability_denied'});
+    agent.session.emit('update',{sessionUpdate:'agent_message_chunk',content:{type:'text',text:prompts === 1 ? 'invalid' : '{}'}});
+    return {stopReason:'end_turn'};
+  };
+  await executeAcpMissionTask(task({policy:'STAGED_EXECUTION',outputSchema:{type:'object'},capabilities:[
+    {name:'fs.readTextFile',mode:'read'},{name:'fs.writeTextFile',mode:'write'}]}), deps);
+  assert.equal(prompts, 2);
+  assert.equal(writes, 0);
+});
+
 test('runs one read-only task, returns correlated bounded text and confirmed cleanup', async () => {
   const agent = fixtureAgent();
   const calls = {};
@@ -78,10 +240,17 @@ test('maps container ACP workspace paths through the host read-only broker', asy
   deps.resolveRuntime = async () => ({...depsProfile(), agentWorkspace: '/workspace'});
   let brokerRequest;
   deps.createReader = async () => async request => { brokerRequest = request; return 'masked file'; };
+  let mapped;
+  const prompt = agent.prompt.bind(agent);
+  agent.prompt = async (...args) => {
+    mapped = await calls.launch.readTextFile({path: '/workspace/src/index.js', line: 2});
+    return prompt(...args);
+  };
   const result = await executeAcpMissionTask(task(), deps);
   assert.equal(result.status, 'completed');
   assert.equal(agent.calls.newSessionOptions.cwd, '/workspace');
-  assert.equal(await calls.launch.readTextFile({path: '/workspace/src/index.js', line: 2}), 'masked file');
+  assert.equal(mapped, 'masked file');
+  await assert.rejects(calls.launch.readTextFile({path:'/workspace/src/index.js'}), error=>error.code==='acp_capability_denied');
   assert.equal(brokerRequest.path, pathJoin(task().workspace, 'src', 'index.js'));
   assert.equal(brokerRequest.line, 2);
 });
@@ -475,6 +644,28 @@ test('ACP adapter records route transitions before dispatch and stops if fallbac
   assert.deepEqual(launches,[],'fallback process is not launched until its evidence is durably admitted');
   assert.deepEqual(events.map(event=>[event.stage,event.state]),[
     ['primary','prepared'],['primary','failed_before_effect'],['fallback','prepared']]);
+});
+
+test('fallback cannot renew the original task deadline', async () => {
+  let clock = Date.now();
+  const launches = [];
+  const agent = fixtureAgent();
+  const executor = createAcpDagExecutor({...dependencies(agent), runtimeId:'primary-v1',
+    resolveWorkspace:()=>process.cwd(), budgetMs:1000, deadlineMs:1000, now:()=>clock,
+    routeDecisionSha256:'f'.repeat(64), resolveRuntimeId:({task})=>task.attempt===2?'fallback-v1':'primary-v1',
+    resolveRuntime:async id=>({...depsProfile(),id,agentWorkspace:'/workspace'}),
+    verifyRuntime:async runtime=>{
+      if (runtime.id==='primary-v1') {
+        clock += 1100;
+        throw Object.assign(new Error('unavailable'), {code:'acp_runtime_unverified',effects:'none',retryAllowed:false});
+      }
+      return {...runtime,verified:true};
+    },
+    createStagedFilesystem:async()=>({readTextFile:async()=>'',writeTextFile:async()=>true,listChanges:()=>[],discard:async()=>true}),
+    startIsolatedProcess:async options=>{launches.push(options.runtime.id);return agent;}});
+  await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute'},
+    job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'},signal:new AbortController().signal}));
+  assert.deepEqual(launches, []);
 });
 
 test('ACP adapter never escalates after launch or an uncertain agent result', async () => {

@@ -1,9 +1,30 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { AgentRuntimePanel, submitRuntimeTool } from './AgentRuntimePanel'
+import { AgentRuntimePanel, saveConsensus, submitRuntimeTool } from './AgentRuntimePanel'
+
+describe('saving a review synthesis', () => {
+  it('passes the complete synthesis to the local storage callback', async () => {
+    const save = vi.fn().mockResolvedValue(undefined)
+    const result = { verdict: 'review', findings: ['finding'] }
+    expect(await saveConsensus(result, save)).toBe('Síntese guardada localmente.')
+    expect(save).toHaveBeenCalledOnce()
+    expect(JSON.parse(save.mock.calls[0][0])).toEqual(result)
+  })
+
+  it('reports storage rejection without claiming success', async () => {
+    const save = vi.fn().mockRejectedValue(new Error('Ative o armazenamento de resultados nas configurações.'))
+    expect(await saveConsensus({}, save)).toBe('Ative o armazenamento de resultados nas configurações.')
+  })
+})
 
 describe('AgentRuntimePanel', () => {
+  it('distinguishes text-only CLI reviews from ACP workspace execution', () => {
+    const html = renderToStaticMarkup(createElement(AgentRuntimePanel, { connected: true }))
+    expect(html).toContain('Ferramentas e auditoria')
+    expect(html).toContain('Para execução ACP com propostas de arquivos')
+    expect(html).not.toContain('continua bloqueada até conectar um executor isolado')
+  })
   it('shows disconnected empty state and disables actions without runtime data', () => {
     const html = renderToStaticMarkup(createElement(AgentRuntimePanel, { connected: false }))
     expect(html).toContain('Desconectado')

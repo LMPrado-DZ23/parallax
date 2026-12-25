@@ -5,6 +5,54 @@ const dispatchContext = {schema_version:1,scope:'mission',provider:'demo',model:
   project_id:'parallax-0123456789abcdef0123456789abcdef',mission_id:'mission-demo',reservation_id:'reservation-demo',attempt_id:'attempt-demo',provider_call_id:'call-demo'}
 
 describe('local DZ23 provider gateway', () => {
+  it('aborts upstream when the local caller disconnects', async () => {
+    let started!: () => void
+    let cancelled!: () => void
+    const start = new Promise<void>(resolve => { started = resolve })
+    const cancellation = new Promise<void>(resolve => { cancelled = resolve })
+    const gateway = await startLocalProviderGateway({keys:{keyFor:()=> 'fixture-key'} as never,chatgpt:{} as never,
+      allowedOrigins:{demo:['https://provider.example']},allowedPaths:{demo:{GET:[],POST:['/v1/chat/completions']}},
+      allowedModels:{demo:['demo-model']},allowedAuth:{demo:{providerId:'demo',header:'authorization',source:'key'}},
+      maxCalls:1,authorize:()=>true,fetcher:async (_url, init)=> {
+        started()
+        return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => {
+          cancelled(); reject(new Error('cancelled'))
+        }, {once:true}))
+      }})
+    const controller = new AbortController()
+    const request = fetch(gateway.url,{method:'POST',signal:controller.signal,headers:{authorization:`Bearer ${gateway.token}`},
+      body:JSON.stringify({providerId:'demo',url:'https://provider.example/v1/chat/completions',method:'POST',
+        headers:{'content-type':'application/json'},body:'{"model":"demo-model"}',
+        auth:{providerId:'demo',header:'authorization',source:'key'},dispatchContext})}).catch(() => undefined)
+    try {
+      await start
+      controller.abort()
+      await request
+      await cancellation
+    } finally { controller.abort(); await gateway.close() }
+  })
+  it('consumes each authorized provider call ID once, including after an upstream failure', async () => {
+    let keyReads=0, upstreamCalls=0
+    const gateway=await startLocalProviderGateway({keys:{keyFor:()=>{keyReads++;return 'fixture-key'}} as never,chatgpt:{} as never,
+      allowedOrigins:{demo:['https://provider.example']},allowedPaths:{demo:{GET:[],POST:['/v1/chat/completions']}},
+      allowedModels:{demo:['demo-model']},allowedAuth:{demo:{providerId:'demo',header:'authorization',source:'key'}},
+      maxCalls:3,authorize:()=>true,fetcher:async()=>{upstreamCalls++;throw new Error('uncertain transport outcome')}})
+    const payload={providerId:'demo',url:'https://provider.example/v1/chat/completions',method:'POST',
+      headers:{'content-type':'application/json'},body:'{"model":"demo-model"}',
+      auth:{providerId:'demo',header:'authorization',source:'key'},dispatchContext}
+    const send=(value:unknown)=>fetch(gateway.url,{method:'POST',headers:{authorization:`Bearer ${gateway.token}`},body:JSON.stringify(value)})
+    try {
+      expect((await send(payload)).status).toBe(502)
+      expect((await send(payload)).status).toBe(409)
+      expect((await send({...payload,dispatchContext:{...dispatchContext,attempt_id:'different-attempt'}})).status).toBe(409)
+      expect((await send({...payload,dispatchContext:{...dispatchContext,provider_call_id:'new-call'}})).status).toBe(409)
+      expect((await send({...payload,dispatchContext:{...dispatchContext,provider_call_id:'new-call',reservation_id:'new-reservation'}})).status).toBe(409)
+      expect({keyReads,upstreamCalls}).toEqual({keyReads:1,upstreamCalls:1})
+      expect((await send({...payload,dispatchContext:{...dispatchContext,provider_call_id:'new-call',reservation_id:'new-reservation',attempt_id:'new-attempt'}})).status).toBe(502)
+      expect({keyReads,upstreamCalls}).toEqual({keyReads:2,upstreamCalls:2})
+    } finally {await gateway.close()}
+  })
+
   it('pins OAuth credentials to a connected provider/model mission route without consulting the API-key store', async () => {
     let keyReads = 0, oauthReads = 0, upstreamCalls = 0, upstreamAuth = ''
     const providerId = 'gemini'
@@ -140,7 +188,8 @@ describe('local DZ23 provider gateway', () => {
         return fetch(gateway.url,{method:'POST',headers:{authorization:`Bearer ${gateway.token}`},body:JSON.stringify({
           providerId,url:`${new URL(route.baseURL).origin}${path}`,method:'POST',headers:{'content-type':'application/json'},
           body:JSON.stringify({model}),auth:route.auth,
-          dispatchContext:{...dispatchContext,scope,project_id:projectId,mission_id:missionId,provider:providerId,model},
+          dispatchContext:{...dispatchContext,scope,project_id:projectId,mission_id:missionId,provider:providerId,model,
+            provider_call_id:`call-${providerId}-${model}`,attempt_id:`attempt-${providerId}-${model}`,reservation_id:`reserve-${providerId}-${model}`},
         })})
       }
       const executorResponse = await send('openai','gpt-executor')
@@ -244,7 +293,7 @@ describe('local DZ23 provider gateway', () => {
       const payload = { providerId:'demo', url:'https://provider.example/v1/chat/completions', method:'POST', headers:{'content-type':'application/json'}, body:'{"model":"demo-model"}', dispatchContext, auth:{ providerId:'demo', header:'authorization', prefix:'Bearer ', source:'key' } }
       const first = await fetch(gateway.url, { method:'POST', headers:{ authorization:`Bearer ${gateway.token}` }, body:JSON.stringify(payload) })
       expect(first.status).toBe(200)
-      const second = await fetch(gateway.url, { method:'POST', headers:{ authorization:`Bearer ${gateway.token}` }, body:JSON.stringify(payload) })
+      const second = await fetch(gateway.url, { method:'POST', headers:{ authorization:`Bearer ${gateway.token}` }, body:JSON.stringify({...payload,dispatchContext:{...dispatchContext,provider_call_id:'call-2',attempt_id:'attempt-2',reservation_id:'reserve-2'}}) })
       expect(second.status).toBe(200); expect(calls).toBe(2)
       const malformed = await fetch(gateway.url, { method:'POST', headers:{ authorization:`Bearer ${gateway.token}` }, body:JSON.stringify({...payload, headers:{authorization:'Bearer injected'}}) })
       expect(malformed.status).toBe(400); expect(calls).toBe(2)
