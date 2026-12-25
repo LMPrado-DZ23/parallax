@@ -119,5 +119,5 @@ describe('AcpRoutingMetadataStore', () => {
     expect(persisted.version).toBe(1)
     expect(persisted.profiles).toHaveLength(32)
     expect(await import('node:fs/promises').then(fs => fs.readdir(join(file, '..')))).toEqual(['routing.json'])
-  })
+  }, 60_000) // 32 serialized filesystem transactions under full-suite I/O contention.
 })

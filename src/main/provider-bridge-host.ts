@@ -58,6 +58,7 @@ type Options = {
   pythonExecutable: string
   pythonArgs?: string[]
   spawnProcess?: typeof spawn
+  requestTimeoutMs?: number
 }
 
 function safePythonEnv(userData: string, localToken: string): NodeJS.ProcessEnv {
@@ -87,6 +88,10 @@ function safePythonEnv(userData: string, localToken: string): NodeJS.ProcessEnv 
 }
 
 export function createProviderBridgeHost(options: Options) {
+  const requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS
+  if (!Number.isSafeInteger(requestTimeoutMs) || requestTimeoutMs < 1 || requestTimeoutMs > 120_000) {
+    throw new Error('Invalid AI Bridge request timeout.')
+  }
   let child: Child | undefined
   let receiveBuffer = Buffer.alloc(0)
   let nextId = 0
@@ -186,7 +191,7 @@ export function createProviderBridgeHost(options: Options) {
       const timer = setTimeout(() => {
         pending.delete(id)
         reject(new Error('AI Bridge request timed out.'))
-      }, REQUEST_TIMEOUT_MS)
+      }, requestTimeoutMs)
       pending.set(id, { resolve, reject, timer })
     })
     if (!processChild.stdin.write(line)) await once(processChild.stdin, 'drain')

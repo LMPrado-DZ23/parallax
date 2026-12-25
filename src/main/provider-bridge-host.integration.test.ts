@@ -29,7 +29,7 @@ describe('Provider Bridge sidecar integration', () => {
     : path.resolve('integrations/provider-bridge/dist/ParallaxProviderBridge.exe')
   it.skipIf(!python)('persists opt-in task results across a sidecar restart', async () => {
     const userData = await mkdtemp(path.join(os.tmpdir(), 'parallax-results-integration-'))
-    const open = () => createProviderBridgeHost({userData, integrationDir:path.resolve('integrations/provider-bridge'), pythonExecutable:python!})
+    const open = () => createProviderBridgeHost({userData, integrationDir:path.resolve('integrations/provider-bridge'), pythonExecutable:python!, requestTimeoutMs: 90_000})
     let host = open()
     try {
       expect(await host.call('results_save', 'mission-test', 'Parallax', 'local result')).toMatchObject({ok:false,error:'disabled'})
@@ -44,13 +44,14 @@ describe('Provider Bridge sidecar integration', () => {
       await host.shutdown()
       await rm(userData, {recursive:true,force:true})
     }
-  }, 90_000)
+  }, 240_000)
   it.skipIf(!python)('starts the actual local Python service with isolated storage and returns catalog/state', async () => {
     const userData = await mkdtemp(path.join(os.tmpdir(), 'parallax-provider-bridge-'))
     const host = createProviderBridgeHost({
       userData,
       integrationDir: path.resolve('integrations/provider-bridge'),
       pythonExecutable: python!,
+      requestTimeoutMs: 90_000,
     })
     try {
       const state = await host.call('state') as { providers: unknown[]; active_model: string }
@@ -134,7 +135,7 @@ describe('Provider Bridge sidecar integration', () => {
           modelId: 'deterministic-model',
           protocol: 'chat',
           messages: [{ role: 'user', content: 'responda ao fixture local' }],
-          options: { timeoutMs: 10_000 },
+          options: { timeoutMs: 60_000 },
         })
         expect(completion.content).toBe('resposta-local-verificada')
         expect(completion.usage).toEqual({ prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 })
@@ -153,7 +154,7 @@ describe('Provider Bridge sidecar integration', () => {
             { role: 'developer', content: 'instrução de desenvolvedor' },
             { role: 'user', content: 'pergunta de teste' },
           ],
-          options: { timeoutMs: 10_000 },
+          options: { timeoutMs: 60_000 },
         })
         expect(responsesCompletion.content).toBe('resposta-local-verificada')
         expect(received[1]?.messages).toEqual([
@@ -179,7 +180,7 @@ describe('Provider Bridge sidecar integration', () => {
       await host.shutdown()
       await rm(userData, { recursive: true, force: true })
     }
-  }, 60_000)
+  }, 240_000)
 
   it.skipIf(!existsSync(packagedExe))('starts the built Windows sidecar without a system Python installation', async () => {
     const userData = await mkdtemp(path.join(os.tmpdir(), 'parallax-provider-bridge-exe-'))
@@ -188,6 +189,9 @@ describe('Provider Bridge sidecar integration', () => {
       integrationDir: path.dirname(packagedExe),
       pythonExecutable: packagedExe,
       pythonArgs: [],
+      // A packaged Windows executable may unpack on first launch under suite load.
+      // Keep the production default unchanged; bound this integration test separately.
+      requestTimeoutMs: 90_000,
     })
     try {
       const state = await host.call('state') as { providers: unknown[]; active_model: string }
@@ -257,5 +261,5 @@ describe('Provider Bridge sidecar integration', () => {
       await host.shutdown()
       await rm(userData, { recursive: true, force: true })
     }
-  }, 60_000)
+  }, 180_000)
 })

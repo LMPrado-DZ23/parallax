@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, readFile, rmdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rmdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
@@ -13,6 +13,43 @@ async function setup() {
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, {recursive:true, force:true}) })
 
 describe('Dz23MissionIntentStore', () => {
+  it('treats hexadecimal job ID casing as the same receipt during admission', async () => {
+    const {root,store}=await setup()
+    const job='job-abcdef01-2345-4678-9abc-def012345678'
+    await store.prepare('mission-one','a'.repeat(64))
+    await store.prepare('mission-two','b'.repeat(64))
+    await store.admit('mission-one','a'.repeat(64),job,'running')
+    const restarted=new Dz23MissionIntentStore(root,'parallax-0123456789abcdef0123456789abcdef')
+    await expect(restarted.admit('mission-two','b'.repeat(64),job.toUpperCase().replace('JOB-','job-'),'running')).rejects.toThrow(/another mission/)
+    await expect(restarted.admit('mission-one','a'.repeat(64),job.toUpperCase().replace('JOB-','job-'),'completed')).resolves.toMatchObject({phase:'admitted'})
+    expect(await restarted.pending()).toMatchObject([{mission_id:'mission-two'}])
+  })
+
+  it('rejects case-aliased duplicate job receipts in a recovered ledger without rewriting it', async () => {
+    const {root,store}=await setup()
+    const job='job-abcdef01-2345-4678-9abc-def012345678'
+    await store.prepare('mission-one','a'.repeat(64))
+    await store.prepare('mission-two','b'.repeat(64))
+    await store.admit('mission-one','a'.repeat(64),job,'running')
+    const path=resolve(root,'parallax-mission-intents.json')
+    const file=JSON.parse(await readFile(path,'utf8'))
+    Object.assign(file.operations[1],{phase:'admitted',job_id:job.toUpperCase().replace('JOB-','job-'),job_status:'running'})
+    const corrupted=JSON.stringify(file)
+    await writeFile(path,corrupted)
+    await expect(store.pending()).rejects.toThrow(/duplicate/)
+    await expect(store.prepare('mission-three','c'.repeat(64))).rejects.toThrow(/duplicate/)
+    expect(await readFile(path,'utf8')).toBe(corrupted)
+  })
+  it.skipIf(process.platform === 'win32')('rejects a symlinked mission ledger without reading its target', async () => {
+    const {root, store} = await setup()
+    const target = resolve(root, 'outside.json')
+    await writeFile(target, '{"version":1,"project_id":"parallax-0123456789abcdef0123456789abcdef","operations":[]}')
+    await symlink(target, resolve(root, 'parallax-mission-intents.json'))
+    await expect(store.pending()).rejects.toThrow(/regular file/)
+    await expect(store.prepare('mission-one', 'a'.repeat(64))).rejects.toThrow(/regular file/)
+    expect(await readFile(target, 'utf8')).toContain('"operations":[]')
+  })
+
   it('preserves and rejects a corrupted ledger with duplicate mission receipts', async () => {
     const {root,store} = await setup()
     await store.prepare('mission-one','a'.repeat(64))

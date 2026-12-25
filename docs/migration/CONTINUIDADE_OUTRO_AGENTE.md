@@ -57,3 +57,23 @@ O gate `runtime-gate-contract-final.log` iniciou antes dos últimos testes e reg
 
 ## Checkpoint de continuidade local
 O gate runtime-gate-stable terminou com exit 1 e cobertura de linhas 91,00%. Três ensaios falharam por limites temporais e sincronização. As correções passaram em reproduções focadas. A execução integral posterior está em dist/runtime-gate-final.log e o resultado deve ser conferido antes de homologar. Logs em dist são locais e não acompanham este pacote. Revisões independentes DeepSeek/Qwen e reconciliação da matriz continuam pendentes. Nenhum push realizado. O commit de continuidade preserva o trabalho parcial para outro agente.
+
+## Checkpoint local posterior a eb7b986
+
+O CI remoto do commit eb7b986 passou nos quatro jobs, incluindo Windows e Linux. A árvore local contém alterações posteriores ainda não enviadas. O GOAL ativo proíbe push, publicação e deploy.
+
+- Destinos de inferência: journal local de recibos e reconciliação de escritas incertas, com testes de persistência, corrupção, concorrência e recuperação. Integração real com instalações Claude/Codex permanece NOT_VERIFIED.
+- Missões: leitura limitada do ledger com verificação de arquivo regular e identidade no handle. Teste de symlink passou em Linux isolado sem rede e com checkout somente para leitura.
+- Diagnóstico: recibos de status inválidos não alteram o estado local.
+- Interface: abas acessíveis com navegação por teclado. Tecnologia assistiva e foco em navegador real ainda precisam de homologação.
+- Desktop: 877 testes passaram e 3 foram ignorados na suíte anterior à revisão final do journal. Testes direcionados posteriores passaram. Typecheck, lint e build passaram na árvore local revisada.
+- A matriz tem 132 IDs e ainda não possui denominador atômico aprovado. Progresso global e previsão permanecem NOT_VERIFIED. Revisões DeepSeek/Qwen continuam pendentes.
+- Próximo passo: validar os resultados dos agentes, executar regressão integrada sobre a árvore final e reconciliar critérios canônicos com evidências antes de qualquer aprovação.
+
+## Validação integrada local do bloco de continuidade
+
+A regressão desktop anterior registrou falhas de tempo e uma expectativa temporal frágil no MCP. Os ensaios foram ajustados individualmente, preservando as asserções funcionais. O cenário Docker real passou com a imagem local e manteve o limite de execução do sandbox em 60 s.
+
+A execução conjunta em um worker registrada em dist/modified-block-final.log terminou com exit 0, 11 arquivos, 216 testes aprovados e 2 ignorados. O teste de rejeição de symlink foi exercitado separadamente em Linux isolado. A suíte completa paralela na árvore atual ainda não foi revalidada após os ajustes. O ensaio D07/U14 sintético passou 4/4 e os testes do avaliador passaram 7/7. A homologação humana permanece pendente.
+
+O CI remoto de eb7b986 passou nos quatro jobs. Estas alterações locais posteriores não foram enviadas. Não houve aprovação do denominador atômico nem das revisões DeepSeek/Qwen. Não declarar release pronta.

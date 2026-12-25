@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, rename, rm, rmdir, stat } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { lstat, mkdir, open, rename, rm, rmdir } from 'node:fs/promises'
 import { isAbsolute, join, parse, resolve } from 'node:path'
 
 const PROJECT_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/
@@ -63,7 +64,9 @@ function validateFile(value: unknown, projectId: string): IntentFile {
   })
   const missions = new Set(operations.map(item => item.mission_id))
   const originalKeys = operations.flatMap(item => item.original_key_sha256 ? [item.original_key_sha256] : [])
-  const jobs = operations.flatMap(item => item.job_id ? [item.job_id] : [])
+  // JOB_ID accepts hexadecimal in either case. Compare its identity consistently
+  // when recovering persisted receipts and when admitting new ones.
+  const jobs = operations.flatMap(item => item.job_id ? [item.job_id.toLowerCase()] : [])
   if (missions.size !== operations.length || new Set(originalKeys).size !== originalKeys.length || new Set(jobs).size !== jobs.length) {
     throw new Error('DZ23 mission intent store contains duplicate operation keys or receipts')
   }
@@ -139,8 +142,8 @@ export class Dz23MissionIntentStore {
       const index = file.operations.findIndex(item => item.mission_id === missionId && item.idempotency_key_sha256 === keyHash)
       if (index < 0) throw new Error('mission start intent must be durable before accepting its receipt')
       const prior = file.operations[index]
-      if (prior.phase === 'admitted' && prior.job_id !== jobId) throw new Error('conflicting mission receipt; reconciliation required')
-      if (file.operations.some((item, position) => position !== index && item.job_id === jobId)) {
+      if (prior.phase === 'admitted' && prior.job_id?.toLowerCase() !== jobId.toLowerCase()) throw new Error('conflicting mission receipt; reconciliation required')
+      if (file.operations.some((item, position) => position !== index && item.job_id?.toLowerCase() === jobId.toLowerCase())) {
         throw new Error('mission job receipt belongs to another mission; reconciliation required')
       }
       const intent: Dz23MissionIntent = {...file.operations[index], phase:'admitted', job_id:jobId, job_status:status, updated_at:new Date().toISOString()}
@@ -157,9 +160,24 @@ export class Dz23MissionIntentStore {
 
   private async read(): Promise<IntentFile> {
     try {
-      const info = await stat(this.filePath)
-      if (!info.isFile() || info.size > MAX_FILE_BYTES) throw new Error('DZ23 mission intent store exceeds its safe file limit')
-      return validateFile(JSON.parse(await readFile(this.filePath, 'utf8')) as unknown, this.projectId)
+      const entry = await lstat(this.filePath)
+      if (!entry.isFile() || entry.isSymbolicLink() || entry.size > MAX_FILE_BYTES) throw new Error('DZ23 mission intent store exceeds its safe file limit or is not a regular file')
+      const handle = await open(this.filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+      try {
+        const info = await handle.stat()
+        if (!info.isFile() || info.dev !== entry.dev || info.ino !== entry.ino || info.size > MAX_FILE_BYTES) {
+          throw new Error('DZ23 mission intent store changed during opening')
+        }
+        const buffer = Buffer.alloc(MAX_FILE_BYTES + 1)
+        let length = 0
+        while (length < buffer.length) {
+          const {bytesRead} = await handle.read(buffer, length, buffer.length - length, length)
+          if (!bytesRead) break
+          length += bytesRead
+        }
+        if (length > MAX_FILE_BYTES) throw new Error('DZ23 mission intent store exceeds its safe file limit')
+        return validateFile(JSON.parse(buffer.toString('utf8', 0, length)) as unknown, this.projectId)
+      } finally { await handle.close() }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {version:1, project_id:this.projectId, operations:[]}
       throw error

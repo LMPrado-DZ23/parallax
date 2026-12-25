@@ -123,9 +123,8 @@ export class Dz23MissionRuntimeSession {
     return this.exclusive(async () => {
       const job = this.requireJob(jobId)
       await this.ensureStarted()
-      const result = await this.call('mission_status_job', {job_id: jobId, project_id: job.project_id, mission_id: job.mission_id}) as Record<string, unknown>
-      this.checkScope(result, job)
-      job.status = String(result.status ?? job.status)
+      const result = await this.readJobStatus(jobId, job)
+      job.status = result.status
       return this.withoutLease(result)
     })
   }
@@ -175,9 +174,8 @@ export class Dz23MissionRuntimeSession {
     return this.exclusive(async () => {
       const job = this.requireJob(jobId)
       await this.ensureStarted()
-      const before = await this.call('mission_status_job', {job_id: jobId, project_id: job.project_id, mission_id: job.mission_id}) as Record<string, unknown>
-      this.checkScope(before, job)
-      job.status = String(before.status ?? job.status)
+      const before = await this.readJobStatus(jobId, job)
+      job.status = before.status
       if (TERMINAL.has(job.status)) return this.withoutLease(before)
       let result: Record<string, unknown>
       try {
@@ -186,9 +184,8 @@ export class Dz23MissionRuntimeSession {
           : await this.call('mission_cancel_local', {project_id:job.project_id,mission_id:job.mission_id,owner_capability:this.localMissionControlCapability}) as Record<string, unknown>
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'mission_lease_lost') throw error
-        const after = await this.call('mission_status_job', {job_id: jobId, project_id: job.project_id, mission_id: job.mission_id}) as Record<string, unknown>
-        this.checkScope(after, job)
-        job.status = String(after.status ?? job.status)
+        const after = await this.readJobStatus(jobId, job)
+        job.status = after.status
         if (!TERMINAL.has(job.status)) throw error
         return this.withoutLease(after)
       }
@@ -204,9 +201,8 @@ export class Dz23MissionRuntimeSession {
       const job = this.requireJob(jobId)
       if (!job.ownedBySession) throw new Error('mission pause is limited to a job owned by this live Parallax session')
       await this.ensureStarted()
-      const before = await this.call('mission_status_job', {job_id:jobId,project_id:job.project_id,mission_id:job.mission_id}) as Record<string,unknown>
-      this.checkScope(before,job)
-      job.status = String(before.status ?? job.status)
+      const before = await this.readJobStatus(jobId, job)
+      job.status = before.status
       if (!['queued','running'].includes(job.status)) return this.withoutLease(before)
       const result = await this.call('mission_pause',{job_id:jobId}) as Record<string,unknown>
       if (result.job_id !== jobId || typeof result.status !== 'string' || typeof result.pause_requested !== 'boolean') {
@@ -224,9 +220,8 @@ export class Dz23MissionRuntimeSession {
       const recoveredLocalJob = !job.ownedBySession && job.recoveredLocally === true && this.localMissionControlMissionId === job.mission_id
       if (!job.ownedBySession && !recoveredLocalJob) throw new Error('mission resume is limited to a live or explicitly recovered project-bound Parallax job')
       await this.ensureStarted()
-      const before = await this.call('mission_status_job',{job_id:jobId,project_id:job.project_id,mission_id:job.mission_id}) as Record<string,unknown>
-      this.checkScope(before,job)
-      job.status = String(before.status ?? job.status)
+      const before = await this.readJobStatus(jobId, job)
+      job.status = before.status
       if (job.status !== 'paused') throw new Error('only a paused mission job can be resumed')
       // Do not forward this session's internal fence token as an external lease token.
       // The runtime must create a fresh internal fence for durable queue recovery.
@@ -314,8 +309,8 @@ export class Dz23MissionRuntimeSession {
     for (const [id, job] of this.jobs) {
       if (TERMINAL.has(job.status)) continue
       try {
-        const before = await this.call('mission_status_job', {job_id: id, project_id: job.project_id, mission_id: job.mission_id}) as Record<string, unknown>
-        this.checkScope(before, job); job.status = String(before.status ?? '')
+        const before = await this.readJobStatus(id, job)
+        job.status = before.status
         if (TERMINAL.has(job.status)) continue
         // A confirmed pause is durable user intent. Closing the local MCP process
         // must not turn that pause into a cancellation behind the owner's back.
@@ -326,14 +321,14 @@ export class Dz23MissionRuntimeSession {
         }
         catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'mission_lease_lost') throw error
-          const after = await this.call('mission_status_job', {job_id: id, project_id: job.project_id, mission_id: job.mission_id}) as Record<string, unknown>
-          this.checkScope(after, job); job.status = String(after.status ?? '')
+          const after = await this.readJobStatus(id, job)
+          job.status = after.status
           if (!TERMINAL.has(job.status)) throw error
         }
         const deadline = Date.now() + this.timeoutMs
         do {
-          const result = await this.call('mission_status_job', {job_id: id, project_id: job.project_id, mission_id: job.mission_id}) as Record<string, unknown>
-          this.checkScope(result, job); job.status = String(result.status ?? '')
+          const result = await this.readJobStatus(id, job)
+          job.status = result.status
           if (TERMINAL.has(job.status)) break
           await new Promise(r => setTimeout(r, 50))
         } while (Date.now() < deadline)
@@ -430,6 +425,17 @@ export class Dz23MissionRuntimeSession {
     }
   }
   private requireJob(id: string): Job { const job = this.jobs.get(id); if (!job) throw new Error('job is not owned by this session'); return job }
+  private async readJobStatus(jobId:string, job:Job):Promise<Record<string,unknown> & {status:string}> {
+    const value = await this.call('mission_status_job',{job_id:jobId,project_id:job.project_id,mission_id:job.mission_id})
+    if (!value || typeof value !== 'object' || Array.isArray(value) || (value as Record<string,unknown>).job_id !== jobId
+        || typeof (value as Record<string,unknown>).status !== 'string' || !JOB_STATUSES.has((value as {status:string}).status)) {
+      throw Object.assign(new Error('DZ23 returned an invalid mission_status_job receipt; local status was preserved'),
+        {code:'mission_status_receipt_invalid'})
+    }
+    const result=value as Record<string,unknown> & {status:string}
+    this.checkScope(result,job)
+    return result
+  }
   private markStartUncertain(missionId: string, idempotencyHash: string, cause: unknown): Error {
     this.closed = true
     this.uncertainStarts.set(missionId, idempotencyHash)

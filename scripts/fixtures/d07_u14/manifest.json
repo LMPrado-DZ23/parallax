@@ -1,0 +1,12 @@
+{
+  "description": "Hand-authored synthetic review scenarios; no real reviewers or human labels. Holdout labels are reserved for scoring.",
+  "schema": "dz23.d07-u14.synthetic/v1",
+  "sha256": {
+    "adjustment.json": "fe078daefd98dab1e62ef7f7af1effb075178e3fb3bc7e98d0c7821fba61ecb9",
+    "adjustment_labels.json": "8b8f3dd03e24f0d599760bef84462e129427f65046efd41f7f794ab62db89ff8",
+    "holdout.json": "6aee2024063b8a84b0312671eaffa2201016970225059821350c3ffeddaf4b75",
+    "holdout_labels.json": "dd70edebb65c9bfed4ffcdb124ceea004284c5994d278640c959543408937d5b"
+  },
+  "synthetic": true,
+  "version": "1.0.0"
+}

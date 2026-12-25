@@ -1,0 +1,4 @@
+[
+  {"id":"A01","scenario":"synthetic-single-review","opinions":[{"reviewer":"synthetic-a","verdict":"approve","confidence":0.7,"notes":"Synthetic single review","findings":[]}]},
+  {"id":"A02","scenario":"synthetic-empty-disagreement","opinions":[{"reviewer":"synthetic-a","verdict":"reject","confidence":0.8,"notes":"Synthetic missing evidence","findings":[]},{"reviewer":"synthetic-b","verdict":"reject","confidence":0.8,"notes":"Synthetic missing evidence confirmed","findings":[]}]}
+]

@@ -17,6 +17,66 @@ async function setup(projectId = 'session-test', options: Partial<Dz23MissionRun
 afterEach(async () => { for (const s of sessions.splice(0)) await s.close(); for (const d of dirs.splice(0)) await rm(d,{recursive:true,force:true}) })
 
 describe('Dz23MissionRuntimeSession', () => {
+  it.each(['cancel','pause','resume','close'] as const)('rejects invalid status receipts before %s can act', async action => {
+    const session=await setup()
+    const internal=session as unknown as {jobs:Map<string,{project_id:string;mission_id:string;lease_token:string;status:string;ownedBySession:boolean}>
+      ensureStarted:()=>Promise<void>;call:(name:string,args:Record<string,unknown>)=>Promise<unknown>}
+    const job={project_id:'session-test',mission_id:'mission-status',lease_token:'private-token',status:'running',ownedBySession:true}
+    internal.jobs.set('job-expected',job)
+    vi.spyOn(internal,'ensureStarted').mockResolvedValue()
+    const call=vi.spyOn(internal,'call')
+    try {
+      for(const receipt of [null,[],{project_id:'session-test',mission_id:'mission-status',job_id:'job-other',status:'completed'},
+        {project_id:'session-test',mission_id:'mission-status',job_id:'job-expected',status:'invented'},
+        {project_id:'other',mission_id:'mission-status',job_id:'job-expected',status:'paused'}]) {
+        call.mockResolvedValueOnce(receipt)
+        if(action==='close') await expect(session.close()).resolves.toMatchObject({cleanupConfirmed:false})
+        else await expect(session[action]('job-expected')).rejects.toThrow()
+        expect(job.status).toBe('running')
+      }
+      expect(call.mock.calls.every(([name])=>name==='mission_status_job')).toBe(true)
+    } finally {internal.jobs.clear()}
+  })
+
+  it('validates status again after a cancellation lease is lost',async()=>{
+    const session=await setup()
+    const internal=session as unknown as {jobs:Map<string,{project_id:string;mission_id:string;lease_token:string;status:string;ownedBySession:boolean}>
+      ensureStarted:()=>Promise<void>;call:(name:string,args:Record<string,unknown>)=>Promise<unknown>}
+    const job={project_id:'session-test',mission_id:'mission-status',lease_token:'private-token',status:'running',ownedBySession:true}
+    internal.jobs.set('job-expected',job)
+    vi.spyOn(internal,'ensureStarted').mockResolvedValue()
+    vi.spyOn(internal,'call')
+      .mockResolvedValueOnce({project_id:'session-test',mission_id:'mission-status',job_id:'job-expected',status:'running'})
+      .mockRejectedValueOnce(Object.assign(new Error('lost'),{code:'mission_lease_lost'}))
+      .mockResolvedValueOnce({project_id:'session-test',mission_id:'mission-status',job_id:'job-other',status:'cancelled'})
+    try {
+      await expect(session.cancel('job-expected')).rejects.toMatchObject({code:'mission_status_receipt_invalid'})
+      expect(job.status).toBe('running')
+    } finally {internal.jobs.clear()}
+  })
+  it('rejects malformed or mismatched job status receipts without corrupting local diagnostics', async () => {
+    const session = await setup()
+    const internals = session as unknown as {jobs: Map<string, {project_id:string; mission_id:string; lease_token:string; status:string; ownedBySession:boolean}>
+      ensureStarted: () => Promise<void>; call: (name:string, args:Record<string, unknown>) => Promise<unknown>}
+    const job = {project_id:'session-test', mission_id:'mission-status', lease_token:'private-token', status:'running', ownedBySession:true}
+    internals.jobs.set('job-expected', job)
+    vi.spyOn(internals, 'ensureStarted').mockResolvedValue()
+    const call = vi.spyOn(internals, 'call')
+    try {
+      for (const receipt of [null, [], {project_id:'session-test', mission_id:'mission-status', job_id:'job-other', status:'completed'},
+        {project_id:'session-test', mission_id:'mission-status', job_id:'job-expected', status:'invented'}]) {
+        call.mockResolvedValueOnce(receipt)
+        await expect(session.status('job-expected')).rejects.toMatchObject({code:'mission_status_receipt_invalid'})
+        expect(job.status).toBe('running')
+      }
+      call.mockResolvedValueOnce({project_id:'session-test', mission_id:'mission-status', job_id:'job-expected', status:'completed', lease_token:'private-token'})
+      const status = await session.status('job-expected')
+      expect(status).toMatchObject({job_id:'job-expected', status:'completed'})
+      expect(status).not.toHaveProperty('lease_token')
+      expect(job.status).toBe('completed')
+      expect(call).toHaveBeenCalledWith('mission_status_job', {job_id:'job-expected', project_id:'session-test', mission_id:'mission-status'})
+    } finally { internals.jobs.clear() }
+  })
   it('persists optional repository and branch through the bundled project_init runtime path', async () => {
     const projectId = `project-init-${'a'.repeat(32)}`
     const repository = 'https://example.invalid/parallax.git'

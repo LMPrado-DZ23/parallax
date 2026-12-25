@@ -41,6 +41,12 @@ jobs:
           git diff --exit-code -- plugins/ || { echo "::error::Run npm run build:plugin and commit the generated plugin files."; exit 1; }
       - name: Test distribution inventory
         run: python3 -m unittest discover -s scripts -p 'test_distribution_inventory_unittest.py'
+      - name: Test MCP contract comparison
+        run: node --test scripts/verify-mcp-tool-parity.test.mjs
+      - name: Verify synthetic review holdout
+        run: |
+          python3 -B scripts/evaluate_d07_u14_holdout.py
+          python3 -B -m unittest discover -s scripts -p 'test_evaluate_d07_u14_holdout.py'
       - name: Test candidate link reconciliation
         run: python3 -m unittest discover -s scripts -p 'test_reconcile_candidate_links.py'
       - name: Verify frozen V4.1 specification

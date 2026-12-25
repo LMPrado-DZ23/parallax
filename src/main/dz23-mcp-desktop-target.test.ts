@@ -1,12 +1,21 @@
-import {describe,expect,it} from 'vitest'
+import {afterEach,describe,expect,it} from 'vitest'
+import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {spawnSync} from 'node:child_process'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {createDz23McpDesktopTarget} from './dz23-mcp-desktop-target'
+import {createDesktopReceiptStore} from './dz23-mcp-desktop-target-receipts'
 
 const requestId='8ac2a930-9b4a-4e74-994b-300f376982eb'
+const directories:string[]=[]
+function journalDirectory(){const dir=mkdtempSync(join(tmpdir(),'parallax-desktop-receipts-'));directories.push(dir);return dir}
+afterEach(()=>{for(const dir of directories.splice(0)) rmSync(dir,{recursive:true,force:true})})
 
 function controller(overrides:Partial<Parameters<typeof createDz23McpDesktopTarget>[0]>={}) {
   const calls:string[]=[]
   let state={installed:true,connected:false}
   const value=createDz23McpDesktopTarget({
+    receiptStore:createDesktopReceiptStore(journalDirectory()),
     getState:async()=>({...state}),
     connect:async()=>{calls.push('connect');state={...state,connected:true};return {ok:true,port:4321}},
     disconnect:async()=>{calls.push('disconnect');state={...state,connected:false};return {ok:true}},
@@ -17,6 +26,111 @@ function controller(overrides:Partial<Parameters<typeof createDz23McpDesktopTarg
 }
 
 describe('MCP desktop destination action consent controller',()=>{
+  it('rejects oversized journal records before any dispatch',async()=>{
+    const directory=journalDirectory()
+    writeFileSync(join(directory,`${requestId}.json`),' '.repeat(1025))
+    let writes=0
+    const value=createDz23McpDesktopTarget({receiptStore:createDesktopReceiptStore(directory),
+      getState:async()=>({installed:true,connected:false}),confirm:async()=>true,
+      connect:async()=>{writes++;return {ok:true}},disconnect:async()=>({ok:true})})
+    await expect(value.execute({request_id:requestId,target_id:'codex',action:'connect'})).rejects.toThrow('size limit')
+    expect(writes).toBe(0)
+  })
+
+  it('publishes without truncating a preexisting predictable temporary file',()=>{
+    const directory=journalDirectory()
+    const input={request_id:requestId,target_id:'codex' as const,action:'connect' as const}
+    const legacy=join(directory,`${requestId}.json.tmp`)
+    writeFileSync(legacy,'preserve')
+    const store=createDesktopReceiptStore(directory)
+    store.begin(input)
+    store.finish(input,'connected')
+    store.release(input)
+    expect(readFileSync(legacy,'utf8')).toBe('preserve')
+    expect(store.list()[0].state).toBe('connected')
+  })
+
+  it('recovers a lock left by a dead process before publishing intent',()=>{
+    const directory=journalDirectory()
+    const child=spawnSync(process.execPath,['-e','process.stdout.write(String(process.pid))'],{encoding:'utf8'})
+    expect(child.status).toBe(0)
+    const pid=Number(child.stdout)
+    const lock=join(directory,'codex.lock')
+    writeFileSync(lock,JSON.stringify({id:requestId,pid}))
+    const store=createDesktopReceiptStore(directory)
+    expect(store.list()).toEqual([])
+    expect(existsSync(lock)).toBe(false)
+    const input={request_id:requestId,target_id:'codex' as const,action:'connect' as const}
+    store.begin(input)
+    expect(store.list()[0].state).toBe('pending')
+    store.release(input)
+  })
+  it('does not reconcile an in-progress write from a second controller',async()=>{
+    const directory=journalDirectory()
+    let connected=false,writes=0,entered!:()=>void,release!:()=>void
+    const started=new Promise<void>(resolve=>{entered=resolve})
+    const waiting=new Promise<void>(resolve=>{release=resolve})
+    const options={receiptStore:createDesktopReceiptStore(directory),getState:async()=>({installed:true,connected}),
+      confirm:async()=>true,disconnect:async()=>({ok:true}),connect:async()=>{writes++;connected=true;entered();await waiting;return {ok:true}}}
+    const input={request_id:requestId,target_id:'codex' as const,action:'connect' as const}
+    const first=createDz23McpDesktopTarget(options).execute(input)
+    await started
+    try {
+      await expect(createDz23McpDesktopTarget(options).execute(input)).resolves.toMatchObject({status:'unconfirmed'})
+    } finally {release()}
+    await expect(first).resolves.toMatchObject({status:'connected'})
+    expect(writes).toBe(1)
+  })
+  it('fails closed on a corrupt journal before confirmation or dispatch',async()=>{
+    const directory=journalDirectory()
+    writeFileSync(join(directory,`${requestId}.json`),'{broken')
+    let writes=0,confirmations=0
+    const value=createDz23McpDesktopTarget({receiptStore:createDesktopReceiptStore(directory),
+      getState:async()=>({installed:true,connected:false}),confirm:async()=>{confirmations++;return true},
+      connect:async()=>{writes++;return {ok:true}},disconnect:async()=>({ok:true})})
+    await expect(value.execute({request_id:requestId,target_id:'codex',action:'connect'})).rejects.toThrow()
+    expect([writes,confirmations]).toEqual([0,0])
+  })
+
+  it('keeps a pending receipt when reconciliation cannot read the destination',async()=>{
+    const directory=journalDirectory()
+    const store=createDesktopReceiptStore(directory)
+    const input={request_id:requestId,target_id:'codex' as const,action:'disconnect' as const}
+    store.begin(input)
+    store.release(input)
+    let writes=0
+    const value=createDz23McpDesktopTarget({receiptStore:store,getState:async()=>{throw new Error('unavailable')},
+      confirm:async()=>true,connect:async()=>({ok:true}),disconnect:async()=>{writes++;return {ok:true}}})
+    await expect(value.execute(input)).resolves.toMatchObject({status:'unconfirmed'})
+    expect(store.list()[0].state).toBe('pending')
+    expect(writes).toBe(0)
+  })
+  it('retains uncertain writes across restart and blocks new requests for that destination',async()=>{
+    const directory=journalDirectory()
+    let writes=0
+    const options={receiptStore:createDesktopReceiptStore(directory),getState:async()=>({installed:true,connected:false}),
+      connect:async()=>{writes++;throw new Error('acknowledgement lost')},disconnect:async()=>({ok:true}),confirm:async()=>true}
+    const value=createDz23McpDesktopTarget(options)
+    const input={request_id:requestId,target_id:'codex' as const,action:'connect' as const}
+    await expect(value.execute(input)).resolves.toMatchObject({status:'unconfirmed'})
+    const restarted=createDz23McpDesktopTarget({...options,receiptStore:createDesktopReceiptStore(directory)})
+    await expect(restarted.execute(input)).resolves.toMatchObject({status:'unconfirmed'})
+    await expect(restarted.execute({...input,request_id:'00000000-0000-4000-8000-000000000fff'})).resolves.toMatchObject({status:'busy'})
+    expect(writes).toBe(1)
+  })
+
+  it('reconciles a proven postcondition after restart without repeating the write',async()=>{
+    const directory=journalDirectory()
+    let connected=false,writes=0
+    const options={receiptStore:createDesktopReceiptStore(directory),getState:async()=>({installed:true,connected}),
+      connect:async()=>{writes++;connected=true;throw new Error('lost acknowledgement')},disconnect:async()=>({ok:true}),confirm:async()=>true}
+    const input={request_id:requestId,target_id:'codex' as const,action:'connect' as const}
+    await expect(createDz23McpDesktopTarget(options).execute(input)).resolves.toMatchObject({status:'unconfirmed'})
+    const restarted=createDz23McpDesktopTarget({...options,receiptStore:createDesktopReceiptStore(directory)})
+    await expect(restarted.execute(input)).resolves.toMatchObject({status:'connected'})
+    await expect(createDz23McpDesktopTarget(options).execute(input)).resolves.toMatchObject({status:'connected'})
+    expect(writes).toBe(1)
+  })
   it('binds confirmation to a snapshot even when the caller mutates the request',async()=>{
     let release!:(approved:boolean)=>void
     let entered!:()=>void
@@ -50,12 +164,12 @@ describe('MCP desktop destination action consent controller',()=>{
   })
   it('does not report a connection when the resulting profile state does not change',async()=>{
     const {value}=controller({connect:async()=>({ok:true})})
-    await expect(value.execute({request_id:requestId,target_id:'codex',action:'connect'})).resolves.toMatchObject({status:'failed'})
+    await expect(value.execute({request_id:requestId,target_id:'codex',action:'connect'})).resolves.toMatchObject({status:'unconfirmed'})
   })
 
   it('does not report a disconnection when the profile remains connected',async()=>{
     const {value}=controller({getState:async()=>({installed:true,connected:true}),disconnect:async()=>({ok:true})})
-    await expect(value.execute({request_id:requestId,target_id:'codex',action:'disconnect'})).resolves.toMatchObject({status:'failed'})
+    await expect(value.execute({request_id:requestId,target_id:'codex',action:'disconnect'})).resolves.toMatchObject({status:'unconfirmed'})
   })
 
   it('reports uncertainty when the post-write state cannot be read',async()=>{

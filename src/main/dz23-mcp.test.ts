@@ -339,7 +339,9 @@ describe('Parallax to DZ23 MCP process bridge', () => {
       await transport.close().catch(() => undefined)
       await rm(tempRoot, { recursive: true, force: true })
     }
-  }, 90_000)
+  // Three independent runtime connections each have a 30 s connection and
+  // request bound, in addition to fixture setup and process cleanup.
+  }, 240_000)
 
   it('isolates a registered project from records in the legacy shared state root', async () => {
     const runtimeRoot = runtimeRootForTests

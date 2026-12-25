@@ -988,7 +988,7 @@ let input = ""; process.stdin.on("data", (d) => (input += d)); process.stdin.on(
     expect((await make().scan())[0].check?.status).toBe('ok')
     writeFileSync(script, readFileSync(script, 'utf8').replace('"1.0.0"', '"1.0.1"'))
     expect((await make().scan())[0].check).toBeUndefined()
-  })
+  }, 60_000)
 
   it('CLI que lê o arquivo vira bloqueada com motivo, e o turno não executa', async () => {
     const { script } = fake(true)

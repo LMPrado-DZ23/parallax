@@ -427,6 +427,11 @@ def dispatch(method: str, args: list[Any]) -> Any:
             raise ValueError('provider object contains unsupported fields')
         if not required.issubset(data):
             raise ValueError('provider object is incomplete')
+        # Creation must enforce the same wire-protocol contract as updates.
+        # Otherwise an unknown protocol is persisted and can fall through to chat routing.
+        if 'protocol' in data and (not isinstance(data['protocol'], str)
+                                   or data['protocol'] not in {'', 'chat', 'responses', 'anthropic'}):
+            raise ValueError('provider protocol is not supported')
         name = data['name'].strip()
         base_url = data['base_url'].strip()
         api_key = data['api_key'].strip()

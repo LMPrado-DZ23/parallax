@@ -509,29 +509,40 @@ describe('Parallax MCP server', () => {
   })
 
   it('returns partial results when the wait runs out, and get_results collects the rest', async () => {
-    // mock-gpt takes about 0.7 s, mock-gpt-slow about 3 s.
-    // mock-gpt finishes in ~1 s; mock-gpt-slow takes ~10 s, so a 4 s budget
-    // reliably yields exactly one finished answer.
-    const { client } = await connect({ waitMs: 4000 })
-    const first = await call(client, 'ask_models', { prompt: 'Slow please', models: ['openai:mock-gpt', 'openai:mock-gpt-slow'] })
-    expect(first.text).toMatch(/[01] of 2 models finished/)
-    expect(first.text).toContain('This is **mock-gpt**')
-    const jobId = /job_id "([0-9a-f-]{36})"/i.exec(first.text)?.[1]
-    expect(jobId).toBeTruthy()
-    expect(first.text).toContain('Still answering: mock-gpt-slow')
+    // Hold the slow request until the fast answer has been collected.
+    let releaseSlow!: () => void
+    const slowGate = new Promise<void>(resolve => { releaseSlow = resolve })
+    const gatedFetch: typeof fetch = async (url, init) => {
+      if (typeof init?.body === 'string' && JSON.parse(init.body).model === 'mock-gpt-slow') await slowGate
+      return fetch(url, init)
+    }
+    const { client } = await connect({ waitMs: 4000, fetch: gatedFetch })
+    try {
+      const first = await call(client, 'ask_models', { prompt: 'Slow please', models: ['openai:mock-gpt', 'openai:mock-gpt-slow'] })
+      expect(first.text).toMatch(/[01] of 2 models finished/)
+      const jobId = /job_id "([0-9a-f-]{36})"/i.exec(first.text)?.[1]
+      expect(jobId).toBeTruthy()
+      expect(first.text).toMatch(/Still answering:[^\n]*mock-gpt-slow/)
+      let collected = first.text
+      for (let i = 0; i < 10 && !collected.includes('This is **mock-gpt**'); i++) {
+        collected += (await call(client, 'get_results', {job_id: jobId})).text
+      }
+      expect(collected).toContain('This is **mock-gpt**')
+      releaseSlow()
 
-    let rest = await call(client, 'get_results', { job_id: jobId })
-    for (let i = 0; i < 20 && rest.text.includes('Still answering'); i++) rest = await call(client, 'get_results', { job_id: jobId })
-    expect(rest.text).toMatch(/2 of 2 models finished( \(1 returned earlier\))?/)
-    expect(rest.text).toContain('This is **mock-gpt-slow**')
-    expect(rest.text).not.toContain('This is **mock-gpt**,')
+      let rest = await call(client, 'get_results', { job_id: jobId })
+      for (let i = 0; i < 20 && rest.text.includes('Still answering'); i++) rest = await call(client, 'get_results', { job_id: jobId })
+      expect(rest.text).toMatch(/2 of 2 models finished( \(1 returned earlier\))?/)
+      expect(rest.text).toContain('This is **mock-gpt-slow**')
+      expect(rest.text).not.toContain('This is **mock-gpt**,')
 
-    // Without a job id, the latest job is used.
-    expect((await call(client, 'get_results')).text).toContain('Nothing new')
-    const implicitStop = await call(client, 'get_results', { stop: true })
-    expect(implicitStop.isError).toBe(true)
-    expect(implicitStop.text).toContain('explicit job_id')
-    expect((await call(client, 'get_results', { job_id: 'nope' })).isError).toBe(true)
+      // Without a job id, the latest job is used.
+      expect((await call(client, 'get_results')).text).toContain('Nothing new')
+      const implicitStop = await call(client, 'get_results', { stop: true })
+      expect(implicitStop.isError).toBe(true)
+      expect(implicitStop.text).toContain('explicit job_id')
+      expect((await call(client, 'get_results', { job_id: 'nope' })).isError).toBe(true)
+    } finally { releaseSlow() }
   })
 
   it('sends MCP progress notifications to the request progress token', async () => {
