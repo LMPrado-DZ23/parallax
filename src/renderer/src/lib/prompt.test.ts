@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { authorName, chatTurns, groupTurns, parseMentions, stripSpeakerPrefix, synthesisSystemPrompt, systemPromptFor } from './prompt'
+import { authorName, chatTurns, groupTurns, handleFor, parseMentions, stripSpeakerPrefix, synthesisSystemPrompt, systemPromptFor } from './prompt'
 import type { Message, Participant, Session, Settings } from './types'
 
 const alice: Participant = { id: 'a', providerId: 'p', modelId: 'm1', name: 'Claude Opus 5.5', color: '#000' }
@@ -142,6 +142,16 @@ describe('stripSpeakerPrefix', () => {
 })
 
 describe('parseMentions', () => {
+  it('direciona menções com acentos e nomes Unicode ao participante correto', () => {
+    const joao = { ...alice, id: 'joao', name: 'João' }
+    const miku = { ...bob, id: 'miku', name: '美久' }
+    expect(handleFor(joao.name)).toBe('joao')
+    expect(handleFor(miku.name)).toBe('美久')
+    expect(parseMentions('@João responda', [joao, miku])).toEqual(['joao'])
+    expect(parseMentions('@Joa\u0303o responda', [joao, miku])).toEqual(['joao'])
+    expect(parseMentions('@美久 responda', [joao, miku])).toEqual(['miku'])
+  })
+
   it('matches full handles and prefixes of three or more characters', () => {
     expect(parseMentions('@claude-opus-5-5 what do you think?', [alice, bob])).toEqual(['a'])
     expect(parseMentions('@cla and @gpt', [alice, bob]).sort()).toEqual(['a', 'b'])

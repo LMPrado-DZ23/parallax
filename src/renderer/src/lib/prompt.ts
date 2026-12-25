@@ -146,15 +146,17 @@ export function stripSpeakerPrefix(text: string, name: string): string {
 
 export function handleFor(name: string): string {
   return name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-+|-+$/g, '')
 }
 
 /** Participants addressed with @handle in a message. A handle prefix of 3+ characters matches. */
 export function parseMentions(text: string, participants: Participant[]): string[] {
   const ids = new Set<string>()
-  for (const match of text.matchAll(/@([\w.-]+)/g)) {
+  for (const match of text.matchAll(/@([\p{L}\p{M}\p{N}_.-]+)/gu)) {
     const wanted = handleFor(match[1])
     if (!wanted) continue
     for (const p of participants) {

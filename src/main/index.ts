@@ -2,6 +2,8 @@ import { open, realpath, stat, writeFile } from 'node:fs/promises'
 import { discardParallaxMissionProposals, getParallaxMissionStatus, listParallaxMissions, verifyParallaxModel } from './dz23-mcp'
 import { startProviderGatewayForMissionTargets, startProviderGatewayForModel, type LocalProviderGateway } from './dz23-provider-gateway'
 import { runDz23McpModelVerification } from './dz23-mcp-model-verification'
+import { createDz23HealthCheckSession } from './dz23-mcp-health-check'
+import { createDz23HealthCheckReceiptStore } from './dz23-mcp-health-check-receipts'
 import { deriveDz23McpProviderMissionId, runDz23ProviderMissionAfterConsent } from './dz23-mission-consent'
 import { SharedAbortableFlights } from './shared-abortable-flight'
 import { runProviderBridgeOAuthModeIpc, type ProviderBridgeOAuthCredentialMode } from './provider-bridge-oauth-consent'
@@ -2012,6 +2014,7 @@ function openClaudeTerminal(command: string): Promise<void> {
 // ---------------------------------------------------------------------------
 
 let mainWindow: BrowserWindow | null = null
+const dz23HealthCheckSession=createDz23HealthCheckSession(createDz23HealthCheckReceiptStore(join(app.getPath('userData'),'dz23-runtime','health-check-receipts')))
 const dz23McpDesktopTarget=createDz23McpDesktopTarget({
   getState:async targetId=>{
     const inventory=await ensureProviderBridgeHost().desktopTargets() as {ok?:unknown;targets?:unknown}
@@ -2237,6 +2240,26 @@ if (!app.requestSingleInstanceLock()) {
         changeDesktopTarget:(input,control)=>dz23McpDesktopTarget.execute(input,{signal:control.signal}),
         providerCatalog:() => ensureProviderBridgeHost().call('catalog'),
         providerGatewayStatus:() => ensureProviderBridgeHost().call('get_metrics'),
+        healthCheck:async (input,control) => dz23HealthCheckSession(input,async disclosure=>{
+          control.signal.throwIfAborted()
+          if (!mainWindow||mainWindow.isDestroyed()) throw new Error('A trusted Parallax window is required for health check consent')
+          const choice=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Verificação coletiva faturável',message:disclosure.message,
+            detail:disclosure.detail,buttons:['Cancelar','Autorizar lote'],defaultId:0,cancelId:0,noLink:true})
+          control.signal.throwIfAborted()
+          return choice.response===1
+        },async (request,signal,budgetUsd)=>{
+          const gateway=await startProviderGatewayForModel({keys,chatgpt,oauth,providerId:request.providerId,model:request.model,
+            baseURL:request.baseURL,authSource:request.authSource,timeoutMs:request.timeoutMs})
+          try {
+            const verified=await verifyParallaxModel({stateDir:join(app.getPath('userData'),'dz23-runtime','system'),
+              providerId:request.providerId,model:request.model,gateway,
+              prices:{providerId:request.providerId,model:request.model,inputPricePerMillionUsd:request.inputPricePerMillionUsd,
+                outputPricePerMillionUsd:request.outputPricePerMillionUsd,dailyLimitUsd:budgetUsd ?? 0.10},
+              timeoutMs:request.timeoutMs,maxOutputTokens:request.maxOutputTokens,signal})
+            return {provider:verified.provider,model:verified.model,verified_at:verified.verifiedAt,latency_ms:verified.latencyMs,
+              estimated_cost_usd:verified.estimatedCostUsd,expected_reply:verified.expectedReply}
+          } finally { await gateway.close() }
+        },control.signal),
         verifyModel:async (input,control) => {
           const result=await runDz23McpModelVerification(input,async disclosure=>{
             control.signal.throwIfAborted()

@@ -768,6 +768,9 @@ export function Dz23Missions() {
 
   const refreshCurrentMissionStatus = useCallback(async () => {
     if (!bridge?.dz23Missions || !selectedProject || !startedMission || startedMission.projectId !== selectedProject.project_id) return
+    const notice = startedMission.mode === 'acp' ? setAcpMissionNotice : setMissionFormNotice
+    if (startedMission.mode === 'acp') setAcpMissionError(null)
+    else setMissionFormError(null)
     setMissionStarting(true)
     try {
       const status = await bridge.dz23Missions.status(selectedProject.project_id,startedMission.missionId)
@@ -779,21 +782,21 @@ export function Dz23Missions() {
         setStartedMission((current) => current?.projectId === startedMission.projectId && current.missionId === startedMission.missionId && current.jobId === startedMission.jobId
           ? {...current,jobId:resolved.jobId,status:resolved.status} : current)
         setMissionStatus(status)
-        setMissionFormNotice(`A missão foi retomada em outro fluxo como ${resolved.jobId} (${resolved.status}); a tela agora acompanha esse job.`)
+        notice(`A missão foi retomada em outro fluxo como ${resolved.jobId} (${resolved.status}); a tela agora acompanha esse job.`)
         return
       }
       if (resolved.successorPending) {
         setStartedMission((current) => current?.projectId === startedMission.projectId && current.missionId === startedMission.missionId && current.jobId === startedMission.jobId
           ? {...current,status:resolved.status} : current)
         setMissionStatus(status)
-        setMissionFormNotice(`Este job foi retomado como ${resolved.successorPending}, mas o novo job não está no histórico carregado. Atualize o estado antes de continuar.`)
+        notice(`Este job foi retomado como ${resolved.successorPending}, mas o novo job não está no histórico carregado. Atualize o estado antes de continuar.`)
         return
       }
       const nextStatus = resolved.status
       setStartedMission((current) => current?.projectId===startedMission.projectId && current.missionId===startedMission.missionId && current.jobId===startedMission.jobId
         ? {...current,status:nextStatus} : current)
       setMissionStatus(status)
-      setMissionFormNotice(nextStatus==='pausing' ? 'A pausa continua aguardando a iteração atual terminar.' : `Estado da missão atualizado: ${nextStatus}.`)
+      notice(nextStatus==='pausing' ? 'A pausa continua aguardando a iteração atual terminar.' : `Estado da missão atualizado: ${nextStatus}.`)
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Não foi possível atualizar o estado da missão.'
       if (startedMission.mode === 'acp') setAcpMissionError(message)
@@ -810,9 +813,10 @@ export function Dz23Missions() {
     const poll = async () => {
       try {
         const status = await missionsApi.status(projectId, startedMission.missionId)
-        if (!current || selectedProjectRef.current !== projectId || status.project_id !== projectId || status.mission_id !== startedMission.missionId) return
+        if (!current || selectedProjectRef.current !== projectId) return
+        if (status.project_id !== projectId || status.mission_id !== startedMission.missionId) throw new Error('A consulta de pausa retornou outra missão.')
         const resolved = resolveMissionJobReceipt(startedMission.jobId,startedMission.status,status.job_receipts)
-        if (!resolved) return
+        if (!resolved) throw new Error('O histórico não comprova o job atual. Atualize o estado para tentar novamente.')
         setStartedMission((active) => {
           if (!active || active.projectId !== startedMission.projectId || active.missionId !== startedMission.missionId || active.jobId !== startedMission.jobId) return active
           return active.jobId === resolved.jobId && active.status === resolved.status ? active : {...active,jobId:resolved.jobId,status:resolved.status}
@@ -1079,6 +1083,7 @@ export function Dz23Missions() {
                     ? <Button type="button" variant="secondary" disabled={missionStarting} onClick={() => void refreshCurrentMissionStatus()}>{missionStarting?'Consultando…':'Verificar pausa'}</Button>
                     : ['queued','running'].includes(startedMission.status) && <Button type="button" variant="secondary" disabled={missionStarting} onClick={() => void pauseCurrentMission()}>Pausar missão</Button>}
                 <Button type="button" variant="secondary" disabled={missionStarting} onClick={() => void cancelProviderMission()}>Cancelar missão atual</Button>
+                <Button type="button" variant="secondary" disabled={missionStarting} onClick={() => void refreshCurrentMissionStatus()}>Atualizar estado da missão</Button>
               </>}</div>
           </form>
         </section>}
@@ -1156,6 +1161,7 @@ export function Dz23Missions() {
                     ? <Button type="button" variant="secondary" disabled={missionStarting} onClick={() => void refreshCurrentMissionStatus()}>{missionStarting?'Consultando…':'Verificar pausa'}</Button>
                     : ['queued','running'].includes(startedMission.status) && <Button type="button" variant="secondary" disabled={missionStarting} onClick={() => void pauseCurrentMission()}>Pausar missão ACP</Button>}
                 <Button type="button" variant="secondary" disabled={missionStarting} onClick={() => void cancelProviderMission()}>Cancelar missão atual</Button>
+                <Button type="button" variant="secondary" disabled={missionStarting} onClick={() => void refreshCurrentMissionStatus()}>Atualizar estado da missão ACP</Button>
               </>}</div>
           </form>}
         </section>}

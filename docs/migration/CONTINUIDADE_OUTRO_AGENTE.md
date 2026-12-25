@@ -77,3 +77,40 @@ A regressão desktop anterior registrou falhas de tempo e uma expectativa tempor
 A execução conjunta em um worker registrada em dist/modified-block-final.log terminou com exit 0, 11 arquivos, 216 testes aprovados e 2 ignorados. O teste de rejeição de symlink foi exercitado separadamente em Linux isolado. A suíte completa paralela na árvore atual ainda não foi revalidada após os ajustes. O ensaio D07/U14 sintético passou 4/4 e os testes do avaliador passaram 7/7. A homologação humana permanece pendente.
 
 O CI remoto de eb7b986 passou nos quatro jobs. Estas alterações locais posteriores não foram enviadas. Não houve aprovação do denominador atômico nem das revisões DeepSeek/Qwen. Não declarar release pronta.
+
+## Checkpoint local — verificação coletiva e recuperação
+
+- Branch `codex/v41-parallax-integration`, base `235afff`. Alterações locais posteriores permanecem sem push.
+- Adicionado `health_check` MCP com alvos explícitos, consentimento nativo, orçamento estimado, recibo persistente e bloqueio de reenvio incerto. O orçamento estimado não limita a fatura do provedor. A equivalência integral com a seleção automática da origem segue NOT_VERIFIED.
+- Auditoria independente encontrou rota HTTP ausente na allowlist, UUIDs equivalentes e cancelamento no último alvo. Correções locais foram retestadas. A persistência mantém intenções pendentes para reconciliação manual após falha.
+- Corrigidos roteamento adaptativo após falha, recuperação de cadeias de retomada na UI, consulta de sessão OAuth e timeout de transporte tardio.
+- Typecheck completo, lint e build passaram (exit 0). Lint registrou três avisos de expressões regulares. Testes direcionados do health check e recibos passaram 12/12. O teste HTTP autenticado usa callback local, sem inferência real. A execução conjunta anterior de testes MCP teve timeout no hook de empacotamento e a reexecução isolada passou 7/7.
+- Sem gasto ou chamadas externas. A suíte integral neste SHA/árvore ainda precisa de nova execução. Revisões DeepSeek/Qwen e reconciliação atômica da matriz permanecem pendentes. Progresso e prazo globais seguem NOT_VERIFIED.
+- Próximo passo: integrar evidências dos agentes, executar regressão completa e verificar os vínculos candidatos da matriz com revisão independente.
+
+## Resultado da regressão e revisão dos vínculos
+
+- A execução integral registrada em `dist/v41-regression-current.log` terminou com exit 1, 914 aprovados, 2 falhas e 2 ignorados. A busca no checkout excedeu o prazo e o teste de encerramento do gateway falhou. O teste de busca foi retestado isoladamente com resultado conhecido e passou. O gateway está em correção e reteste.
+- A revisão independente dos candidatos G01/ROUTE-01 identificou lacunas em clientes reais, contratos por operação e sinais de risco por nó. Os vínculos permanecem candidatos, sem aprovação da matriz. A correção dos sinais foi encaminhada.
+- A contagem canônica permanece NOT_VERIFIED, com 132 famílias e denominador atômico ainda não aprovado. Sem prazo global confiável. Nenhum push ou chamada paga.
+
+## Segundo reteste integral
+
+- `dist/v41-regression-recheck.log` terminou com exit 1, 916 aprovados, 3 falhas e 2 ignorados. Falhas em aprovação sandbox, concorrência de metadados e tempo de discussão MCP.
+- Retestes focados posteriores passaram. A espera de lock agora é limitada a 30 s com relógio monotônico e jitter. O teste MCP recebeu prazo compatível com sua espera interna. O ensaio Docker real passou isoladamente, com duração aproximada de 152 s. A pré-condição de Docker indisponível é registrada como ignorada.
+- O parecer independente G01/ROUTE-01 está em `evidence/G01_ROUTE01_INDEPENDENT_REVIEW_2026-12-25.md`. A classificação por nó ACP foi corrigida e passou nos testes focados. O parecer não aprova os gates.
+- A interface ganhou consulta OAuth e correções de menções e métricas de comparação. Testes focados passaram. As mudanças posteriores ao build exigem nova validação integrada.
+- Próximo passo: validar a árvore consolidada, executar regressão integral com ambiente estável, revisar os achados restantes e avançar na reconciliação dos requisitos. Sem push ou custos externos.
+
+## Terceiro reteste serial
+
+- `dist/v41-regression-serial.log` terminou com exit 1, 916 aprovados, 6 falhas e 3 ignorados. O modo sem isolamento expôs contaminação de testes da interface, disputa de recibos e timeout de sessão MCP.
+- Retestes focados posteriores passaram. O armazenamento de recibos usa espera limitada monotônica de 10 s, com recusa segura se o lock não for obtido. A interface passou 15/15 em modo sem isolamento. O arquivo de sessão de missão passou 34/34 após ajustes nos prazos de integração.
+- Os resultados focados não aprovam a suíte completa. Revalidar com isolamento padrão e registrar resultados e ambiente. Nenhuma chamada paga ou push.
+
+## Regressão isolada e Docker
+
+- `dist/v41-regression-isolated-final.log` terminou com exit 1, 922 aprovados, 1 falha e 2 ignorados. A falha foi `sandbox_setup_failed` na integração Docker real.
+- A inspeção local do contexto Docker excedeu 10 s em 2 de 5 medições. O prazo foi ampliado até 60 s, limitado pelo orçamento do sandbox. A causa daquela execução específica permanece indeterminada por falta de detalhe no log.
+- O teste Docker real passou após a mudança. Os testes de política/processo passaram 5/7, com 2 ignorados por ausência de addon Windows. Typecheck e lint passaram, com três avisos de regex.
+- A suíte integral ainda não foi repetida após a correção Docker. Progresso e previsão globais permanecem NOT_VERIFIED. Revisões DeepSeek/Qwen seguem pendentes. Sem push e sem chamadas pagas.

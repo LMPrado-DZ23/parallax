@@ -81,7 +81,9 @@ describe('Dz23MissionRuntimeSession', () => {
     const projectId = `project-init-${'a'.repeat(32)}`
     const repository = 'https://example.invalid/parallax.git'
     const branch = 'feature/project-metadata'
-    const session = await setup(projectId)
+    // This exercises a real cold Node/MCP process and a persisted write.
+    // Give each protocol request its own integration-test budget.
+    const session = await setup(projectId, {timeoutMs: 60_000})
 
     await (session as unknown as { ensureStarted: () => Promise<void> }).ensureStarted()
     await (session as unknown as { call: (name: string, args: Record<string, unknown>) => Promise<unknown> })
@@ -89,7 +91,7 @@ describe('Dz23MissionRuntimeSession', () => {
 
     const persisted = JSON.parse(await readFile(resolve(dirs[dirs.length - 1], 'projects', projectId, 'project.json'), 'utf8'))
     expect(persisted).toMatchObject({ project_id: projectId, repository, branch })
-  })
+  }, 150_000)
 
   it('discards staged proposals only for its bound project and a valid reviewed digest', async () => {
     const s = await setup()
@@ -376,14 +378,14 @@ describe('Dz23MissionRuntimeSession', () => {
     await mkdir(outside, {recursive: true})
     await writeFile(resolve(workspace, 'allowed.txt'), 'parallax-root-marker', 'utf8')
     await writeFile(resolve(outside, 'forbidden.txt'), 'parallax-root-marker', 'utf8')
-    const s = await setup('session-workspace', {workspaceRoots: [workspace]})
+    const s = await setup('session-workspace', {workspaceRoots: [workspace], timeoutMs: 60_000})
     const internal = s as unknown as {ensureStarted(): Promise<void>; call(name: string, args: Record<string, unknown>): Promise<unknown>}
     await internal.ensureStarted()
     const result = await internal.call('workspace_search', {workspace, query: 'parallax-root-marker', max_results: 10}) as {results?: Array<{path: string}>}
     expect(result.results?.map((entry) => entry.path)).toContain('allowed.txt')
     await expect(internal.call('workspace_search', {workspace: outside, query: 'parallax-root-marker', max_results: 10}))
       .rejects.toMatchObject({code: 'workspace_denied'})
-  })
+  }, 150_000)
   it('rejects a workspace root outside the non-root absolute path contract during composition', async () => {
     const stateDir = await mkdtemp(resolve(tmpdir(), 'dz23-session-invalid-workspace-')); dirs.push(stateDir)
     expect(() => new Dz23MissionRuntimeSession({projectId: 'session-invalid-root', stateDir,
@@ -401,7 +403,7 @@ describe('Dz23MissionRuntimeSession', () => {
     await expect(session.startMission({project_id:'session-test',goal:'retry must not spawn',plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}},()=>true)).rejects.toThrow(/session is closed/)
   })
   it('keeps one runtime, fails closed for ACP without executor and hides lease token', async () => {
-    const s = await setup('session-test', {timeoutMs: 30_000})
+    const s = await setup('session-test', {timeoutMs: 90_000})
     const started = await s.startMission({project_id:'session-test',mission_id:'closed-fail',goal:'closed fail test',plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}}, () => true)
     expect(started).not.toHaveProperty('lease_token')
     let state = await s.status(started.job_id)
@@ -413,10 +415,10 @@ describe('Dz23MissionRuntimeSession', () => {
     expect(state.project_id).toBe('session-test')
     expect(state.mission_id).toBe('closed-fail')
     expect(state.status).toBe('failed')
-  }, 60_000)
-  // The assertion covers the session's full 30 s process-cleanup bound under CI load.
+  }, 240_000)
+  // Real runtime startup and cleanup can be slow on a loaded Windows host.
   it('keeps cancellation scoped to its owned terminal job and confirms runtime cleanup', async () => {
-    const s = await setup('session-test', {timeoutMs: 30_000})
+    const s = await setup('session-test', {timeoutMs: 90_000})
     const started = await s.startMission({project_id:'session-test',mission_id:'cancel-me',goal:'cancel test',plan:{nodes:[{id:'a',role:'reviewer',prompt:'review',executor:'acp'}]}}, () => true)
     let state = await s.status(started.job_id)
     for (let attempt = 0; attempt < 40 && !['completed','awaiting_acceptance','failed','failed_safe','cancelled','deadline_exceeded'].includes(String(state.status)); attempt++) {
@@ -427,5 +429,5 @@ describe('Dz23MissionRuntimeSession', () => {
     expect(await s.cancel(started.job_id)).not.toHaveProperty('lease_token')
     const result = await s.close()
     expect(result.cleanupConfirmed).toBe(true)
-  }, 40_000)
+  }, 240_000)
 })

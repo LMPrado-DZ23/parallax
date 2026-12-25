@@ -9,13 +9,22 @@ export function resolveMissionJobReceipt(
   currentStatus: string,
   receipts: readonly MissionJobReceipt[],
 ): MissionJobResolution | null {
-  const receipt = receipts.find((item) => item.job_id === jobId)
-  if (!receipt) return null
-  if (receipt.resumed_as) {
-    const successor = receipts.find((item) => item.job_id === receipt.resumed_as)
-    return successor
-      ? {jobId: successor.job_id, status: successor.status}
-      : {jobId, status: 'resumed', successorPending: receipt.resumed_as}
+  const byId = new Map<string, MissionJobReceipt>()
+  for (const receipt of receipts) {
+    if (byId.has(receipt.job_id)) return null
+    byId.set(receipt.job_id, receipt)
   }
-  return {jobId, status: currentStatus === 'pausing' && receipt.status === 'running' ? 'pausing' : receipt.status}
+  const visited = new Set<string>()
+  let currentId = jobId
+  while (true) {
+    if (visited.has(currentId)) return null
+    visited.add(currentId)
+    const receipt = byId.get(currentId)
+    if (!receipt) return currentId === jobId ? null : {jobId, status: 'resumed', successorPending: currentId}
+    if (receipt.resumed_as) {
+      currentId = receipt.resumed_as
+      continue
+    }
+    return {jobId: currentId, status: currentId === jobId && currentStatus === 'pausing' && receipt.status === 'running' ? 'pausing' : receipt.status}
+  }
 }

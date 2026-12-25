@@ -242,6 +242,17 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     description:'Returns local aggregate gateway running state, request/error counts, average latency and uptime. It does not return per-provider/model names, URLs, ports, prompts, logs or credentials and does not send provider requests.',
     inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false},
   },async ()=>readRuntime(()=>runtimeBridge.providerGatewayStatus()))
+  const healthTargetSchema=z.object({request_id:z.string().uuid(),target:z.string().regex(/^([a-z0-9][a-z0-9_-]{0,39}):([^\s,\0\r\n]{1,200})$/i),
+    confirm_billable:z.literal(true),base_url:z.string().url().max(1024),auth_source:z.enum(['key','oauth']),
+    input_price_per_million_usd:z.number().finite().gt(0).max(1_000_000),output_price_per_million_usd:z.number().finite().gt(0).max(1_000_000),
+    timeout_ms:z.number().int().min(1000).max(60000).optional(),max_output_tokens:z.number().int().min(1).max(512).optional()}).strict()
+  server.registerTool('health_check', {title:'Request a bounded collective model check (billable)',
+    description:'Checks explicit targets after native owner consent. Each target can incur charges. The declared budget is an estimate, not a provider invoice limit. No automatic retries.',
+    inputSchema:{targets:z.array(healthTargetSchema).min(1).max(7),confirm_billable:z.literal(true),estimated_budget_usd:z.number().finite().gt(0).max(0.10)},
+    annotations:{readOnlyHint:false,openWorldHint:true,destructiveHint:false}},
+    async(input,extra)=>runtimeBridge.healthCheck
+      ? readRuntime(()=>runtimeBridge.healthCheck!(input,{signal:extra.signal}),extra.signal)
+      : text('Collective model verification is unavailable in this runtime.',true))
   server.registerTool('verify_model', {title:'Verify one explicitly selected model (billable)',
     description:'Sends exactly one small inference request to one explicit provider:model after native Parallax owner confirmation. Requires declared per-model input/output rates and an explicit API key or connected OAuth source. DZ23 applies its $0.10/day system budget using those rates; this is not a provider invoice cap. No automatic retry is performed. This tool can contact a provider and incur charges.',
     inputSchema:{request_id:z.string().uuid(),target:z.string().regex(/^([a-z0-9][a-z0-9_-]{0,39}):([^\s,\0\r\n]{1,200})$/i),confirm_billable:z.literal(true),
@@ -541,7 +552,9 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     title:'Explain DZ23 model routing',
     description:'Returns the local DZ23 route candidates, eligibility and dry-run complexity routing decision. Optional prompt/goal signals refine the estimate. This is local inspection and sends no provider request.',
     inputSchema:{task_type:z.enum(['general','code','review','design','security','testing','ops','summary']).optional(),role:z.enum(['worker','architect','backend','frontend','security','qa','devops','reviewer']).optional(),
-      target:z.string().max(256).regex(/^(auto|[A-Za-z0-9][A-Za-z0-9._-]{0,63}:[A-Za-z0-9][A-Za-z0-9._:/-]{0,127})$/).optional(),prompt:z.string().max(32_000).optional(),goal:z.string().max(8_000).optional(),
+      // Accept the original provider-only form as well as the existing explicit
+      // model form. The runtime still decides eligibility without making calls.
+      target:z.string().max(256).regex(/^(?:[a-z0-9][a-z0-9_-]{0,39}(?::[^\s\x00-\x1f\x7f]{1,200})?|[A-Za-z0-9][A-Za-z0-9._-]{0,63}:[A-Za-z0-9][A-Za-z0-9._:/-]{0,127})$/).optional(),prompt:z.string().max(32_000).optional(),goal:z.string().max(8_000).optional(),
       complexity_signals:z.object({steps:z.number().int().min(0).max(1_000_000).optional(),toolCalls:z.number().int().min(0).max(1_000_000).optional(),filesTouched:z.number().int().min(0).max(1_000_000).optional(),
         constraints:z.number().int().min(0).max(1_000_000).optional(),dependencies:z.number().int().min(0).max(1_000_000).optional(),ambiguity:z.number().int().min(0).max(1_000_000).optional(),
         priorFailures:z.number().int().min(0).max(1_000_000).optional(),highRiskSignals:z.array(z.string().max(64)).max(64).optional()}).strict().optional()},

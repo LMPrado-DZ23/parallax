@@ -31,6 +31,7 @@ export interface ParallaxRuntimeBridge {
   providerCatalog():Promise<unknown>
   providerGatewayStatus():Promise<unknown>
   verifyModel?(input:{request_id:string;target:string;confirm_billable:true;base_url:string;auth_source:'key'|'oauth';input_price_per_million_usd:number;output_price_per_million_usd:number;timeout_ms?:number;max_output_tokens?:number},control?:RequestControl):Promise<unknown>
+  healthCheck?(input:{targets:Record<string,unknown>[];confirm_billable:true;estimated_budget_usd:number},control?:RequestControl):Promise<unknown>
   beginProviderOAuth(input:{request_id:string;provider_name:string},control?:RequestControl): Promise<unknown>
   cancelProviderOAuth(input:{request_id:string;provider_name:string},control?:RequestControl): Promise<unknown>
 }
@@ -120,6 +121,9 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
     providerGatewayStatus:() => request('providers/gateway-status'),
     beginProviderOAuth(input,control) { validateProviderOAuthRequest(input); return request('providers/oauth/begin',input,control?.signal) },
     cancelProviderOAuth(input,control) { validateProviderOAuthRequest(input); return request('providers/oauth/cancel',input,control?.signal) },
+    healthCheck(input,control) {
+      return request('providers/health-check',input,control?.signal,450_000)
+    },
     verifyModel(input,control) {
       if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
           || !/^[a-z0-9][a-z0-9_-]{0,39}:[^\s,\0\r\n]{1,200}$/i.test(input.target)

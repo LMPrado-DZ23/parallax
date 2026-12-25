@@ -113,7 +113,10 @@ async function requireLocalDockerEndpoint(env, timeoutMs) {
     const timer = setTimeout(() => {
       killTree(child);
       finish(new ToolError('sandbox_setup_failed', 'could not verify that the Docker engine is local'));
-    }, Math.min(timeoutMs, 10_000));
+    // Docker Desktop can finish writing its response before the CLI exits.
+    // Keep endpoint verification bounded by the sandbox budget, allowing
+    // slow local CLI startup and shutdown on Windows.
+    }, Math.min(timeoutMs, 60_000));
     child.stdout.on('data', chunk => {
       output += chunk.toString('utf8');
       if (output.length > 4096) {

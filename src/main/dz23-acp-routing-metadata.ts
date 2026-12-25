@@ -29,6 +29,7 @@ type StoreFile = { version: 1; profiles: AcpRoutingMetadata[] }
 const PROFILE_ID = /^parallax-acp-[a-f0-9]{32}$/
 const COST_SOURCES = new Set<AcpRoutingCostSource>(['provider_price_table', 'operator_declared', 'local_execution', 'subscription'])
 const writeQueues = new Map<string, Promise<void>>()
+const LOCK_WAIT_MS = 30_000
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -174,13 +175,16 @@ export class AcpRoutingMetadataStore {
     return serialized(key, async () => {
       await mkdir(dirname(this.filePath), {recursive: true})
       const lock = `${this.filePath}.lock`
-      const deadline = Date.now() + 5000
+      // Several Windows processes can be descheduled while holding the lock.
+      // Bound the wait without treating a slow owner as a stale lock.
+      const deadline = performance.now() + LOCK_WAIT_MS
       while (true) {
         try { await mkdir(lock); break }
         catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-          if (Date.now() >= deadline) throw new Error('ACP routing metadata is locked; inspect before retry')
-          await new Promise(resolveDelay => setTimeout(resolveDelay, 25))
+          const remaining = deadline - performance.now()
+          if (remaining <= 0) throw new Error('ACP routing metadata is locked; inspect before retry')
+          await new Promise(resolveDelay => setTimeout(resolveDelay, Math.min(remaining, 25 + Math.random() * 25)))
         }
       }
       try { return await action() }

@@ -157,6 +157,8 @@ export async function startLocalProviderGateway(options: GatewayOptions): Promis
   const consumedAttemptIds = new Set<string>()
   const active = new Set<AbortController>()
   const activeWaiters: Array<() => void> = []
+  const drainingTransports = new Set<AbortController>()
+  const transportWaiters: Array<() => void> = []
   const fetcher = options.fetcher ?? fetch
   const server: Server = createServer({maxHeaderSize: 16 * 1024}, async (req, res) => {
     const authorization = req.headers.authorization
@@ -257,7 +259,13 @@ export async function startLocalProviderGateway(options: GatewayOptions): Promis
       let response: Response
       try { response = await raceAbort(transport, abort.signal) }
       catch (error) {
-        await transport.then(late => late.body?.cancel().catch(() => undefined), () => undefined)
+        // Keep cleanup visible to close(), without delaying the request deadline.
+        drainingTransports.add(abort)
+        const cleanup = transport.then(late => late.body?.cancel().catch(() => undefined), () => undefined)
+        void cleanup.finally(() => {
+          drainingTransports.delete(abort)
+          if (drainingTransports.size === 0) for (const resolve of transportWaiters.splice(0)) resolve()
+        })
         throw error
       }
       if (abort.signal.aborted) { await response.body?.cancel().catch(() => undefined); throw new Error('request timed out or cancelled') }
@@ -320,6 +328,7 @@ export async function startLocalProviderGateway(options: GatewayOptions): Promis
       server.closeAllConnections()
       await stopped
       await waitForActiveDrain(active, activeWaiters)
+      await waitForActiveDrain(drainingTransports, transportWaiters)
     })()
     return closePromise
   }

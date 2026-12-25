@@ -66,7 +66,7 @@ function candidatesFrom(input: readonly AcpAdaptiveCandidateInput[]): AcpProfile
 function assessValidatedMission(input: {
   goal: string
   acceptanceCriteria: readonly string[]
-  plan: {nodes: readonly {depends_on: readonly string[]; role?: unknown; task_type?: unknown; output_schema?: unknown}[]}
+  plan: {nodes: readonly {depends_on: readonly string[]; title?: unknown; prompt?: unknown; role?: unknown; task_type?: unknown; output_schema?: unknown}[]}
 }) {
   // Only structural fields from the server-created, validated mission envelope
   // are counted. Missing tool, file-scope, ambiguity and prior-failure fields
@@ -78,10 +78,15 @@ function assessValidatedMission(input: {
     // These values do not exist in the admitted envelope. Omitting them makes
     // the classifier record them as unknown and prevents an unjustified L1.
   }
-  const riskSignals = missionTaskComplexitySignals({id: 'validated-mission', title: 'Validated mission',
-    prompt: [input.goal, ...input.acceptanceCriteria].join('\n'), depends_on: []}, 1).highRiskSignals
+  // Inspect each node independently with the same bounded policy used by the DAG.
+  // Keep the mission criteria in scope even when a node omits them.
+  const missionRisk = missionTaskComplexitySignals({id: 'validated-mission', title: 'Validated mission',
+    prompt: input.acceptanceCriteria.join('\n'), depends_on: []}, 1, input.goal).highRiskSignals
+  const riskSignals = [...new Set([...missionRisk, ...input.plan.nodes.flatMap((node, index) =>
+    missionTaskComplexitySignals({id: `validated-node-${index}`, title: typeof node.title === 'string' ? node.title : '',
+      prompt: typeof node.prompt === 'string' ? node.prompt : '', depends_on: node.depends_on}, 1, input.goal).highRiskSignals)])]
   const assessment = classifyComplexity({...signals, highRiskSignals: riskSignals})
-  return {signals: {...signals, unknownSignals: assessment.unknownSignals}, assessment}
+  return {signals: {...signals, unknownSignals: assessment.unknownSignals}, assessment, riskSignals}
 }
 
 /** Choose an ACP profile for a bounded, validated mission task using saved declarations and runtime-verified availability. */
@@ -89,17 +94,23 @@ export function selectAcpAdaptiveMissionRoutes(input: {
   candidates: readonly AcpAdaptiveCandidateInput[]
   goal: string
   acceptanceCriteria: readonly string[]
-  plan: {nodes: readonly {depends_on: readonly string[]; role?: unknown; task_type?: unknown; output_schema?: unknown}[]}
+  plan: {nodes: readonly {depends_on: readonly string[]; title?: unknown; prompt?: unknown; role?: unknown; task_type?: unknown; output_schema?: unknown}[]}
 }): AcpAdaptiveMissionRoute {
   if (!input || typeof input !== 'object' || !Array.isArray(input.candidates) || input.candidates.length < 2 || input.candidates.length > 64
       || typeof input.goal !== 'string' || !input.goal.trim() || input.goal.length > 8000
       || !Array.isArray(input.acceptanceCriteria) || input.acceptanceCriteria.length > 10
       || input.acceptanceCriteria.some(item => typeof item !== 'string' || !item.trim() || item.length > 2000)
       || !input.plan || !Array.isArray(input.plan.nodes) || input.plan.nodes.length < 1 || input.plan.nodes.length > 30
-      || input.plan.nodes.some(node => !node || !Array.isArray(node.depends_on))) {
+      || input.plan.nodes.some(node => !node || !Array.isArray(node.depends_on)
+        || (node.prompt !== undefined && typeof node.prompt !== 'string')
+        || (node.title !== undefined && typeof node.title !== 'string'))) {
     throw new TypeError('Invalid adaptive ACP mission routing input')
   }
   const assessment = assessValidatedMission({goal: input.goal.trim(), acceptanceCriteria: input.acceptanceCriteria, plan: input.plan})
+  // The fallback is conditional on one verified pre-effect failure. Its
+  // capability requirement must include that failure in the ROUTE-01 score.
+  const fallbackAssessment = classifyComplexity({...assessment.signals, priorFailures: 1,
+    highRiskSignals: assessment.riskSignals})
   const workers = input.plan.nodes.filter(node => node.role !== 'reviewer')
   const taskTypes = new Set(workers.map(node => node.role === undefined && node.task_type === undefined
     ? 'code' : missionTaskType(node.role ?? 'worker', node.task_type)))
@@ -130,8 +141,8 @@ export function selectAcpAdaptiveMissionRoutes(input: {
     costCeilingUsd: COST_CEILING_USD, mode: 'executor'})
   if (!executorResult.selected) throw Object.assign(new Error('No eligible ACP executor profile meets the complexity, availability and declared cost policy'),
     {code: 'acp_route_unavailable', exclusions: executorResult.exclusions})
-  const distinctReviewer = (forbidden: AcpProfileRoutingCandidate[]) => routeAcpProfile(candidates, {
-    taskType: 'review', complexity: assessment.assessment.level, costCeilingUsd: COST_CEILING_USD,
+  const distinctReviewer = (forbidden: AcpProfileRoutingCandidate[], complexity = assessment.assessment.level) => routeAcpProfile(candidates, {
+    taskType: 'review', complexity, costCeilingUsd: COST_CEILING_USD,
     mode: 'independent_auditor', forbiddenIdentities: forbidden.map(item => item.identity!).filter(Boolean),
   })
   // Reserve an independent reviewer within the total budget before choosing an
@@ -157,21 +168,22 @@ export function selectAcpAdaptiveMissionRoutes(input: {
     const declaration = orderedCandidates.find(item => item.profileId === candidate.profileId)!
     return candidate.profileId !== executor.profileId
       && Math.max(...declaration.supportedComplexity) > primaryCeiling
-      && declaration.supportedComplexity.includes(assessment.assessment.level)
+      && declaration.supportedComplexity.includes(fallbackAssessment.level)
   })
   const fallbackResult = fallbackCandidates.length
-    ? routeAcpProfile(fallbackCandidates, {taskType, complexity: assessment.assessment.level,
+    ? routeAcpProfile(fallbackCandidates, {taskType, complexity: fallbackAssessment.level,
       costCeilingUsd: COST_CEILING_USD, mode: 'executor', forbiddenIdentities: [executor.identity!]})
     : undefined
   // A cheaper fallback may consume the only independent reviewer. Search the
   // eligible fallback list for a complete, affordable route before dropping it.
   const escalationCandidate = fallbackResult?.eligible?.find(candidate => {
-    const audit = distinctReviewer([executor, candidate]).selected
+    const audit = distinctReviewer([executor, candidate], fallbackAssessment.level).selected
     return audit && baseCost(executor, audit) + fallbackCost(candidate) <= COST_CEILING_USD
   })
   let escalation = escalationCandidate?.identity?.vendor && escalationCandidate.identity.model
     ? escalationCandidate : undefined
-  let reviewerResult = distinctReviewer([executor, ...(escalation ? [escalation] : [])])
+  let reviewerResult = distinctReviewer([executor, ...(escalation ? [escalation] : [])],
+    escalation ? fallbackAssessment.level : assessment.assessment.level)
   let reviewer = reviewerResult.selected
   // The fallback is optional. Drop it when we cannot reserve a distinct auditor
   // or when the declared worst-case total exceeds the owner-authorized ceiling.
@@ -190,13 +202,16 @@ export function selectAcpAdaptiveMissionRoutes(input: {
   if (declaredMaximumMissionCostUsd > COST_CEILING_USD) {
     throw Object.assign(new Error('Declared ACP mission cost exceeds the authorized ceiling'), {code: 'acp_route_cost_ceiling_exceeded'})
   }
-  const toRoute = (profile: AcpProfileRoutingCandidate): AcpAdaptiveRoute => ({
+  const toRoute = (profile: AcpProfileRoutingCandidate): AcpAdaptiveRoute => {
+    const selectedAssessment = escalation && (profile === escalation || profile === reviewer)
+      ? fallbackAssessment : assessment.assessment
+    return ({
     profileId: profile.profileId,
-    complexity: assessment.assessment.level,
-    score: assessment.assessment.score,
-    signals: assessment.assessment.signals,
-    unknownSignals: assessment.assessment.unknownSignals,
-    highRiskSignals: assessment.assessment.highRiskSignals,
+    complexity: selectedAssessment.level,
+    score: selectedAssessment.score,
+    signals: selectedAssessment.signals,
+    unknownSignals: selectedAssessment.unknownSignals,
+    highRiskSignals: selectedAssessment.highRiskSignals,
     costUsdPerDispatch: profile.costUsdPerDispatch!,
     costSource: profile.costSource!,
     evidenceReference: orderedCandidates.find(candidate => candidate.profileId === profile.profileId)!.evidenceReference,
@@ -204,7 +219,8 @@ export function selectAcpAdaptiveMissionRoutes(input: {
       ...(profile.identity?.executableDigest ? {executableDigest: profile.identity.executableDigest} : {})},
     exclusions: profile === executor ? executorResult.exclusions : profile === escalation
       ? (fallbackResult?.exclusions ?? []) : reviewerResult.exclusions,
-  })
+    })
+  }
   return {executor: toRoute(executor),
     ...(escalation ? {escalation: toRoute(escalation)} : {}),
     reviewer: toRoute(reviewer), reviewerIndependence: 'declared_distinct_only',

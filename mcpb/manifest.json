@@ -94,6 +94,7 @@
     { "name": "patch_validate", "description": "Run a previously owner-approved validation command against the exact approved patch and project snapshot; returns a local job receipt and does not commit or push." },
     { "name": "patch_validate_status", "description": "Read the local status of one patch validation job for the selected project." },
     { "name": "patch_validate_cancel", "description": "Request cancellation of one local patch validation job for the selected project." },
+    { "name": "health_check", "description": "Request a bounded collective check of explicit model targets after native owner consent. May incur provider charges; the declared budget is an estimate." },
     { "name": "verify_model", "description": "Run one explicitly selected provider:model inference after native owner consent, with a pinned API-key or OAuth credential route and DZ23 budget admission. May incur provider charges; the local budget is not a provider invoice cap." },
     { "name": "memory_erase_preview", "description": "Preview project or mission memory erasure and return a short-lived single-use challenge; active jobs or leases block confirmation." },
     { "name": "memory_erase_confirm", "description": "Delete the exact previewed runtime memory after separate native owner confirmation and an active-work recheck. Workspace files are not changed." },

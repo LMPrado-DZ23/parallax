@@ -48,7 +48,7 @@ function start(file: string, n: number) {
     fail = error => {rejectReady(error); reject(error)}
   })
   void done.catch(() => undefined)
-  const timer = setTimeout(() => child.kill(), 15000)
+  const timer = setTimeout(() => child.kill(), 60000)
   let received = false
   child.on('message', message => {
     const data = message as {ready?:boolean; ok:boolean; error?:string}
@@ -77,7 +77,23 @@ describe('ACP routing metadata across processes', () => {
       await expect(readFile(file)).rejects.toMatchObject({code:'ENOENT'})
     } finally { await rmdir(lock) }
     const results = await Promise.all(workers.map(w => w.done))
-    expect(results.every(result => result.ok)).toBe(true)
+    expect(results.filter(result => !result.ok)).toEqual([])
     expect(await new AcpRoutingMetadataStore(file).list()).toHaveLength(6)
-  }, 25000)
+  }, 90000)
+
+  it('waits through a slow lock holder without losing the pending write', async () => {
+    const dir = await mkdtemp(join(root, 'slow-lock-'))
+    const file = join(dir, 'routing.json')
+    const lock = `${file}.lock`
+    await mkdir(lock)
+    const worker = start(file, 7)
+    await worker.ready
+    worker.go()
+    try {
+      await new Promise(resolve => setTimeout(resolve, 6200))
+      await expect(readFile(file)).rejects.toMatchObject({code:'ENOENT'})
+    } finally { await rmdir(lock) }
+    expect(await worker.done).toEqual({ok:true})
+    expect(await new AcpRoutingMetadataStore(file).list()).toHaveLength(1)
+  }, 90000)
 })

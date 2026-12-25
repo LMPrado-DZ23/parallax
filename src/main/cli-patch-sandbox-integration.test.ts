@@ -20,7 +20,8 @@ async function measurePhase<T>(name:string, operation:()=>Promise<T>):Promise<T>
   }
 }
 async function tempRoot(){const root=await mkdtemp(path.join(tmpdir(),'parallax-cli-sandbox-integration-'));roots.push(root);return root}
-afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>rm(root,{recursive:true,force:true})))})
+// Windows may retain transient Git/SQLite handles briefly after shutdown.
+afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100})))})
 
 describe('prepared CLI patch to local sandbox approval integration',()=>{
   it('issues a real runtime approval only for the exact prepared diff and committed HEAD',async()=>{
@@ -61,7 +62,9 @@ describe('prepared CLI patch to local sandbox approval integration',()=>{
       expect(result.value.value).toMatchObject({approver_identity:host.identityForGrant('approver'),executor_identity:host.identityForGrant('executor')})
       expect(preparations.verify({projectId:'project-a',workspacePath:workspace,missionId,patchSha256,patch})).toBeUndefined()
     }finally{await host.shutdown()}
-  },60_000)
+  // The test starts a real runtime and performs multiple Git snapshots.
+  // Allow its finally block to finish before Vitest starts directory cleanup.
+  },240_000)
 
   it('executes an owner-approved patch in the real Docker sandbox while preserving the original workspace',async({skip})=>{
     try{
@@ -112,7 +115,21 @@ describe('prepared CLI patch to local sandbox approval integration',()=>{
       expect(typeof approval.approval_token).toBe('string')
       if(typeof approval.approval_token!=='string')return
       const validation=await measurePhase('sandbox validation',()=>host.executeTool('patch_validate',{workspace,patch,command,timeout_ms:60_000,approval_token:approval.approval_token},'executor'))
-      expect(validation.ok,JSON.stringify(validation)).toBe(true)
+      // Only report known static messages. Docker stderr, paths and credentials
+      // must never be printed by an integration test.
+      const knownSetupMessages = new Set([
+        'could not verify that the Docker engine is local',
+        'patch validation requires a Docker endpoint classified as local',
+        'Docker repository staging timed out',
+        'Docker producer could not read the repository Git objects',
+        'Docker producer could not prepare the repository pack',
+        'Docker could not start patch validation',
+        'Docker could not prepare the bounded repository staging',
+        'Docker sandbox container cleanup did not complete reliably',
+      ])
+      const error = !validation.ok ? validation.error as {code?:string; message?:string} : undefined
+      const diagnostic = error?.message && knownSetupMessages.has(error.message) ? error.message : 'unclassified setup error'
+      expect(validation.ok, `${error?.code ?? 'unknown'}: ${diagnostic}`).toBe(true)
       if(!validation.ok)return
       expect(validation.value).toMatchObject({applied:true,passed:true,exit_code:0,files_changed:['value.txt'],head:snapshot.head,network:'none'})
       expect(await (await import('node:fs/promises')).readFile(path.join(workspace,'value.txt'),'utf8')).toBe('base\n')

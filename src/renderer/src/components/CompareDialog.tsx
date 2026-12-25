@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { diffWords } from 'diff'
 import { ExternalLink, Star } from 'lucide-react'
 import { metricParts } from '../lib/format'
+import { metricWinner } from '../lib/compare-metrics'
 import { authorName } from '../lib/prompt'
 import type { Message, Participant, Session } from '../lib/types'
 import { useStore } from '../store'
@@ -75,19 +76,8 @@ export function CompareDialog() {
   )
 
   const finished = entries.filter((e) => e.message.status === 'done' && e.message.metrics)
-  const pick = (score: (e: Entry) => number | undefined, best: 'min' | 'max') => {
-    let winner: Entry | undefined
-    let value: number | undefined
-    for (const entry of finished) {
-      const v = score(entry)
-      if (v == null) continue
-      if (value == null || (best === 'min' ? v < value : v > value)) {
-        value = v
-        winner = entry
-      }
-    }
-    return finished.length > 1 ? winner?.message.id : undefined
-  }
+  const pick = (score: (e: Entry) => number | undefined, best: 'min' | 'max') =>
+    metricWinner(finished.map((entry) => ({ id: entry.message.id, value: score(entry) })), best)
   const badges: Record<string, string[]> = {}
   const award = (id: string | undefined, label: string) => {
     if (id) (badges[id] ??= []).push(label)

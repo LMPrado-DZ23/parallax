@@ -155,17 +155,21 @@ describe('Parallax to DZ23 MCP process bridge', () => {
     try {
       const workspaceRoot = resolve(process.cwd(), 'src', 'main')
       const result = await searchParallaxWorkspace({projectId: 'parallax-checkout', workspaceRoot,
-        query: 'DZ23 workspace search failed', maxResults: 1, stateDir: join(tempRoot, 'state'), runtimeRoot: runtimeRootForTests,
+        // This symbol occurs near the start of the checkout listing. A late
+        // match made this scope test depend on a full directory scan.
+        query: 'selectDistinctAcpProfiles', maxResults: 1, stateDir: join(tempRoot, 'state'), runtimeRoot: runtimeRootForTests,
         env: {PARALLAX_DZ23_NODE: process.execPath, PATH: dirname(process.execPath)}, timeoutMs: 30_000})
       expect(result.project_id).toBe('parallax-checkout')
       expect(result.files_scanned).toBeGreaterThan(0)
-      expect(result.results.length).toBeLessThanOrEqual(1)
-      if (result.results[0]) expect(result.results[0]?.path.replace(/\\/g, '/')).not.toMatch(/^\.\./)
-      else expect(result.time_limit_reached || result.file_limit_reached).toBe(true)
+      expect(result.results).toHaveLength(1)
+      expect(result.results[0]?.text).toContain('selectDistinctAcpProfiles')
+      const resultPath = result.results[0]?.path.replace(/\\/g, '/')
+      expect(resultPath).toMatch(/^acp-profile-readiness(?:\.test)?\.ts$/)
+      expect(resultPath).not.toMatch(/^\.\./)
     } finally {
       await rm(tempRoot, {recursive: true, force: true})
     }
-  }, 40_000)
+  }, 90_000)
 
   it('lists SQLite missions from a verified snapshot without changing source DB or WAL files', async () => {
     const runtimeRoot = runtimeRootForTests

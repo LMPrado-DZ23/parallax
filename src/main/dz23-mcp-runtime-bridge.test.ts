@@ -56,6 +56,35 @@ async function fixture(overrides: Partial<Parameters<typeof startDz23McpRuntimeB
 afterEach(async()=>{for(const item of active.splice(0)){await item.close();await rm(item.root,{recursive:true,force:true})}})
 
 describe('Parallax desktop runtime MCP bridge',()=>{
+  it('serves authenticated health checks over HTTP and exposes only public receipts',async()=>{
+    const calls:unknown[]=[]
+    const {descriptor}=await fixture({healthCheck:async(input,control)=>{
+      calls.push(input)
+      expect(control.signal.aborted).toBe(false)
+      return {status:'completed',secret:'private-batch',results:[
+        {target:'openai:gpt-test',status:'verified',result:{provider:'openai',model:'gpt-test',verified_at:'2026-12-22T18:00:00.000Z',
+          latency_ms:12,estimated_cost_usd:0.0001,expected_reply:true,secret:'private-provider'}},
+        {target:'other:model',status:'failed',error:'private-error'},
+      ]}
+    }})
+    const input={confirm_billable:true,estimated_budget_usd:0.01,targets:[{
+      request_id:'123e4567-e89b-42d3-a456-426614174000',target:'openai:gpt-test',confirm_billable:true,
+      base_url:'https://api.openai.com/v1',auth_source:'key',input_price_per_million_usd:1,output_price_per_million_usd:2,
+    }]}
+    const url=`${descriptor.url}/v1/providers/health-check`
+    expect((await http(url,undefined,input)).status).toBe(401)
+    expect((await http(url,'wrong-token',input)).status).toBe(401)
+    expect(calls).toHaveLength(0)
+    const response=await http(url,descriptor.token,input)
+    expect(response.status).toBe(200)
+    expect(response.body).toEqual({status:'completed',results:[
+      {target:'openai:gpt-test',status:'verified',result:{provider:'openai',model:'gpt-test',verified_at:'2026-12-22T18:00:00.000Z',
+        latency_ms:12,estimated_cost_usd:0.0001,expected_reply:true}},
+      {target:'other:model',status:'failed'},
+    ]})
+    expect(calls).toEqual([input])
+  })
+
   it('preserves an uncertain desktop write outcome without reporting a transport failure',async()=>{
     const {descriptor}=await fixture({changeDesktopTarget:async input=>({status:'unconfirmed',...input})})
     const input={request_id:'8ac2a930-9b4a-4e74-994b-300f376982ed',target_id:'codex',action:'connect'}

@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { providerProblem, providerReady } from '../store'
 import type { ProviderConfig, Settings } from '../lib/types'
+
+// Readiness here exercises the real web platform even when another file ran
+// with a desktop mock in the same worker.
+vi.hoisted(()=>{vi.doUnmock('../lib/platform');vi.resetModules()})
 
 const settings = {
   group: { rounds: 1, order: 'sequential', announceRoster: false },

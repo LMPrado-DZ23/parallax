@@ -25,6 +25,7 @@ export interface Dz23McpRuntimeBridgeOptions {
   providerCatalog():Promise<unknown>
   providerGatewayStatus():Promise<unknown>
   verifyModel?(input:Record<string,unknown>,control:RequestControl):Promise<unknown>
+  healthCheck?(input:Record<string,unknown>,control:RequestControl):Promise<unknown>
   beginProviderOAuth(input:{request_id:string;provider_name:string},control:RequestControl): Promise<unknown>
   cancelProviderOAuth(input:{request_id:string;provider_name:string},control:RequestControl): Promise<unknown>
   listMissions(input: {project_id:string; limit:number; cursor?:string}): Promise<unknown>
@@ -482,7 +483,7 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
       if (req.method === 'GET' && req.url === '/v1/providers/desktop-targets') return send(res,200,publicDesktopTargets(await options.listDesktopTargets()))
       if (req.method === 'GET' && req.url === '/v1/providers/catalog') return send(res,200,publicProviderCatalog(await options.providerCatalog()))
       if (req.method === 'GET' && req.url === '/v1/providers/gateway-status') return send(res,200,publicProviderGatewayStatus(await options.providerGatewayStatus()))
-      if (req.method !== 'POST' || !['/v1/projects/initialize','/v1/missions/list','/v1/missions/status','/v1/missions/start-provider','/v1/missions/start-original','/v1/missions/start-acp','/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel','/v1/workspace/inspect','/v1/runtime/inspect','/v1/runtime/execute-consented','/v1/providers/oauth/begin','/v1/providers/oauth/cancel','/v1/providers/desktop-target-action','/v1/providers/verify-model'].includes(req.url ?? '')) return send(res,404,{error:'not_found'})
+      if (req.method !== 'POST' || !['/v1/projects/initialize','/v1/missions/list','/v1/missions/status','/v1/missions/start-provider','/v1/missions/start-original','/v1/missions/start-acp','/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel','/v1/workspace/inspect','/v1/runtime/inspect','/v1/runtime/execute-consented','/v1/providers/oauth/begin','/v1/providers/oauth/cancel','/v1/providers/desktop-target-action','/v1/providers/verify-model','/v1/providers/health-check'].includes(req.url ?? '')) return send(res,404,{error:'not_found'})
       const input = await readJson(req,req.url==='/v1/runtime/inspect'||req.url==='/v1/runtime/execute-consented'?MAX_RUNTIME_INSPECT_BYTES:MAX_REQUEST_BYTES)
       if (!input) return send(res,400,{error:'invalid_request'})
       if (controller.signal.aborted) throw new DOMException('MCP runtime request was cancelled','AbortError')
@@ -508,6 +509,27 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
         const action=req.url==='/v1/providers/oauth/begin'?'begin':'cancel'
         const result=action==='begin'?await options.beginProviderOAuth(request,control):await options.cancelProviderOAuth(request,control)
         return send(res,200,publicProviderOAuthResult(result,request,action))
+      }
+      if (req.url==='/v1/providers/health-check') {
+        if (!options.healthCheck) return send(res,503,{error:'operation_unavailable'})
+        const result=await options.healthCheck(input,control)
+        if (!result||typeof result!=='object'||Array.isArray(result)) return send(res,502,{error:'invalid_response'})
+        const receipt=result as Record<string,unknown>
+        if (!['completed','cancelled'].includes(String(receipt.status))||!Array.isArray(receipt.results)||receipt.results.length>7) return send(res,502,{error:'invalid_response'})
+        const results=receipt.results.map((entry:unknown)=>{
+          if (!entry||typeof entry!=='object'||Array.isArray(entry)) throw new TypeError('Invalid health check receipt')
+          const item=entry as Record<string,unknown>
+          if (typeof item.target!=='string'||item.target.length>256||!['verified','failed'].includes(String(item.status))) throw new TypeError('Invalid health check receipt')
+          if (item.status==='failed') return {target:item.target,status:'failed'}
+          if (!item.result||typeof item.result!=='object'||Array.isArray(item.result)) throw new TypeError('Invalid health check receipt')
+          const verified=item.result as Record<string,unknown>
+          if (typeof verified.provider!=='string'||typeof verified.model!=='string'||typeof verified.verified_at!=='string'
+              ||!Number.isFinite(Date.parse(verified.verified_at))||typeof verified.latency_ms!=='number'||!Number.isFinite(verified.latency_ms)
+              ||verified.latency_ms<0||(verified.estimated_cost_usd!==null&&(typeof verified.estimated_cost_usd!=='number'||!Number.isFinite(verified.estimated_cost_usd)||verified.estimated_cost_usd<0))) throw new TypeError('Invalid health check receipt')
+          return {target:item.target,status:'verified',result:{provider:verified.provider,model:verified.model,verified_at:verified.verified_at,
+            latency_ms:verified.latency_ms,estimated_cost_usd:verified.estimated_cost_usd,expected_reply:verified.expected_reply===true}}
+        })
+        return send(res,200,{status:receipt.status,results})
       }
       if (req.url==='/v1/providers/verify-model') {
         const allowed=['request_id','target','confirm_billable','base_url','auth_source','input_price_per_million_usd','output_price_per_million_usd','timeout_ms','max_output_tokens']

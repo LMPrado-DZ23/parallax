@@ -6,6 +6,7 @@ import { Button, SettingRow, inputClass } from '../ui'
 import type { ProviderBridgeMethod } from '../../../../shared/bridge'
 import { applyBridgeRefresh, createBridgeRefreshGeneration } from './bridge-refresh'
 import { filterBridgeModels, selectVisibleBridgeModels } from './bridge-model-filter'
+import { BridgeOAuthStatus } from './BridgeOAuthStatus'
 
 type BridgeProvider = {
   name: string
@@ -648,6 +649,7 @@ export function ProviderBridgePanel() {
                   <p className="mt-1 truncate text-xs text-subtle">{provider.base_url} · {provider.protocol} · {provider.models.length} modelos</p>
                 </div>
                 <span className="rounded-md bg-hover px-2 py-1 text-xs text-muted">{provider.auth_type === 'oauth' ? (provider.auth?.connected ? (provider.auth.expired ? 'OAuth expirado' : 'OAuth conectado') : 'OAuth desconectado') : 'API'}</span>
+                {provider.auth_type === 'oauth' && <BridgeOAuthStatus key={`${provider.name}:${provider.auth?.connected}:${provider.auth?.expired}:${provider.auth?.credential_mode}`} name={provider.name} call={call} disabled={busy || runtime !== 'desktop'} />}
                 <Button variant="secondary" disabled={busy || runtime !== 'desktop'} onClick={() => void editProvider(provider)}><Pencil className="size-4" /> Editar</Button>
                 <Button variant="secondary" disabled={busy || runtime !== 'desktop'} onClick={async () => {
                   setBusy(true)

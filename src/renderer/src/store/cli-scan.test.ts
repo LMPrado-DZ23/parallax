@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CliAgentInfo } from '../../../shared/bridge'
 
 const found: CliAgentInfo[] = [
@@ -8,8 +8,13 @@ const found: CliAgentInfo[] = [
   { id: 'ollama', name: 'Ollama', vendor: 'Ollama', billing: '', installed: true, usable: false, reason: 'API local', canLogin: false },
 ]
 
+// The store captures platform exports on import. A previous no-isolate file
+// may already have cached it with the web platform.
+vi.hoisted(()=>vi.resetModules())
 vi.mock('../lib/platform', () => ({
-  bridge: { runtime: 'desktop', cliAgents: { scan: async () => found } },
+  bridge: { runtime: 'desktop', cliAgents: { scan: async () => found }, chatgpt:{accounts:async()=>[]}, keys: {
+    list:async()=>[],remove:async()=>undefined,set:async()=>undefined,
+  } },
   hasBackend: true,
   newId: () => crypto.randomUUID(),
 }))
@@ -21,6 +26,15 @@ vi.mock('idb-keyval', () => ({
 }))
 
 const { useStore, providerProblem } = await import('./index')
+
+beforeEach(()=>{
+  useStore.setState({providers:[],cliAgents:[],settings:{...useStore.getState().settings,cliDismissed:[]}})
+})
+afterAll(()=>{
+  vi.doUnmock('../lib/platform')
+  vi.doUnmock('idb-keyval')
+  vi.resetModules()
+})
 
 describe('reconhecimento automático das CLIs', () => {
   it('adiciona e ativa só as usáveis, mais o Ollama pela API local, sem clique', async () => {
@@ -36,17 +50,20 @@ describe('reconhecimento automático das CLIs', () => {
 
   it('uma segunda busca não duplica os provedores', async () => {
     await useStore.getState().scanCliAgents()
+    await useStore.getState().scanCliAgents()
     expect(useStore.getState().providers.filter((p) => p.id === 'cli-gemini')).toHaveLength(1)
   })
 
   it('CLI removida pelo usuário não volta sozinha', async () => {
+    await useStore.getState().scanCliAgents()
     useStore.getState().removeProvider('cli-gemini')
     expect(useStore.getState().settings.cliDismissed).toContain('gemini')
     await useStore.getState().scanCliAgents()
     expect(useStore.getState().providers.some((p) => p.id === 'cli-gemini')).toBe(false)
   })
 
-  it('prontidão explica CLI ausente ou não usável', () => {
+  it('prontidão explica CLI ausente ou não usável', async () => {
+    await useStore.getState().scanCliAgents()
     const state = useStore.getState()
     const base = { name: 'x', kind: 'cli-agent' as const, baseUrl: '', enabled: true, requiresKey: false, models: [] }
     expect(providerProblem(state, { ...base, id: 'cli-kimi', cliId: 'kimi' })).toMatch(/não foi encontrada/)

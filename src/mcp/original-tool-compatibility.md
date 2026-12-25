@@ -1,6 +1,6 @@
 # Compatibilidade de `health_check` e `mission_start`
 
-Estado `NOT_VERIFIED` para equivalência integral. Nenhum alias público é registrado para esses dois nomes.
+Estado `NOT_VERIFIED` para equivalência integral. `health_check` possui um contrato coletivo limitado. `mission_start` permanece sem alias integral.
 
 ## health_check
 
@@ -8,7 +8,7 @@ Na origem DZ23, `src/tools.js` declara `confirm_billable: true` e `src/core.js` 
 
 O MCP público oferece `verify_model` para um alvo explícito, com origem de credencial, preços e confirmação nativa. Não há contrato de verificação coletiva com seleção congelada dos alvos e consentimento nativo para o conjunto. Repetir `verify_model` automaticamente mudaria a semântica, poderia gerar cobranças adicionais e não preservaria a autorização. `discover_models` também não executa inferência.
 
-Para expor o nome original, será necessário implementar seleção e identificação imutável dos alvos, limites agregados e individuais, consentimento nativo para o conjunto, tratamento de resultados parciais e evidência de cancelamento e orçamento. Até lá, usar `verify_model` apenas para a verificação individual autorizada.
+O contrato coletivo aceita até sete alvos explícitos, valida IDs únicos, verifica o orçamento estimado, solicita consentimento nativo e preserva resultados parciais. A deduplicação vale durante a sessão do aplicativo. O limite estimado não controla a fatura do provedor. A seleção automática de alvos da origem e a integração com provedores reais permanecem sem homologação.
 
 ## mission_start
 

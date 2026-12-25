@@ -21,7 +21,7 @@ it('does not expose unsafe original aliases or dispatch without explicit policy 
     await client.connect(clientTransport)
     const { tools } = await client.listTools()
     const names = tools.map(tool => tool.name)
-    expect(names).not.toContain('health_check')
+    expect(names).toContain('health_check')
     expect(names).not.toContain('mission_start')
     expect(names).toEqual(expect.arrayContaining(['verify_model', 'mission_start_original', 'mission_start_analyze']))
     const mission = await client.callTool({ name: 'mission_start_original', arguments: { request: { goal: 'Synthetic test' } } })

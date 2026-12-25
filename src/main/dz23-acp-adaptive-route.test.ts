@@ -10,7 +10,7 @@ const candidates = (): AcpAdaptiveCandidateInput[] => [
     evidenceReference:'owner-declared:b',validUntil:'2099-01-01T00:00:00.000Z',available:true},
 ]
 
-type TestPlan = {nodes: readonly {depends_on: readonly string[]; role?: string; task_type?: string; output_schema?: unknown}[]}
+type TestPlan = {nodes: readonly {depends_on: readonly string[]; title?: string; prompt?: string; role?: string; task_type?: string; output_schema?: unknown}[]}
 const defaultPlan: TestPlan = {nodes:[{role:'worker',depends_on:[]},{role:'reviewer',depends_on:['execute']}]}
 const route = (goal: string, pool = candidates(), acceptanceCriteria = ['Tests pass'], plan: TestPlan = defaultPlan) =>
   selectAcpAdaptiveMissionRoutes({candidates:pool,goal,acceptanceCriteria,plan:{nodes:plan.nodes.map(node=>
@@ -129,6 +129,31 @@ describe('selectAcpAdaptiveMissionRoutes',()=>{
       .toThrow(/No eligible ACP executor/i)
   })
 
+  it.each(['worker','reviewer'] as const)('includes the %s node prompt in risk classification', role=>{
+    const plan:TestPlan={nodes:[
+      {role:'worker',depends_on:[],prompt:role==='worker'?'Excluir dados de clientes':'Inspect files'},
+      {role:'reviewer',depends_on:['execute'],prompt:role==='reviewer'?'Excluir dados de clientes':'Review results'},
+    ]}
+    const limited=candidates().map(candidate=>({...candidate,supportedComplexity:[1,2,3] as const}))
+    expect(()=>route('Local task',limited,['Done'],plan)).toThrow(/No eligible ACP executor/)
+    const result=route('Local task',candidates(),['Done'],plan)
+    expect(result.executor.complexity).toBe(4)
+    expect(result.executor.highRiskSignals).toContain('destructive_data_change')
+    expect(result.reviewer.complexity).toBe(4)
+    expect(result.executor.signals).toEqual({steps:2,constraints:1,dependencies:1})
+  })
+
+  it('rejects malformed node text and treats truncated risk text conservatively',()=>{
+    const input={candidates:candidates(),goal:'Local task',acceptanceCriteria:['Done'],
+      plan:{nodes:[{role:'worker',prompt:42,depends_on:[]},{role:'reviewer',depends_on:['execute']}]}}
+    expect(()=>selectAcpAdaptiveMissionRoutes(input)).toThrow(/Invalid adaptive ACP/)
+    const result=route('Local task',candidates(),['Done'],{nodes:[
+      {role:'worker',prompt:'x'.repeat(31_799),depends_on:[]},{role:'reviewer',depends_on:['execute']},
+    ]})
+    expect(result.executor.complexity).toBe(4)
+    expect(result.executor.unknownSignals).toContain('unrecognizedHighRiskSignals')
+  })
+
   it('fails closed on unavailable or over-ceiling profiles and does not infer unknown cost',()=>{
     const profileCandidates=candidates().map(candidate=>({...candidate,available:false}))
     expect(()=>route('Local task',profileCandidates,['Done'])).toThrow(/No eligible ACP executor/i)
@@ -179,6 +204,23 @@ describe('selectAcpAdaptiveMissionRoutes',()=>{
     expect(result.escalation?.profileId).toBe(pool[1].profileId)
     expect(result.reviewer.profileId).toBe(pool[2].profileId)
     expect(result.declaredMaximumMissionCostUsd).toBe(0.06)
+    expect(result.executor.complexity).toBe(2)
+    expect(result.escalation).toMatchObject({complexity:3, score:result.executor.score + 3,
+      signals:{...result.executor.signals,priorFailures:1}})
+    expect(result.reviewer.complexity).toBe(3)
+  })
+
+  it('does not reserve a fallback or reviewer unable to handle the failure-adjusted level',()=>{
+    const [primary, reviewer]=candidates()
+    const fallback={...primary,profileId:`parallax-acp-${'3'.repeat(32)}`,declaredVendor:'Vendor C',
+      declaredModel:'Larger',supportedComplexity:[2,3,4] as const,usdPerDispatch:0.03}
+    const pool=[{...primary,supportedComplexity:[2] as const}, {...reviewer,supportedComplexity:[2] as const}, fallback]
+    expect(route('Make a small local change',pool).escalation).toBeUndefined()
+    const result=route('Make a small local change',[...pool,{...reviewer,
+      profileId:`parallax-acp-${'4'.repeat(32)}`,declaredVendor:'Vendor D',declaredModel:'Audit L3',
+      supportedComplexity:[3,4],usdPerDispatch:0.02}])
+    expect(result.escalation?.profileId).toBe(fallback.profileId)
+    expect(result.reviewer.identity.vendor).toBe('Vendor D')
   })
 
   it('does not escalate to a different profile declaring the same model',()=>{
