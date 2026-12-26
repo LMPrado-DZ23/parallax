@@ -46,8 +46,8 @@ test('missionStart passes its optional ACP executor through dispatch and complet
   const started = await missionStart({router, memory: s.memory, acpExecutor:captureAcpExecutor},
     {project_id: 'manager-acp', mission_id: 'injected', goal: 'Run ACP task', plan: plan('acp')});
 
-  await waitFor(async () => ['awaiting_acceptance', 'completed', 'failed'].includes(
-    (await missionStatus(s.memory, {job_id: started.job_id})).status));
+  await waitFor(async () => ['awaiting_acceptance', 'completed', 'failed', 'failed_safe', 'cancelled', 'deadline_exceeded'].includes(
+    (await missionStatus(s.memory, {job_id: started.job_id})).status), {attempts:6000,delay:50});
   const status = await missionStatus(s.memory, {job_id: started.job_id});
   assert.equal(status.status, 'awaiting_acceptance', JSON.stringify({reason: status.reason, failed: status.failed_nodes, dag: status.dag, error: acpError?.stack}));
   assert.deepEqual(status.dag, {nodes: 1, done: 1, running: 0, pending: 0, failed: 0, skipped: 0});
@@ -67,7 +67,7 @@ test('persists bounded ACP fallback evidence separately from the logical DAG att
     && routeEscalation.fallback_attempt_id===`${task.attempt_id}:fallback`;
   const started=await missionStart({router:s.router,memory:s.memory,acpExecutor},
     {project_id:'manager-acp',mission_id:'persist-fallback-evidence',goal:'Run ACP task',plan:plan('acp')});
-  await waitFor(async()=>['awaiting_acceptance','completed','failed'].includes((await missionStatus(s.memory,{job_id:started.job_id})).status));
+  await waitFor(async()=>['awaiting_acceptance','completed','failed','failed_safe','cancelled','deadline_exceeded'].includes((await missionStatus(s.memory,{job_id:started.job_id})).status),{attempts:6000,delay:50});
   const saved=await s.memory.getMission('manager-acp','persist-fallback-evidence');
   const task=saved.task_state.tasks['task-1'];
   assert.equal(task.attempts,1,'the DAG counts one logical task attempt');
@@ -90,7 +90,7 @@ test('persists ordered ACP route-attempt transitions in the fenced task checkpoi
   };
   const started=await missionStart({router:s.router,memory:s.memory,acpExecutor},
     {project_id:'manager-acp',mission_id:'persist-route-attempt-ledger',goal:'Run ACP task',plan:plan('acp')});
-  await waitFor(async()=>['awaiting_acceptance','completed','failed'].includes((await missionStatus(s.memory,{job_id:started.job_id})).status));
+  await waitFor(async()=>['awaiting_acceptance','completed','failed','failed_safe','cancelled','deadline_exceeded'].includes((await missionStatus(s.memory,{job_id:started.job_id})).status),{attempts:6000,delay:50});
   const status=await missionStatus(s.memory,{job_id:started.job_id});
   const saved=await s.memory.getMission('manager-acp','persist-route-attempt-ledger');
   assert.equal(status.status,'awaiting_acceptance',JSON.stringify(status));

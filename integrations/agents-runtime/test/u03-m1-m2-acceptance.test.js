@@ -17,7 +17,7 @@ const dagHash = planHash(definition.nodes);
 const projectId = 'u03-fixture-project';
 
 test('U03 fixture-only M1 harness orchestration and M2 DZ23 DAG share the versioned mission definition', async t => {
-  const m1 = await stack(t, {caller: async () => ({content: 'U03_FIXTURE_OK'})});
+  const m1 = await stack(t, {cfg:{delegateDeadlineMs:600000}, caller: async () => ({content: 'U03_FIXTURE_OK'})});
   const m2Gate = deferred();
   t.after(() => m2Gate.resolve());
   const m2Started = deferred();

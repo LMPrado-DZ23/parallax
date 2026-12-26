@@ -1708,7 +1708,7 @@
     },
     {
       "path": "test/mission-manager-acp-executor.test.js",
-      "sha256": "70b2c2986daae366fe259e1b14a9e4c29b727273b29a14b60ee728875097e387"
+      "sha256": "53b467dd4b0418b82bc19d2c6283b5514116527e7d124f4d1c14a940ba71a3d3"
     },
     {
       "path": "test/mission-task-reconciliation.test.js",
@@ -1848,7 +1848,7 @@
     },
     {
       "path": "test/u03-m1-m2-acceptance.test.js",
-      "sha256": "437fd1f8a8a18fec7d1d61eaa438aa4eabb8a5c56c918352c0c60b06af5e7a3e"
+      "sha256": "0a0f2536435d9899f54eb2d1e1f9ceba7603960ffbeb52effc5e954e9e76dfe0"
     },
     {
       "path": "test/usage-erasure.test.js",
