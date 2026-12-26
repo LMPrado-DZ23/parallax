@@ -105,10 +105,11 @@ def dispatch(method: str, args: list[Any]) -> Any:
         if (len(args) != 2 or type(args[0]) is not bool or type(args[1]) is not int
                 or not 1 <= args[1] <= 5):
             raise ValueError('invalid routing policy')
-        data = cfg.load()
-        data['routing'] = {'allow_fallback': args[0], 'max_attempts': args[1] if args[0] else 1}
-        cfg.save(data)
-        return {'ok': True, 'policy': cfg.get_routing_policy()}
+        with cfg.CONFIG_LOCK:
+            data = cfg.load()
+            data['routing'] = {'allow_fallback': args[0], 'max_attempts': args[1] if args[0] else 1}
+            cfg.save(data)
+            return {'ok': True, 'policy': cfg.get_routing_policy()}
     if method == 'proxy_auth_status':
         if args:
             raise ValueError('proxy_auth_status accepts no arguments')

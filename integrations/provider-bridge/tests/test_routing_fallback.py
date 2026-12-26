@@ -1,4 +1,6 @@
 from types import SimpleNamespace
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, local
 
 import httpx
 import pytest
@@ -46,3 +48,51 @@ def test_fallback_never_retries_auth_errors(monkeypatch):
 def test_invalid_policy_is_rejected():
     with pytest.raises(ValueError):
         parallax_service.dispatch('routing_set', [True, 6])
+
+
+def test_routing_update_preserves_concurrent_desktop_settings(monkeypatch):
+    # Hold the routing read while a desktop preference update starts. Both
+    # changes must survive regardless of which writer acquires the lock first.
+    read = Event()
+    release = Event()
+    settings_started = Event()
+    settings_done = Event()
+    thread_state = local()
+    original_load = config.load
+
+    def coordinated_load():
+        data = original_load()
+        if getattr(thread_state, 'hold_read', False):
+            thread_state.hold_read = False
+            read.set()
+            assert release.wait(10), 'routing read was not released'
+        return data
+
+    monkeypatch.setattr(config, 'load', coordinated_load)
+
+    def set_routing():
+        thread_state.hold_read = True
+        return parallax_service.dispatch('routing_set', [True, 3])
+
+    def set_settings():
+        settings_started.set()
+        result = config.update_settings(close_to_tray=True)
+        settings_done.set()
+        return result
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        routing = pool.submit(set_routing)
+        try:
+            assert read.wait(10)
+            settings = pool.submit(set_settings)
+            assert settings_started.wait(10)
+            # Without the shared lock the settings write can complete here,
+            # before the stale routing snapshot is published.
+            settings_done.wait(1)
+        finally:
+            release.set()
+        assert routing.result(timeout=10)['policy'] == {'allow_fallback': True, 'max_attempts': 3}
+        assert settings.result(timeout=10)['close_to_tray'] is True
+
+    assert config.get_routing_policy() == {'allow_fallback': True, 'max_attempts': 3}
+    assert config.get_settings()['close_to_tray'] is True
