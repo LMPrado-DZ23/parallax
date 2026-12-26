@@ -257,11 +257,11 @@ async function readSelectedFile(root: string, file: string): Promise<string> {
   }
   const canonical = await realpath(absolute)
   if (!inside(root, canonical)) throw new TypeError('portable context file resolves outside its registered workspace')
-  const handle = await open(canonical, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0))
+  const handle = await open(canonical, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0))
   let bytes: Buffer
   try {
     const stat = await handle.stat()
-    if (!stat.isFile()) throw new TypeError('portable context accepts regular files only')
+    if (!stat.isFile() || stat.nlink !== 1) throw new TypeError('portable context accepts regular files without hard links only')
     if (stat.size > MAX_SELECTED_FILE_BYTES) throw new RangeError('selected context file exceeds 1 MiB')
     // Bound allocation and reads even if the file grows after stat().
     const buffer = Buffer.alloc(MAX_SELECTED_FILE_BYTES + 1)
