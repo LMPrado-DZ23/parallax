@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA = 'ai_bridge.handoff/v1'
+CONTEXT_ONLY_SCHEMA = 'ai_bridge.handoff/v2'
+HANDOFF_CONTEXT_ONLY = 'HANDOFF_CONTEXT_ONLY'
 MAX_BYTES = 256 * 1024
 MAX_DIFF_BYTES = 128 * 1024
 MAX_LIST_ITEMS = 100
@@ -161,8 +163,12 @@ def validate(payload) -> dict:
     missing = [key for key in _REQUIRED if key not in payload]
     if missing:
         raise ValueError(f'campos obrigatórios ausentes: {missing}')
-    if payload.get('schema') != SCHEMA:
+    if payload.get('schema') not in (SCHEMA, CONTEXT_ONLY_SCHEMA):
         raise ValueError(f"schema inesperado: {payload.get('schema')!r}")
+    if payload.get('schema') == CONTEXT_ONLY_SCHEMA and payload.get('handoff_mode') != HANDOFF_CONTEXT_ONLY:
+        raise ValueError('modo de handoff V2 inválido')
+    if payload.get('schema') == SCHEMA and 'handoff_mode' in payload:
+        raise ValueError('modo de handoff não pertence ao formato V1')
     if not str(payload.get('objective') or '').strip():
         raise ValueError('objetivo vazio')
     size = len(json.dumps(payload, ensure_ascii=False).encode('utf-8'))

@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from ai_bridge import context_exchange
 
 
@@ -10,3 +12,14 @@ def test_v1_canonical_hash_matches_typescript_fixture():
     payload = json.loads(fixture.read_text(encoding='utf-8'))
     assert context_exchange.validate(payload) == payload
     assert context_exchange.digest(payload) == payload['sha256']
+
+
+def test_v2_context_only_preserves_mode_and_rejects_invalid_mode():
+    fixture = Path(__file__).resolve().parents[3] / 'scripts' / 'fixtures' / 'portable-handoff-v2.json'
+    payload = json.loads(fixture.read_text(encoding='utf-8'))
+    assert context_exchange.validate(payload) == payload
+    assert payload['handoff_mode'] == context_exchange.HANDOFF_CONTEXT_ONLY
+    payload['handoff_mode'] = 'NATIVE_SESSION'
+    payload['sha256'] = context_exchange.digest(payload)
+    with pytest.raises(ValueError, match='modo'):
+        context_exchange.validate(payload)

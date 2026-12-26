@@ -26,6 +26,14 @@ describe('portable AI Bridge context handoff', () => {
     expect(inspectPortableContextHandoff(bytes).sha256).toBe(payload.sha256)
   })
 
+  it('validates the shared Python/TypeScript context-only V2 fixture', async () => {
+    const bytes = await readFile('scripts/fixtures/portable-handoff-v2.json')
+    const payload = validatePortableContextHandoff(JSON.parse(bytes.toString('utf8')))
+    expect(payload.schema).toBe(CONTEXT_ONLY_HANDOFF_SCHEMA)
+    expect(payload.handoff_mode).toBe(HANDOFF_CONTEXT_ONLY)
+    expect(inspectPortableContextHandoff(bytes).sha256).toBe(payload.sha256)
+  })
+
   it('does not construct packages with protected file names', () => {
     expect(() => buildPortableContextHandoff({objective:'Review',baseSha:SHA,allowedFiles:['config/.env']})).toThrow(/file paths/)
   })
