@@ -77,7 +77,7 @@ test('quota headers are parsed and an exhausted target is tried last; stats pers
   const headers = new Headers({'x-ratelimit-remaining-requests': '0', 'x-ratelimit-remaining-tokens': '5000', 'x-ratelimit-reset-requests': '6m0s', 'anthropic-ratelimit-tokens-remaining': '100'});
   const limits = parseRateLimits(headers, Date.parse('2026-09-17T00:00:00Z'));
   assert.deepEqual([limits.requests_remaining, limits.tokens_remaining, limits.reset_at], [0, 100, '2026-09-17T00:06:00.000Z']);
-  const s = await stack(t, {registry, cfg: {rotation: ['fast:m', 'slow:m']}, caller: async target => ({content: 'ok', ...(target.name === 'fast' ? {rate_limits: {requests_remaining: 0, reset_at: new Date(Date.now() + 600000).toISOString(), observed_at: new Date().toISOString()}} : {})})});
+  const s = await stack(t, {registry, cfg: {rotation: ['fast:m', 'slow:m'], delegateDeadlineMs: 600_000, timeoutMs: 120_000}, caller: async target => ({content: 'ok', ...(target.name === 'fast' ? {rate_limits: {requests_remaining: 0, reset_at: new Date(Date.now() + 600000).toISOString(), observed_at: new Date().toISOString()}} : {})})});
   await s.tool('delegate', {prompt: 'x'});
   const explained = await s.tool('routing_explain', {});
   assert.deepEqual(explained.order, ['slow:m', 'fast:m']);
@@ -189,7 +189,7 @@ test('TaskState transition history capacity refuses admission before any provide
 
 test('task attempt history capacity refuses admission before any provider dispatch', async t => {
   let calls = 0;
-  const s = await stack(t, {caller: async () => { calls++; return {content: 'must not run'}; }});
+  const s = await stack(t, {cfg: {missionDeadlineMs: 600_000, delegateDeadlineMs: 300_000}, caller: async () => { calls++; return {content: 'must not run'}; }});
   const filler = Array.from({length: TASK_ATTEMPT_LIMIT}, (_, index) => ({schema: 1, event_id: `attempt-fixture-${index}`,
     attempt_id: `attempt-${index}`, job_id: `fixture-job-${index}`, plan_hash: 'fixture', task_id: 'fixture',
     generation: 1, attempt: 1, status: 'returned', actor: 'fixture', reason: 'fixture',
