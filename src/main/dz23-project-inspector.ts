@@ -6,7 +6,8 @@ import type { Dz23ProjectInspection } from '../shared/bridge'
 
 const execFileAsync = promisify(execFile)
 const MAX_STATUS_BYTES = 512 * 1024
-const GIT_TIMEOUT_MS = 5_000
+// Windows Git process startup can take several seconds under system load.
+const GIT_TIMEOUT_MS = 30_000
 
 interface GitFailure extends Error {
   code?: string | number

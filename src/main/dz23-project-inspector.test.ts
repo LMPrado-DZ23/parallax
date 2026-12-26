@@ -7,7 +7,7 @@ import { inspectDz23Project, parseGitStatus } from './dz23-project-inspector'
 
 const roots: string[] = []
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 })))
 })
 
 async function project() {
@@ -43,7 +43,7 @@ describe('DZ23 local project inspection', () => {
     expect(result.repository.status === 'git' ? result.repository.head : null).toMatch(/^[a-f0-9]{40,64}$/i)
     expect(JSON.stringify(result)).not.toContain('tracked.txt')
     expect(JSON.stringify(result)).not.toContain('untracked.txt')
-  })
+  }, 120_000)
 
   it('reports non-repository folders without returning Git diagnostic text', async () => {
     const root = await project()
@@ -51,7 +51,7 @@ describe('DZ23 local project inspection', () => {
     const result = await inspectDz23Project({project_id: 'project-test', name: 'Empty', path: join(root, 'empty')})
     expect(result.repository).toEqual({status: 'not_git'})
     expect(JSON.stringify(result)).not.toMatch(/fatal:|not a git repository/i)
-  })
+  }, 120_000)
 
   it('resolves the repository root when the registered project is a nested directory', async () => {
     const root = await project()
@@ -61,7 +61,7 @@ describe('DZ23 local project inspection', () => {
     const result = await inspectDz23Project({project_id: 'project-test', name: 'Nested', path: nested})
     expect(result.root).toBe(nested)
     expect(result.repository).toMatchObject({status: 'git', root, branch: 'main', changed: 0})
-  })
+  }, 120_000)
 
   it('parses NUL-delimited porcelain records with newlines in file names and skips rename source paths', () => {
     const sha = 'a'.repeat(40)
