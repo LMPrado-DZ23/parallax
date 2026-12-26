@@ -20,7 +20,7 @@ Leia docs/migration/specs/v4.1/README.md e os arquivos GOAL, PLANO, MATRIZ, PARE
 A guarda SQLite do protocolo de locks foi testada entre participantes novos. A coexistência com escritores legados ainda exige validação e corte controlado. O suporte a versões mínimas de Node sem node:sqlite ainda exige resolução. A validação de metadados de snapshots e os testes de exclusão de memória precisam de regressão após as últimas alterações.
 
 ## Operação
-O checkpoint registra trabalho em andamento. Consulte o resultado mais recente de cada teste nos registros de continuidade. Não inclua credenciais, caches, builds ou dados privados em commits. O proprietário autorizou enviar o material de continuidade à branch de trabalho. Esta autorização não inclui gastos, publicação de releases ou deploy.
+O checkpoint registra trabalho em andamento. Consulte o resultado mais recente de cada teste nos registros de continuidade. Não inclua credenciais, caches, builds ou dados privados em commits. O GOAL ativo proíbe push, publicação, gastos e deploy. A sincronização remota depende de autorização que altere essa restrição.
 
 ## Checkpoint de integração local
 
@@ -33,3 +33,9 @@ O runtime recebeu fallback de lock filesystem quando SQLite não está disponív
 A regressão desktop registrou 951 aprovados, 2 ignorados e 1 falha na consulta inicial ao Docker. O reteste focado após ampliação do prazo passou 2/2. Typecheck passou. O lint após extração passou em 307 arquivos. O manifesto passou em 470 entradas e o smoke do bundle passou. Typecheck passou. A regressão integral deve ser repetida na árvore final. O CI remoto de 477b573 falhou e as correções posteriores estão locais.
 
 Progresso global e prazo permanecem NOT_VERIFIED até reconciliação do denominador obrigatório. Revisões DeepSeek e Qwen permanecem pendentes. Nenhum custo externo autorizado para este bloco.
+
+## Checkpoint local c2f2f67
+
+Após a regressão do runtime com 1214 testes aprovados, 10 falhas e 19 ignorados, foram corrigidos descoberta de fixture, expectativas do guard de backup, estados terminais ACP e persistência do atraso de retry. Os retestes focados passaram. O gate completo está em execução em `dist/v41-runtime-gate-c2f2f67.log`; consultar o resultado final antes de aceitar a árvore. O log local é temporário e não deve ser versionado.
+
+O último SHA remoto conhecido continua 477b573. Os commits posteriores são locais. O CI remoto anterior falhou. Não houve homologação completa nem revisão independente de provedores comerciais. As alterações locais não autorizam push.
