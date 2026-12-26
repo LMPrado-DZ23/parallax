@@ -9,6 +9,7 @@ import { bridge, hasBackend } from '../lib/platform'
 import { formatRecordedCost } from '../lib/mission-display'
 import { resolveMissionJobReceipt, shouldPollMission } from '../lib/mission-job-state'
 import { buildProviderMissionPlan } from '../lib/provider-mission-plan'
+import { MISSION_PROVIDER_IDS, selectMissionProvider } from '../lib/mission-provider-selection'
 import type { ProviderMissionPlanNode } from '../lib/provider-mission-plan'
 import { formatProposalDiff, proposalDiff } from '../lib/proposal-diff'
 import { useStore } from '../store'
@@ -1033,17 +1034,11 @@ export function Dz23Missions() {
               <label className="block text-xs text-muted">Provedor
                 <select className="mt-1 h-9 w-full rounded-md border border-line bg-surface px-2 text-sm text-fg" value={target.providerId} onChange={(event) => {
                   const providerId = event.target.value
-                  const configured = configuredProviders.find((provider) => provider.id === providerId)
-                    ?? configuredProviders.find((provider) => provider.presetId === providerId)
-                  const baseURL = configured?.baseUrl || (providerId === 'gemini_vertex'
-                    ? 'https://aiplatform.googleapis.com/v1/projects/PROJECT_ID/locations/global/endpoints/openapi'
-                    : undefined)
-                  const model = configured?.models.find((item) => !item.hidden)?.id ?? ''
                   setMissionForm((form) => ({...form, targets: form.targets.map((item, itemIndex) => itemIndex === index
-                    ? {...item, providerId, ...(baseURL ? {baseURL} : {}), model}
+                    ? selectMissionProvider(providerId, configuredProviders)
                     : item) as ProviderMissionForm['targets']}))
                 }}>
-                  {['openai', 'anthropic', 'gemini', 'gemini_vertex', 'openrouter', 'groq', 'deepseek', 'mistral', 'xai', 'together'].map((provider) => <option key={provider}>{provider}</option>)}
+                  {MISSION_PROVIDER_IDS.map((provider) => <option key={provider}>{provider}</option>)}
                 </select>
               </label>
               <label className="block text-xs text-muted">Modelo
