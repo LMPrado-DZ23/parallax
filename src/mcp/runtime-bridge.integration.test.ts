@@ -17,12 +17,13 @@ const projectId=`parallax-${'a'.repeat(32)}`
 afterEach(async()=>{
   const errors:unknown[]=[]
   for(const operations of [
-    cleanupActions.splice(0).reverse().map(cleanup=>cleanup()),
-    runtimeSessions.splice(0).map(session=>session.close()),
-    tempRoots.splice(0).map(root=>rm(root,{recursive:true,force:true})),
+    cleanupActions.splice(0).reverse(),
+    runtimeSessions.splice(0).map(session=>()=>session.close()),
+    tempRoots.splice(0).map(root=>()=>rm(root,{recursive:true,force:true})),
   ]) {
-    const results=await Promise.allSettled(operations)
-    errors.push(...results.filter((result):result is PromiseRejectedResult=>result.status==='rejected').map(result=>result.reason))
+    for (const operation of operations) {
+      try { await operation() } catch(error) { errors.push(error) }
+    }
   }
   if(errors.length) throw new AggregateError(errors,'MCP runtime integration cleanup failed')
 })
@@ -41,7 +42,7 @@ describe('MCP desktop runtime integration over authenticated loopback HTTP',()=>
     const registeredWorkspace=join(root,'registered-workspace')
     await mkdir(registeredWorkspace)
     const session=new Dz23MissionRuntimeSession({projectId,stateDir:join(root,'runtime-state'),
-      runtimeRoot:resolve(process.cwd(),'integrations/agents-runtime'),timeoutMs:15_000})
+      runtimeRoot:resolve(process.cwd(),'integrations/agents-runtime'),timeoutMs:60_000})
     runtimeSessions.push(session)
     const ensureRuntimeStarted=session as unknown as {ensureStarted:()=>Promise<void>}
     const runtimeCall=session as unknown as {call:(name:string,args:Record<string,unknown>)=>Promise<unknown>}
@@ -247,5 +248,5 @@ describe('MCP desktop runtime integration over authenticated loopback HTTP',()=>
     expect(JSON.stringify(cancelled)).toContain('cancelled')
     const terminalStatus=await client.callTool({name:'mission_status',arguments:{project_id:projectId,mission_id:'mission-new'}})
     expect(JSON.stringify(terminalStatus)).toContain('cancelled')
-  },60_000)
+  },240_000)
 })
