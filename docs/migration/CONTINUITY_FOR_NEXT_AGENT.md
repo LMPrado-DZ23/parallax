@@ -39,3 +39,15 @@ Progresso global e prazo permanecem NOT_VERIFIED até reconciliação do denomin
 Após a regressão do runtime com 1214 testes aprovados, 10 falhas e 19 ignorados, foram corrigidos descoberta de fixture, expectativas do guard de backup, estados terminais ACP e persistência do atraso de retry. Os retestes focados passaram. O gate completo está em execução em `dist/v41-runtime-gate-c2f2f67.log`; consultar o resultado final antes de aceitar a árvore. O log local é temporário e não deve ser versionado.
 
 O último SHA remoto conhecido continua 477b573. Os commits posteriores são locais. O CI remoto anterior falhou. Não houve homologação completa nem revisão independente de provedores comerciais. As alterações locais não autorizam push.
+# Atualização local após dba282a
+
+O destino é LMPrado-DZ23/parallax, branch codex/v41-parallax-integration.
+O catálogo de provedores é substituído atomicamente e o host revoga os destinos
+anteriores se a atualização falhar. O teste focado de revogação passou 1/1.
+O teste focado de sandbox Docker passou 1, com 1 ignorado. A suíte desktop
+integral registrou falhas de timeout e ainda não comprova homologação.
+Consulte os registros anteriores e execute os gates no SHA efetivamente retomado.
+O GOAL vigente autoriza alterações locais e proíbe push, publicação e gastos.
+A matriz global permanece NOT_VERIFIED. Preserve os arquivos não rastreados
+existentes e não inclua caches ou credenciais em commits.
+
