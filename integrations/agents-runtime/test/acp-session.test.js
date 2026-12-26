@@ -42,6 +42,20 @@ async function settleMicrotasks() { await new Promise(resolve => setImmediate(re
 const modelConfig = currentValue => [{id: 'model', name: 'Model', category: 'model', type: 'select', currentValue,
   options: [{value: 'fast', name: 'Fast'}, {value: 'strong', name: 'Strong'}]}];
 
+test('ACP rejects malformed session identifiers returned by the agent', async t => {
+  const s = setup();
+  t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });
+  const initialized = s.session.initialize();
+  await settleMicrotasks();
+  respond(s.readable, s.messages[0], {protocolVersion: 1});
+  await initialized;
+  const created = s.session.newSession({cwd: process.cwd()});
+  await settleMicrotasks();
+  respond(s.readable, s.messages[1], {sessionId: 'invalid\nhandle'});
+  await assert.rejects(created, {code: 'acp_protocol_error'});
+  assert.equal(s.session.sessionId, undefined);
+});
+
 test('ACP model options are read from the session and exact advertised selection is confirmed by the agent', async t => {
   const s = setup();
   t.after(() => { s.session.close(); s.peer.close(); s.readable.destroy(); s.writable.destroy(); });

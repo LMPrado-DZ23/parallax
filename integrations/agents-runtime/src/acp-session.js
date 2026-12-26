@@ -18,6 +18,10 @@ function stateError(state, operation) {
 
 function sessionError(code, message) { return Object.assign(new Error(message), {code}); }
 
+function validSessionId(value) {
+  return typeof value === 'string' && Boolean(value.trim()) && value.length <= 1024 && !/[\u0000-\u001f\u007f]/.test(value);
+}
+
 function readModelOptions(value) {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > 64) throw sessionError('acp_protocol_error', 'ACP configOptions is invalid or exceeds its limit');
@@ -199,7 +203,7 @@ export class AcpSession extends EventEmitter {
       const result = await this.#peer.request('session/new', {cwd, mcpServers: []},
         {signal: operation.controller.signal, ...(timeoutMs === undefined ? {} : {timeoutMs})});
       if (this.#state === 'closed') throw sessionError('acp_session_closed', 'ACP session was closed during session/new');
-      if (!result || typeof result.sessionId !== 'string' || !result.sessionId.trim()) {
+      if (!result || !validSessionId(result.sessionId)) {
         throw sessionError('acp_protocol_error', 'ACP session/new returned no valid sessionId');
       }
       this.#modelOptions = readModelOptions(result.configOptions);
@@ -231,7 +235,7 @@ export class AcpSession extends EventEmitter {
   /** Load a persisted ACP session only when the agent explicitly advertises v1 loadSession. */
   async loadSession(sessionId, {cwd, timeoutMs} = {}) {
     if (this.#state !== 'initialized') throw stateError(this.#state, 'load a session');
-    if (typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 1024 || /[\u0000-\u001f\u007f]/.test(sessionId)) {
+    if (!validSessionId(sessionId)) {
       throw new TypeError('sessionId must be a bounded opaque string');
     }
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new TypeError('cwd must be an absolute path');
