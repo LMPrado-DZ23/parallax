@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAgentRuntimeHost } from './agent-runtime-host'
 import { createAgentRuntimeProvider } from './agent-runtime-provider'
 
@@ -114,6 +114,22 @@ describe('Agent runtime host', () => {
       if (oldSentinel === undefined) delete process.env.DZ23_SENTINEL_API_KEY
       else process.env.DZ23_SENTINEL_API_KEY = oldSentinel
     }
+  })
+
+  it('revokes routable targets when an authoritative catalog refresh is invalid', async () => {
+    const complete=vi.fn(async()=>({content:'unexpected'}))
+    const adapter=createAgentRuntimeProvider([{name:'OpenAI',protocol:'openai',auth_type:'api_key',auth:{has_key:true},models:[{id:'gpt-test'}]}],complete)
+    const target=adapter.parseTarget(adapter.rotation[0])
+    const host=createAgentRuntimeHost({userData:await tempRoot(),providerAdapter:adapter})
+    try {
+      await host.init()
+      expect(()=>host.refreshProviderProfiles([{name:'oversized',auth_type:'api_key',auth:{has_key:true},models:Array.from({length:2001},(_,i)=>({id:`model-${i}`}))}])).toThrow(/limit/)
+      expect(adapter.rotation).toEqual([])
+      await expect(adapter.call(target,[])).rejects.toMatchObject({kind:'configuration_error'})
+      expect(complete).not.toHaveBeenCalled()
+      expect(host.refreshProviderProfiles([{name:'OpenAI',protocol:'openai',auth_type:'api_key',auth:{has_key:true},models:[{id:'gpt-test'}]}])).toBe(true)
+      expect(adapter.rotation).toHaveLength(1)
+    } finally { await host.shutdown() }
   })
 
   it('keeps owner-consented dispatch closed when a priced candidate cannot be estimated', async () => {

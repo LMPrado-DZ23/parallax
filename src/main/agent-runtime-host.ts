@@ -203,7 +203,16 @@ export function createAgentRuntimeHost(options: Options) {
     },
     refreshProviderProfiles(profiles: unknown[]) {
       if (closed || !handler || typeof providerAdapter.replaceProfiles !== 'function') return false
-      providerAdapter.replaceProfiles(profiles)
+      try {
+        providerAdapter.replaceProfiles(profiles)
+      } catch (error) {
+        // A failed refresh may include a credential revocation. Never keep old
+        // targets routable when the authoritative catalog cannot be validated.
+        providerAdapter.replaceProfiles([])
+        if (Array.isArray(runtimeConfig?.rotation)) runtimeConfig.rotation.splice(0)
+        runtimeRouter?.discoveryCache?.clear()
+        throw error
+      }
       const rotation = providerAdapter.rotation ?? []
       if (Array.isArray(runtimeConfig?.rotation)) runtimeConfig.rotation.splice(0, runtimeConfig.rotation.length, ...rotation)
       runtimeRouter?.discoveryCache?.clear()
