@@ -4,7 +4,7 @@ import { validateDz23ProviderMissionStart, type ValidatedDz23ProviderMissionStar
 
 const swarmRequest = z.object({
   project_id: z.string().regex(/^parallax-[a-f0-9]{32}$/),
-  mission_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/),
+  mission_id: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/),
   idempotency_key: z.string().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/).optional(),
   goal: z.string().min(1).max(8000).regex(/\S/),
   acceptance_criteria: z.array(z.string().min(1).max(2000).regex(/\S/)).max(32).optional(),
@@ -42,14 +42,15 @@ export function validateNativeSwarm(value: unknown, rawPolicy: unknown): Validat
 }
 
 export function nativeSwarmConsent(value: ValidatedNativeSwarm): {message:string; detail:string} {
-  const clean = (text:string) => text.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0,160)
+  const clean = (text:string) => text.replace(/[\u0000-\u001f\u007f]/g, ' ')
   const destinations = value.targets.map(t => `${clean(t.providerId)}:${clean(t.model)} — ${clean(t.baseURL)} (${t.authSource})`).join('\n')
   const prices = value.budget.targets.map(t => `${clean(t.providerId)}:${clean(t.model)} — entrada US$ ${t.inputPricePerMillionUsd}/1M tokens; saída US$ ${t.outputPricePerMillionUsd}/1M tokens`).join('\n')
-  return {message:`Autorizar swarm “${clean(value.mission.goal)}”?`, detail:[
+  return {message:`Autorizar swarm?`, detail:[
+    `Objetivo: ${clean(value.mission.goal)}`,
     'O runtime enviará contexto do projeto aos destinos autorizados abaixo. A estratégia seleciona destinos deste conjunto.',
     `Destinos e credenciais\n${destinations}`, `Tarifas informadas\n${prices}`,
     `Papéis: ${(value.mission.roles ?? ['architect','security','qa']).join(', ')}. Estratégia: ${value.mission.routing_strategy ?? 'first'}. Máximo de iterações: ${value.mission.max_iterations ?? 3}.`,
     `Limite local por chamada US$ ${value.budget.callLimitUsd}; diário US$ ${value.budget.dailyLimitUsd}; máximo ${value.maxCalls} chamadas incluindo integração e retries.`,
-    'Os limites locais não garantem o valor da fatura do provedor. Retomada automática e manual deste swarm limitado ficam bloqueadas após interrupção.',
+    'Os limites locais não garantem o valor da fatura do provedor. Uma fila comprovadamente ainda não despachada pode ser recuperada automaticamente. A retomada manual ou após despacho permanece bloqueada até reconciliação.',
   ].join('\n\n')}
 }

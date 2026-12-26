@@ -17,6 +17,19 @@ const roots:string[] = []
 afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>rm(root,{recursive:true,force:true})))})
 
 describe('native swarm opt-in',()=>{
+  it('discloses complete goals and destinations and describes queued recovery',()=>{
+    const goal='Inspect '.repeat(100)+'final goal detail'
+    const baseURL='https://api.openai.com/v1/'+'a'.repeat(180)
+    const validated=validateNativeSwarm({...request,goal},{...policy,targets:[{...policy.targets[0],baseURL},policy.targets[1]]})
+    const detail=nativeSwarmConsent(validated).detail
+    expect(detail).toContain(goal)
+    expect(detail).toContain(baseURL)
+    expect(detail).toContain('pode ser recuperada automaticamente')
+    expect(detail).toContain('permanece bloqueada')
+  })
+  it.each(['mission:one','mission.','mission:'])('rejects incompatible mission ID %s',mission_id=>{
+    expect(()=>validateNativeSwarm({...request,mission_id},policy)).toThrow()
+  })
   it('discloses the pool, roles, strategy and limits without creating a plan',()=>{
     const validated=validateNativeSwarm(request,policy)
     expect(validated.mission).toMatchObject({roles:request.roles,routing_strategy:'provider_diversity',max_iterations:4})
