@@ -137,3 +137,12 @@ def test_directory_cannot_expand_selected_diff(tmp_path):
     (tmp_path / 'folder').mkdir()
     with pytest.raises(ValueError, match='arquivos individuais'):
         context_exchange.working_diff(tmp_path, ['folder'])
+
+
+def test_git_environment_does_not_inherit_provider_credentials(monkeypatch):
+    monkeypatch.setenv('EXAMPLE_PROVIDER_API_KEY', 'synthetic-value')
+    monkeypatch.setenv('GIT_CONFIG_COUNT', '1')
+    env = context_exchange._git_environment()
+    assert 'EXAMPLE_PROVIDER_API_KEY' not in env
+    assert 'GIT_CONFIG_COUNT' not in env
+    assert env['GIT_OPTIONAL_LOCKS'] == '0'

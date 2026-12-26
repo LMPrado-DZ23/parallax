@@ -89,6 +89,13 @@ def _clean(value):
     return value
 
 
+def _git_environment():
+    allowed = {'PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP',
+               'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'OS'}
+    return {**{key: value for key, value in os.environ.items() if key.upper() in allowed},
+            'GIT_CONFIG_NOSYSTEM': '1', 'GIT_OPTIONAL_LOCKS': '0'}
+
+
 def _git(workspace: Path, *args: str, timeout: float = 20.0) -> str:
     """Roda git sem shell. Falha de git degrada para vazio, nunca inventa dado."""
     executable = 'git'
@@ -96,7 +103,7 @@ def _git(workspace: Path, *args: str, timeout: float = 20.0) -> str:
         completed = subprocess.run(
             [executable, '--no-pager', '-c', 'core.fsmonitor=false', '-c', 'diff.external=',
              '-C', str(workspace), *args],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, env=_git_environment(),
             timeout=timeout, shell=False, errors='replace')
     except (OSError, subprocess.SubprocessError):
         return ''
@@ -137,7 +144,7 @@ def working_diff(workspace, allowed_files=()) -> str:
     args = ['--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'diff.external=',
             'diff', '--no-ext-diff', '--no-textconv', '--no-color', 'HEAD', '--', *files]
     try:
-        completed = subprocess.run(['git', '-C', str(workspace), *args], stdin=subprocess.DEVNULL,
+        completed = subprocess.run(['git', '-C', str(workspace), *args], stdin=subprocess.DEVNULL, env=_git_environment(),
                                    capture_output=True, text=True, encoding='utf-8', errors='strict',
                                    timeout=20, shell=False, check=True)
     except (OSError, subprocess.SubprocessError, UnicodeError) as error:
@@ -145,7 +152,7 @@ def working_diff(workspace, allowed_files=()) -> str:
     try:
         tracked = subprocess.run(['git', '--no-pager', '-c', 'core.fsmonitor=false', '-C', str(root),
                                   '--literal-pathspecs', 'ls-files', '--cached', '-z', '--', *files],
-                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=True).stdout
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=True, env=_git_environment()).stdout
         tracked_names = set(tracked.decode('utf-8').split('\0'))
         patches = [completed.stdout]
         collected_bytes = len(completed.stdout.encode('utf-8'))
