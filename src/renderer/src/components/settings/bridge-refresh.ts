@@ -14,3 +14,15 @@ export function createBridgeRefreshGeneration() {
     invalidate:()=>{current++},
   }
 }
+
+/** Subscribe only while a browser login is pending, and remove the listener on cleanup. */
+export function refreshBridgeOnLoginReturn(
+  target: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>,
+  pending: boolean,
+  refresh: () => void,
+) {
+  if (!pending) return
+  const onFocus = () => refresh()
+  target.addEventListener('focus', onFocus)
+  return () => target.removeEventListener('focus', onFocus)
+}

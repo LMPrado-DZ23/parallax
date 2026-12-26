@@ -1,7 +1,19 @@
 import {describe,expect,it,vi} from 'vitest'
-import {applyBridgeRefresh,createBridgeRefreshGeneration} from './bridge-refresh'
+import {applyBridgeRefresh,createBridgeRefreshGeneration,refreshBridgeOnLoginReturn} from './bridge-refresh'
 
 describe('partial gateway refresh',()=>{
+  it('refreshes on return from browser only while login is pending',()=>{
+    const target = new EventTarget(), refresh = vi.fn()
+    expect(refreshBridgeOnLoginReturn(target, false, refresh)).toBeUndefined()
+    target.dispatchEvent(new Event('focus'))
+    expect(refresh).not.toHaveBeenCalled()
+    const cleanup = refreshBridgeOnLoginReturn(target, true, refresh)
+    target.dispatchEvent(new Event('focus'))
+    expect(refresh).toHaveBeenCalledOnce()
+    cleanup?.()
+    target.dispatchEvent(new Event('focus'))
+    expect(refresh).toHaveBeenCalledOnce()
+  })
   it('ignores stale results and invalidates outstanding work on unmount',async()=>{
     const generations=createBridgeRefreshGeneration()
     let resolveOld!:(value:string)=>void

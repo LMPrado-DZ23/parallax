@@ -4,7 +4,7 @@ import { bridge, runtime } from '../../lib/platform'
 import { useStore } from '../../store'
 import { Button, SettingRow, inputClass } from '../ui'
 import type { ProviderBridgeMethod } from '../../../../shared/bridge'
-import { applyBridgeRefresh, createBridgeRefreshGeneration } from './bridge-refresh'
+import { applyBridgeRefresh, createBridgeRefreshGeneration, refreshBridgeOnLoginReturn } from './bridge-refresh'
 import { filterBridgeModels, selectVisibleBridgeModels } from './bridge-model-filter'
 import { BridgeOAuthStatus } from './BridgeOAuthStatus'
 import { resolveBridgeResultView, type BridgeResultView } from './bridge-result-view'
@@ -247,6 +247,12 @@ export function ProviderBridgePanel() {
     void refresh()
     return () => { refreshGeneration.invalidate() }
   }, [])
+
+  useEffect(() => {
+    // Browser OAuth completes outside the renderer. Refresh on return so the
+    // agent registry and the connection indicator observe the new session.
+    return refreshBridgeOnLoginReturn(window, oauthPending.length > 0, () => { void refresh() })
+  }, [oauthPending.length])
 
   const addProvider = async (event: FormEvent) => {
     event.preventDefault()
