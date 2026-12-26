@@ -21,7 +21,7 @@ async function windowsHostIdentity() {
     const {stdout} = await execFileAsync(executable, ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], {
       cwd: systemRoot, env: {SystemRoot: systemRoot, WINDIR: systemRoot,
         PATH: path.join(systemRoot, 'System32')},
-      encoding: 'utf8', timeout: 3000, windowsHide: true, maxBuffer: 2048
+      encoding: 'utf8', timeout: 15000, windowsHide: true, maxBuffer: 2048
     });
     const machineGuid = stdout.match(/^\s*MachineGuid\s+REG_\w+\s+(.+)$/im)?.[1];
     return digest(machineGuid);

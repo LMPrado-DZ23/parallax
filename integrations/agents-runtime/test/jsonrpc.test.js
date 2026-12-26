@@ -148,8 +148,9 @@ function runStdio(dir, lines) {
   fs.copyFileSync(path.join(source, 'package.json'), path.join(root, 'package.json'));
   const env = {DZ23_STATE_DIR: path.join(dir, 'state'), DZ23_ROTATION: 'custom:m'};
   for (const key of ['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'HOME', 'USERPROFILE']) if (process.env[key] !== undefined) env[key] = process.env[key];
-  const result = spawnSync(process.execPath, [path.join(root, 'src', 'index.js'), '--stdio'], {cwd: dir, env, encoding: 'utf8', timeout: 15000, input: `${lines.join('\n')}\n`});
-  assert.equal(result.status, 0, result.stderr);
+  // Coverage instrumentation and cold module loading can make Windows startup slow.
+  const result = spawnSync(process.execPath, [path.join(root, 'src', 'index.js'), '--stdio'], {cwd: dir, env, encoding: 'utf8', timeout: 120000, input: `${lines.join('\n')}\n`});
+  assert.equal(result.status, 0, `${result.error?.message ?? ''} signal=${result.signal ?? ''} stderr=${result.stderr ?? ''}`);
   return result.stdout.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
 }
 

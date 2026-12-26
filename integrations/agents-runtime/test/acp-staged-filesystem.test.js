@@ -6,7 +6,8 @@ import path from 'node:path';
 import {existsSync} from 'node:fs';
 import {resolveNativeWorkspaceAddonPath} from '../src/native-workspace.js';
 import {createAcpStagedFilesystem, createAcpStagedOverlay} from '../src/acp-staged-filesystem.js';
-import {validateAcpStagedChanges} from '../src/acp-staged-proposal.js';
+import {validateAcpStagedChanges, readMissionStagedProposals, discardMissionStagedProposals} from '../src/acp-staged-proposal.js';
+import {createHash} from 'node:crypto';
 
 const root = path.join(path.parse(process.cwd()).root, 'acp-staged-overlay-test');
 
@@ -166,4 +167,44 @@ test('overlay honors cancellation and discard clears staged content and closes t
   assert.throws(() => staged.listChanges(), error => error.code === 'workspace_denied');
   await assert.rejects(staged.readTextFile({path: path.join(root, 'src', 'app.ts')}), error => error.code === 'workspace_denied');
   await assert.rejects(staged.writeTextFile({path: path.join(root, 'src', 'app.ts'), content: 'later'}), error => error.code === 'workspace_denied');
+});
+
+test('staged proposals reject unsafe paths, duplicates, tampering and oversized content', () => {
+  const hash = text=>createHash('sha256').update(text).digest('hex');
+  const change={path:'src/file.js',content:'new',baseContent:'old',baseSha256:hash('old'),stagedSha256:hash('new')};
+  assert.deepEqual(validateAcpStagedChanges([change]),[change]);
+  for(const bad of [
+    {...change,path:'../escape'}, {...change,path:'.env'}, {...change,path:'/absolute'},
+    {...change,path:'src\\file'}, {...change,stagedSha256:hash('other')},
+    {...change,baseContent:'tampered'}, {...change,extra:true},
+    {...change,content:'x'.repeat(256*1024+1),stagedSha256:hash('x'.repeat(256*1024+1))}
+  ]) assert.throws(()=>validateAcpStagedChanges([bad]),e=>e.code==='provider_effect_unknown');
+  assert.throws(()=>validateAcpStagedChanges([change,change]),/duplicate/);
+  assert.throws(()=>validateAcpStagedChanges(null),/missing/);
+});
+
+test('discard checkpoints require terminal tasks and the exact digest, and replay safely', async () => {
+  const hash=text=>createHash('sha256').update(text).digest('hex');
+  const change={path:'src/file.js',content:'new',baseContent:'old',baseSha256:hash('old'),stagedSha256:hash('new')};
+  let state={loop_state:{status:'running'},task_state:{plan_hash:'plan',tasks:{work:{state:'running',title:'Work',staged_changes:[change]}}}};
+  const memory={getMission:async()=>state,mutateMission:async(_p,_m,update)=>{state=update(state);}};
+  const args={projectId:'project',missionId:'mission',actor:'local-reviewer'};
+  const proposal=await readMissionStagedProposals(memory,'project','mission');
+  await assert.rejects(discardMissionStagedProposals(memory,{...args,expectedDigest:proposal.proposal_digest}),e=>e.code==='mission_not_terminal');
+  state={...state,loop_state:{status:'completed'},task_state:{...state.task_state,tasks:{work:{...state.task_state.tasks.work,state:'succeeded'}}}};
+  await assert.rejects(discardMissionStagedProposals(memory,{...args,expectedDigest:'0'.repeat(64)}),e=>e.code==='mission_proposal_changed');
+  await assert.rejects(discardMissionStagedProposals(memory,{...args,expectedDigest:'invalid'}),e=>e.code==='invalid_proposal_digest');
+  await assert.rejects(discardMissionStagedProposals(memory,{...args,actor:'',expectedDigest:proposal.proposal_digest}),e=>e.code==='invalid_proposal_actor');
+  const receipt=await discardMissionStagedProposals(memory,{...args,expectedDigest:proposal.proposal_digest});
+  assert.equal(receipt.replayed,false);
+  assert.deepEqual(receipt.files,['src/file.js']);
+  assert.equal(state.task_state.tasks.work.staged_proposal_status,'discarded');
+  assert.deepEqual((await readMissionStagedProposals(memory,'project','mission')).proposals,[]);
+  assert.equal((await discardMissionStagedProposals(memory,{...args,expectedDigest:proposal.proposal_digest})).replayed,true);
+});
+
+test('proposal reads reject missing missions and tolerate absent task state', async () => {
+  await assert.rejects(readMissionStagedProposals({getMission:async()=>null},'p','m'),e=>e.code==='mission_not_found');
+  assert.deepEqual(await readMissionStagedProposals({getMission:async()=>({})},'p','m'),
+    {project_id:'p',mission_id:'m',plan_hash:null,proposals:[]});
 });

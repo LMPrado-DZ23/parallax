@@ -128,10 +128,11 @@ test('filesystem usage transaction recovers after process death between durable 
   assert.equal((await recovered.getDailyUsage('2026-12-10')).calls, 1, 'retry after recovery remains idempotent');
 });
 
-test('filesystem usage transaction recovers process death after every durable projection', {timeout: 120_000}, async t => {
-  const lock = {lockStaleMs: 5_000, lockTimeoutMs: 10_000};
-  const boundaries = ['manifest', 'mission', 'usage-log', 'project', 'daily'];
-  for (const boundary of boundaries) {
+// Each boundary has its own process, state root and real stale-lock wait.
+// A single timeout for all five accumulated filesystem and expiry delays.
+for (const boundary of ['manifest', 'mission', 'usage-log', 'project', 'daily']) {
+  test(`filesystem usage transaction recovers process death after every durable projection: ${boundary}`, {timeout: 120_000}, async t => {
+    const lock = {lockStaleMs: 5_000, lockTimeoutMs: 10_000};
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), `dz23-usage-crash-${boundary}-`));
     t.after(() => fsp.rm(root, {recursive: true, force: true}));
     const memory = new ProjectMemory(root, lock);
@@ -168,8 +169,8 @@ test('filesystem usage transaction recovers process death after every durable pr
     assert.equal(fs.existsSync(manifest), false, `${boundary}: recovered intent removed`);
     await recovered.recordUsage('p', 'm', usage);
     assert.equal((await recovered.getDailyUsage('2026-12-10')).calls, 1, `${boundary}: idempotent replay`);
-  }
-});
+  });
+}
 
 test('system usage is idempotent and keeps receipt metadata out of its public result', async t => {
   const {memory} = await temp(t);

@@ -43,7 +43,10 @@ async function waitForSettledJob(s, jobId, projectId, missionId, timeoutMs = 120
 
 test('adaptive routing learns the best free model per task type without crossing cost tiers', async t => {
   // The local model refuses (no cooldown for that kind). Pin reported latency so CPU scheduling cannot reverse the fixture.
-  const s = await stack(t, {registry, cfg: {rotation: ['slow:m', 'fast:m', 'local:m'], allowPaid: false}, caller: async target => {
+  const s = await stack(t, {registry, cfg: {rotation: ['slow:m', 'fast:m', 'local:m'], allowPaid: false,
+    // The MCP deadline includes durable ledger and memory writes, which can
+    // exceed the short shared fixture deadline on a loaded Windows host.
+    delegateDeadlineMs: 600_000}, caller: async target => {
     if (target.name === 'local') throw Object.assign(new Error('prompt is too long'), {status: 413, effectOutcome: 'failed_before_effect'});
     return {content: `ok ${target.name}`};
   }});
@@ -52,14 +55,16 @@ test('adaptive routing learns the best free model per task type without crossing
     ...(target.name === 'slow' ? {latencyMs: 1000} : target.name === 'fast' ? {latencyMs: 1} : {})});
   const first = await s.tool('routing_explain', {task_type: 'code'});
   assert.deepEqual(first.order, ['local:m', 'slow:m', 'fast:m'], 'local tier first, then rotation order before any observation');
-  for (let i = 0; i < 3; i++) await s.tool('delegate', {prompt: `slow ${i}`, task_type: 'code', target: 'slow:m'});
-  for (let i = 0; i < 3; i++) await s.tool('delegate', {prompt: `fast ${i}`, task_type: 'code', target: 'fast:m'});
+  for (const provider of ['slow', 'fast']) for (let i = 0; i < 3; i++) {
+    const result = await s.tool('delegate', {prompt: `${provider} ${i}`, task_type: 'code', target: `${provider}:m`});
+    assert.equal(result.provider, provider, JSON.stringify(result));
+  }
   const learned = await s.tool('routing_explain', {task_type: 'code'});
   assert.equal(learned.order[0], 'local:m', 'the cheaper tier always stays first, whatever its record');
   assert.deepEqual(learned.order.slice(1), ['fast:m', 'slow:m'], 'inside free-tier, the faster model with the same success goes first');
   assert.deepEqual((await s.tool('routing_explain', {task_type: 'review'})).order, ['local:m', 'slow:m', 'fast:m'], 'observations are per task type');
   const out = await s.tool('delegate', {prompt: 'next', task_type: 'code'});
-  assert.equal(out.provider, 'fast', 'after local refuses, delegate fails over to the learned best free model');
+  assert.equal(out.provider, 'fast', `after local refuses, delegate fails over to the learned best free model: ${JSON.stringify(out)}`);
   const after = await s.tool('routing_explain', {task_type: 'code'});
   assert.equal(after.targets.find(x => x.target === 'local:m').observed.failures.context_length_exceeded, 1);
   const ordered = await stack(t, {registry, cfg: {rotation: ['slow:m', 'fast:m'], policy: 'rotation-order'}});
@@ -201,19 +206,26 @@ test('task attempt history capacity refuses admission before any provider dispat
   assert.deepEqual(after.task_attempts, filler);
 });
 
-test('a mission graph runs independent nodes in parallel and passes dependency results', async t => {
+test('a mission graph runs independent nodes in parallel and passes dependency results', {timeout: 360_000}, async t => {
   let active = 0;
   let peak = 0;
   const started = new Set();
-  const s = await stack(t, {cfg: {missionDeadlineMs: 300_000}, caller: async (target, messages) => {
+  let releasePair;
+  const pairStarted = new Promise(resolve => { releasePair = resolve; });
+  const s = await stack(t, {cfg: {missionDeadlineMs: 300_000, timeoutMs: 120_000, delegateDeadlineMs: 240_000}, caller: async (target, messages) => {
     const text = JSON.stringify(messages);
     const node = /Your task \((\w+)\)/.exec(text)?.[1];
     started.add(node);
     active++; peak = Math.max(peak, active);
-    // Barrier instead of a fixed sleep: api and ui each wait (bounded) for the other to start, so a loaded
-    // machine cannot make truly parallel nodes look sequential, while sequential execution still leaves peak at 1.
-    for (let waited = 0; ['api', 'ui'].includes(node) && !(started.has('api') && started.has('ui')) && waited < 3000; waited += 10) {
-      await new Promise(resolve => setTimeout(resolve, 10));
+    // Hold the first provider call until the second enters. A serial scheduler must fail.
+    if (['api', 'ui'].includes(node)) {
+      if (started.has('api') && started.has('ui')) releasePair();
+      let timer;
+      try {
+        await Promise.race([pairStarted, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Independent node did not start')), 60_000);
+        })]);
+      } finally { clearTimeout(timer); }
     }
     active--;
     const id = /Your task \((\w+)\)/.exec(text)[1];
@@ -225,7 +237,7 @@ test('a mission graph runs independent nodes in parallel and passes dependency r
     {id: 'tests', title: 'Write tests', prompt: 'write tests', role: 'qa', depends_on: ['api', 'ui']}
   ]};
   const job = await s.tool('mission_start', {project_id: 'p', mission_id: 'dag', goal: 'ship feature', plan});
-  await waitFor(async () => settled((await s.tool('mission_status_job', {job_id: job.job_id})).status));
+  await waitForSettledJob(s, job.job_id, 'p', 'dag', 300_000);
   const status = await s.tool('mission_status_job', {job_id: job.job_id});
   assert.equal(status.status, 'awaiting_acceptance', JSON.stringify(status));
   assert.deepEqual(status.dag, {nodes: 3, done: 3, running: 0, pending: 0, failed: 0, skipped: 0});

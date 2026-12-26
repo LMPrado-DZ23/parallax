@@ -19,9 +19,10 @@ const projectId = 'u03-fixture-project';
 test('U03 fixture-only M1 harness orchestration and M2 DZ23 DAG share the versioned mission definition', async t => {
   const m1 = await stack(t, {caller: async () => ({content: 'U03_FIXTURE_OK'})});
   const m2Gate = deferred();
-  let m2Started = false;
+  t.after(() => m2Gate.resolve());
+  const m2Started = deferred();
   const m2 = await stack(t, {caller: async () => {
-    m2Started = true;
+    m2Started.resolve();
     await m2Gate.promise;
     return {content: 'U03_FIXTURE_OK'};
   }});
@@ -72,7 +73,9 @@ test('U03 fixture-only M1 harness orchestration and M2 DZ23 DAG share the versio
   });
   assert.equal(m2Start.error, undefined, JSON.stringify(m2Start));
   assert.ok(m2Start.job_id);
-  await waitFor(() => m2Started);
+  // Wait for the actual dispatch event. Poll counts expire prematurely when
+  // filesystem persistence and coverage compete for CPU or I/O.
+  await waitForDispatch(m2Started.promise);
   const m2Observed = await m2.tool('mission_status_job', {job_id: m2Start.job_id});
   assert.equal(m2Observed.project_id, projectId);
   assert.equal(m2Observed.mission_id, m2MissionId);
@@ -87,7 +90,8 @@ test('U03 fixture-only M1 harness orchestration and M2 DZ23 DAG share the versio
   const cancelled = await m2.tool('mission_cancel', {job_id: m2Start.job_id});
   assert.ok(['cancelling', 'cancelled'].includes(cancelled.status), JSON.stringify(cancelled));
   m2Gate.resolve();
-  await waitFor(async () => ['cancelled', 'failed_safe'].includes((await m2.tool('mission_status_job', {job_id: m2Start.job_id})).status));
+  await waitFor(async () => ['cancelled', 'failed_safe'].includes((await m2.tool('mission_status_job', {job_id: m2Start.job_id})).status),
+    {attempts: 3600, delay: 50});
   assert.equal((await m2.tool('mission_status_job', {job_id: m2Start.job_id})).status, 'cancelled');
   assert.equal(m2.calls.length, 1, 'M2 cancellation prevents the queued DAG node from dispatching again');
 
@@ -102,4 +106,18 @@ function deferred() {
   let resolve;
   const promise = new Promise(done => { resolve = done; });
   return {promise, resolve};
+}
+
+async function waitForDispatch(started) {
+  let timer;
+  try {
+    await Promise.race([
+      started,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('M2 fixture dispatch did not start within 120 seconds')), 120_000);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

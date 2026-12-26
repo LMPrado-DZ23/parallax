@@ -152,7 +152,7 @@ export function dz23RuntimeEnvironment(env: NodeJS.ProcessEnv, stateDir: string,
         || Object.keys(acpMission.taskProfiles).length < 2 || Object.keys(acpMission.taskProfiles).length > 30
         || Object.values(acpMission.taskProfiles).some(value => typeof value !== 'string' && (!Array.isArray(value)
           || value.length !== 2 || value.some(id => typeof id !== 'string') || new Set(value).size !== value.length))
-        || (acpMission.routeDecisionSha256 !== undefined && !/^[a-f0-9]{64}$/.test(acpMission.routeDecisionSha256))) {
+        || (acpMission.routeDecisionSha256 !== undefined && (typeof acpMission.routeDecisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(acpMission.routeDecisionSha256)))) {
       throw new TypeError('ACP mission profile catalog must be bounded and bound to a registered project')
     }
     if (Object.values(acpMission.taskProfiles).some(value => Array.isArray(value)) && !acpMission.routeDecisionSha256) {

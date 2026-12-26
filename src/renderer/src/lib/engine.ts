@@ -2,6 +2,7 @@
 // streams replies into the store, and drives group-chat rounds.
 import { findModel, flushPersist, providerProblem, useStore } from '../store'
 import { isAbortError } from './http'
+import { editedUserMessage } from './conversation-edit'
 import { newId } from './platform'
 import {
   chatTurns,
@@ -115,9 +116,10 @@ export function editAndResend(sessionId: string, messageId: string, text: string
   const session = store().sessions[sessionId]
   const message = session?.messages.find((m) => m.id === messageId)
   if (!session || !message || message.role !== 'user') return
+  const replacement = editedUserMessage(message, prompt, newId(), Date.now())
   store().truncateFrom(sessionId, messageId)
-  store().addMessage(sessionId, { id: newId(), role: 'user', content: prompt, createdAt: Date.now() })
-  void respond(sessionId, { prompt })
+  store().addMessage(sessionId, replacement)
+  void respond(sessionId, { prompt, broadcastId: replacement.broadcastId })
 }
 
 interface RespondOptions {

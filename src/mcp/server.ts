@@ -298,7 +298,7 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
   server.registerTool('mission_list', {
     title:'List project missions',
     description:'Lists bounded mission summaries for one project registered in Parallax. Read-only; does not start, resume, pause or change a mission.',
-    inputSchema:{project_id:z.string().regex(/^parallax-[a-f0-9]{32}$/),limit:z.number().int().min(1).max(200).optional(),cursor:z.string().regex(/^\\d{1,16}$/).optional()},
+    inputSchema:{project_id:z.string().regex(/^parallax-[a-f0-9]{32}$/),limit:z.number().int().min(1).max(200).optional(),cursor:z.string().regex(/^[0-9]{1,16}$/).optional()},
     annotations:{readOnlyHint:true,openWorldHint:false},
   }, async ({project_id,limit,cursor}) => readRuntime(() => runtimeBridge.listMissions({project_id,limit:limit??50,...(cursor?{cursor}:{})})))
 

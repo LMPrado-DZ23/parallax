@@ -102,6 +102,12 @@ describe('DZ23 standalone Node runtime', () => {
     expect(runtime.DZ23_ACP_ROUTE_DECISION_SHA256).toBeUndefined()
     expect(() => dz23RuntimeEnvironment({}, 'state', false, undefined, undefined, undefined, roots,
       {...acpMission,taskProfiles:{execute:['executor-v1','fallback-v1'],review:'reviewer-v1'}})).toThrow(/fingerprint/)
+    for (const routeDecisionSha256 of [['a'.repeat(64)], null, '', 'A'.repeat(64)]) {
+      expect(() => dz23RuntimeEnvironment({}, 'state', false, undefined, undefined, undefined, roots,
+        {...acpMission, routeDecisionSha256:routeDecisionSha256 as unknown as string})).toThrow()
+    }
+    expect(dz23RuntimeEnvironment({}, 'state', false, undefined, undefined, undefined, roots,
+      {...acpMission, routeDecisionSha256:'a'.repeat(64)}).DZ23_ACP_ROUTE_DECISION_SHA256).toBe('a'.repeat(64))
     expect(runtime.GEMINI_API_KEY).toBeUndefined()
     expect(() => dz23RuntimeEnvironment({}, 'state', false, {url:'http://127.0.0.1:49152/v1/request',token:'a'.repeat(64),routes:[]},
       undefined, undefined, roots, acpMission)).toThrow(/cannot share provider API\/OAuth/)

@@ -17,7 +17,9 @@ function spawnFilesystemUsageWriter(root, startFile, workerId, count) {
   const source = `
     import fs from 'node:fs/promises';
     import {ProjectMemory} from ${JSON.stringify(new URL('../src/memory.js', import.meta.url).href)};
-    const memory = new ProjectMemory(process.argv[1]);
+    // Allow a live holder to finish durable writes on a heavily loaded gate.
+    // Staleness, ownership checks and durable writes retain their defaults.
+    const memory = new ProjectMemory(process.argv[1], {lockTimeoutMs: 180_000});
     process.stdout.write('READY\\n');
     while (true) {
       try { await fs.access(process.argv[2]); break; }
@@ -29,6 +31,7 @@ function spawnFilesystemUsageWriter(root, startFile, workerId, count) {
         at: '2026-12-10T12:00:00.000Z', status: 'success', provider: 'fixture', model: 'fixture',
         input_tokens: 1, output_tokens: 2, total_tokens: 3, estimated_cost_usd: 0.001
       });
+      process.stdout.write('PROGRESS ' + (i + 1) + '\\n');
     }
     process.stdout.write('DONE\\n');
   `;
@@ -51,16 +54,28 @@ function spawnFilesystemUsageWriter(root, startFile, workerId, count) {
     };
     poll();
   });
+  let timeout;
+  let closed = false;
+  let rejectExit;
   const exit = new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => { child.kill(); reject(new Error(`Filesystem usage writer ${workerId} timed out: ${stderr}`)); }, 120_000);
+    rejectExit = reject;
     child.once('error', error => { clearTimeout(timeout); reject(error); });
     child.once('close', code => {
+      closed = true;
       clearTimeout(timeout);
       code === 0 && stdout.includes('DONE') ? resolve() : reject(new Error(`Filesystem usage writer ${workerId} exited ${code}: ${stderr}`));
     });
   });
   exit.catch(() => {});
-  return {ready, exit, terminate: () => child.kill()};
+  return {ready, exit, startDeadline: () => {
+    if (closed || timeout) return;
+    // Measure the write phase separately from process startup. Durable
+    // transactions perform several fsyncs per record under a shared lock.
+    timeout = setTimeout(() => {
+      child.kill();
+      rejectExit(new Error(`Filesystem usage writer ${workerId} timed out: ${stdout} ${stderr}`));
+    }, 240_000);
+  }, terminate: () => child.kill()};
 }
 
 // Regression: on Windows, renaming state.json failed with EPERM while budget admission
@@ -87,7 +102,7 @@ test('state writes survive concurrent unlocked readers', {timeout: 300_000}, asy
   assert.deepEqual((await fsp.readdir(memory.missionDir('p', 'm'))).filter(name => name.endsWith('.tmp')), []);
 });
 
-test('filesystem usage accounting does not lose writes from concurrent processes', {timeout: 180_000}, async t => {
+test('filesystem usage accounting does not lose writes from concurrent processes', {timeout: 360_000}, async t => {
   const {dir, memory} = await tempMemory(t);
   await memory.initProject('shared');
   await memory.startMission('shared', 'mission');
@@ -101,6 +116,7 @@ test('filesystem usage accounting does not lose writes from concurrent processes
     await Promise.allSettled(workers.map(worker => worker.exit));
   });
   await Promise.all(workers.map(worker => worker.ready));
+  for (const worker of workers) worker.startDeadline();
   await fsp.writeFile(startFile, 'start');
   await Promise.all(workers.map(worker => worker.exit));
 

@@ -174,7 +174,7 @@ export function validateAcpRouteEscalation(value) {
       typeof value.fallback_profile_id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(value.fallback_profile_id) ||
       value.primary_profile_id === value.fallback_profile_id ||
       !['acp_runtime_unavailable','acp_runtime_unverified','acp_isolation_unavailable','acp_staging_unavailable',
-        'acp_profile_unverified','acp_profile_not_found'].includes(value.primary_failure_code) ||
+        'acp_profile_unverified','acp_profile_not_found','acp_structured_output_invalid'].includes(value.primary_failure_code) ||
       typeof value.fallback_attempt_id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value.fallback_attempt_id) ||
       value.prior_effect_outcome !== 'failed_before_effect' || !/^[a-f0-9]{64}$/.test(value.route_decision_sha256 ?? '')) {
     throw new ToolError('acp_route_evidence_invalid', 'ACP escalation evidence was malformed; result or recovery cannot be accepted');

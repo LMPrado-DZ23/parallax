@@ -37,7 +37,9 @@ function fixture(overrides = {}) {
     createReader: async ({workspace}) => { seen.push({type:'reader', workspace}); return async () => 'reviewed'; },
     createStagedFilesystem: async ({workspace}) => { seen.push({type:'stage', workspace}); return {readTextFile: async () => '', writeTextFile: async () => true, listChanges: () => [], discard: async () => true}; },
     startAcpProcess, resolveContext: async fixedProfile => ({name:'local-fixture', endpoint:fixedProfile.dockerEndpoint}), remove: async () => true, ...overrides});
-  return {executor, seen, cfg};
+  const managed = Object.assign(context => executor({...context, task:{claimDispatch:async()=>true,
+    recordRouteAttempt:async()=>{}, ...context.task}}), {validateRouteEscalation:executor.validateRouteEscalation});
+  return {executor:managed, seen, cfg};
 }
 
 test('binds ACP runtime selection and workspace to main-process project/task IDs', async () => {
@@ -141,4 +143,37 @@ test('constructs only a complete bounded runtime composition from the explicit c
     cfg, {verifyProfile:async () => true}), /per-task profile map/);
   assert.throws(() => createAcpMissionExecutorFromEnvironment({...env, DZ23_ACP_PROFILE_CATALOG_JSON:'x'.repeat(256 * 1024 + 1)},
     cfg, {verifyProfile:async () => true}), /size limit/);
+});
+
+
+test('rejects noncanonical decision fingerprints even for a single-candidate route', () => {
+  for (const routeDecisionSha256 of [null, ['a'.repeat(64)], 123, {}, 'A'.repeat(64), '', 'a'.repeat(63)]) {
+    assert.throws(() => fixture({routeDecisionSha256}), /fingerprint/);
+    assert.throws(() => fixture({taskProfiles:{execute:['executor-v1','executor-v2'],review:'reviewer-v1'},
+      profiles:[profile('executor-v1'),profile('executor-v2'),profile('reviewer-v1')],routeDecisionSha256}), /fingerprint/);
+  }
+  assert.equal(typeof fixture().executor,'function');
+  assert.equal(typeof fixture({routeDecisionSha256:'a'.repeat(64)}).executor,'function');
+});
+
+test('rejects overlapping reviewer candidates and unbound task attempts before opening a workspace', async () => {
+  const {executor,seen}=fixture({profiles:[profile('executor-v1'),profile('executor-v2'),profile('reviewer-v1')],
+    taskProfiles:{execute:['executor-v1','executor-v2'],review:'executor-v2'},routeDecisionSha256:'a'.repeat(64)});
+  const job={id:'job-1',mission_id:'mission-1',project_id:`parallax-${'d'.repeat(32)}`,
+    nodes:[{id:'execute',executor:'acp',role:'worker',max_attempts:2},
+      {id:'review',executor:'acp',role:'reviewer',max_attempts:1,depends_on:['execute']}]};
+  await assert.rejects(executor({task:{id:'execute',attempt:1},job}),e=>e.code==='acp_reviewer_independence_required');
+  const valid=fixture();
+  await assert.rejects(valid.executor({task:{id:'execute',attempt:2},job:{...job,nodes:[
+    {...job.nodes[0],max_attempts:1},job.nodes[1]]}}),e=>e.code==='acp_runtime_unavailable');
+  assert.deepEqual(seen,[]);
+  assert.deepEqual(valid.seen,[]);
+});
+
+test('rejects malformed ACP environment JSON and orphaned fingerprint', () => {
+  const env={DZ23_ACP_PROJECT_ID:`parallax-${'d'.repeat(32)}`,
+    DZ23_ACP_PROFILE_CATALOG_JSON:'{',DZ23_ACP_TASK_PROFILES_JSON:'{}'};
+  assert.throws(()=>createAcpMissionExecutorFromEnvironment(env,{workspaceRoots:[fixtureDir]}),/valid JSON/);
+  assert.throws(()=>createAcpMissionExecutorFromEnvironment({...env,DZ23_ACP_PROFILE_CATALOG_JSON:'[]',
+    DZ23_ACP_ROUTE_DECISION_SHA256:['a'.repeat(64)]},{workspaceRoots:[fixtureDir]}),/fingerprint/);
 });

@@ -35,7 +35,9 @@ export function createTrustedDockerAcpMissionExecutor({cfg, projectId, profiles,
     selected[taskId] = [...profileIds];
   }
   const selectedIds = new Set(Object.values(selected).flat());
-  if (Object.values(selected).some(ids => ids.length > 1) && !/^[a-f0-9]{64}$/.test(routeDecisionSha256 ?? '')) {
+  const validDecision = typeof routeDecisionSha256 === 'string' && /^[a-f0-9]{64}$/.test(routeDecisionSha256);
+  if ((routeDecisionSha256 !== undefined && !validDecision)
+      || (Object.values(selected).some(ids => ids.length > 1) && !validDecision)) {
     throw new TypeError('ACP fallback routing requires the main-process-bound route decision fingerprint');
   }
   if (selectedIds.size < 2) throw new TypeError('Independent ACP execution requires at least two distinct runtime profiles');
@@ -92,6 +94,7 @@ export function createTrustedDockerAcpMissionExecutor({cfg, projectId, profiles,
   };
 
   const executor = createDockerAcpDagExecutor({cfg, runtimeId: defaultRuntimeId, resolveRuntimeId, resolveWorkspace,
+    singleRouteOnly: Object.values(selected).every(ids => ids.length === 1),
     ...(routeDecisionSha256 ? {routeDecisionSha256} : {}),
     resolveRuntime, verifyRuntime, ...(createReader ? {createReader} : {}),
     ...(createStagedFilesystem ? {createStagedFilesystem} : {}), ...(createEgressNetwork ? {createEgressNetwork} : {}),

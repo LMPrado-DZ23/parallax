@@ -320,7 +320,7 @@ export function createDockerAcpProcessAdapter({profile, workspace, startAcpProce
 /** Compose the tested Docker process adapter into the DZ23 mission DAG contract. */
 export function createDockerAcpDagExecutor({cfg, runtimeId, resolveRuntimeId, resolveWorkspace, resolveRuntime, verifyRuntime,
   createReader, createStagedFilesystem, createEgressNetwork, startAcpProcess, resolveContext, remove, hostPlatform, timeoutMs,
-  budgetMs, deadlineMs, routeDecisionSha256, now} = {}) {
+  budgetMs, deadlineMs, routeDecisionSha256, singleRouteOnly, now} = {}) {
   if (createEgressNetwork !== undefined && typeof createEgressNetwork !== 'function') throw new TypeError('createEgressNetwork must be a trusted function');
   const startIsolatedProcess = async ({runtime, cwd, ...taskOptions}) => {
     let egressNetwork;
@@ -342,6 +342,8 @@ export function createDockerAcpDagExecutor({cfg, runtimeId, resolveRuntimeId, re
     }
   };
   return createAcpDagExecutor({cfg, runtimeId, resolveRuntimeId, resolveWorkspace, resolveRuntime, verifyRuntime,
-    startIsolatedProcess, ...(createReader ? {createReader} : {}), ...(createStagedFilesystem ? {createStagedFilesystem} : {}), ...(budgetMs ? {budgetMs} : {}),
+    // The Docker adapter uses --network none when no egress resource is configured.
+    startIsolatedProcess, singleRouteOnly, networkDisabled: createEgressNetwork === undefined,
+    ...(createReader ? {createReader} : {}), ...(createStagedFilesystem ? {createStagedFilesystem} : {}), ...(budgetMs ? {budgetMs} : {}),
     ...(deadlineMs ? {deadlineMs} : {}), ...(routeDecisionSha256 ? {routeDecisionSha256} : {}), ...(now ? {now} : {})});
 }

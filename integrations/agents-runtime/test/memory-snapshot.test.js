@@ -6,6 +6,8 @@ import path from 'node:path';
 import {ProjectMemory} from '../src/memory.js';
 import {atomicJson, readJson} from '../src/fsutil.js';
 import {sealMemorySnapshot, validateMemorySnapshot, MEMORY_SNAPSHOT_FORMAT, MAX_MEMORY_SNAPSHOT_BYTES, MAX_MEMORY_SNAPSHOT_FILE_BYTES} from '../src/memory-snapshot.js';
+import {SCHEMA_VERSIONS} from '../src/constants.js';
+import {decodePortableFilesystemSnapshot} from '../src/memory-snapshot-filesystem.js';
 
 test('snapshot file byte limit includes the SHA-256 envelope field and trailing newline', () => {
   assert.equal(MAX_MEMORY_SNAPSHOT_FILE_BYTES - MAX_MEMORY_SNAPSHOT_BYTES, 77);
@@ -30,6 +32,38 @@ test('portable snapshot validator rejects unsupported and extended envelope shap
   const snapshot = sealMemorySnapshot({projects: []}, {store: 'filesystem'});
   assert.throws(() => validateMemorySnapshot({...snapshot, version: 2}), /malformed/);
   assert.throws(() => validateMemorySnapshot({...snapshot, unsigned: true}), /malformed/);
+});
+
+test('portable imports reject future and malformed source versions before creating a destination', async t => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'dz23-snapshot-versions-'));
+  t.after(() => fs.rm(base, {recursive: true, force: true}));
+  const destinationPath = path.join(base, 'restored');
+  const destination = new ProjectMemory(destinationPath);
+  const sources = [
+    {adapter: 'filesystem', schema_version: {...SCHEMA_VERSIONS, mission: SCHEMA_VERSIONS.mission + 1}},
+    {adapter: 'filesystem', schema_version: {...SCHEMA_VERSIONS, event: '2'}},
+    {adapter: 'filesystem'},
+    {adapter: 'sqlite-wal-prototype', schema_version: 9, domain_schema_versions: SCHEMA_VERSIONS},
+    {adapter: 'sqlite-wal-prototype', schema_version: 8, domain_schema_versions: {...SCHEMA_VERSIONS, usage: SCHEMA_VERSIONS.usage + 1}},
+    {adapter: 'sqlite-wal-prototype', schema_version: 8, domain_schema_versions: null},
+  ];
+  for (const source of sources) {
+    // Re-seal each envelope so the rejection exercises metadata validation, not its digest.
+    const snapshot = sealMemorySnapshot({entries: []}, source);
+    await assert.rejects(destination.importSnapshot(snapshot), /schema version is unsupported/);
+    await assert.rejects(fs.stat(destinationPath), {code: 'ENOENT'});
+  }
+});
+
+test('portable source metadata accepts supported domain versions and current SQLite exports', () => {
+  const older = Object.fromEntries(Object.keys(SCHEMA_VERSIONS).map(key => [key, 1]));
+  for (const source of [
+    {adapter: 'filesystem', schema_version: SCHEMA_VERSIONS},
+    {adapter: 'filesystem', schema_version: older},
+    {adapter: 'sqlite-wal-prototype', schema_version: 8, domain_schema_versions: SCHEMA_VERSIONS},
+  ]) {
+    assert.deepEqual(decodePortableFilesystemSnapshot(sealMemorySnapshot({entries: []}, source)), []);
+  }
 });
 
 test('portable snapshot handles shared references but rejects cycles and excessive nesting', () => {
@@ -88,11 +122,11 @@ test('filesystem snapshot import rejects unsafe paths and corrupt state without 
   t.after(() => fs.rm(base, {recursive: true, force: true}));
   const destinationPath = path.join(base, 'restored');
   const destination = new ProjectMemory(destinationPath);
-  const unsafe = sealMemorySnapshot({entries: [{path: '../escape', content: 'x'}]}, {adapter: 'filesystem'});
+  const unsafe = sealMemorySnapshot({entries: [{path: '../escape', content: 'x'}]}, {adapter: 'filesystem', schema_version: SCHEMA_VERSIONS});
   await assert.rejects(destination.importSnapshot(unsafe), /invalid or duplicate entry/);
   assert.equal(await fs.stat(destinationPath).then(() => true, error => error.code !== 'ENOENT'), false);
 
-  const corrupt = sealMemorySnapshot({entries: [{path: 'projects/bad/project.json', content: '{broken'}]}, {adapter: 'filesystem'});
+  const corrupt = sealMemorySnapshot({entries: [{path: 'projects/bad/project.json', content: '{broken'}]}, {adapter: 'filesystem', schema_version: SCHEMA_VERSIONS});
   await assert.rejects(destination.importSnapshot(corrupt), /invalid JSON/);
   assert.equal(await fs.stat(destinationPath).then(() => true, error => error.code !== 'ENOENT'), false);
 });

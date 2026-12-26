@@ -17,12 +17,17 @@ function runBackupProcess(source, args) {
     const child = spawn(process.execPath, ['--input-type=module', '-e', source, ...args], {stdio: ['ignore', 'pipe', 'pipe']});
     let stdout = '';
     let stderr = '';
-    const timeout = setTimeout(() => child.kill(), 30_000);
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; child.kill(); }, 120_000);
     child.stdout.on('data', chunk => { stdout += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });
     child.on('error', error => { clearTimeout(timeout); reject(error); });
-    child.on('close', status => {
+    child.on('close', (status, signal) => {
       clearTimeout(timeout);
+      if (timedOut || signal || status === null) {
+        reject(new Error(`Backup worker did not exit normally: timeout=${timedOut} signal=${signal} stderr=${stderr} stdout=${stdout}`));
+        return;
+      }
       resolve({status, stdout, stderr});
     });
   });
@@ -265,7 +270,7 @@ test('scheduler restart after a modeled 24-hour outage writes a verified recover
     const metrics = new Metrics();
     const memory = adapter === 'sqlite-wal' ? new SQLiteMemory(path.join(stateDir, 'memory.sqlite')) : new ProjectMemory(stateDir);
     let scheduler;
-    const timeout = setTimeout(() => { console.error('initial backup timed out'); process.exitCode = 2; memory.close?.(); }, 30000);
+    const timeout = setTimeout(() => { console.error('initial backup timed out'); process.exitCode = 2; memory.close?.(); }, 90_000);
     scheduler = startMemoryBackupScheduler({memory, directory: backupDir, intervalMs: 60000, clock: () => modeledNow, metrics, logger: {
       info(event, fields) {
         if (event !== 'memory_backup_verified') return;

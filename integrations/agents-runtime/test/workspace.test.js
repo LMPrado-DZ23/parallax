@@ -104,10 +104,28 @@ test('Git stdout and stderr share one output cap and incomplete read-only output
   assert.ok(limited.stdout.length + limited.stderr.length <= 256);
   assert.equal(gitCommandComplete(limited), false);
 
-  const timeoutAlias = '!printf started > timeout-child-started; sleep 3; printf alive > timeout-child-sentinel';
+  // Git may start its shell slowly under coverage. Keep the descendant alive
+  // until the test releases it, so startup and termination are observable.
+  const timeoutAlias = '!printf started > timeout-child-started; while test ! -f timeout-child-release; do sleep 0.1; done; printf alive > timeout-child-sentinel';
   assert.equal(run(['config', '--local', 'alias.waitabit', timeoutAlias]).status, 0);
-  const timed = await runGit({workspaceCommandTimeoutMs: 2000, workspaceMaxOutputChars: 256}, root, ['waitabit']);
-  await fs.stat(path.join(root, 'timeout-child-started'));
+  const started = path.join(root, 'timeout-child-started');
+  const release = path.join(root, 'timeout-child-release');
+  const pending = runGit({workspaceCommandTimeoutMs: 15000, workspaceMaxOutputChars: 256}, root, ['waitabit']);
+  let observedStart = false;
+  try {
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      try { await fs.stat(started); observedStart = true; break; }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.ok(observedStart, 'Git alias must start before its command timeout');
+  } finally {
+    // Release even on startup failure so an uncontained child cannot keep looping.
+    if (!observedStart) await fs.writeFile(release, 'release');
+  }
+  const timed = await pending;
+  await fs.writeFile(release, 'release');
   assert.equal(timed.timed_out, true);
   assert.equal(typeof timed.termination_failed, 'boolean');
   const hasWindowsJobAddon = process.platform === 'win32' && Boolean(process.env.DZ23_WINDOWS_JOB_ADDON_PATH);

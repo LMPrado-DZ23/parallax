@@ -4,6 +4,8 @@ import {createHash} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import path from 'node:path';
 import {createAcpDagExecutor, executeAcpMissionTask} from '../src/acp-mission-executor.js';
+import {validateAcpRouteEscalation} from '../src/mission-dag-support.js';
+import {raceAbort, closeAgent, withTimeout} from '../src/acp-execution-lifecycle.js';
 
 function task(overrides = {}) {
   return {
@@ -180,7 +182,7 @@ test('a prelaunch error with failed workspace cleanup cannot authorize fallback'
     }, createStagedFilesystem:async()=>({readTextFile:async()=>'', writeTextFile:async()=>true, listChanges:()=>[],
       discard:async()=>{throw new Error('discard failed');}}),
     resolveRuntime:async()=>null});
-  await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute'},
+  await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute',claimDispatch:async()=>true,recordRouteAttempt:async()=>{}},
     job:{id:'job-1',mission_id:'mission-1'}}));
   assert.equal(fallback, 0);
 });
@@ -564,7 +566,7 @@ test('DAG executor adapter maps completed output and uncertain ACP errors to the
   const completedAgent = fixtureAgent();
   const makeExecutor = agent => createAcpDagExecutor({...dependencies(agent), runtimeId: 'fixture-acp',
     resolveWorkspace: () => process.cwd()});
-  const context = {task: {id: 'task-1', attempt_id: 'attempt-1', role: 'reviewer', prompt: 'Review.'},
+  const context = {task: {id: 'task-1', attempt_id: 'attempt-1', role: 'reviewer', prompt: 'Review.', claimDispatch:async()=>true, recordRouteAttempt:async()=>{}},
     job: {id: 'job-1', project_id: 'project-1', mission_id: 'mission-1'}, signal: new AbortController().signal};
   const result = await makeExecutor(completedAgent)(context);
   assert.equal(result.status, 'completed');
@@ -598,6 +600,68 @@ test('DAG executor adapter maps completed output and uncertain ACP errors to the
   await assert.rejects(makeExecutor(uncertainAgent)(context), error => error.code === 'provider_effect_unknown');
 });
 
+function structuredFallbackFixture({networkDisabled = true, cleanup, dispatchLimit = 3, write = false} = {}) {
+  const primary = fixtureAgent({text:'invalid', cleanup});
+  const fallback = fixtureAgent({text:'{"ok":true}'});
+  const launches = [], events = [];
+  let dispatches = 0;
+  let writer;
+  if (write) primary.prompt = async () => {
+    await writer({path:'value.txt',content:'changed'});
+    primary.session.emit('update',{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'invalid'}});
+    return {stopReason:'end_turn'};
+  };
+  const changes = [];
+  const executor = createAcpDagExecutor({cfg:{},runtimeId:'primary-v1',networkDisabled,
+    resolveWorkspace:()=>process.cwd(),routeDecisionSha256:'f'.repeat(64),
+    resolveRuntimeId:({task})=>task.attempt===2?'fallback-v1':'primary-v1',
+    resolveRuntime:async id=>({...depsProfile(),id}), verifyRuntime:async profile=>({...profile,verified:true}),
+    createReader:async()=>async()=>'',
+    createStagedFilesystem:async()=>({readTextFile:async()=>'',writeTextFile:async value=>{changes.push(value);},
+      listChanges:()=>changes,discard:async()=>{}}),
+    startIsolatedProcess:async options=>{launches.push(options.runtime.id);writer=options.writeTextFile;
+      return options.runtime.id==='primary-v1'?primary:fallback;}});
+  const run=(overrides={})=>executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Return JSON',
+    output_schema:{type:'object',properties:{ok:{type:'boolean'}},required:['ok']},
+    claimDispatch:async()=>++dispatches<=dispatchLimit,recordRouteAttempt:async event=>events.push(event),...overrides},
+    job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'},signal:new AbortController().signal});
+  return {run,primary,fallback,launches,events,dispatches:()=>dispatches};
+}
+
+test('structured correction precedes a single verified no-effect fallback', async () => {
+  const f=structuredFallbackFixture();
+  const result=await f.run();
+  assert.equal(f.primary.calls.prompt,2);
+  assert.equal(f.fallback.calls.prompt,1);
+  assert.equal(f.dispatches(),3);
+  assert.deepEqual(f.launches,['primary-v1','fallback-v1']);
+  assert.equal(result.route_escalation.primary_failure_code,'acp_structured_output_invalid');
+  assert.deepEqual(validateAcpRouteEscalation(result.route_escalation),result.route_escalation);
+  assert.equal(result.content,'{"ok":true}');
+  assert.deepEqual(f.events.map(e=>[e.stage,e.state]),[
+    ['primary','prepared'],['primary','failed_before_effect'],['fallback','prepared'],['fallback','result_received']]);
+});
+
+test('invalid structured output cannot escalate without proven network isolation or with staged writes', async () => {
+  for (const options of [{networkDisabled:false},{write:true},
+    {cleanup:{sessionCancellationConfirmed:null,processTreeTerminationConfirmed:false}}]) {
+    const f=structuredFallbackFixture(options);
+    await assert.rejects(f.run());
+    assert.deepEqual(f.launches,['primary-v1']);
+    assert.equal(f.fallback.calls.prompt,0);
+    assert.equal(f.events.some(e=>e.stage==='fallback'),false);
+    assert.equal(f.events.at(-1).state,'unknown');
+  }
+});
+
+test('structured fallback cannot renew an exhausted dispatch budget', async () => {
+  const f=structuredFallbackFixture({dispatchLimit:2});
+  await assert.rejects(f.run());
+  assert.equal(f.primary.calls.prompt,2);
+  assert.equal(f.fallback.calls.prompt,0);
+  assert.equal(f.dispatches(),3);
+});
+
 test('ACP adapter escalates once only after a verified no-effect prelaunch failure', async () => {
   const launches=[], events=[];
   const agent=fixtureAgent();
@@ -614,7 +678,7 @@ test('ACP adapter escalates once only after a verified no-effect prelaunch failu
     createStagedFilesystem:async()=>({readTextFile:async()=>'',writeTextFile:async()=>true,listChanges:()=>[],discard:async()=>true}),
     startIsolatedProcess:async options=>{launches.push(options.runtime.id);return agent;}});
   const result=await executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute',
-    recordRouteAttempt:async event=>events.push(event)},
+    claimDispatch:async()=>true, recordRouteAttempt:async event=>events.push(event)},
     job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'},signal:new AbortController().signal});
   assert.deepEqual(launches,['fallback-v1']);
   assert.deepEqual(result.route_escalation,{primary_profile_id:'primary-v1',primary_failure_code:'acp_runtime_unverified',
@@ -638,9 +702,9 @@ test('ACP adapter records route transitions before dispatch and stops if fallbac
     createStagedFilesystem:async()=>({readTextFile:async()=>'',writeTextFile:async()=>true,listChanges:()=>[],discard:async()=>true}),
     startIsolatedProcess:async options=>{launches.push(options.runtime.id);return agent;}});
   await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute',
-    recordRouteAttempt:async event=>{events.push(event);if(event.stage==='fallback'&&event.state==='prepared') throw new Error('checkpoint unavailable');}},
+    claimDispatch:async()=>true, recordRouteAttempt:async event=>{events.push(event);if(event.stage==='fallback'&&event.state==='prepared') throw new Error('checkpoint unavailable');}},
     job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'},signal:new AbortController().signal}),
-    /checkpoint unavailable/);
+    error=>error.code==='acp_route_persistence_failed');
   assert.deepEqual(launches,[],'fallback process is not launched until its evidence is durably admitted');
   assert.deepEqual(events.map(event=>[event.stage,event.state]),[
     ['primary','prepared'],['primary','failed_before_effect'],['fallback','prepared']]);
@@ -663,7 +727,7 @@ test('fallback cannot renew the original task deadline', async () => {
     },
     createStagedFilesystem:async()=>({readTextFile:async()=>'',writeTextFile:async()=>true,listChanges:()=>[],discard:async()=>true}),
     startIsolatedProcess:async options=>{launches.push(options.runtime.id);return agent;}});
-  await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute'},
+  await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute',claimDispatch:async()=>true,recordRouteAttempt:async()=>{}},
     job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'},signal:new AbortController().signal}));
   assert.deepEqual(launches, []);
 });
@@ -676,9 +740,94 @@ test('ACP adapter never escalates after launch or an uncertain agent result', as
     resolveRuntimeId:({task})=>{selectedAttempts.push(task.attempt);return task.attempt===2?'fallback-v1':'primary-v1';},
     resolveRuntime:async id=>({...depsProfile(),id}),
     createStagedFilesystem:async()=>({readTextFile:async()=>'',writeTextFile:async()=>true,listChanges:()=>[],discard:async()=>true})});
-  await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute'},
+  await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'worker',prompt:'Execute',claimDispatch:async()=>true,recordRouteAttempt:async()=>{}},
     job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'},signal:new AbortController().signal}),
     error=>error.code==='provider_effect_unknown');
   assert.deepEqual(selectedAttempts,[1]);
   assert.equal(uncertain.calls.prompt,1);
+});
+
+test('ACP-A01 requires reservation and recorder before any launch', async () => {
+  for (const overrides of [{claimDispatch:undefined},{recordRouteAttempt:undefined}]) {
+    const f=structuredFallbackFixture();
+    await assert.rejects(f.run(overrides),e=>e.code==='acp_route_persistence_required');
+    assert.deepEqual(f.launches,[]);
+    assert.equal(f.dispatches(),0);
+  }
+});
+
+test('ACP-A01 rejected or denied reservations cannot dispatch or escalate', async () => {
+  for (const claimDispatch of [async()=>false,async()=>undefined,async()=>{
+    throw Object.assign(new Error('storage failed'),{verifiedPrelaunch:true,effects:'none',code:'acp_runtime_unavailable'});
+  }]) {
+    const f=structuredFallbackFixture();
+    await assert.rejects(f.run({claimDispatch}));
+    assert.equal(f.primary.calls.prompt,0);
+    assert.equal(f.fallback.calls.prompt,0);
+    assert.equal(f.events.some(e=>e.stage==='fallback'),false);
+  }
+});
+
+test('ACP-A01 failed fallback reservation cannot send a fallback prompt', async () => {
+  const f=structuredFallbackFixture();
+  let count=0;
+  await assert.rejects(f.run({claimDispatch:async()=>++count<=2}));
+  assert.equal(f.primary.calls.prompt,2);
+  assert.equal(f.fallback.calls.prompt,0);
+  assert.equal(count,3);
+});
+
+test('ACP-A02 checkpoint failure after a valid result cannot authorize fallback', async () => {
+  const launches=[], events=[];
+  const valid=fixtureAgent({text:'{"ok":true}'});
+  const executor=createAcpDagExecutor({...dependencies(valid),runtimeId:'primary-v1',
+    resolveWorkspace:()=>process.cwd(),routeDecisionSha256:'f'.repeat(64),
+    resolveRuntimeId:({task})=>task.attempt===2?'fallback-v1':'primary-v1',
+    resolveRuntime:async id=>({...depsProfile(),id,agentWorkspace:'/workspace'}),
+    startIsolatedProcess:async options=>{launches.push(options.runtime.id);return valid;}});
+  await assert.rejects(executor({task:{id:'task-1',attempt:1,attempt_id:'attempt-1',role:'reviewer',prompt:'Review',
+    output_schema:{type:'object',properties:{ok:{type:'boolean'}},required:['ok']},claimDispatch:async()=>true,
+    recordRouteAttempt:async event=>{events.push(event.state);if(event.state==='result_received') throw Object.assign(
+      new Error('checkpoint failed'),{verifiedPrelaunch:true,verifiedNoEffect:true,effects:'none',code:'acp_runtime_unavailable'});}},
+    job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'}}),e=>e.code==='provider_effect_unknown' && /checkpoint/.test(e.message));
+  assert.deepEqual(launches,['primary-v1']);
+  assert.deepEqual(events,['prepared','result_received']);
+  assert.equal(valid.calls.prompt,1);
+});
+
+
+test('managed executor rejects coercible fingerprints at construction', () => {
+  const config={...dependencies(fixtureAgent()),runtimeId:'primary-v1',resolveWorkspace:()=>process.cwd()};
+  for (const routeDecisionSha256 of [['a'.repeat(64)], null, {}, 123, 'A'.repeat(64)]) {
+    assert.throws(()=>createAcpDagExecutor({...config,routeDecisionSha256}), TypeError);
+  }
+  assert.throws(()=>createAcpDagExecutor({...config,resolveRuntimeId:()=> 'primary-v1'}),TypeError);
+  assert.equal(typeof createAcpDagExecutor({...config,resolveRuntimeId:()=> 'primary-v1',singleRouteOnly:true}),'function');
+  assert.equal(typeof createAcpDagExecutor(config),'function');
+  assert.equal(typeof createAcpDagExecutor({...config,routeDecisionSha256:'a'.repeat(64)}),'function');
+});
+
+test('ACP lifecycle aborts pending work and handles already aborted signals', async () => {
+  const controller = new AbortController();
+  const pending = raceAbort(new Promise(()=>{}), controller.signal);
+  controller.abort();
+  await assert.rejects(pending,e=>e.code==='ABORT_ERR');
+  await assert.rejects(raceAbort(Promise.resolve('late'),controller.signal),e=>e.code==='ABORT_ERR');
+});
+
+test('ACP lifecycle propagates work rejection and clears abort listeners after settlement', async () => {
+  const controller = new AbortController();
+  assert.equal(await raceAbort(Promise.resolve('done'),controller.signal),'done');
+  const failure = new Error('work failed');
+  await assert.rejects(raceAbort(Promise.reject(failure),controller.signal),e=>e===failure);
+  controller.abort();
+});
+
+test('ACP lifecycle requires confirmed process cleanup and bounds stalled cleanup', async () => {
+  const confirmed = {processTreeTerminationConfirmed:true};
+  assert.deepEqual(await closeAgent({close:async()=>confirmed}),confirmed);
+  await assert.rejects(closeAgent(null),e=>e.code==='acp_cleanup_unconfirmed');
+  await assert.rejects(closeAgent({close:async()=>({processTreeTerminationConfirmed:false})}),e=>e.code==='acp_cleanup_unconfirmed');
+  await assert.rejects(closeAgent({close:async()=>{throw new Error('close failed');}}),/close failed/);
+  await assert.rejects(withTimeout(new Promise(()=>{}),10),e=>e.code==='acp_cleanup_timeout');
 });

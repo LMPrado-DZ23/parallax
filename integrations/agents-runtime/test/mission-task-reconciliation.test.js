@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {claimMissionFence, releaseMissionFence} from '../src/mission-fencing.js';
 import {stack, waitFor} from './helpers-410.js';
@@ -10,6 +10,23 @@ import {fullPlanHash, planHash, validatePlan} from '../src/mission-dag.js';
 import {authorizeMissionTaskRedrive, validateMissionTaskReconciliationHistory, validateMissionTaskRedriveState} from '../src/mission-task-reconciliation.js';
 import {missionRecoverQueued} from '../src/mission-manager.js';
 import {validatePreDispatchMissionTaskRedriveRecovery} from '../src/mission-task-redrive-recovery.js';
+
+function runFenceWorker(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, {stdio: ['ignore', 'pipe', 'pipe']});
+    let stdout = '', stderr = '', timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; child.kill(); }, 90_000);
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('error', error => { clearTimeout(timeout); reject(error); });
+    child.on('close', (status, signal) => {
+      clearTimeout(timeout);
+      if (timedOut || signal || status === null) {
+        reject(new Error(`Fence worker did not exit normally: timeout=${timedOut} signal=${signal} stderr=${stderr}`));
+      } else resolve({status, stdout, stderr});
+    });
+  });
+}
 
 const principal = {authenticated: true, identity: 'token:operator-a', scopes: new Set(['mission:reconcile', 'memory:read', 'memory:write']), projectIds: new Set(['p'])};
 const approver = {authenticated: true, identity: 'token:operator-b', scopes: new Set(['mission:reconcile', 'mission:reconcile:approve', 'memory:write']), projectIds: new Set(['p'])};
@@ -211,10 +228,10 @@ for (const memoryStore of ['filesystem', 'sqlite-wal']) test(`repeated pre-dispa
   await releaseMissionFence(s.memory, 'p', missionId, activeToken);
   const contenderTokens = [`recover-a-${memoryStore}`, `recover-b-${memoryStore}`];
   const fenceWorker = path.join(import.meta.dirname, '..', 'test-fixtures', 'mission-redrive-fence-worker.mjs');
-  const claim = token => spawnSync(process.execPath, [fenceWorker, s.stateDir, memoryStore, 'p', missionId, token], {encoding: 'utf8', timeout: 10_000});
-  const firstClaim = claim(contenderTokens[0]);
+  const claim = token => runFenceWorker([fenceWorker, s.stateDir, memoryStore, 'p', missionId, token]);
+  const firstClaim = await claim(contenderTokens[0]);
   assert.equal(firstClaim.status, 0, firstClaim.stderr);
-  const secondClaim = claim(contenderTokens[1]);
+  const secondClaim = await claim(contenderTokens[1]);
   assert.equal(secondClaim.status, 3, secondClaim.stderr);
   assert.match(secondClaim.stdout, /REFUSED mission_busy/);
   const competingOwner = await missionRecoverQueued({router: s.router, memory: s.memory});

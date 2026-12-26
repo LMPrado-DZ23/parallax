@@ -73,7 +73,7 @@ def read_recent(limit: int = 200) -> list[dict]:
     events: list[dict] = []
     for seq in range(KEEP_FILES):
         try:
-            lines = _path(seq).read_text(encoding='utf-8').splitlines()
+            lines = _path(seq).read_bytes().splitlines()
         except OSError:
             continue
         for line in reversed(lines):
@@ -81,9 +81,18 @@ def read_recent(limit: int = 200) -> list[dict]:
             if not line:
                 continue
             try:
-                events.append(json.loads(line))
-            except ValueError:
+                record = json.loads(line)
+            except (ValueError, UnicodeDecodeError):
                 continue
+            if not isinstance(record, dict):
+                continue
+            # Older or externally modified logs may contain fields that the
+            # current writer never emits. Keep the public projection bounded
+            # to metadata and reject nested payloads in allowed fields.
+            if any(not isinstance(record[key], (str, int, float, type(None)))
+                   for key in FIELDS if key in record):
+                continue
+            events.append({key: record[key] for key in FIELDS if key in record})
             if len(events) >= limit:
                 return events
     return events

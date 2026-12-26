@@ -37,7 +37,7 @@ test('a transient owner.json read failure at release does not leave the lock beh
   assert.equal(await withDirLock(dir, async () => 'second', {timeoutMs: 2000}), 'second');
 });
 
-test('a persistently unreadable owner.json of our own lock is still released', async t => {
+test('a persistently unreadable owner.json prevents unconfirmed lock removal', async t => {
   const dir = await tempDir(t);
   const original = fsp.readFile;
   fsp.readFile = async (file, ...rest) => {
@@ -45,11 +45,11 @@ test('a persistently unreadable owner.json of our own lock is still released', a
     return original(file, ...rest);
   };
   try {
-    await withDirLock(dir, async () => undefined);
+    await assert.rejects(withDirLock(dir, async () => undefined), {code: 'lock_release_unconfirmed'});
   } finally {
     fsp.readFile = original;
   }
-  assert.equal(fs.existsSync(path.join(dir, '.lock')), false);
+  assert.equal(fs.existsSync(path.join(dir, '.lock', 'owner.json')), true);
 });
 
 test('case probe matches the platform; case-sensitive filesystems keep distinct ids reachable', async t => {

@@ -25,6 +25,21 @@ async function readStoredDailyUsage(store, day) {
   return JSON.parse(await fs.readFile(path.join(store.usageDir(), `${day}.json`), 'utf8'));
 }
 
+test('project erasure retains the permanent lock guard without listing an erased project', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dz23-erasure-guard-'));
+  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  const memory = new ProjectMemory(root);
+  await memory.initProject('guarded');
+  const guard = path.join(memory.projectDir('guarded'), '.lock-protocol.sqlite');
+  const before = await fs.stat(guard);
+  await memory.eraseProject('guarded');
+  const after = await fs.stat(guard);
+  assert.equal(after.ino, before.ino);
+  assert.deepEqual(await memory.listProjects(), []);
+  await memory.initProject('guarded');
+  assert.deepEqual(await memory.listProjects(), ['guarded']);
+});
+
 test('filesystem and SQLite mission/project erasure return the same public result shape', async t => {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), 'dz23-erasure-adapter-parity-'));
   const stores = [new ProjectMemory(path.join(base, 'filesystem')), new SQLiteMemory(path.join(base, 'memory.sqlite'))];

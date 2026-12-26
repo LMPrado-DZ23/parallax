@@ -258,7 +258,7 @@ test('composes an admitted DZ23 DAG ACP task through Docker profile and broker c
     startAcpProcess: async options => { calls.processOptions = options; return agent; },
     resolveContext: async () => ({name: 'local-engine', endpoint: localEndpoint}),
     remove: async () => { calls.removed = true; }, budgetMs: 1000, deadlineMs: 1000});
-  const result = await executor({task: {id: 'task-1', attempt_id: 'attempt-1', role: 'reviewer', prompt: 'Review code.'},
+  const result = await executor({task: {claimDispatch:async()=>true, recordRouteAttempt:async()=>{}, id: 'task-1', attempt_id: 'attempt-1', role: 'reviewer', prompt: 'Review code.'},
     job: {id: 'job-1', project_id: 'project-1', mission_id: 'mission-1'}, signal: new AbortController().signal});
   assert.equal(result.provider, 'acp');
   assert.equal(result.status, 'completed');
@@ -278,7 +278,7 @@ test('Docker DAG composition resolves a separate approved runtime profile for ea
   ]);
   const launched = [];
   const executor = createDockerAcpDagExecutor({cfg: {}, runtimeId: profile.id,
-    resolveRuntimeId: ({task}) => task.role === 'reviewer' ? 'docker-auditor' : profile.id,
+    singleRouteOnly:true, resolveRuntimeId: ({task}) => task.role === 'reviewer' ? 'docker-auditor' : profile.id,
     resolveWorkspace: () => workspace, resolveRuntime: async id => profiles.get(id),
     verifyRuntime: async runtime => runtime,
     createReader: async () => async () => 'brokered content',
@@ -300,8 +300,8 @@ test('Docker DAG composition resolves a separate approved runtime profile for ea
     remove: async () => true, budgetMs: 1000, deadlineMs: 1000});
   const job = {id: 'job-1', project_id: 'project-1', mission_id: 'mission-1'};
   const signal = new AbortController().signal;
-  const execution = await executor({task: {id: 'execute', attempt_id: 'attempt-1', role: 'worker', acp_policy: 'READ_ONLY_REVIEW', prompt: 'Execute task.'}, job, signal});
-  const review = await executor({task: {id: 'audit', attempt_id: 'attempt-2', role: 'reviewer', prompt: 'Review results.'}, job, signal});
+  const execution = await executor({task: {claimDispatch:async()=>true, recordRouteAttempt:async()=>{}, id: 'execute', attempt_id: 'attempt-1', role: 'worker', acp_policy: 'READ_ONLY_REVIEW', prompt: 'Execute task.'}, job, signal});
+  const review = await executor({task: {claimDispatch:async()=>true, recordRouteAttempt:async()=>{}, id: 'audit', attempt_id: 'attempt-2', role: 'reviewer', prompt: 'Review results.'}, job, signal});
   assert.equal(execution.model, profile.id);
   assert.equal(review.model, 'docker-auditor');
   assert.deepEqual(launched, [profile.image, profiles.get('docker-auditor').image]);
@@ -333,7 +333,7 @@ test('Docker DAG can attach one authorized CLI task to a per-task isolated egres
     },
     resolveContext:async()=>({name:'local-engine',endpoint:localEndpoint}),
     remove:async()=>{calls.push('agent-remove');return true;},budgetMs:1000,deadlineMs:1000});
-  const result=await executor({task:{id:'review',attempt_id:'attempt-proxy',role:'reviewer',prompt:'Review the task.'},
+  const result=await executor({task:{claimDispatch:async()=>true, recordRouteAttempt:async()=>{}, id:'review',attempt_id:'attempt-proxy',role:'reviewer',prompt:'Review the task.'},
     job:{id:'job-proxy',project_id:'project-1',mission_id:'mission-proxy'},signal:new AbortController().signal});
   const launch=calls.find(value=>Array.isArray(value)&&value[0]==='agent-start')[1];
   const containerArgs=launch.slice(launch.indexOf('run'));
@@ -376,7 +376,7 @@ test('composes staged ACP execution through Docker without mounting or writing t
     startAcpProcess:async options=>{calls.processOptions=options;return agent;},
     resolveContext:async()=>({name:'local-engine',endpoint:localEndpoint}),remove:async()=>{calls.removed=true;},
     budgetMs:1000,deadlineMs:1000});
-  const result = await executor({task:{id:'task-stage',attempt_id:'attempt-stage',role:'backend',acp_policy:'STAGED_EXECUTION',prompt:'Prepare an edit.'},
+  const result = await executor({task:{claimDispatch:async()=>true, recordRouteAttempt:async()=>{}, id:'task-stage',attempt_id:'attempt-stage',role:'backend',acp_policy:'STAGED_EXECUTION',prompt:'Prepare an edit.'},
     job:{id:'job-stage',project_id:'project-1',mission_id:'mission-stage'},signal:new AbortController().signal});
   assert.equal(result.policy,'STAGED_EXECUTION');
   assert.deepEqual(result.staged_changes,[staged]);

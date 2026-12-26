@@ -15,7 +15,7 @@ function endpoint(provider: ProviderConfig, path: string): string {
 
 interface StreamChunk {
   choices?: Array<{
-    delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null }
+    delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null; refusal?: string | null }
     finish_reason?: string | null
   }>
   usage?: { prompt_tokens?: number; completion_tokens?: number } | null
@@ -62,6 +62,7 @@ export const openaiAdapter: ProviderAdapter = {
     if (!response.body) throw new ProviderError(`${provider.name} retornou uma resposta vazia.`)
 
     const result: ChatResult = {}
+    let refusal = ''
     try {
       for await (const event of parseSSE(textChunks(response.body))) {
         if (event.data === '[DONE]') break
@@ -78,6 +79,7 @@ export const openaiAdapter: ProviderAdapter = {
         const delta = choice?.delta
         if (delta) {
           if (delta.content) handlers.onText(delta.content)
+          if (typeof delta.refusal === 'string') refusal += delta.refusal
           const reasoning = delta.reasoning_content ?? delta.reasoning
           if (reasoning) handlers.onReasoning(reasoning)
         }
@@ -91,6 +93,7 @@ export const openaiAdapter: ProviderAdapter = {
       if (isAbortError(err) || request.signal.aborted) throw abortError()
       throw err
     }
+    if (refusal) result.refusal = { explanation: refusal }
     if (result.stopReason === 'length') result.notice = 'A resposta atingiu o limite de tokens de saída.'
     if (result.stopReason === 'content_filter') result.notice = 'O provedor filtrou parte desta resposta.'
     return result

@@ -111,6 +111,31 @@ def test_get_logs_returns_sanitized_bounded_events_without_filesystem_path(monke
         service.dispatch('get_logs', [True])
 
 
+def test_get_logs_projects_legacy_and_rotated_records_to_metadata(tmp_path, monkeypatch):
+    log_dir = tmp_path / 'logs'
+    log_dir.mkdir()
+    monkeypatch.setattr(eventlog, 'LOG_DIR', log_dir)
+    (log_dir / 'events.jsonl').write_bytes(
+        b'{"ts":1,"path":"/v1/models","authorization":"private-token"}\n'
+        b'not-json\n\xff\n[]\n'
+        b'{"ts":2,"model":{"prompt":"private-payload"}}\n'
+        b'{"ts":3,"kind":"proxy_auth","reason":"invalid","prompt":"private-prompt"}\n')
+    (log_dir / 'events.1.jsonl').write_text(
+        '{"ts":0,"method":"GET","cookie":"private-cookie"}\n', encoding='utf-8')
+
+    result = service.dispatch('get_logs', [3])
+
+    assert result['events'] == [
+        {'ts': 3, 'kind': 'proxy_auth', 'reason': 'invalid'},
+        {'ts': 1, 'path': '/v1/models'},
+        {'ts': 0, 'method': 'GET'},
+    ]
+    assert result['count'] == 3
+    assert result['log_status']['writable'] is True
+    assert 'private-' not in json.dumps(result)
+    assert service.dispatch('get_logs', [1])['events'] == [result['events'][0]]
+
+
 def test_get_metrics_is_read_only_and_returns_proxy_snapshot(monkeypatch):
     snapshot = {'ok': True, 'requests': 2, 'errors': 1, 'events': []}
     monkeypatch.setattr(proxy, 'get_metrics', lambda: dict(snapshot))

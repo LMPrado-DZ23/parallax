@@ -71,6 +71,7 @@ import { createAgentRuntimeProvider, type AgentRuntimeBridgeProfile } from './ag
 // @ts-expect-error cliDiscoverySummary is exported by the bundled runtime entry.
 import { cliDiscoverySummary } from './agent-runtime-entry.js'
 import { createProviderBridgeHost, type DesktopTargetId, type ProviderBridgeMethod } from './provider-bridge-host'
+import { validateProviderBridgeArgumentLimit, runProviderBridgeResultSaveIpc } from './provider-bridge-argument-policy'
 import { validateProviderAuthorizeUrl } from './provider-oauth-url'
 import { Dz23ProjectRegistry } from './dz23-project-registry'
 import { initializeAuthorizedProject } from './dz23-project-initialization'
@@ -1436,8 +1437,7 @@ function registerIpc() {
     if (typeof method !== 'string' || !PROVIDER_BRIDGE_METHODS.has(method)) {
       throw new Error('Operação do gateway não autorizada.')
     }
-    const maxArgs = method === 'fetch_models' || method === 'test_provider' ? 4 : 2
-    if (!Array.isArray(args) || args.length > maxArgs) throw new Error('Argumentos inválidos para a operação do gateway.')
+    validateProviderBridgeArgumentLimit(method, args)
     if (method === 'refresh_provider_catalog') {
       if (args.length !== 1 || typeof args[0] !== 'string' || !args[0].length || args[0].length > 100) throw new Error('Perfil inválido.')
       if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) throw new Error('Janela não autorizada.')
@@ -1458,15 +1458,14 @@ function registerIpc() {
       })
       if (response.response !== 1) return { ok: false, cancelled: true }
     } else if (method === 'results_save') {
-      if (args.length !== 3 || typeof args[0] !== 'string' || !/^[a-zA-Z0-9_-]{1,120}$/.test(args[0]) ||
-          typeof args[1] !== 'string' || !args[1].length || args[1].length > 60 ||
-          typeof args[2] !== 'string' || !args[2].length || Buffer.byteLength(args[2]) > 262144) throw new Error('Resultado inválido.')
-      if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) throw new Error('Janela não autorizada.')
-      const confirmation = await dialog.showMessageBox(mainWindow, {
-        type: 'warning', buttons: ['Cancelar', 'Guardar resultado'], defaultId: 0, cancelId: 0,
-        message: 'Guardar este resultado localmente?', detail: 'O conteúdo será redigido e armazenado conforme a política de resultados.',
+      return runProviderBridgeResultSaveIpc(event.sender, args, {
+        getTrustedWindow: () => mainWindow && !mainWindow.isDestroyed() ? mainWindow : null,
+        confirm: async window => (await dialog.showMessageBox(window, {
+          type: 'warning', buttons: ['Cancelar', 'Guardar resultado'], defaultId: 0, cancelId: 0,
+          message: 'Guardar este resultado localmente?', detail: 'O conteúdo será redigido e armazenado conforme a política de resultados.',
+        })).response === 1,
+        save: (...values) => ensureProviderBridgeHost().call('results_save', ...values),
       })
-      if (confirmation.response !== 1) return { ok: false, cancelled: true }
     } else if (method === 'results_set_enabled' || method === 'results_delete' || method === 'results_export') {
       if (args.length !== 1 || (method === 'results_set_enabled' ? typeof args[0] !== 'boolean' :
           typeof args[0] !== 'string' || !/^[a-f0-9]{16}$/.test(args[0]))) throw new Error('Operação de resultado inválida.')

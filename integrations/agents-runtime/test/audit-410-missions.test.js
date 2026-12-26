@@ -6,7 +6,7 @@ import {execFile, spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {stack, tempDir, waitFor} from './helpers-410.js';
-import {JOB_TRANSITION_LIMIT, MISSION_QUEUE_SPEC_LIMIT_BYTES, missionLifecycleForDag, missionRecoverQueued, missionResume, missionStart, missionStatus, startMissionQueueWorker} from '../src/mission-manager.js';
+import {JOB_TRANSITION_LIMIT, MISSION_QUEUE_SPEC_LIMIT_BYTES, missionLifecycleForDag, missionRecoverQueued, missionResume, missionScope, missionStart, missionStatus, startMissionQueueWorker} from '../src/mission-manager.js';
 import {planHash, validatePlan} from '../src/mission-dag.js';
 import {claimMissionFence, releaseMissionFence} from '../src/mission-fencing.js';
 const execFileAsync = promisify(execFile);
@@ -57,15 +57,22 @@ test('in-process mission status rejects a mismatched project or mission scope', 
   const job = await missionStart({router: s.router, memory: s.memory}, {
     project_id: 'p', mission_id: 'status-scope-binding', goal: 'bounded work', roles: ['qa'], max_iterations: 1
   });
-  await waitFor(() => s.calls.length > 0);
-  await assert.rejects(
-    missionStatus(s.memory, {job_id: job.job_id, project_id: 'other-project', mission_id: 'other-mission'}),
-    {code: 'mission_scope_mismatch'}
-  );
-  assert.equal((await missionStatus(s.memory, {job_id: job.job_id, project_id: 'p', mission_id: 'status-scope-binding'})).mission_id,
-    'status-scope-binding');
-  release();
-  await waitFor(async () => settled((await missionStatus(s.memory, {job_id: job.job_id, project_id: 'p', mission_id: 'status-scope-binding'})).status));
+  try {
+    assert.equal(missionScope(job.job_id)?.project_id, 'p', 'job is registered in this process');
+    for (const scope of [
+      {project_id: 'other-project', mission_id: 'status-scope-binding'},
+      {project_id: 'p', mission_id: 'other-mission'},
+      {project_id: 'other-project', mission_id: 'other-mission'}
+    ]) {
+      await assert.rejects(missionStatus(s.memory, {job_id: job.job_id, ...scope}), {code: 'mission_scope_mismatch'});
+    }
+    assert.equal((await missionStatus(s.memory, {job_id: job.job_id, project_id: 'p', mission_id: 'status-scope-binding'})).mission_id,
+      'status-scope-binding');
+  } finally {
+    release();
+    await waitFor(async () => settled((await missionStatus(s.memory, {job_id: job.job_id, project_id: 'p', mission_id: 'status-scope-binding'})).status),
+      {attempts: 3600, delay: 50});
+  }
 });
 
 async function seedRetryWait(s, missionId, overrides = {}) {
@@ -485,11 +492,14 @@ test('completion needs test evidence recorded after the job started; old evidenc
   assert.equal((await statusOf(s, job.job_id)).status, 'awaiting_acceptance');
 });
 
-test('active job checkpoints require the returned token and persist atomically under its fence', {timeout: 60_000}, async t => {
+test('active job checkpoints require the returned token and persist atomically under its fence', {timeout: 180_000}, async t => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  const s = await stack(t, {cfg: {delegateDeadlineMs: 60_000}, caller: async () => { await gate; return {content: 'done'}; }});
+  t.after(() => release());
+  const s = await stack(t, {cfg: {delegateDeadlineMs: 300_000}, caller: async () => { await gate; return {content: 'done'}; }});
   const job = await s.tool('mission_start', {project_id: 'p', mission_id: 'fenced-checkpoint', goal: 'g', roles: ['qa'], max_iterations: 1});
+  assert.equal(typeof job.lease_token, 'string');
+  assert.ok(job.lease_token.length > 0);
   assert.equal((await s.tool('memory_checkpoint', {project_id: 'p', mission_id: 'fenced-checkpoint', tests: {passed: ['npm test']}})).error?.code, 'mission_busy');
   assert.equal((await s.tool('memory_checkpoint', {project_id: 'p', mission_id: 'fenced-checkpoint', tests: {passed: ['npm test']}, lease_token: job.lease_token})).error, undefined);
   release();

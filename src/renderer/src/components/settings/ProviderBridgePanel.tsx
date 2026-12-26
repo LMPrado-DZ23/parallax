@@ -7,6 +7,9 @@ import type { ProviderBridgeMethod } from '../../../../shared/bridge'
 import { applyBridgeRefresh, createBridgeRefreshGeneration } from './bridge-refresh'
 import { filterBridgeModels, selectVisibleBridgeModels } from './bridge-model-filter'
 import { BridgeOAuthStatus } from './BridgeOAuthStatus'
+import { resolveBridgeResultView, type BridgeResultView } from './bridge-result-view'
+import { BridgeTaskResultForm } from './BridgeTaskResultForm'
+import { BridgeMetricsBreakdown } from './BridgeMetricsBreakdown'
 
 type BridgeProvider = {
   name: string
@@ -95,7 +98,8 @@ export function ProviderBridgePanel() {
   const [clientSecret, setClientSecret] = useState('')
   const [clientScopes, setClientScopes] = useState<string[]>(['inference', 'models:read'])
   const [resultsStatus, setResultsStatus] = useState<ResultsStatus | null>(null)
-  const [selectedResult, setSelectedResult] = useState<StoredResult | null>(null)
+  const [selectedResult, setSelectedResult] = useState<BridgeResultView | null>(null)
+  const [resultSaveNotice, setResultSaveNotice] = useState<string | null>(null)
   const [routingPolicy, setRoutingPolicy] = useState<{allow_fallback: boolean; max_attempts: number} | null>(null)
   const [diagnosticView, setDiagnosticView] = useState<'metrics' | 'logs' | null>(null)
   const [metrics, setMetrics] = useState<BridgeMetrics | null>(null)
@@ -579,6 +583,7 @@ export function ProviderBridgePanel() {
               <p className="mt-2 text-xs text-muted">
                 {metrics.requests} requisições · {metrics.errors} erros · média {metrics.avg_ms} ms · ativo {Math.floor(metrics.uptime_s / 60)} min · proxy {metrics.running ? `ativo na porta ${metrics.port ?? '—'}` : 'parado'}
               </p>
+              <BridgeMetricsBreakdown metrics={metrics} />
             </section>
           )}
           {diagnosticView === 'logs' && (
@@ -728,11 +733,16 @@ export function ProviderBridgePanel() {
               } catch (cause) { setError(cause instanceof Error ? cause.message : 'Falha ao alterar armazenamento.') }
               finally { setBusy(false) }
             }}>{resultsStatus?.enabled ? 'Desativar armazenamento' : 'Ativar armazenamento'}</Button>
+            {resultsStatus?.enabled && <BridgeTaskResultForm enabled={resultsStatus.enabled} call={call} onSaved={() => {
+              void call<ResultsStatus>('results_status').then(setResultsStatus).catch(() => setError('Resultado guardado, mas a lista não pôde ser atualizada.'))
+            }} />}
             {resultsStatus?.enabled && resultsStatus.items.map(item => <div key={item.id} className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
               <span className="flex-1 text-xs">{item.agent} · {item.job_id} · {item.bytes} bytes</span>
               {(['results_read', 'results_export', 'results_delete'] as const).map(action => <Button key={action} variant="secondary" disabled={busy} onClick={async () => {
                 setBusy(true)
                 setError('')
+                setSelectedResult(null)
+                setResultSaveNotice(null)
                 try {
                   const response = await call<{ ok: boolean; result?: StoredResult; cancelled?: boolean; error?: string }>(action, item.id)
                   if (response.cancelled) return
@@ -740,19 +750,23 @@ export function ProviderBridgePanel() {
                   if (action === 'results_delete') {
                     setSelectedResult(null)
                     setResultsStatus(await call<ResultsStatus>('results_status'))
-                  } else if (response.result) setSelectedResult(response.result)
+                  } else setSelectedResult(resolveBridgeResultView(response,item.id,action === 'results_export' ? 'export' : 'read'))
                 } catch (cause) { setError(cause instanceof Error ? cause.message : 'Falha no resultado.') }
                 finally { setBusy(false) }
               }}>{action === 'results_read' ? 'Consultar' : action === 'results_export' ? 'Preparar exportação' : 'Excluir'}</Button>)}
             </div>)}
             {selectedResult && <div className="space-y-2">
+              <p role="status" className="text-xs text-muted">{selectedResult.kind === 'export' ? 'Exportação redigida preparada para salvar.' : 'Visualização local do resultado.'}</p>
               <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">{selectedResult.content}</pre>
-              <Button variant="secondary" onClick={async () => {
+              {selectedResult.kind === 'export' && <Button variant="secondary" onClick={async () => {
                 try {
-                  await bridge?.file?.saveMarkdown(`resultado-${selectedResult.id}`, selectedResult.content || '')
+                  if (!bridge?.file) throw new Error('O salvamento está disponível no aplicativo desktop.')
+                  const saved=await bridge.file.saveMarkdown(`resultado-${selectedResult.id}`, selectedResult.content)
+                  setResultSaveNotice(saved.status === 'saved' ? 'Exportação salva.' : 'Salvamento cancelado.')
                 } catch (cause) { setError(cause instanceof Error ? cause.message : 'Falha ao salvar resultado.') }
-              }}>Salvar em arquivo</Button>
-              <Button variant="secondary" onClick={() => setSelectedResult(null)}>Fechar resultado</Button>
+              }}>Salvar exportação em arquivo</Button>}
+              <Button variant="secondary" onClick={() => {setSelectedResult(null);setResultSaveNotice(null)}}>Fechar resultado</Button>
+              {resultSaveNotice && <p role="status" className="text-xs text-muted">{resultSaveNotice}</p>}
             </div>}
           </div>
           <div className="space-y-3 rounded-xl border border-line p-4">

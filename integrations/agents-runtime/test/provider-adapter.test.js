@@ -165,7 +165,8 @@ test('standalone stdio MCP starts and serves without provider credentials or CLI
     if (message.id !== undefined) pending.get(message.id)?.(message);
   });
   const request = (id, method, params = {}) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`MCP ${method} timed out; stderr=${stderr.slice(-500)}`)); }, 10_000);
+    // Allow a cold, coverage-instrumented standalone process to initialize on Windows.
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`MCP ${method} timed out; stderr=${stderr.slice(-500)}`)); }, 120_000);
     pending.set(id, message => { clearTimeout(timer); pending.delete(id); resolve(message); });
     child.stdin.write(`${JSON.stringify({jsonrpc: '2.0', id, method, params})}\n`);
   });

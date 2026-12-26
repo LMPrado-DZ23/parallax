@@ -41,8 +41,16 @@ async function collectFiles(dir, prefix = '', budget = {bytes: 0}) {
   for (const child of children.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
     const filename = path.join(dir, child.name);
     const relative = prefix ? `${prefix}/${child.name}` : child.name;
-    const stat = await fs.lstat(filename);
+    const guardFile = ['.lock-protocol.sqlite', '.lock-protocol.sqlite-journal'].includes(child.name);
+    let stat;
+    try { stat = await fs.lstat(filename); }
+    catch (error) { if (guardFile && error.code === 'ENOENT') continue; throw error; }
     if (stat.isSymbolicLink()) throw new Error(`Snapshot refused a symbolic link: ${relative}`);
+    // The lock protocol's SQLite files are operational state, never portable memory.
+    if (guardFile) {
+      if (!stat.isFile() || stat.nlink !== 1) throw new Error(`Snapshot refused an invalid lock guard: ${relative}`);
+      continue;
+    }
     // SQLite state is stored by its own adapter and must never be interpreted as
     // UTF-8 filesystem-memory entries during legacy-memory detection.
     if (!prefix && ['memory.sqlite', 'memory.sqlite-wal', 'memory.sqlite-shm'].includes(child.name)) {
@@ -250,6 +258,20 @@ export async function importFilesystemMemory(memory, snapshot) {
 export function decodePortableFilesystemSnapshot(snapshot) {
   const payload = validateMemorySnapshot(snapshot);
   if (!['filesystem', 'sqlite-wal-prototype'].includes(snapshot.source?.adapter)) throw new TypeError('Snapshot source adapter is unsupported');
+  const {adapter, schema_version: version, domain_schema_versions: domains} = snapshot.source;
+  const validateDomains = versions => {
+    if (!isPlainObject(versions) || Object.keys(versions).length !== Object.keys(SCHEMA_VERSIONS).length ||
+        Object.entries(SCHEMA_VERSIONS).some(([name, maximum]) => !Number.isSafeInteger(versions[name]) || versions[name] < 1 || versions[name] > maximum)) {
+      throw new TypeError('Snapshot domain schema version is unsupported');
+    }
+  };
+  if (adapter === 'filesystem') validateDomains(version);
+  else {
+    // SQLite exports use the store schema version independently of domain versions.
+    if (version !== 8) throw new TypeError('Snapshot SQLite schema version is unsupported');
+    validateDomains(domains);
+  }
+  if (adapter === 'filesystem' && domains !== undefined) validateDomains(domains);
   const entries = validateEntries(payload);
   validateEntryContent(entries);
   return entries;

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
 import {SCHEMA_VERSIONS} from './constants.js';
 import {ToolError} from './errors.js';
 import {sleep, ensureDir} from './fsutil.js';
@@ -122,11 +123,14 @@ export function lockSummary(inspection) {
 }
 
 /** Park the lock, confirm it is the one inspected, then delete it; otherwise put it back. */
-export async function removeStaleLock(lockPath, inspection) {
+async function removeStaleLockUnderGuard(lockPath, inspection) {
   const parked = `${lockPath}.stale-${crypto.randomUUID()}`;
   try { await fs.rename(lockPath, parked); } catch { return false; }
   let owner = null;
-  try { owner = JSON.parse(await fs.readFile(path.join(parked, OWNER_FILE), 'utf8')); } catch { owner = null; }
+  try { owner = JSON.parse(await fs.readFile(path.join(parked, OWNER_FILE), 'utf8')); }
+  catch (error) {
+    if (error.code !== 'ENOENT') { await restoreParkedLock(parked, lockPath); return false; }
+  }
   let same;
   if (inspection.owner) {
     same = Boolean(owner) && Boolean(inspection.owner.owner_token) && owner.owner_token === inspection.owner.owner_token
@@ -140,20 +144,54 @@ export async function removeStaleLock(lockPath, inspection) {
     same = !owner && Boolean(stat) && Date.now() - stat.mtimeMs > (inspection.stale_ms ?? 30_000) * 2;
   }
   if (!same) {
-    await fs.rename(parked, lockPath).catch(() => {});
+    await restoreParkedLock(parked, lockPath);
     return false;
   }
   await fs.rm(parked, {recursive: true, force: true}).catch(() => {});
   return true;
 }
 
-/**
- * Whether the lock directory still belongs to this holder. The lock is left alone only when owner.json was
- * read successfully and names someone else, or when our metadata vanished (the directory was replaced).
- * Transient read errors are retried; an unreadable owner file is treated as ours, because leaving our own
- * lock behind would block the project until this process exits.
- */
-async function ownsLock(lockPath, owner, ownerWritten) {
+/** The guard file is permanent. SQLite releases its OS lock when the process dies.
+ * Every participant must hold this transaction throughout the directory lock lifecycle. */
+async function acquireProtocolGuard(dir, deadline) {
+  await ensureDir(dir);
+  const file = path.join(dir, '.lock-protocol.sqlite');
+  const handle = await fs.open(file, 'a', 0o600);
+  await handle.close();
+  const stat = await fs.lstat(file);
+  if (!stat.isFile() || stat.nlink !== 1) throw new ToolError('lock_guard_invalid', 'Memory lock guard is not a regular private file');
+  const db = new DatabaseSync(file);
+  try {
+    db.exec('PRAGMA busy_timeout=0');
+    for (;;) {
+      try { db.exec('BEGIN IMMEDIATE'); return db; }
+      catch (error) {
+        if (![5, 6].includes(error.errcode)) throw error;
+        if (Date.now() > deadline) {
+          const inspection = await inspectLock(path.join(dir, '.lock'));
+          const {owner: _owner, ...lock} = lockSummary(inspection);
+          throw new ToolError('lock_timeout', `Memory lock timeout for ${path.basename(dir)}`,
+            {lock, recovery: 'Inspect the memory lock before manual recovery'});
+        }
+        await sleep(20 + Math.random() * 30);
+      }
+    }
+  } catch (error) { db.close(); throw error; }
+}
+
+function releaseProtocolGuard(db) {
+  try { db.exec('ROLLBACK'); } finally { db.close(); }
+}
+
+/** Administrative recovery uses the same exclusion protocol as normal holders. */
+export async function removeStaleLock(lockPath, inspection) {
+  const db = await acquireProtocolGuard(path.dirname(lockPath), Date.now() + DEFAULT_LOCK_TIMEOUT_MS);
+  try { return await removeStaleLockUnderGuard(lockPath, inspection); }
+  finally { releaseProtocolGuard(db); }
+}
+
+/** An unreadable or malformed owner record never proves ownership. */
+async function ownsLock(lockPath, owner) {
   for (let attempt = 1; ; attempt++) {
     try {
       const current = JSON.parse(await fs.readFile(path.join(lockPath, OWNER_FILE), 'utf8'));
@@ -162,16 +200,56 @@ async function ownsLock(lockPath, owner, ownerWritten) {
         && current?.host_identity === owner.host_identity
         && current?.process_start_identity === owner.process_start_identity;
     } catch (error) {
-      if (error?.code === 'ENOENT') return !ownerWritten;
-      if (!TRANSIENT.has(error?.code) || attempt >= 5) return true;
+      if (error?.code === 'ENOENT') return false;
+      if (!TRANSIENT.has(error?.code) || attempt >= 5) {
+        throw new ToolError('lock_release_unconfirmed', 'Memory lock ownership could not be confirmed');
+      }
       await sleep(20 + Math.random() * 30);
     }
   }
 }
 
+async function restoreParkedLock(parked, lockPath) {
+  // Never replace a lock already acquired by another holder.
+  try { await fs.lstat(lockPath); return; } catch (error) { if (error.code !== 'ENOENT') return; }
+  await fs.rename(parked, lockPath).catch(() => {});
+}
+
+async function releaseOwnedLock(lockPath, owner) {
+  if (!await ownsLock(lockPath, owner)) return;
+  const parked = `${lockPath}.release-${crypto.randomUUID()}`;
+  try { await fs.rename(lockPath, parked); }
+  catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  // Recheck after the atomic move. A replacement at lockPath must never be deleted.
+  try {
+    if (!await ownsLock(parked, owner)) { await restoreParkedLock(parked, lockPath); return; }
+  } catch (error) {
+    await restoreParkedLock(parked, lockPath);
+    throw error;
+  }
+  await fs.rm(parked, {recursive: true, force: true});
+}
+
 /** Cross-process lock using an exclusive directory plus owner metadata refreshed by a heartbeat. */
-export async function withDirLock(dir, fn, {timeoutMs = DEFAULT_LOCK_TIMEOUT_MS, staleMs = DEFAULT_LOCK_STALE_MS, onRecovered} = {}) {
+export async function withDirLock(dir, fn, options = {}) {
+  const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS);
+  const db = await acquireProtocolGuard(dir, deadline);
+  try { return await withDirLockUnderGuard(dir, fn, {...options, timeoutMs: Math.max(0, deadline - Date.now())}); }
+  finally { releaseProtocolGuard(db); }
+}
+
+async function withDirLockUnderGuard(dir, fn, {timeoutMs = DEFAULT_LOCK_TIMEOUT_MS, staleMs = DEFAULT_LOCK_STALE_MS, onRecovered} = {}) {
   await ensureDir(dir);
+  // Resolve OS identities before creating the lock directory. A slow Windows
+  // identity query must not leave an ownerless directory visible to contenders.
+  if (!currentProcessStartIdentityLoaded) {
+    currentProcessStartIdentity = await processStartIdentity(process.pid);
+    currentProcessStartIdentityLoaded = true;
+  }
+  if (!currentHostIdentityLoaded) {
+    currentHostIdentity = await hostIdentity();
+    currentHostIdentityLoaded = Boolean(currentHostIdentity);
+  }
   const lockPath = path.join(dir, '.lock');
   const deadline = Date.now() + timeoutMs;
   for (let attempt = 1; ; attempt++) {
@@ -183,7 +261,7 @@ export async function withDirLock(dir, fn, {timeoutMs = DEFAULT_LOCK_TIMEOUT_MS,
       const expired = Date.now() > deadline;
       if (attempt % 10 === 0 || expired) {
         const inspection = await inspectLock(lockPath, {staleMs});
-        if (inspection.exists && inspection.removable && await removeStaleLock(lockPath, inspection)) {
+        if (inspection.exists && inspection.removable && await removeStaleLockUnderGuard(lockPath, inspection)) {
           onRecovered?.(inspection);
           continue;
         }
@@ -198,42 +276,69 @@ export async function withDirLock(dir, fn, {timeoutMs = DEFAULT_LOCK_TIMEOUT_MS,
     }
   }
   const createdAt = new Date().toISOString();
-  if (!currentProcessStartIdentityLoaded) {
-    currentProcessStartIdentity = await processStartIdentity(process.pid);
-    currentProcessStartIdentityLoaded = true;
-  }
-  if (!currentHostIdentityLoaded) {
-    currentHostIdentity = await hostIdentity();
-    currentHostIdentityLoaded = Boolean(currentHostIdentity);
-  }
   const owner = {lock_version: SCHEMA_VERSIONS.lock, owner_token: crypto.randomUUID(), pid: process.pid, hostname: os.hostname(), created_at: createdAt, updated_at: createdAt,
     process_started_at: PROCESS_STARTED_AT, process_start_identity: currentProcessStartIdentity || null,
     host_identity: currentHostIdentity || null};
-  // Atomic owner writes: readers never see a torn owner.json, and each rename refreshes the lock directory mtime.
+  const lockIdentity = await fs.stat(lockPath);
+  const sameDirectory = async () => {
+    try {
+      const current = await fs.stat(lockPath);
+      return current.dev === lockIdentity.dev && current.ino === lockIdentity.ino;
+    } catch { return false; }
+  };
+  // Atomic owner writes: never enter the critical section without owner metadata.
   let ownerWritten = false;
   const writeOwner = async () => {
     const tmp = path.join(lockPath, `${OWNER_FILE}.${crypto.randomUUID()}.tmp`);
     try {
+      if (!await sameDirectory()) throw new Error('Lock directory changed');
+      if (ownerWritten) {
+        const current = JSON.parse(await fs.readFile(path.join(lockPath, OWNER_FILE), 'utf8'));
+        if (current.owner_token !== owner.owner_token || current.pid !== owner.pid || current.created_at !== owner.created_at
+            || current.host_identity !== owner.host_identity || current.process_start_identity !== owner.process_start_identity) {
+          throw new Error('Lock owner changed');
+        }
+      }
       await fs.writeFile(tmp, JSON.stringify(owner), {mode: 0o600});
+      if (!await sameDirectory()) throw new Error('Lock directory changed');
       await fs.rename(tmp, path.join(lockPath, OWNER_FILE));
       ownerWritten = true;
     } catch {
       await fs.rm(tmp, {force: true}).catch(() => {});
+      throw new ToolError('lock_owner_write_failed', 'Memory lock owner metadata could not be written');
     }
   };
-  await writeOwner();
+  try { await writeOwner(); }
+  catch (error) {
+    // Remove only the directory acquired above, and only if no owner was published.
+    if (await sameDirectory()) {
+      const existing = await fs.stat(path.join(lockPath, OWNER_FILE)).catch(() => null);
+      if (!existing) await fs.rmdir(lockPath).catch(() => {});
+    }
+    throw error;
+  }
   let pendingOwnerWrite = Promise.resolve();
-  const heartbeat = setInterval(() => { owner.updated_at = new Date().toISOString(); pendingOwnerWrite = writeOwner(); }, Math.max(1000, Math.floor(staleMs / 3)));
+  let heartbeatError;
+  const heartbeat = setInterval(() => {
+    pendingOwnerWrite = pendingOwnerWrite.then(async () => {
+      if (heartbeatError) return;
+      owner.updated_at = new Date().toISOString();
+      try { await writeOwner(); } catch (error) { heartbeatError = error; clearInterval(heartbeat); }
+    });
+  }, Math.max(1000, Math.floor(staleMs / 3)));
   heartbeat.unref();
   try {
-    return await fn();
+    const result = await fn();
+    clearInterval(heartbeat);
+    await pendingOwnerWrite;
+    if (heartbeatError) throw heartbeatError;
+    return result;
   } finally {
     clearInterval(heartbeat);
     await pendingOwnerWrite; // never write owner.json into a lock directory after deciding to release it
-    const ours = await ownsLock(lockPath, owner, ownerWritten);
-    for (let i = 0; ours && i < 20; i++) {
+    for (let i = 0; i < 20; i++) {
       try {
-        await fs.rm(lockPath, {recursive: true, force: true});
+        await releaseOwnedLock(lockPath, owner);
         break;
       } catch (error) {
         if (!TRANSIENT.has(error.code) || i === 19) throw error;

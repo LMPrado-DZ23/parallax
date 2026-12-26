@@ -667,12 +667,16 @@
       "sha256": "1355aa443a6a2a96dbbb4ce479c6127c3d2804ed5e6a63eb702d0d22ef4403c7"
     },
     {
+      "path": "src/acp-execution-lifecycle.js",
+      "sha256": "373a57b224914781500d2f73c3c3cc331c1ed5f5d1b707c51fd39a6420381485"
+    },
+    {
       "path": "src/acp-jsonl-peer.js",
       "sha256": "1159fe0b0eeecbf28e0cb3d6ab532ddcb2427c1093fb67f4a514ae74e62f7980"
     },
     {
       "path": "src/acp-mission-executor.js",
-      "sha256": "3858347216b4ea18c95ff6c887e2c4418d9f65681cee5831b91a94effa1d9921"
+      "sha256": "c61b9a8f2707be08a606d2943b228529de36930e991e417f85a841c3f78e5e05"
     },
     {
       "path": "src/acp-process.js",
@@ -688,7 +692,7 @@
     },
     {
       "path": "src/acp-runtime-composition.js",
-      "sha256": "15b9e0a2d890e22b6531d8ee497a75cff1030aa0c2813fa9126463d8c89094fe"
+      "sha256": "2dae2920fcd2222e81301a56a8be6c8eb7ddb0d0cc166bb721e7459d45441588"
     },
     {
       "path": "src/acp-session.js",
@@ -816,7 +820,7 @@
     },
     {
       "path": "src/docker-acp-process.js",
-      "sha256": "c649f625fc4369f35e0f5d100c066bb77d5891cd7bf90bde9cff41c76e1c03bf"
+      "sha256": "7d60ed6442c5c2e79877ca2ea8202eacd84210b9a41aef9f7c3230defa251519"
     },
     {
       "path": "src/docker-acp-profile-verifier.js",
@@ -972,7 +976,7 @@
     },
     {
       "path": "src/mission-dag-support.js",
-      "sha256": "2397f9defa1bc27db54ad8fff800a5531631f27bcc14ba9d1e0fcab6ac79cdff"
+      "sha256": "26c787d50ff7e39359ebcf553177679ab49c57ace3b9d36754dbbef08e991b08"
     },
     {
       "path": "src/mission-dag.d.ts",
@@ -1316,7 +1320,7 @@
     },
     {
       "path": "test/acp-mission-executor.test.js",
-      "sha256": "21b2ddae7001f2ded4328e0e6b1566b4375c71c47dcbbd8fbb9db27d7abff63f"
+      "sha256": "487abf004f81cf1f78298624d5a0ca6dcc45feb63680598b49dd82f49f7d5076"
     },
     {
       "path": "test/acp-process-validation.test.js",
@@ -1336,7 +1340,7 @@
     },
     {
       "path": "test/acp-runtime-composition.test.js",
-      "sha256": "42b3e4899d3adb5df915a83b675678207f310260150463981afdeb08f5d39bfb"
+      "sha256": "b048f404e961a3ea674a9857bbf113a3f53a8bfff3beb311022d58b379f7b36e"
     },
     {
       "path": "test/acp-session.test.js",
@@ -1344,7 +1348,7 @@
     },
     {
       "path": "test/acp-staged-filesystem.test.js",
-      "sha256": "7996dfd85a1d4bb15817ac547366c0d43b1c4dfd91a46adb4e4f18c991a7af4c"
+      "sha256": "6b05b8a2676bcec12c8769100fd60d7518ca2b7a41114c2e6d71d68bac1ba8fc"
     },
     {
       "path": "test/advanced.test.js",
@@ -1460,7 +1464,7 @@
     },
     {
       "path": "test/docker-acp-process.test.js",
-      "sha256": "41804979897acb1e45c720419d8068efad2adead178bb46c36af56a9b88ff449"
+      "sha256": "efb80c808aad08dbb2402af8ba54d141483ff304f2324f0806b338c3e1d03c13"
     },
     {
       "path": "test/docker-acp-profile-verifier.test.js",
@@ -1552,7 +1556,7 @@
     },
     {
       "path": "test/memory-backup-scheduler.test.js",
-      "sha256": "b880fa845d0b9eaf7d16585a2aaa98392fbbe0d346de3873411c7e5de9ba01c5"
+      "sha256": "cbfb6ae66d9c5ee43a492fc09802d2841121651cb37931d11086beec097f3618"
     },
     {
       "path": "test/memory-erase-filesystem.test.js",
@@ -1624,7 +1628,7 @@
     },
     {
       "path": "test/mission-task-reconciliation.test.js",
-      "sha256": "f5c662b49e235d2a44aeee50947f0eecf4dc1c73fdc5d914b7ff82401bb5f724"
+      "sha256": "73468c37ad0f29aa00ce05f8135a123069e6cf4307cd711b1cd158ff054d5888"
     },
     {
       "path": "test/native-workspace-lifecycle.test.js",

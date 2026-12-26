@@ -472,7 +472,20 @@ export class ProjectMemory {
       return next;
     });
   }
-  listProjects() { return listIds(path.join(this.root, 'projects')); }
+  async listProjects() {
+    const directory = path.join(this.root, 'projects');
+    const ids = await listIds(directory);
+    const visible = await Promise.all(ids.map(async id => {
+      const entries = await fs.readdir(path.join(directory, id)).catch(error => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      });
+      // An erased project retains its permanent lock guard for safe coordination.
+      return entries.some(name => name !== '.lock' && name !== '.lock-protocol.sqlite'
+        && name !== '.lock-protocol.sqlite-journal' && !name.startsWith('.lock.release-')) ? id : null;
+    }));
+    return visible.filter(id => id !== null);
+  }
   listMissions(projectId) { return listIds(path.join(this.projectDir(projectId), 'missions')); }
   async inspectIntegrity(options) {
     const {inspectFilesystemMemory} = await import('./memory-repair.js');

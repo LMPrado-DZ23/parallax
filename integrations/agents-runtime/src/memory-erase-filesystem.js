@@ -17,8 +17,17 @@ async function readTree(directory, prefix, output) {
   for (const child of children.sort((a, b) => a.name.localeCompare(b.name))) {
     if (child.name === '.lock') continue;
     const filename = path.join(directory, child.name);
-    const stat = await fs.lstat(filename);
+    const guardFile = ['.lock-protocol.sqlite', '.lock-protocol.sqlite-journal'].includes(child.name);
+    let stat;
+    try { stat = await fs.lstat(filename); }
+    catch (error) { if (guardFile && error.code === 'ENOENT') continue; throw error; }
     if (stat.isSymbolicLink()) throw new Error('Erasure refused a symbolic link in the target data tree');
+    // Match the portable exporter: lock protocol files are operational state,
+    // and can change while the project lock is held.
+    if (guardFile) {
+      if (!stat.isFile() || stat.nlink !== 1) throw new Error('Erasure refused an invalid lock guard');
+      continue;
+    }
     const relative = `${prefix}/${child.name}`;
     if (stat.isDirectory()) await readTree(filename, relative, output);
     else if (stat.isFile()) output.set(relative, await fs.readFile(filename, 'utf8'));
@@ -62,10 +71,12 @@ async function finishIntent(memory, file, intent, transactions) {
     const stat = await fs.lstat(target);
     if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('Erasure target is not a regular directory');
     if (intent.mission_id === undefined) {
-      // The project lock lives inside projectDir; remove its contents while locked,
-      // then the caller removes the now-empty directory after the lock is released.
+      // Keep the permanent lock guard: unlinking it would split the lock domain
+      // for processes already holding or waiting on the same SQLite file.
       for (const child of await fs.readdir(target)) {
-        if (child !== '.lock') await fs.rm(path.join(target, child), {recursive: true, force: false});
+        if (!['.lock', '.lock-protocol.sqlite', '.lock-protocol.sqlite-journal'].includes(child)) {
+          await fs.rm(path.join(target, child), {recursive: true, force: false});
+        }
       }
     } else await fs.rm(target, {recursive: true, force: false});
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -105,7 +116,6 @@ async function eraseFilesystemMemoryAttempt(memory, {projectId, missionId} = {})
       });
     }
   }));
-  if (missionId === undefined) await fs.rmdir(memory.projectDir(projectId)).catch(() => {});
   return completed;
 }
 
@@ -136,7 +146,6 @@ export async function recoverFilesystemMemoryErasures(memory, {projectId, missio
       await finishIntent(memory, file, intent, transactions);
       return intent.result;
     }));
-    if (intent.mission_id === undefined) await fs.rmdir(memory.projectDir(intent.project_id)).catch(() => {});
     recovered.push(result);
   }
   return recovered;

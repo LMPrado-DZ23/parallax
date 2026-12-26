@@ -114,3 +114,17 @@ O CI remoto de eb7b986 passou nos quatro jobs. Estas alterações locais posteri
 - A inspeção local do contexto Docker excedeu 10 s em 2 de 5 medições. O prazo foi ampliado até 60 s, limitado pelo orçamento do sandbox. A causa daquela execução específica permanece indeterminada por falta de detalhe no log.
 - O teste Docker real passou após a mudança. Os testes de política/processo passaram 5/7, com 2 ignorados por ausência de addon Windows. Typecheck e lint passaram, com três avisos de regex.
 - A suíte integral ainda não foi repetida após a correção Docker. Progresso e previsão globais permanecem NOT_VERIFIED. Revisões DeepSeek/Qwen seguem pendentes. Sem push e sem chamadas pagas.
+
+## Continuidade após eaa0d6b
+
+- A escalada ACP ganhou correção local de saída estruturada e exigência de reserva, registro e fingerprint para fallback. A auditoria independente reproduziu A01/A02, as correções passaram em testes direcionados e a reauditoria passou com ressalva para API direta de perfil fixo sem escalada.
+- Corrigidos o limite IPC de `results_save` com consentimento revalidado, a paginação MCP, a edição de mensagens com anexos, recusas em streaming e a leitura de metadados de logs. A UI de resultados opcionais foi conectada ao serviço existente. Typecheck e lint passaram com três avisos. Python passou 493 testes, 2 ignorados.
+- O gate runtime em `dist/v41-runtime-coverage-latest.log` terminou com exit 1, 1182 aprovados, 8 falhas, 20 ignorados e 88,84% de linhas. Falhas de fixtures ACP e prazos de subprocessos receberam correções e retestes direcionados. Foram adicionados testes comportamentais ACP com cobertura focada de 93,04%, sem mudar limiares.
+- Novo gate integral em execução, log `dist/v41-runtime-coverage-recheck.log`. Os resultados anteriores não homologam a árvore atual. Matriz global e revisões externas permanecem NOT_VERIFIED/PENDENTES. Sem push ou custo externo.
+
+## Coleta isolada de cobertura
+
+- `dist/v41-runtime-coverage-recheck.log` terminou sem relatório de cobertura por arquivo V8 vazio. A reprodução focada não confirmou a causa.
+- `dist/v41-runtime-coverage-isolated.log` produziu 90,91% de linhas, 82,79% de branches e 89,45% de funções. O gate terminou com exit 1, 1200 aprovados, 8 falhas, 1 cancelado e 19 ignorados. Não constitui aprovação do gate.
+- Os casos de checkpoint, scheduler, concorrência, redrive, roteamento, paralelismo, locks e workspace receberam investigação e retestes focados. Foram ajustados limites e sincronização de testes, e a resolução de identidade de host antes da criação de locks. A recusa de remoção de locks sem identidade foi preservada.
+- A nova árvore precisa de gate integral e revisão da alteração de locks. A matriz de 132 famílias continua sem denominador atômico aprovado. Progresso e prazo globais NOT_VERIFIED. Sem push e sem custos externos.
