@@ -28,6 +28,8 @@ export interface ParallaxRuntimeBridge {
   providerInventory(): Promise<unknown>
   listDesktopTargets(): Promise<unknown>
   changeDesktopTarget(input:{request_id:string;target_id:'claude_code'|'claude_desktop'|'codex';action:'connect'|'disconnect'},control?:RequestControl):Promise<unknown>
+  resultsPolicy?():Promise<unknown>
+  setResultsPolicy?(input:{request_id:string;enabled:boolean},control?:RequestControl):Promise<unknown>
   routingStatus?():Promise<unknown>
   setRoutingPolicy?(input:{request_id:string;allow_fallback:boolean;max_attempts:number},control?:RequestControl):Promise<unknown>
   providerCatalog():Promise<unknown>
@@ -118,6 +120,13 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
       if (!input||!/^([a-f0-9]{8})-([a-f0-9]{4})-([1-8][a-f0-9]{3})-([89ab][a-f0-9]{3})-([a-f0-9]{12})$/i.test(input.request_id)
           || !['claude_code','claude_desktop','codex'].includes(input.target_id)||!['connect','disconnect'].includes(input.action)) throw new Error('invalid Parallax desktop target action')
       return request('providers/desktop-target-action',input,control?.signal)
+    },
+    resultsPolicy:() => request('providers/results-policy'),
+    setResultsPolicy(input,control) {
+      if (!input || Object.keys(input).some(key=>!['request_id','enabled'].includes(key))
+          || typeof input.request_id!=='string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
+          || typeof input.enabled!=='boolean') throw new TypeError('Invalid results policy request')
+      return request('providers/results-policy',input,control?.signal,300_000)
     },
     routingStatus:() => request('providers/routing-policy'),
     setRoutingPolicy(input,control) {

@@ -235,6 +235,17 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     description:'Lists AI Bridge provider names, supported protocol, model catalog and whether API, cookie or OAuth credentials are configured. This is local metadata only and never returns credentials, OAuth accounts or provider URLs.',
     inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false},
   },async ()=>readRuntime(()=>runtimeBridge.providerInventory()))
+  server.registerTool('provider_results_policy_get',{title:'Read AI Bridge result storage policy',
+    description:'Reads local storage settings only. Does not return stored results or paths.',
+    inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false},
+  },async()=>runtimeBridge.resultsPolicy?readRuntime(()=>runtimeBridge.resultsPolicy!()):text('Results policy unavailable.',true))
+  server.registerTool('provider_results_policy_set',{title:'Request AI Bridge result storage policy change',
+    description:'Requests native owner confirmation to enable or disable local result storage. Each result still requires separate consent.',
+    inputSchema:{request_id:z.string().uuid(),enabled:z.boolean()},
+    annotations:{readOnlyHint:false,openWorldHint:false,destructiveHint:false},
+  },async(input,extra)=>runtimeBridge.setResultsPolicy
+    ?readRuntime(()=>runtimeBridge.setResultsPolicy!(input,{signal:extra.signal}),extra.signal)
+    :text('Results policy unavailable.',true))
   server.registerTool('provider_routing_policy_get',{title:'Read AI Bridge routing policy',
     description:'Reads local fallback settings. No provider request is sent.',
     inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false},

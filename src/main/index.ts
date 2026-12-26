@@ -2358,6 +2358,22 @@ if (!app.requestSingleInstanceLock()) {
         providerInventory:() => ensureProviderBridgeHost().call('state'),
         listDesktopTargets:() => ensureProviderBridgeHost().desktopTargets(),
         changeDesktopTarget:(input,control)=>dz23McpDesktopTarget.execute(input,{signal:control.signal}),
+        resultsPolicy:() => ensureProviderBridgeHost().call('results_status'),
+        setResultsPolicy:async (input,control) => {
+          control.signal.throwIfAborted()
+          showParallaxWindow()
+          if (!mainWindow || mainWindow.isDestroyed()) throw new Error('A trusted Parallax window is required')
+          const choice=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Alterar armazenamento AI Bridge via MCP',
+            message:input.enabled?'Ativar armazenamento local de resultados?':'Desativar armazenamento local de resultados?',
+            detail:'Resultados podem conter informações privadas. Ativar permite guardar apenas com consentimento por tarefa.',
+            buttons:['Cancelar','Confirmar'],defaultId:0,cancelId:0,noLink:true})
+          control.signal.throwIfAborted()
+          if (choice.response!==1) return {request_id:input.request_id,status:'cancelled'}
+          const result=await ensureProviderBridgeHost().call('results_set_enabled',input.enabled)
+          if (!result || typeof result!=='object' || (result as Record<string,unknown>).ok!==true
+              || (result as Record<string,unknown>).enabled!==input.enabled) throw new Error('Results policy update failed')
+          return {request_id:input.request_id,status:'updated',enabled:input.enabled}
+        },
         routingStatus:() => ensureProviderBridgeHost().call('routing_status'),
         setRoutingPolicy:async (input,control) => {
           control.signal.throwIfAborted()

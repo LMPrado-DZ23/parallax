@@ -22,6 +22,8 @@ export interface Dz23McpRuntimeBridgeOptions {
   providerInventory(): Promise<unknown>
   listDesktopTargets(): Promise<unknown>
   changeDesktopTarget(input:{request_id:string;target_id:'claude_code'|'claude_desktop'|'codex';action:'connect'|'disconnect'},control:RequestControl):Promise<unknown>
+  resultsPolicy?():Promise<unknown>
+  setResultsPolicy?(input:{request_id:string;enabled:boolean},control:RequestControl):Promise<unknown>
   routingStatus?():Promise<unknown>
   setRoutingPolicy?(input:{request_id:string;allow_fallback:boolean;max_attempts:number},control:RequestControl):Promise<unknown>
   providerCatalog():Promise<unknown>
@@ -306,6 +308,17 @@ function publicProviderGatewayStatus(value:unknown):Record<string,unknown> {
   return {running:result.running,requests:result.requests,errors:result.errors,average_latency_ms:result.avg_ms,uptime_seconds:result.uptime_s}
 }
 
+function publicResultsPolicy(value:unknown):{policy:{enabled:boolean;retention_days:number;max_bytes:number;max_item_bytes:number;encrypt:boolean}} {
+  if (!value || typeof value!=='object' || Array.isArray(value)) throw new Error('Invalid results policy')
+  const result=value as Record<string,unknown>
+  if (result.ok!==true || typeof result.enabled!=='boolean' || !result.settings || typeof result.settings!=='object' || Array.isArray(result.settings)) throw new Error('Invalid results policy')
+  const settings=result.settings as Record<string,unknown>
+  if (settings.enabled!==result.enabled || typeof settings.encrypt!=='boolean'
+      || ![settings.retention_days,settings.max_bytes,settings.max_item_bytes].every(n=>Number.isSafeInteger(n)&&Number(n)>0)) throw new Error('Invalid results policy')
+  return {policy:{enabled:result.enabled,retention_days:Number(settings.retention_days),max_bytes:Number(settings.max_bytes),
+    max_item_bytes:Number(settings.max_item_bytes),encrypt:settings.encrypt}}
+}
+
 function publicRoutingPolicy(value:unknown):{policy:{allow_fallback:boolean;max_attempts:number}} {
   if (!value || typeof value!=='object' || Array.isArray(value)) throw new Error('Invalid routing policy response')
   const policy=(value as Record<string,unknown>).policy
@@ -491,6 +504,10 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
       if (req.method === 'GET' && req.url === '/v1/acp/profiles') {
         return send(res,200,{profiles:validateAcpProfiles(await options.listAcpProfiles())})
       }
+      if (req.method === 'GET' && req.url === '/v1/providers/results-policy') {
+        if (!options.resultsPolicy) return send(res,503,{error:'operation_unavailable'})
+        return send(res,200,publicResultsPolicy(await options.resultsPolicy()))
+      }
       if (req.method === 'GET' && req.url === '/v1/providers/routing-policy') {
         if (!options.routingStatus) return send(res,503,{error:'operation_unavailable'})
         return send(res,200,publicRoutingPolicy(await options.routingStatus()))
@@ -499,7 +516,7 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
       if (req.method === 'GET' && req.url === '/v1/providers/desktop-targets') return send(res,200,publicDesktopTargets(await options.listDesktopTargets()))
       if (req.method === 'GET' && req.url === '/v1/providers/catalog') return send(res,200,publicProviderCatalog(await options.providerCatalog()))
       if (req.method === 'GET' && req.url === '/v1/providers/gateway-status') return send(res,200,publicProviderGatewayStatus(await options.providerGatewayStatus()))
-      if (req.method !== 'POST' || !['/v1/projects/initialize','/v1/missions/list','/v1/missions/status','/v1/missions/start-provider','/v1/missions/start-original','/v1/missions/start-acp','/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel','/v1/workspace/inspect','/v1/runtime/inspect','/v1/runtime/execute-consented','/v1/providers/routing-policy','/v1/providers/oauth/begin','/v1/providers/oauth/cancel','/v1/providers/desktop-target-action','/v1/providers/verify-model','/v1/providers/health-check'].includes(req.url ?? '')) return send(res,404,{error:'not_found'})
+      if (req.method !== 'POST' || !['/v1/projects/initialize','/v1/missions/list','/v1/missions/status','/v1/missions/start-provider','/v1/missions/start-original','/v1/missions/start-acp','/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel','/v1/workspace/inspect','/v1/runtime/inspect','/v1/runtime/execute-consented','/v1/providers/routing-policy','/v1/providers/results-policy','/v1/providers/oauth/begin','/v1/providers/oauth/cancel','/v1/providers/desktop-target-action','/v1/providers/verify-model','/v1/providers/health-check'].includes(req.url ?? '')) return send(res,404,{error:'not_found'})
       const input = await readJson(req,req.url==='/v1/runtime/inspect'||req.url==='/v1/runtime/execute-consented'?MAX_RUNTIME_INSPECT_BYTES:MAX_REQUEST_BYTES)
       if (!input) return send(res,400,{error:'invalid_request'})
       if (controller.signal.aborted) throw new DOMException('MCP runtime request was cancelled','AbortError')
@@ -516,6 +533,19 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
             || (result as Record<string,unknown>).project_id!==input.project_id
             || (result as Record<string,unknown>).status!=='initialized') return send(res,502,{error:'invalid_response'})
         return send(res,200,{project_id:input.project_id,status:'initialized'})
+      }
+      if (req.url==='/v1/providers/results-policy') {
+        if (!options.setResultsPolicy) return send(res,503,{error:'operation_unavailable'})
+        if (Object.keys(input).some(key=>!['request_id','enabled'].includes(key))
+            || typeof input.request_id!=='string' || !REQUEST_ID.test(input.request_id)
+            || typeof input.enabled!=='boolean') return send(res,400,{error:'invalid_request'})
+        const result=await options.setResultsPolicy({request_id:input.request_id,enabled:input.enabled},control)
+        if (!result || typeof result!=='object' || Array.isArray(result)) return send(res,502,{error:'invalid_response'})
+        const receipt=result as Record<string,unknown>
+        if (receipt.request_id!==input.request_id || !['updated','cancelled'].includes(String(receipt.status))) return send(res,502,{error:'invalid_response'})
+        if (receipt.status==='cancelled') return send(res,200,{request_id:input.request_id,status:'cancelled'})
+        if (receipt.enabled!==input.enabled) return send(res,502,{error:'invalid_response'})
+        return send(res,200,{request_id:input.request_id,status:'updated',enabled:input.enabled})
       }
       if (req.url==='/v1/providers/routing-policy') {
         if (!options.setRoutingPolicy) return send(res,503,{error:'operation_unavailable'})
