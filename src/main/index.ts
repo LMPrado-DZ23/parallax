@@ -2750,7 +2750,7 @@ if (!app.requestSingleInstanceLock()) {
               :input.tool==='budget_system_reservations_list'?AGENT_SYSTEM_INVENTORY_GRANT
               :input.tool==='budget_system_reconcile'?AGENT_SYSTEM_RECONCILE_OPEN_GRANT
                 :input.tool==='budget_system_reconcile_decide'?AGENT_SYSTEM_RECONCILE_DECIDE_GRANT:AGENT_RUNTIME_GRANT
-            const result=await host.executeTool(input.tool,argumentsForRuntime,grantId)
+            const result=await host.executeTool(input.tool,argumentsForRuntime,grantId,control.signal)
             if (result?.ok===false) throw new Error('The local runtime rejected the inspection request.')
             return result?.value
           } finally { agentRuntimeBusy=false }

@@ -440,7 +440,7 @@ describe('Agent runtime host', () => {
       providerAdapter: adapter,
       grants: { discovery: {
         scopes: ['provider:discover'],
-        tools: ['list_models', 'routing_explain', 'cost_estimate'],
+        tools: ['list_models', 'discover_models', 'routing_explain', 'cost_estimate'],
       } },
     })
     try {
@@ -449,10 +449,13 @@ describe('Agent runtime host', () => {
       expect(names).toContain('list_models')
       expect(names).toContain('routing_explain')
       expect(names).toContain('cost_estimate')
-      expect(names).not.toContain('discover_models')
+      expect(names).toContain('discover_models')
       expect(names).not.toContain('delegate')
       expect(names).not.toContain('verify_model')
-      await expect(host.executeTool('discover_models', { provider: adapter.rotation[0].split(':')[0] }, 'discovery')).rejects.toThrow('not authorized')
+      const discovery = await host.executeTool('discover_models', { provider: adapter.rotation[0].split(':')[0] }, 'discovery')
+      expect(discovery.ok).toBe(true)
+      expect(discovery.value[0].models).toEqual(expect.arrayContaining([expect.objectContaining({id:'codex-main'})]))
+      await expect(host.executeTool('discover_models', {}, 'missing-grant')).rejects.toThrow('not authorized')
       const routing = await host.executeTool('routing_explain', {}, 'discovery')
       expect(routing.ok).toBe(true)
       expect(routing.value.targets).toEqual(expect.arrayContaining([expect.objectContaining({
