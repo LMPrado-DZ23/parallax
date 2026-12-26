@@ -33,7 +33,7 @@ type ProviderMissionForm = {
   dailyLimitUsd: number
   callLimitUsd: number
   maxCalls: number
-  targets: [MissionTargetForm, MissionTargetForm]
+  targets: MissionTargetForm[]
   planNodes: ProviderMissionPlanNode[]
 }
 
@@ -49,9 +49,9 @@ const DEFAULT_MISSION_FORM: ProviderMissionForm = {
   ],
 }
 
-function formTargetOptions(targets: ProviderMissionForm['targets']): Array<{index: 0 | 1; label: string}> {
+function formTargetOptions(targets: ProviderMissionForm['targets']): Array<{index: number; label: string}> {
   return targets.map((target, index) => ({
-    index: index as 0 | 1,
+    index,
     label: `${target.providerId} · ${target.model || 'modelo não informado'}`,
   }))
 }
@@ -1010,14 +1010,24 @@ export function Dz23Missions() {
                   </div>
                   <label className="block text-xs text-muted">Instrução da etapa<textarea className="mt-1 min-h-16 w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-fg" value={node.prompt} maxLength={32000} placeholder={node.role === 'reviewer' ? 'Vazio usa o objetivo e o critério de aceite' : 'Vazio usa o objetivo da missão'} onChange={event => setMissionForm(form => ({...form,planNodes:form.planNodes.map(item => item.id === node.id ? {...item,prompt:event.target.value} : item)}))} /></label>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {missionForm.routingMode === 'manual' && <label className="text-xs text-muted">Destino autorizado<select className="mt-1 h-9 w-full rounded-md border border-line bg-surface px-2 text-sm text-fg" value={node.targetIndex} onChange={event => setMissionForm(form => ({...form,planNodes:form.planNodes.map(item => item.id === node.id ? {...item,targetIndex:Number(event.target.value) as 0 | 1} : item)}))}>{formTargetOptions(missionForm.targets).map(option => <option key={option.index} value={option.index}>{option.label}</option>)}</select></label>}
+                    {missionForm.routingMode === 'manual' && <label className="text-xs text-muted">Destino autorizado<select className="mt-1 h-9 w-full rounded-md border border-line bg-surface px-2 text-sm text-fg" value={node.targetIndex} onChange={event => setMissionForm(form => ({...form,planNodes:form.planNodes.map(item => item.id === node.id ? {...item,targetIndex:Number(event.target.value)} : item)}))}>{formTargetOptions(missionForm.targets).map(option => <option key={option.index} value={option.index}>{option.label}</option>)}</select></label>}
                     <fieldset className="text-xs text-muted"><legend>Depende de</legend><div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">{missionForm.planNodes.filter(other => other.id !== node.id).map(other => <label key={other.id} className="flex items-center gap-1"><input type="checkbox" checked={node.dependsOn.includes(other.id)} onChange={event => setMissionForm(form => ({...form,planNodes:form.planNodes.map(item => item.id === node.id ? {...item,dependsOn:event.target.checked ? [...item.dependsOn,other.id] : item.dependsOn.filter(id => id !== other.id)} : item)}))} />{other.title || other.id}</label>)}</div></fieldset>
                   </div>
                 </li>)}
               </ol>
             </section>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div><h3 className="text-sm font-medium text-fg">Destinos autorizados</h3><p className="text-xs text-muted">Configure de 2 a 7 modelos. Para remover um destino manual, reatribua suas etapas.</p></div>
+              <Button type="button" size="sm" variant="secondary" disabled={missionStarting || missionForm.targets.length >= 7} onClick={() => setMissionForm(form => ({...form, targets:[...form.targets, {providerId:'openai',model:'',baseURL:'https://api.openai.com/v1',authSource:'key',inputPricePerMillionUsd:0,outputPricePerMillionUsd:0}]}))}>Adicionar destino</Button>
+            </div>
             <div className="grid gap-3 md:grid-cols-2">{missionForm.targets.map((target, index) => <fieldset key={index} className="space-y-2 rounded-md border border-line p-3">
-              <legend className="px-1 text-sm font-medium text-fg">{missionForm.routingMode === 'adaptive' ? `Destino candidato ${index + 1}` : index === 0 ? 'Modelo que propõe a resposta' : 'Modelo revisor independente'}</legend>
+              <legend className="px-1 text-sm font-medium text-fg">Destino {index + 1}</legend>
+              {missionForm.targets.length > 2 && <Button type="button" size="sm" variant="secondary"
+                disabled={missionStarting || (missionForm.routingMode === 'manual' && missionForm.planNodes.some(node => node.targetIndex === index))}
+                onClick={() => setMissionForm(form => {
+                  if (form.targets.length <= 2 || (form.routingMode === 'manual' && form.planNodes.some(node => node.targetIndex === index))) return form
+                  return {...form, targets:form.targets.filter((_, i) => i !== index), planNodes:form.planNodes.map(node => ({...node, targetIndex:node.targetIndex === index ? 0 : node.targetIndex > index ? node.targetIndex - 1 : node.targetIndex}))}
+                })}>Remover destino</Button>}
               <label className="block text-xs text-muted">Provedor
                 <select className="mt-1 h-9 w-full rounded-md border border-line bg-surface px-2 text-sm text-fg" value={target.providerId} onChange={(event) => {
                   const providerId = event.target.value

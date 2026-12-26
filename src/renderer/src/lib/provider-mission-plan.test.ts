@@ -24,6 +24,27 @@ const base = (): PlanInput => ({
 })
 
 describe('buildProviderMissionPlan', () => {
+  it('routes separate workers and reviewers across more than two authorized models', () => {
+    const input = base()
+    input.targets.push(target('deepseek', 'model-c'))
+    input.nodes = [worker('work', 0), {...worker('second', 2)}, {...reviewer, dependsOn: ['work', 'second']}]
+    expect(buildProviderMissionPlan(input).map(node => node.target)).toEqual([
+      'openai:model-a', 'deepseek:model-c', 'anthropic:model-b',
+    ])
+  })
+
+  it('rejects duplicate, out-of-range and unused manual destinations', () => {
+    const duplicate = base()
+    duplicate.targets.push(target('openai', 'model-a'))
+    expect(() => buildProviderMissionPlan(duplicate)).toThrow(/distintos/i)
+    const invalid = base()
+    invalid.nodes[0] = {...invalid.nodes[0], targetIndex: 9}
+    expect(() => buildProviderMissionPlan(invalid)).toThrow(/destinos válidos/i)
+    const unused = base()
+    unused.targets.push(target('deepseek', 'model-c'))
+    expect(() => buildProviderMissionPlan(unused)).toThrow(/atribua cada destino/i)
+  })
+
   it('preserves a valid default executor and independent-review DAG', () => {
     const plan = buildProviderMissionPlan(base())
     expect(plan).toMatchObject([

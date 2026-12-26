@@ -8,11 +8,11 @@ export type ProviderMissionPlanNode = {
   role: ProviderMissionPlanRole
   taskType: ProviderMissionTaskType
   prompt: string
-  targetIndex: 0 | 1
+  targetIndex: number
   dependsOn: string[]
 }
 
-type ProviderMissionTargetPair = [Dz23ProviderMissionTargetRequest, Dz23ProviderMissionTargetRequest]
+type ProviderMissionTargets = Dz23ProviderMissionTargetRequest[]
 type ProviderMissionWireNode = {
   id: string
   title: string
@@ -27,12 +27,13 @@ type ProviderMissionWireNode = {
 
 export function buildProviderMissionPlan(input: {
   nodes: ProviderMissionPlanNode[]
-  targets: ProviderMissionTargetPair
+  targets: ProviderMissionTargets
   routingMode: 'manual' | 'adaptive'
   goal: string
   acceptance: string
 }): ProviderMissionWireNode[] {
   const {nodes, targets, routingMode} = input
+  if (targets.length < 2 || targets.length > 7 || nodes.some(node => !Number.isInteger(node.targetIndex) || node.targetIndex < 0 || node.targetIndex >= targets.length)) throw new TypeError('Selecione de 2 a 7 destinos válidos para o plano.')
   if (nodes.length < 2 || nodes.length > 30) throw new TypeError('O plano precisa conter entre 2 e 30 etapas.')
   const byId = new Map<string, ProviderMissionPlanNode>()
   for (const node of nodes) {
@@ -81,7 +82,7 @@ export function buildProviderMissionPlan(input: {
   if (visited !== nodes.length) throw new TypeError('O plano contém dependências cíclicas.')
 
   const targetIds = targets.map(target => `${target.providerId}:${target.model.trim()}`)
-  if (targetIds[0] === targetIds[1]) throw new TypeError('Escolha dois destinos distintos para execução e revisão independente.')
+  if (new Set(targetIds).size !== targetIds.length) throw new TypeError('Escolha destinos distintos para execução e revisão independente.')
   if (routingMode === 'manual' && targetIds.some(target => !nodes.some(node => targetIds[node.targetIndex] === target))) {
     throw new TypeError('Atribua cada destino autorizado a pelo menos uma etapa do plano.')
   }
