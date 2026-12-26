@@ -23,3 +23,7 @@ O repositório remoto não contém automaticamente os commits locais. Para mudar
 ## Pacote portátil
 O arquivo ../parallax-handoff-73e2035.bundle contém o histórico completo até 73e2035. SHA-256 96971A1A8ED605D8D54E5577683ED38E515A7E355F2342C11F325C3844AC18D5. O commit local posterior 65e2291 ajusta prazos de testes. Para abrir o pacote use git clone parallax-handoff-73e2035.bundle parallax-retomada. Os commits posteriores exigem novo bundle.
 O gate runtime em dist/v41-runtime-gate-c2f2f67.log registrou falhas e não representa aprovação. A suíte focada de integração CLI/ACP/MCP passou 70/70 e o typecheck passou. Revisão independente local identificou duas falhas corrigidas em 63c219c. O build desktop passou antes da última integração.
+
+## Checkpoint posterior
+O último pacote verificado nesta sessão é ../parallax-handoff-bb4dd92.bundle, SHA-256 2BF961F90EC23A7DBE1059F32F1E45A1F92C5F21B79D7C474EAE34BB646EE885. Contém todos os commits da branch até bb4dd92. O gate iniciado em c2f2f67 permanece sem aprovação, com falhas registradas. Consulte o log local e reproduza cada falha antes de concluir. O pacote não inclui arquivos não rastreados nem alterações não commitadas.
+O comando git clone parallax-handoff-bb4dd92.bundle parallax-retomada restaura a branch e o histórico em uma pasta nova. Nenhum push foi realizado.
