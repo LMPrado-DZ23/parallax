@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {stack, entry, waitFor} from './helpers-410.js';
+import {stack, entry, waitFor, waitForMissionJob} from './helpers-410.js';
 import {parseRateLimits, RoutingStats} from '../src/routing-stats.js';
 import {validatePlan, planHash, fullPlanHash, initialDagState, runDag, assertDagTransition, dagSummary, missionTaskComplexitySignals, TASK_ATTEMPT_LIMIT} from '../src/mission-dag.js';
 import {assertMissionTaskTransition, taskTransitionReason, TASK_TRANSITION_LIMIT} from '../src/mission-task-state.js';
@@ -31,14 +31,13 @@ test('mission listing reports storage failures instead of returning an empty inv
 const registry = {fast: entry('fast'), slow: entry('slow'), paid: entry('paid', 'paid'), local: entry('local', 'local', 'local')};
 const settled = s => ['completed', 'awaiting_acceptance', 'failed', 'failed_safe', 'cancelled', 'deadline_exceeded', 'paused'].includes(s);
 async function waitForSettledJob(s, jobId, projectId, missionId, timeoutMs = 120_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const mission = await s.memory.getMission(projectId, missionId);
-    if (mission?.job_state?.job_id === jobId && settled(mission.job_state.state) &&
-        mission.job_queue?.job_id === jobId && settled(mission.job_queue.state) && mission.lease_fence?.released === true) return;
-    await new Promise(resolve => setTimeout(resolve, Math.min(10, Math.max(0, deadline - Date.now()))));
-  }
-  throw new Error(`Mission job ${jobId} did not settle within ${timeoutMs}ms`);
+  await waitForMissionJob(s.memory, jobId, {timeoutMs});
+  const mission = await s.memory.getMission(projectId, missionId);
+  assert.equal(mission?.job_state?.job_id, jobId);
+  assert.ok(settled(mission.job_state.state));
+  assert.equal(mission.job_queue?.job_id, jobId);
+  assert.ok(settled(mission.job_queue.state));
+  assert.equal(mission.lease_fence?.released, true);
 }
 
 test('adaptive routing learns the best free model per task type without crossing cost tiers', async t => {

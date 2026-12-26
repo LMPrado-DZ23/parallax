@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import {stack, waitFor} from './helpers-410.js';
+import {stack, waitForMissionJob} from './helpers-410.js';
 import {claimMissionFence, releaseMissionFence} from '../src/mission-fencing.js';
 import {missionRecoverQueued, missionStatus, missionStart} from '../src/mission-manager.js';
 import {ProviderError} from '../src/provider-errors.js';
@@ -35,9 +35,7 @@ test('AUD-01 recovers a queued limited swarm with original limit and new fence',
   const q = await queued(s);
   const result = await missionRecoverQueued({router: s.router, memory: s.memory});
   assert.equal(result.started, 1, JSON.stringify(result));
-  await waitFor(async () => ['failed_safe', 'failed', 'awaiting_acceptance', 'completed'].includes(
-    (await missionStatus(s.memory, {job_id: q.id, project_id: q.project_id, mission_id: q.mission_id})).status),
-    {attempts: 100, delay: 20}).catch(async error => {
+  await waitForMissionJob(s.memory, q.id).catch(async error => {
       const m = await s.memory.getMission(q.project_id, q.mission_id);
       throw new Error(JSON.stringify({status: await missionStatus(s.memory, {job_id: q.id, project_id: q.project_id, mission_id: q.mission_id}),
         job: m.job_state, loop: m.loop_state, queue: m.job_queue?.state, calls: s.calls.length}), {cause: error});

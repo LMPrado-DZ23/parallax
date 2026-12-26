@@ -6,6 +6,7 @@ import {createMemoryStore} from '../src/memory-store-factory.js';
 import {Router} from '../src/core.js';
 import {createMcpHandler} from '../src/mcp.js';
 import {createRpcProcessor} from '../src/rpc.js';
+import {missionStatus} from '../src/mission-manager.js';
 
 export const entry = (name, tier = 'free-tier', location = 'cloud') => ({name, baseURL: location === 'local' ? 'http://127.0.0.1:11434/v1' : `https://${name}.example/v1`,
   apiKey: 'x', keyName: 'X', credentialSource: 'env:X', defaultModel: 'm', tier, protocol: 'openai', location, capabilities: {text: true},
@@ -60,4 +61,18 @@ export async function waitFor(check, {attempts = 600, delay = 10} = {}) {
     await new Promise(resolve => setTimeout(resolve, delay));
   }
   throw new Error('condition not reached');
+}
+
+// Query the in-process job rather than repeatedly reading durable storage.
+// Terminal missionStatus also awaits the job's persistence and fence cleanup.
+export async function waitForMissionJob(memory, job_id, {timeoutMs = 300_000} = {}) {
+  const deadline = Date.now() + timeoutMs;
+  const terminal = new Set(['completed', 'awaiting_acceptance', 'failed', 'failed_safe', 'cancelled', 'deadline_exceeded', 'paused', 'resumed']);
+  let status;
+  do {
+    status = await missionStatus(memory, {job_id});
+    if (terminal.has(status.status)) return status;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  } while (Date.now() < deadline);
+  throw new Error(`Mission job ${job_id} did not settle within ${timeoutMs}ms (status: ${status?.status})`);
 }
