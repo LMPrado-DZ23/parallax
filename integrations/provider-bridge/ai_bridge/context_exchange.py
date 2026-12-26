@@ -120,7 +120,13 @@ def working_diff(workspace, allowed_files=()) -> str:
         raise ValueError('caminhos inválidos no handoff')
     args = ['--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'diff.external=',
             'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--', *files]
-    return _git(Path(workspace), *args)
+    try:
+        completed = subprocess.run(['git', '-C', str(workspace), *args], stdin=subprocess.DEVNULL,
+                                   capture_output=True, text=True, encoding='utf-8', errors='strict',
+                                   timeout=20, shell=False, check=True)
+    except (OSError, subprocess.SubprocessError, UnicodeError) as error:
+        raise ValueError('não foi possível verificar o diff selecionado') from error
+    return completed.stdout
 
 
 def canonical(payload: dict) -> bytes:

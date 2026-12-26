@@ -71,3 +71,8 @@ def test_working_diff_requires_explicit_safe_file_selection(tmp_path):
     assert 'selected.txt' in diff and 'other.txt' not in diff
     with pytest.raises(ValueError):
         context_exchange.working_diff(tmp_path, ['../outside'])
+
+
+def test_selected_diff_failure_is_not_reported_as_empty(tmp_path):
+    with pytest.raises(ValueError, match='verificar o diff'):
+        context_exchange.working_diff(tmp_path / 'missing-workspace', ['selected.txt'])
