@@ -19,3 +19,7 @@ Checkout local `C:\Users\lmpra\Documents\Codex\2026-12-09\pre\work\parallax-unif
 5. DeepSeek e Qwen continuam pendentes de parecer independente. Não simule revisão nem faça chamadas pagas. Não faça push, merge ou deploy sob o GOAL atual.
 
 O repositório remoto não contém automaticamente os commits locais. Para mudar de máquina, preserve o checkout local e seus commits por um meio autorizado pelo proprietário. Não presuma que clonar o remoto recupera o trabalho local.
+
+## Pacote portátil
+O arquivo ../parallax-handoff-73e2035.bundle contém o histórico completo até 73e2035. SHA-256 96971A1A8ED605D8D54E5577683ED38E515A7E355F2342C11F325C3844AC18D5. O commit local posterior 65e2291 ajusta prazos de testes. Para abrir o pacote use git clone parallax-handoff-73e2035.bundle parallax-retomada. Os commits posteriores exigem novo bundle.
+O gate runtime em dist/v41-runtime-gate-c2f2f67.log registrou falhas e não representa aprovação. A suíte focada de integração CLI/ACP/MCP passou 70/70 e o typecheck passou. Revisão independente local identificou duas falhas corrigidas em 63c219c. O build desktop passou antes da última integração.
