@@ -27,3 +27,11 @@ O gate runtime em dist/v41-runtime-gate-c2f2f67.log registrou falhas e não repr
 ## Checkpoint posterior
 O último pacote verificado nesta sessão é ../parallax-handoff-bb4dd92.bundle, SHA-256 2BF961F90EC23A7DBE1059F32F1E45A1F92C5F21B79D7C474EAE34BB646EE885. Contém todos os commits da branch até bb4dd92. O gate iniciado em c2f2f67 permanece sem aprovação, com falhas registradas. Consulte o log local e reproduza cada falha antes de concluir. O pacote não inclui arquivos não rastreados nem alterações não commitadas.
 O comando git clone parallax-handoff-bb4dd92.bundle parallax-retomada restaura a branch e o histórico em uma pasta nova. Nenhum push foi realizado.
+
+## Checkpoint de continuidade
+
+A branch de trabalho contém seleção de até sete destinos de inferência por missão, validação de cobertura por auditor independente e controle de referências ACP com escopo, expiração e revogação. A composição aceita um resolvedor de sessão fornecido pelo host confiável. O cofre é volátil e o host desktop ainda não fornece esse resolvedor. Continuidade real entre reinícios ou hosts permanece não verificada.
+
+O build desktop foi compilado em `c6a6145`. A suíte desktop iniciada nesse estado registrou falhas de prazo no teste de manutenção e na consulta ao Docker. O teste de manutenção passou isoladamente após ajuste do prazo de fixture. A integração Docker real permanece pendente. O gate anterior do runtime terminou com 1.204 aprovações e 17 falhas em 1.242 testes, antes das correções posteriores. Consulte os commits e repita os gates sobre o SHA atual.
+
+O percentual global e a previsão em dias permanecem NOT_VERIFIED. O denominador atômico exige reconciliação e aprovação conforme o Plano V4.1. Não considere os testes focados como homologação integral. Sem push, publicação ou chamadas pagas enquanto vigorar o GOAL atual.
