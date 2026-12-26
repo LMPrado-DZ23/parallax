@@ -113,6 +113,7 @@ export function structuredField(content, schema) {
 
 /** Validate structured delegate output with one shared provider-dispatch budget across retries. */
 export async function delegateStructured({input, outputSchema, call, maxProviderDispatches = 3, retryInstruction, escalationTarget, privacy = 'auto'}) {
+  if (!Number.isSafeInteger(maxProviderDispatches) || maxProviderDispatches < 1) throw new ToolError('invalid_request', 'maxProviderDispatches must be a positive safe integer');
   if (outputSchema) assertOutputSchemaDefinition(outputSchema);
   const requestInput = outputSchema ? withOutputSchemaInstruction(input, outputSchema, {privacy}) : {...input};
   let providerDispatches = 0;
@@ -126,6 +127,7 @@ export async function delegateStructured({input, outputSchema, call, maxProvider
     providerDispatches++;
     return true;
   };
+  const invalidTargets = [];
   const claimEscalation = async () => {
     if (escalationClaimed) return false;
     escalationClaimed = true;
@@ -139,15 +141,16 @@ export async function delegateStructured({input, outputSchema, call, maxProvider
     const answer = await call({...requestInput,
       ...(outputSchema ? {task_id: `structured-attempt-${attempt + 1}`} : {}),
       ...(outputSchema && attempt > 0 ? {suppressTaskTypeEscalationAudit: true} : {}),
-      claimProviderDispatch,
-      ...(escalateForSchema ? {claimEscalation, forceEscalation: true, escalationTrigger: 'structured_output_invalid_twice'} : {})});
+      claimProviderDispatch, claimEscalation,
+      ...(escalateForSchema ? {forceEscalation: true, escalationBaselines: [...invalidTargets], escalationTrigger: 'structured_output_invalid_twice'} : {})});
     if (escalationTarget && `${answer.provider}:${answer.model}` === escalationTarget) escalationTargetUsed = true;
     try {
       result = outputSchema ? {...answer, structured_output: parseStructured(answer.content, outputSchema)} : answer;
     } catch (error) {
       if (error.code !== 'response_invalid' || structuredFailures >= (escalationTarget && !escalationTargetUsed ? 2 : 1)) throw error;
       structuredFailures++;
-      requestInput[promptField] = `${requestInput[promptField] ?? ''}${retryInstruction}`;
+      invalidTargets.push(typeof answer.provider === 'string' && typeof answer.model === 'string' ? `${answer.provider}:${answer.model}` : null);
+      requestInput[promptField] = `${requestInput[promptField] ?? ''}${retryInstruction ?? ''}`;
     }
   }
   return result;

@@ -42,7 +42,7 @@ function assertRole(role) {
 
 export async function delegate(router, {project_id = 'default', mission_id = crypto.randomUUID(), goal, prompt, role = 'worker', target = 'auto', metadata = {}, request_id, task_id,
     task_attempt_id, task_generation, plan_hash, independent = false, signal, task_type, fence, claimEscalation, claimProviderDispatch, disableProviderRetries = false,
-    forceEscalation = false, escalationTrigger, suppressTaskTypeEscalationAudit = false, forbiddenTargets = [], strictTarget = false, complexity_signals, complexitySignals = complexity_signals} = {}) {
+    forceEscalation = false, escalationTrigger, escalationBaselines, suppressTaskTypeEscalationAudit = false, forbiddenTargets = [], strictTarget = false, complexity_signals, complexitySignals = complexity_signals} = {}) {
     if (!goal && !prompt) throw new ToolError('invalid_request', 'goal or prompt is required');
     const correlationValues = [task_attempt_id, task_generation, plan_hash];
     if (correlationValues.some(value => value !== undefined) &&
@@ -144,13 +144,25 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
         excluded_targets: selected.exclusions.length
       }, {fence});
     }
-    const escalationTarget = !complexityRoute && router.cfg.escalationTarget
+    const escalationTarget = (!complexityRoute || forceEscalation) && router.cfg.escalationTarget
       ? candidates.find(candidate => targetKey(candidate) === router.cfg.escalationTarget)
       : null;
-    const baselineTarget = candidates.find(candidate => targetKey(candidate) !== router.cfg.escalationTarget) || null;
-    const escalationCapability = escalationTarget && baselineTarget
+    const baselineTarget = forceEscalation
+      ? candidates.find(candidate => targetKey(candidate) === escalationBaselines?.[0]) || null
+      : candidates.find(candidate => targetKey(candidate) !== router.cfg.escalationTarget) || null;
+    let escalationCapability = escalationTarget && baselineTarget
       ? compareEscalationCapability(router.cfg, baselineTarget, escalationTarget, taskType)
       : {ok: false, reason: baselineTarget ? 'escalation_target_unavailable' : 'baseline_candidate_missing', baseline_rank: null, escalation_rank: null};
+    if (forceEscalation && escalationCapability.ok) {
+      if (!Array.isArray(escalationBaselines) || escalationBaselines.length !== 2) {
+        escalationCapability = {ok: false, reason: 'baseline_candidate_missing'};
+      } else for (const key of escalationBaselines) {
+        const baseline = candidates.find(candidate => targetKey(candidate) === key);
+        const comparison = baseline ? compareEscalationCapability(router.cfg, baseline, escalationTarget, taskType)
+          : {ok: false, reason: 'baseline_candidate_missing'};
+        if (!comparison.ok) { escalationCapability = comparison; break; }
+      }
+    }
     if (forceEscalation && !escalationTarget) {
       await router.memory.appendEvent(project_id, mission_id, 'delegation_escalation_unavailable', {
         task_type: taskType, target: router.cfg.escalationTarget, trigger: escalationTrigger || 'unspecified'
@@ -275,7 +287,7 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
         }, {fence});
         break;
       }
-      if (complexityRoute) {
+      if (complexityRoute && !forceEscalation) {
         // Only a proven pre-effect failure can trigger one stronger eligible
         // route. All candidates already passed capability, cost and identity checks.
         const levels = router.cfg.inferenceCapabilities?.[targetKey(candidate)]?.[taskType] || [];

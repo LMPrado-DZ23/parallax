@@ -313,6 +313,7 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
           complexity_signals: missionTaskComplexitySignals(node, attempt, job.goal),
           claimEscalation: async () => {
             if (entry.escalation_claimed) return false;
+            if (value.claimEscalation && !(await value.claimEscalation())) return false;
             entry.escalation_claimed = true;
             await persist();
             return true;

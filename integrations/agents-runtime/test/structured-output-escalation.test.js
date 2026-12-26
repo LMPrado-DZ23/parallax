@@ -6,6 +6,33 @@ import {assertOutputSchemaDefinition, delegateStructured, parseStructured} from 
 const schema = {type: 'object', required: ['ok'], properties: {ok: {type: 'boolean'}}};
 const registry = {p1: entry('p1'), p2: entry('p2'), p3: entry('p3')};
 
+test('structured escalation carries both observed targets and shares dispatch and escalation claims', async () => {
+  const requests = [];
+  const result = await delegateStructured({input: {prompt: 'JSON'}, outputSchema: schema, escalationTarget: 'p3:m',
+    call: async request => {
+      requests.push(request);
+      assert.equal(await request.claimProviderDispatch(), true);
+      if (request.forceEscalation) {
+        assert.equal(await request.claimEscalation(), true);
+        assert.equal(await request.claimEscalation(), false);
+        assert.deepEqual(request.escalationBaselines, ['p1:m', 'p2:m']);
+        assert.equal(await request.claimProviderDispatch(), false);
+        return {provider: 'p3', model: 'm', content: '{"ok":true}'};
+      }
+      return {provider: `p${requests.length}`, model: 'm', content: 'invalid'};
+    }});
+  assert.deepEqual(result.structured_output, {ok: true});
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].escalationTrigger, 'structured_output_invalid_twice');
+});
+
+test('invalid dispatch budgets are rejected before calling the provider', async () => {
+  for (const maxProviderDispatches of [0, -1, NaN, 1.5]) {
+    await assert.rejects(delegateStructured({input: {prompt: 'JSON'}, outputSchema: schema, maxProviderDispatches,
+      call: async () => assert.fail('unexpected dispatch')}), error => error.code === 'invalid_request');
+  }
+});
+
 test('structured repair preserves a goal-only internal assignment without creating an undefined prompt', async () => {
   const input = {goal: 'Keep the original objective'};
   const requests = [];
@@ -66,7 +93,7 @@ test('structured handling propagates an unknown provider effect without another 
 test('two invalid structured responses trigger one configured escalation within the three-dispatch task cap', async t => {
   const outputs = ['not json', '{"ok":"yes"}', '{"ok":true}'];
   const signals = [];
-  const s = await stack(t, {registry, cfg: {rotation: ['p1:m', 'p2:m', 'p3:m'], escalationTarget: 'p3:m', escalationTaskTypes: [], escalationCapabilities: {'p1:m': {general: 1}, 'p3:m': {general: 2}}, delegateDeadlineMs: 60_000},
+  const s = await stack(t, {registry, cfg: {rotation: ['p1:m', 'p2:m', 'p3:m'], escalationTarget: 'p3:m', escalationTaskTypes: [], escalationCapabilities: {'p1:m': {general: 1}, 'p3:m': {general: 2}}, delegateDeadlineMs: 600_000},
     caller: async (_target, _messages, options) => { signals.push(options.signal); return {content: outputs.shift()}; }});
 
   const result = await s.tool('delegate', {project_id: 'p', mission_id: 'structured-escalation', prompt: 'return JSON', output_schema: schema});
@@ -88,6 +115,15 @@ test('without a configured escalation target, two invalid structured responses s
 
   assert.equal(result.error.code, 'response_invalid');
   assert.equal(s.calls.length, 2);
+});
+
+test('a configured target with insufficient capability is not dispatched after two invalid responses', async t => {
+  const s = await stack(t, {registry, cfg: {rotation: ['p1:m', 'p3:m'], escalationTarget: 'p3:m', escalationTaskTypes: [],
+    escalationCapabilities: {'p1:m': {general: 2}, 'p3:m': {general: 2}}, delegateDeadlineMs: 600_000},
+    caller: async () => ({content: 'invalid'})});
+  const result = await s.tool('delegate', {project_id: 'p', mission_id: 'structured-equal-capability', prompt: 'return JSON', output_schema: schema});
+  assert.equal(result.error.code, 'escalation_capability_insufficient');
+  assert.deepEqual(s.calls.map(call => call.target), ['p1:m', 'p1:m']);
 });
 
 test('a structured repair retry to the configured high-risk primary does not claim a second escalation', async t => {
