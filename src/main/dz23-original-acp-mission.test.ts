@@ -19,6 +19,11 @@ function fixture() {
 }
 
 describe('original ACP mission mapping',()=>{
+  it('uses native defaults for omitted task types',()=>{
+    const {original}=fixture()
+    const nodes=original.plan.nodes.map(({task_type:_type,...node})=>node)
+    expect(adaptOriginalAcpMission({...original,plan:{nodes}},policy).request.task_type).toBe('code')
+  })
   it('dispatches only the native request with the original identity',async()=>{
     const {native,original}=fixture()
     const start=vi.fn(async()=>({status:'started'}))

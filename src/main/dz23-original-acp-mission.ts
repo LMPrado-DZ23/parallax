@@ -46,7 +46,7 @@ export function adaptOriginalAcpMission(input: unknown, policy: OriginalAcpPolic
   for (const expected of validated.mission.plan.nodes) {
     const node = nodes.find(candidate => candidate.id === expected.id)
     if (!node || node.executor !== 'acp' || node.cli_id !== undefined || node.output_schema !== undefined ||
-        (node.role ?? 'worker') !== expected.role || node.task_type !== expected.task_type ||
+        (node.role ?? 'worker') !== expected.role || (node.task_type ?? (node.role === 'reviewer' ? 'review' : 'code')) !== expected.task_type ||
         node.prompt !== expected.prompt || (node.title !== undefined && node.title !== expected.title) ||
         (node.max_attempts ?? 1) !== 1 || JSON.stringify(node.depends_on ?? []) !== JSON.stringify(expected.depends_on)) {
       throw new Error('Original ACP node differs from the native staged execution and read-only review contract')

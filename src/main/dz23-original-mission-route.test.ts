@@ -17,6 +17,15 @@ const request=()=>({project_id:projectId,mission_id:'mission-one',idempotency_ke
 afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>rm(root,{recursive:true,force:true})))})
 
 describe('original mission route',()=>{
+  it.each([
+    {project_id:'other'}, {mission_id:'other'}, {job_id:'invalid'}, {job_status:'unknown'},
+  ])('rejects inconsistent native start receipt %o',async(change)=>{
+    const root=await mkdtemp(join(tmpdir(),'parallax-original-receipt-'));roots.push(root)
+    const route=createOriginalMissionStart({resolveState:async()=>({projectId,stateDir:root}),
+      start:async()=>({status:'started',project_id:projectId,mission_id:'mission-one',
+        job_id:`job-${'1'.repeat(36)}`,job_status:'queued',...change})})
+    await expect(route(request(),policy)).rejects.toThrow(/Invalid native mission receipt/)
+  })
   it('releases the request binding when cancellation precedes the start microtask',async()=>{
     const root=await mkdtemp(join(tmpdir(),'parallax-original-cancel-'));roots.push(root)
     const start=vi.fn(async()=>({status:'cancelled' as const}))

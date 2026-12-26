@@ -9,6 +9,18 @@ import { SharedAbortableFlights } from './shared-abortable-flight'
 type JobReceipt = {project_id:string;mission_id:string;job_id:string;job_status:string}
 type Receipt = {status:'cancelled'} | ({status:'started'|'resumed'} & JobReceipt)
 
+const jobStatuses=new Set(['queued','running','iteration_completed','retry_wait','awaiting_acceptance','completed','failed','failed_safe','cancelled','deadline_exceeded','resumed','paused','cancelling','superseded'])
+
+function validateReceipt(receipt:Receipt, status:'started'|'resumed', projectId:string, missionId:string):Receipt {
+  if (receipt?.status==='cancelled') return receipt
+  if (!receipt || receipt.status!==status || receipt.project_id!==projectId || receipt.mission_id!==missionId ||
+      typeof receipt.job_id!=='string' || !/^job-[0-9a-f-]{36}$/i.test(receipt.job_id) ||
+      typeof receipt.job_status!=='string' || !jobStatuses.has(receipt.job_status)) {
+    throw new Error('Invalid native mission receipt; reconciliation required')
+  }
+  return receipt
+}
+
 export function createOriginalMissionStart(options:{
   resolveState(projectId:string):Promise<{projectId:string;stateDir:string}>
   start(request:unknown,missionId:string,signal:AbortSignal,binding:string,originalKeyHash?:string):Promise<Receipt>
@@ -59,8 +71,8 @@ export function createOriginalMissionStart(options:{
           flightSignal.throwIfAborted()
           await store.beginResume(key,intent.idempotency_key_sha256,intent.job_id)
           // A thrown or interrupted dispatch leaves the durable reservation for reconciliation.
-          const result=await options.resume(projectId,key,intent.job_id,flightSignal,
-            {request:adapted,binding:matched,keyHash:intent.idempotency_key_sha256})
+          const result=validateReceipt(await options.resume(projectId,key,intent.job_id,flightSignal,
+            {request:adapted,binding:matched,keyHash:intent.idempotency_key_sha256}),'resumed',projectId,key)
           if (result.status==='cancelled') {
             await store.finishResume(key,intent.idempotency_key_sha256,intent.job_id,null)
             return result
@@ -73,7 +85,7 @@ export function createOriginalMissionStart(options:{
         }
         if (resuming) throw new Error('Original plan resume requires a persisted admitted intent for native resume')
         flightSignal.throwIfAborted()
-        return await options.start(adapted,key,flightSignal,binding,originalKeyHash)
+        return validateReceipt(await options.start(adapted,key,flightSignal,binding,originalKeyHash),'started',projectId,key)
       },signal,()=>{ if (bindings.get(flightKey)===binding) bindings.delete(flightKey) })
     })
   }
