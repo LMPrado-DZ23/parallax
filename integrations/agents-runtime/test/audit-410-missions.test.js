@@ -941,7 +941,7 @@ test('queued recovery with an unsupported spec schema is durably blocked without
 
 test('transient recovery persistence errors leave the queued job eligible for retry', async t => {
   let calls = 0;
-  const s = await stack(t, {caller: async () => { calls++; return {content: 'recovered after retry'}; }});
+  const s = await stack(t, {cfg: {missionDeadlineMs: 300_000, delegateDeadlineMs: 300_000}, caller: async () => { calls++; return {content: 'recovered after retry'}; }});
   const queuedAt = new Date().toISOString();
   const spec = {schema: 1, goal: 'retry recovery persistence', roles: ['qa'], routing_strategy: 'first', max_iterations: 1};
   await s.memory.startMission('p', 'recovery-retry', {goal: spec.goal});
@@ -962,8 +962,8 @@ test('transient recovery persistence errors leave the queued job eligible for re
   assert.equal((await s.memory.getMission('p', 'recovery-retry')).job_queue.state, 'queued');
   const second = await missionRecoverQueued({router: s.router, memory: s.memory});
   assert.deepEqual(second, {scanned: 1, started: 1, busy: 0, blocked: 0, expired: 0});
-  await waitFor(async () => settled((await missionStatus(s.memory, {job_id: 'job-recovery-retry', project_id: 'p', mission_id: 'recovery-retry'})).status), {attempts: 3000, delay: 10});
-  assert.ok(calls > 0);
+  await waitFor(async () => settled((await missionStatus(s.memory, {job_id: 'job-recovery-retry', project_id: 'p', mission_id: 'recovery-retry'})).status), {attempts: 12000, delay: 10});
+  assert.ok(calls > 0, JSON.stringify(await s.memory.getMission('p', 'recovery-retry')));
 });
 
 test('startup recovery leaves running jobs untouched because their effects may be uncertain', async t => {

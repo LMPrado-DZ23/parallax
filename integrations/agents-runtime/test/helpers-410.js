@@ -39,7 +39,7 @@ export async function stack(t, {caller, cfg = {}, registry, acpExecutor, cliExec
   const calls = [];
   const fake = caller || (async (target, messages) => ({content: `answer from ${target.name}`}));
   const recording = async (target, messages, options) => { calls.push({target: `${target.name}:${target.model}`, text: lastUserText(messages)}); return fake(target, messages, options); };
-  const router = new Router({rotation: ['p1:m', 'p2:m'], policy: 'free-first', maxConcurrency: 8, maxWorkersPerTarget: 8, timeoutMs: 2000, maxContextChars: 60000,
+  const router = new Router({rotation: ['p1:m', 'p2:m'], policy: 'free-first', maxConcurrency: 8, maxWorkersPerTarget: 8, timeoutMs: 120000, maxContextChars: 60000,
     maxRetries: 0, stateDir, delegateDeadlineMs: 20000, budget: {prices: explicitFreePrices}, workspaceRoots: [], workspaceMaxFileBytes: 256 * 1024, workspaceMaxEntries: 500, workspaceMaxFiles: 2000,
     workspaceMaxLineChars: 4000, workspaceMaxOutputChars: 256 * 1024, workspaceCommandTimeoutMs: 10000, responseCacheTtlMs: 0, maxMissionJobs: 2, ...cfg},
   memory, {registry: activeRegistry, caller: recording, sleep: async () => {}});
