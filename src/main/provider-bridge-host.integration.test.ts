@@ -61,6 +61,10 @@ describe('Provider Bridge sidecar integration', () => {
       expect(Array.isArray(catalog.catalog)).toBe(true)
       const gatewayMetrics=await host.call('get_metrics') as {ok:boolean;running:boolean;requests:number;errors:number;avg_ms:number;uptime_s:number}
       expect(gatewayMetrics.ok).toBe(true)
+      expect(await host.call('routing_set', true, 3)).toMatchObject({ok:true,policy:{allow_fallback:true,max_attempts:3}})
+      expect(await host.call('routing_status')).toMatchObject({ok:true,policy:{allow_fallback:true,max_attempts:3}})
+      expect(await host.call('results_set_enabled', true)).toMatchObject({ok:true,enabled:true})
+      expect(await host.call('results_status')).toMatchObject({ok:true,enabled:true})
       expect(typeof gatewayMetrics.running).toBe('boolean')
       expect(Number.isSafeInteger(gatewayMetrics.requests)).toBe(true)
       const destinations = await host.desktopTargets() as { ok:boolean; targets:Array<Record<string,unknown>> }
