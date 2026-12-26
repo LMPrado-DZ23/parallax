@@ -1,6 +1,11 @@
 from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event, local
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import httpx
 import pytest
@@ -48,6 +53,45 @@ def test_fallback_never_retries_auth_errors(monkeypatch):
 def test_invalid_policy_is_rejected():
     with pytest.raises(ValueError):
         parallax_service.dispatch('routing_set', [True, 6])
+
+
+@pytest.mark.parametrize(('enabled', 'attempts', 'expected'), [
+    (True, 1, 1), (True, 5, 5), (False, 5, 1),
+])
+def test_routing_policy_survives_service_restart(enabled, attempts, expected):
+    policy = {'allow_fallback': enabled, 'max_attempts': expected}
+    assert parallax_service.dispatch('routing_set', [enabled, attempts])['policy'] == policy
+    assert parallax_service.dispatch('routing_status', [])['policy'] == policy
+    env = {**os.environ, 'AI_BRIDGE_HOME': str(config.CONFIG_DIR)}
+    result = subprocess.run(
+        [sys.executable, '-c',
+         "import json; from ai_bridge.parallax_service import dispatch; "
+         "print(json.dumps(dispatch('routing_status', [])))"],
+        cwd=Path(__file__).resolve().parents[1], env=env,
+        capture_output=True, text=True, timeout=120, check=True,
+    )
+    assert json.loads(result.stdout)['policy'] == policy
+
+
+@pytest.mark.parametrize('args', [[], [True], [True, 0], [True, 6], [True, True],
+                                  [1, 2], [True, '2'], [True, 2, 3]])
+def test_routing_rejects_invalid_inputs_without_changing_policy(args):
+    before = parallax_service.dispatch('routing_set', [True, 3])['policy']
+    with pytest.raises(ValueError):
+        parallax_service.dispatch('routing_set', args)
+    assert parallax_service.dispatch('routing_status', [])['policy'] == before
+
+
+def test_routing_write_failure_preserves_previous_policy(monkeypatch):
+    before = parallax_service.dispatch('routing_set', [True, 3])['policy']
+
+    def fail_save(_data):
+        raise OSError('simulated filesystem failure')
+
+    monkeypatch.setattr(config, 'save', fail_save)
+    with pytest.raises(OSError, match='simulated filesystem failure'):
+        parallax_service.dispatch('routing_set', [True, 5])
+    assert parallax_service.dispatch('routing_status', [])['policy'] == before
 
 
 def test_routing_update_preserves_concurrent_desktop_settings(monkeypatch):
