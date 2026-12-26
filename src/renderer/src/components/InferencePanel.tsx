@@ -1,6 +1,7 @@
 import { ArrowUpRight, Cpu, KeyRound, PanelLeftOpen, PlugZap, RefreshCw } from 'lucide-react'
 import { providerReady, useStore } from '../store'
 import { Button, cn } from './ui'
+import { ClaudeCodeDestination } from './ClaudeCodeDestination'
 
 function connectionMethod(provider: ReturnType<typeof useStore.getState>['providers'][number]): string {
   if (provider.oauth) return 'OAuth'
@@ -90,8 +91,8 @@ export function InferencePanel() {
             </div>
           </div>
           <div className="mt-4 grid gap-3 lg:grid-cols-3">
+            <ClaudeCodeDestination />
             {[
-              { name: 'Claude Code', detail: 'Cliente de código · CLI/MCP conforme rota verificada' },
               { name: 'Claude Desktop', detail: 'Cliente desktop · MCP/protocolo oficialmente suportado' },
               { name: 'Codex Desktop', detail: 'Aplicativo desktop · MCP/protocolo oficialmente suportado' },
             ].map((destination) => (
