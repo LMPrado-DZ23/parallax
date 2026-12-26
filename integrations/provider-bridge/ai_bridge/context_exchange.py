@@ -148,6 +148,7 @@ def working_diff(workspace, allowed_files=()) -> str:
                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=True).stdout
         tracked_names = set(tracked.decode('utf-8').split('\0'))
         patches = [completed.stdout]
+        collected_bytes = len(completed.stdout.encode('utf-8'))
         for name in dict.fromkeys(files):
             if name in tracked_names:
                 continue
@@ -158,6 +159,9 @@ def working_diff(workspace, allowed_files=()) -> str:
                 raise ValueError('links não são permitidos no handoff')
             if not selected.is_file() or selected.stat().st_size > 1024 * 1024:
                 raise ValueError('arquivo selecionado inválido ou acima de 1 MiB')
+            collected_bytes += selected.stat().st_size
+            if collected_bytes > 2 * 1024 * 1024:
+                raise ValueError('diff selecionado acima de 2 MiB')
             content = selected.read_text(encoding='utf-8')
             patches.extend(difflib.unified_diff([], content.splitlines(keepends=True),
                                                 fromfile=f'a/{name}', tofile=f'b/{name}'))
