@@ -135,7 +135,8 @@ def working_diff(workspace, allowed_files=()) -> str:
     except (OSError, subprocess.SubprocessError, UnicodeError) as error:
         raise ValueError('não foi possível verificar o diff selecionado') from error
     try:
-        tracked = subprocess.run(['git', '-C', str(root), '--literal-pathspecs', 'ls-files', '--cached', '-z', '--', *files],
+        tracked = subprocess.run(['git', '--no-pager', '-c', 'core.fsmonitor=false', '-C', str(root),
+                                  '--literal-pathspecs', 'ls-files', '--cached', '-z', '--', *files],
                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=True).stdout
         tracked_names = set(tracked.decode('utf-8').split('\0'))
         patches = [completed.stdout]
