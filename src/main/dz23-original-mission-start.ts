@@ -2,10 +2,11 @@ import { z } from 'zod'
 import { validateDz23ProviderMissionStart, type Dz23ProviderMissionStartRequest } from './dz23-mission-consent'
 
 const id = z.string().min(1).max(120).regex(/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/)
+const role = z.enum(['worker', 'architect', 'backend', 'frontend', 'security', 'qa', 'devops', 'reviewer'])
 const node = z.object({
   id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/),
   title: z.string().max(200).optional(),
-  role: z.enum(['worker', 'architect', 'backend', 'frontend', 'security', 'qa', 'devops', 'reviewer']).default('worker'),
+  role: role.default('worker'),
   prompt: z.string().min(1).max(32000).regex(/\S/),
   task_type: z.enum(['general', 'code', 'review', 'design', 'security', 'testing', 'ops', 'summary']).optional(),
   output_schema: z.unknown().optional(),
@@ -21,6 +22,9 @@ const original = z.object({
   mission_id: id,
   goal: z.string().min(1).max(8000).regex(/\S/),
   acceptance_criteria: z.array(z.string().min(1).max(2000).regex(/\S/)).max(32).optional(),
+  roles: z.array(role.exclude(['worker'])).max(7).optional(),
+  routing_strategy: z.enum(['first', 'round_robin', 'provider_diversity', 'model_diversity', 'cost_optimized', 'latency_optimized']).optional(),
+  max_iterations: z.number().int().min(1).max(20).optional(),
   plan: z.object({ nodes: z.array(node).min(2).max(30) }).strict().optional(),
   resume_plan: z.boolean().optional(),
 }).strict()
@@ -45,6 +49,24 @@ export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissio
   if (request.resume_plan) throw new Error('Original plan resume requires a supported native resume route')
   if (!request.plan && policy.planWhenMissing !== 'single_worker_review') {
     throw new Error('Original mission without a plan requires an explicit planWhenMissing policy')
+  }
+  // These original fields govern the swarm loop. For a pinned DAG only
+  // declarations consistent with its actual nodes and scheduling are accepted.
+  if (!request.plan && (request.roles !== undefined || request.routing_strategy !== undefined || request.max_iterations !== undefined)) {
+    throw new Error('Original swarm options require an explicit DAG')
+  }
+  if (request.plan) {
+    const declared = new Set(request.plan.nodes.map(node => node.role).filter(value => value !== 'worker'))
+    if (request.roles !== undefined && (!request.roles.length || new Set(request.roles).size !== request.roles.length ||
+        request.roles.length !== declared.size || request.roles.some(value => !declared.has(value)))) {
+      throw new Error('Original roles must match the distinct non-worker DAG roles')
+    }
+    if (request.routing_strategy !== undefined && request.routing_strategy !== 'first') {
+      throw new Error('Original routing_strategy is incompatible with pinned DAG targets')
+    }
+    if (request.max_iterations !== undefined && request.max_iterations !== request.plan.nodes.length) {
+      throw new Error('Original max_iterations must equal the DAG node count')
+    }
   }
   const nodes: z.infer<typeof node>[] = request.plan?.nodes ?? [
     { id: 'work', role: 'worker' as const, prompt: `Execute the mission goal:\n${request.goal}` },
