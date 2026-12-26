@@ -143,7 +143,7 @@ export function validateDz23ProviderMissionStart(value: unknown): ValidatedDz23P
     if (!Array.isArray(dependencies) || dependencies.length === 0) {
       throw new TypeError('Every reviewer must depend on work from a different provider/model target')
     }
-    if (dependencies.some((id: unknown) => typeof id !== 'string' || !nodeById.has(id)
+    if (dependencies.some((id: unknown) => typeof id !== 'string' || !nodeById.has(id) || nodeById.get(id)?.role === 'reviewer'
         || (routingMode === 'manual' && nodeById.get(id)?.target === reviewer.target))
         || !dependencies.some((id: unknown) => typeof id === 'string' && nodeById.get(id)?.role !== 'reviewer')) {
       throw new TypeError('Every reviewer must depend on work from a different provider/model target')

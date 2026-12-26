@@ -36,6 +36,12 @@ describe('deriveDz23McpProviderMissionId', () => {
 })
 
 describe('DZ23 provider mission consent', () => {
+  it('rejects reviewer dependencies on other reviewers even when work is also present', () => {
+    const request = baseRequest()
+    request.plan.nodes.push({id:'second-review', role:'reviewer', task_type:'review', prompt:'Review work independently.', target:'anthropic:fixture-reviewer', depends_on:['execute', 'review']})
+    expect(() => validateDz23ProviderMissionStart(request)).toThrow(/reviewer must depend on work/i)
+  })
+
   it('requires independent review coverage for every executor', () => {
     const request = baseRequest()
     request.plan.nodes.push({id:'unreviewed', role:'qa', task_type:'testing', prompt:'Check tests', target:'openai:fixture-executor'})
