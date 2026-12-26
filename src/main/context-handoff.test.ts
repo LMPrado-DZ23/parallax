@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
-import {mkdtemp, mkdir, writeFile} from 'node:fs/promises'
+import {mkdtemp, mkdir, readFile, writeFile} from 'node:fs/promises'
 import {homedir} from 'node:os'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -19,6 +19,13 @@ const sample = () => buildPortableContextHandoff({
 }, new Date('2026-12-20T00:00:00Z'))
 
 describe('portable AI Bridge context handoff', () => {
+  it('validates the shared Python/TypeScript V1 canonical hash fixture', async () => {
+    const bytes = await readFile('scripts/fixtures/portable-handoff-v1.json')
+    const payload = validatePortableContextHandoff(JSON.parse(bytes.toString('utf8')))
+    expect(payload).toEqual(sample())
+    expect(inspectPortableContextHandoff(bytes).sha256).toBe(payload.sha256)
+  })
+
   it('does not construct packages with protected file names', () => {
     expect(() => buildPortableContextHandoff({objective:'Review',baseSha:SHA,allowedFiles:['config/.env']})).toThrow(/file paths/)
   })

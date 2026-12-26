@@ -1,0 +1,25 @@
+{
+  "schema": "ai_bridge.handoff/v1",
+  "objective": "Revisar integração",
+  "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "allowed_files": [
+    "src/main/index.ts"
+  ],
+  "decisions": [
+    "Manter OAuth separado"
+  ],
+  "pending": [
+    "Executar E2E"
+  ],
+  "references": [
+    "issue 12"
+  ],
+  "tests": [
+    "npm test -- --run"
+  ],
+  "diff": "diff --git a/src/main/index.ts b/src/main/index.ts\n+ok\n",
+  "diff_truncated": false,
+  "created_at": "2026-12-20T00:00:00.000Z",
+  "destination": "",
+  "sha256": "15a152cdd7754665c0d461be615479da79019c01350f9c2fd16038465ac3ef37"
+}
