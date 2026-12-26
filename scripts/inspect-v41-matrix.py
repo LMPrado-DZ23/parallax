@@ -18,8 +18,10 @@ def inspect(path):
     ids = [row["ID"] for row in rows]
     if not all(ids) or len(ids) != len(set(ids)):
         raise ValueError("Empty or duplicate matrix ID")
+    priorities = Counter(row.get('Prioridade', '') for row in rows)
     return {"sha256": hashlib.sha256(data).hexdigest(), "rows": len(rows),
             "states": dict(Counter(row["Estado V4"] for row in rows)),
+            "priorities": dict(priorities),
             "rows_with_atomic_id": sum(bool(row["ID atômico vinculado"].strip()) for row in rows),
             "functional_progress": "NOT_VERIFIED"}
 
