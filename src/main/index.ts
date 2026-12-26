@@ -71,6 +71,7 @@ import { createAgentRuntimeHost } from './agent-runtime-host'
 import { registerAgentRuntimeMissionIpc } from './agent-runtime-ipc'
 import { callAgentRuntimePanelTool, isAgentRuntimePanelTool, visibleAgentRuntimePanelTools } from './agent-runtime-panel-tools'
 import { createAgentRuntimeProvider, type AgentRuntimeBridgeProfile } from './agent-runtime-provider'
+import { syncProviderRuntimeCatalog } from './provider-runtime-catalog-sync'
 // The embedded runtime entry is plain JavaScript and intentionally has no generated declaration file.
 // @ts-expect-error cliDiscoverySummary is exported by the bundled runtime entry.
 import { cliDiscoverySummary } from './agent-runtime-entry.js'
@@ -1714,6 +1715,13 @@ function registerIpc() {
       }
     }
     const result = await ensureProviderBridgeHost().call(method, ...args)
+    if (method === 'refresh_provider_catalog' && (result as { ok?: unknown } | null)?.ok === true && agentRuntimeHost) {
+      const host = agentRuntimeHost
+      await syncProviderRuntimeCatalog({
+        readState: () => ensureProviderBridgeHost().call('state'),
+        replace: profiles => host.refreshProviderProfiles(profiles),
+      })
+    }
     if (method === 'get_settings' && result && typeof result === 'object') {
       const loginItemArgs = app.isPackaged ? ['--autostart'] : [app.getAppPath(), '--autostart']
       return { ...(result as Record<string, unknown>), autostart_supported: process.platform === 'win32',
