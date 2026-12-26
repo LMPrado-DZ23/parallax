@@ -1,4 +1,5 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { missionReviewAncestors } from '../shared/mission-review-ancestors'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { isAbsolute, parse, resolve } from 'node:path'
@@ -455,7 +456,8 @@ export class Dz23MissionRuntimeSession {
       if (!reviewers.length || reviewers.length === args.plan.nodes.length) throw new TypeError('provider mission requires executor work and at least one reviewer node')
       for (const reviewer of reviewers) {
         if (!Array.isArray(reviewer.depends_on) || reviewer.depends_on.length === 0
-            || reviewer.depends_on.some(id => !nodeById.has(String(id)) || (!adaptive && nodeById.get(String(id))?.target === reviewer.target))) {
+            || [...missionReviewAncestors(reviewer.depends_on.map(String), nodeById)]
+              .some(id => !adaptive && nodeById.get(id)?.target === reviewer.target)) {
           throw new TypeError('every reviewer must depend on a node pinned to a different provider:model target')
         }
       }

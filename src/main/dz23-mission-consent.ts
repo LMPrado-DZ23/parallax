@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { missionReviewAncestors } from '../shared/mission-review-ancestors'
 import { MISSION_TASK_TYPES, missionTaskType, type MissionComplexity, type MissionTaskType } from '../shared/mission-task-types'
 import { assertMissionOutputSchema } from './dz23-mission-output-schema'
 import { validateDz23ProviderVerificationRequest } from './dz23-provider-verification-consent'
@@ -147,6 +148,10 @@ export function validateDz23ProviderMissionStart(value: unknown): ValidatedDz23P
         || (routingMode === 'manual' && nodeById.get(id)?.target === reviewer.target))
         || !dependencies.some((id: unknown) => typeof id === 'string' && nodeById.get(id)?.role !== 'reviewer')) {
       throw new TypeError('Every reviewer must depend on work from a different provider/model target')
+    }
+    if (routingMode === 'manual' && [...missionReviewAncestors(dependencies as string[], nodeById)]
+      .some(id => nodeById.get(id)?.target === reviewer.target)) {
+      throw new TypeError('Every reviewer must differ from all ancestor targets')
     }
   }
   const reviewed = new Set(reviewers.flatMap(reviewer => Array.isArray(reviewer.depends_on) ? reviewer.depends_on : []))

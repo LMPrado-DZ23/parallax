@@ -36,6 +36,14 @@ describe('deriveDz23McpProviderMissionId', () => {
 })
 
 describe('DZ23 provider mission consent', () => {
+  it('rejects a reviewer sharing a target with an indirect ancestor', () => {
+    const request = baseRequest()
+    request.plan.nodes[0].target = 'anthropic:fixture-reviewer'
+    request.plan.nodes.splice(1, 0, {id:'follow', role:'qa', prompt:'Follow up', target:'openai:fixture-executor', depends_on:['execute']})
+    request.plan.nodes[2].depends_on = ['follow']
+    expect(() => validateDz23ProviderMissionStart(request)).toThrow(/ancestor targets/)
+  })
+
   it('rejects reviewer dependencies on other reviewers even when work is also present', () => {
     const request = baseRequest()
     request.plan.nodes.push({id:'second-review', role:'reviewer', task_type:'review', prompt:'Review work independently.', target:'anthropic:fixture-reviewer', depends_on:['execute', 'review']})
