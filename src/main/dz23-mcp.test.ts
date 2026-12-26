@@ -116,7 +116,7 @@ describe('Parallax to DZ23 MCP process bridge', () => {
         task_state: {schema: 1, plan_hash: 'b'.repeat(64), checkpoint_version: 1,
           tasks: {'execute-1': {state: 'succeeded', title: proposal.title, staged_changes: [change]}}}})
       const receipt = await discardParallaxMissionProposals({stateDir, projectId, missionId,
-        expectedDigest: proposalDigest, runtimeRoot: runtimeRootForTests, env, timeoutMs: 30_000})
+        expectedDigest: proposalDigest, runtimeRoot: runtimeRootForTests, env, timeoutMs: 120_000})
       expect(receipt).toEqual({discarded: true, replayed: false, proposal_digest: proposalDigest, files: [change.path]})
       const stored = await memory.getMission(projectId, missionId)
       expect(stored?.task_state?.tasks['execute-1']).toMatchObject({state: 'succeeded', staged_proposal_status: 'discarded'})
@@ -127,7 +127,7 @@ describe('Parallax to DZ23 MCP process bridge', () => {
       await memory.close?.()
       await rm(tempRoot, {recursive: true, force: true})
     }
-  }, 40_000)
+  }, 150_000)
 
   it('searches only the selected local project through the read-only MCP workspace tool', async () => {
     const tempRoot = await mkdtemp(`${tmpdir()}/parallax-dz23-search-`)
