@@ -75,10 +75,26 @@ test('a paid answer survives memory failures that happen after the provider call
 test('a cancelled post-dispatch call is not retried and keeps unknown usage reserved', async t => {
   const memory = new ProjectMemory(await tempDir(t), {durableWrites: false});
   const calls = [];
-  const router = makeRouter(memory, (target, messages, options) => { calls.push(target.name); return cancellable(target, messages, options); });
+  let dispatched;
+  const started = new Promise(resolve => { dispatched = resolve; });
+  const router = makeRouter(memory, (target, messages, options) => {
+    calls.push(target.name);
+    dispatched();
+    return cancellable(target, messages, options);
+  });
   const controller = new AbortController();
   const work = router.delegate({project_id: 'p', mission_id: 'm', prompt: 'x', signal: controller.signal});
-  await waitFor(() => calls.length === 1);
+  let timer;
+  try {
+    await Promise.race([started, work.then(() => { throw new Error('completed before dispatch'); }),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('dispatch timed out')), 120_000); })]);
+  } catch (error) {
+    controller.abort();
+    await work.catch(() => {});
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
   controller.abort();
   await assert.rejects(work, error => error instanceof ToolError && error.code === 'cancelled');
   assert.deepEqual([calls, router.cooldowns()], [['p1'], []]);
