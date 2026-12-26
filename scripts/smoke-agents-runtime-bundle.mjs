@@ -18,7 +18,7 @@ env.DZ23_ALLOW_PAID = 'false'
 
 const transport = new StdioClientTransport({
   command: process.execPath,
-  args: [runtimeEntry, '--stdio'],
+  args: [runtimeEntry, '--stdio', '--no-queue-recovery'],
   cwd: runtimeRoot,
   env,
   stderr: 'pipe',
