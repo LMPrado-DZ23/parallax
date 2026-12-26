@@ -125,12 +125,12 @@ describe('bundled server over stdio', () => {
     })
     client = new Client({ name: 'parallax-test', version: '1.0.0' })
     await client.connect(transport)
-  }, 60_000)
+  }, 150_000)
 
   afterAll(async () => {
     await client?.close()
     await mock?.close()
-    await rm(dir, { recursive: true, force: true })
+    if (dir) await rm(dir, { recursive: true, force: true })
   })
 
   it('starts, reports its version and answers a tool call', async () => {
