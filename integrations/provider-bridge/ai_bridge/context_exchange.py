@@ -153,7 +153,11 @@ def working_diff(workspace, allowed_files=()) -> str:
                                                 fromfile=f'a/{name}', tofile=f'b/{name}'))
     except (OSError, subprocess.SubprocessError, UnicodeError) as error:
         raise ValueError('não foi possível verificar os arquivos selecionados') from error
-    return ''.join(patches)
+    result = ''.join(patches)
+    # The caller truncates the portable diff, but bound the collected input too.
+    if len(result.encode('utf-8')) > 2 * 1024 * 1024:
+        raise ValueError('diff selecionado acima de 2 MiB')
+    return result
 
 
 def canonical(payload: dict) -> bytes:
