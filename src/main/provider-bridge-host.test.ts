@@ -37,6 +37,25 @@ describe('Provider bridge host', () => {
     await Promise.all(hosts.splice(0).map(host => host.shutdown()))
   })
 
+  it('sends explicit OAuth CLI refresh writeback consent and rejects invalid input locally', async () => {
+    const child = new FakePythonChild()
+    const requests: unknown[] = []
+    child.stdin.on('data', (chunk: Buffer) => requests.push(JSON.parse(chunk.toString('utf8'))))
+    const spawnProcess = vi.fn(() => child)
+    const host = createProviderBridgeHost({ userData: path.resolve('test-user-data'), integrationDir: path.resolve('integrations/provider-bridge'),
+      pythonExecutable: path.resolve('python.exe'), spawnProcess: spawnProcess as never })
+    hosts.push(host)
+    await expect(host.setOAuthCliRefreshWriteback(' ', true)).rejects.toThrow('Invalid OAuth')
+    await expect(host.setOAuthCliRefreshWriteback('Codex', undefined as never)).rejects.toThrow('Invalid OAuth')
+    expect(spawnProcess).not.toHaveBeenCalled()
+    await host.setOAuthCliRefreshWriteback('Codex', true)
+    await host.setOAuthCliRefreshWriteback('Codex', false)
+    expect(requests).toEqual([
+      { id: 1, method: 'oauth_set_cli_refresh_writeback', args: ['Codex', true] },
+      { id: 2, method: 'oauth_set_cli_refresh_writeback', args: ['Codex', false] },
+    ])
+  })
+
   it('starts a fresh sidecar after an unexpected exit without replaying requests', async () => {
     const first = new FakePythonChild()
     const second = new FakePythonChild()

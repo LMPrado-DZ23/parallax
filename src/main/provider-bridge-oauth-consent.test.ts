@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { runProviderBridgeOAuthModeChange, runProviderBridgeOAuthModeIpc } from './provider-bridge-oauth-consent'
+import { runProviderBridgeCliWritebackIpc, runProviderBridgeOAuthModeChange, runProviderBridgeOAuthModeIpc } from './provider-bridge-oauth-consent'
 
 describe('provider bridge OAuth CLI consent', () => {
   it('does not enable CLI credential access when native confirmation is cancelled', async () => {
@@ -115,4 +115,18 @@ describe('provider bridge OAuth CLI consent', () => {
     expect(showNativeConfirmation).not.toHaveBeenCalled()
     expect(setCredentialMode).not.toHaveBeenCalled()
   })
+})
+it('requires native consent for CLI writeback and allows revocation without confirmation', async () => {
+  const window = {isDestroyed: () => false, webContents: {}}
+  const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  const setWriteback = vi.fn().mockResolvedValue({ok:true})
+  const deps = {getTrustedWindow: () => window, confirm, setWriteback}
+  await expect(runProviderBridgeCliWritebackIpc({}, ['Codex', true], deps)).rejects.toThrow('Janela')
+  await expect(runProviderBridgeCliWritebackIpc(window.webContents, ['Codex', 1], deps)).rejects.toThrow()
+  await expect(runProviderBridgeCliWritebackIpc(window.webContents, ['Codex', true], deps)).resolves.toMatchObject({cancelled:true})
+  expect(setWriteback).not.toHaveBeenCalled()
+  await runProviderBridgeCliWritebackIpc(window.webContents, ['Codex', true], deps)
+  await runProviderBridgeCliWritebackIpc(window.webContents, ['Codex', false], deps)
+  expect(setWriteback.mock.calls).toEqual([['Codex', true], ['Codex', false]])
+  expect(confirm).toHaveBeenCalledTimes(2)
 })

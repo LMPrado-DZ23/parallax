@@ -182,6 +182,10 @@ export function createProviderBridgeHost(options: Options) {
   }
 
   async function call(method: ProviderBridgeMethod, ...args: unknown[]): Promise<unknown> {
+    if (method === 'oauth_set_cli_refresh_writeback' &&
+        (args.length !== 2 || typeof args[0] !== 'string' || !args[0].trim() || args[0].length > 100 || typeof args[1] !== 'boolean')) {
+      throw new Error('Invalid OAuth CLI refresh writeback configuration.')
+    }
     const processChild = start()
     if (pending.size >= MAX_PENDING) throw new Error('AI Bridge request limit reached.')
     const id = ++nextId
@@ -229,6 +233,10 @@ export function createProviderBridgeHost(options: Options) {
 
   async function activateDesktopTarget(target: DesktopTargetId, mode: 'bridge' | 'original'): Promise<unknown> {
     return call('desktop_target_activate', target, mode)
+  }
+
+  async function setOAuthCliRefreshWriteback(provider: string, enabled: boolean): Promise<unknown> {
+    return call('oauth_set_cli_refresh_writeback', provider, enabled)
   }
 
   async function completeChat(request: ChatRequest): Promise<{ content: string; usage?: unknown }> {
@@ -341,6 +349,7 @@ export function createProviderBridgeHost(options: Options) {
     connectDesktopTarget,
     disconnectDesktopTarget,
     activateDesktopTarget,
+    setOAuthCliRefreshWriteback,
     beginOAuth,
     cancelOAuth,
     proxyCredential: () => `Bearer ${localToken}`,

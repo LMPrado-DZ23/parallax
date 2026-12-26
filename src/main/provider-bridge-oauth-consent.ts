@@ -4,6 +4,24 @@ export type ProviderBridgeOAuthModeResult = { ok: true; cancelled: true } | { ok
 
 export type ProviderBridgeOAuthIpcWindow = { isDestroyed(): boolean; webContents: unknown }
 
+/** Require native consent before allowing a CLI credential file to be changed. */
+export async function runProviderBridgeCliWritebackIpc<TWindow extends ProviderBridgeOAuthIpcWindow>(
+  sender: unknown, args: unknown, deps: {
+    getTrustedWindow: () => TWindow | null
+    confirm: (window: TWindow, provider: string) => Promise<boolean>
+    setWriteback: (provider: string, enabled: boolean) => Promise<unknown>
+  },
+): Promise<unknown> {
+  if (!Array.isArray(args) || args.length !== 2 || typeof args[0] !== 'string' || !args[0].trim()
+      || args[0].length > 100 || typeof args[1] !== 'boolean') throw new Error('Configuração OAuth CLI inválida.')
+  const [provider, enabled] = args as [string, boolean]
+  const window = deps.getTrustedWindow()
+  if (!window || window.isDestroyed() || sender !== window.webContents) throw new Error('Janela não autorizada.')
+  if (enabled && !(await deps.confirm(window, provider))) return {ok: false, cancelled: true}
+  if (deps.getTrustedWindow() !== window || window.isDestroyed() || sender !== window.webContents) throw new Error('Janela não autorizada.')
+  return deps.setWriteback(provider, enabled)
+}
+
 export async function runProviderBridgeOAuthModeChange(
   providerName: string,
   mode: ProviderBridgeOAuthCredentialMode,

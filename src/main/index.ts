@@ -6,7 +6,7 @@ import { createDz23HealthCheckSession } from './dz23-mcp-health-check'
 import { createDz23HealthCheckReceiptStore } from './dz23-mcp-health-check-receipts'
 import { deriveDz23McpProviderMissionId, runDz23ProviderMissionAfterConsent, validateDz23ProviderMissionStart } from './dz23-mission-consent'
 import { SharedAbortableFlights } from './shared-abortable-flight'
-import { runProviderBridgeOAuthModeIpc, type ProviderBridgeOAuthCredentialMode } from './provider-bridge-oauth-consent'
+import { runProviderBridgeOAuthModeIpc, runProviderBridgeCliWritebackIpc, type ProviderBridgeOAuthCredentialMode } from './provider-bridge-oauth-consent'
 import { Dz23MissionRuntimeSession } from './dz23-mission-runtime-session'
 import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
 import { createOriginalMissionStart } from './dz23-original-mission-route'
@@ -200,7 +200,7 @@ const PROVIDER_BRIDGE_METHODS = new Set<ProviderBridgeMethod>([
   'review_synthesize',
   'results_status', 'results_set_enabled', 'results_read', 'results_export', 'results_delete', 'results_save', 'routing_status', 'routing_set', 'refresh_provider_catalog',
   'proxy_auth_status', 'proxy_auth_create', 'proxy_auth_revoke',
-  'state', 'catalog', 'get_settings', 'set_setting', 'dsh_providers', 'import_dsh_providers', 'presets', 'provider_detail', 'update_provider', 'add_provider', 'add_oauth_provider', 'remove_provider', 'set_active_model', 'oauth_status', 'oauth_set_credential_mode', 'oauth_refresh',
+  'state', 'catalog', 'get_settings', 'set_setting', 'dsh_providers', 'import_dsh_providers', 'presets', 'provider_detail', 'update_provider', 'add_provider', 'add_oauth_provider', 'remove_provider', 'set_active_model', 'oauth_status', 'oauth_set_credential_mode', 'oauth_set_cli_refresh_writeback', 'oauth_refresh',
 ])
 const PROVIDER_BRIDGE_DESKTOP_TARGETS = new Set<DesktopTargetId>(['claude_code', 'claude_desktop', 'codex'])
 const AI_BRIDGE_PROVIDER_ID = 'ai-bridge-gateway'
@@ -1548,6 +1548,17 @@ function registerIpc() {
       throw new Error('Operação do gateway não autorizada.')
     }
     validateProviderBridgeArgumentLimit(method, args)
+    if (method === 'oauth_set_cli_refresh_writeback') {
+      return runProviderBridgeCliWritebackIpc(event.sender, args, {
+        getTrustedWindow: () => mainWindow && !mainWindow.isDestroyed() ? mainWindow : null,
+        confirm: async (window, provider) => (await dialog.showMessageBox(window, {
+          type: 'warning', buttons: ['Cancelar', 'Autorizar'], defaultId: 0, cancelId: 0,
+          message: `Permitir atualização da sessão CLI de ${provider}?`,
+          detail: 'Tokens OAuth renovados poderão ser gravados no arquivo de credenciais da CLI. Você pode revogar esta autorização nas configurações.',
+        })).response === 1,
+        setWriteback: (provider, enabled) => mutateProviderRuntime(() => ensureProviderBridgeHost().setOAuthCliRefreshWriteback(provider, enabled)),
+      })
+    }
     if (method === 'refresh_provider_catalog') {
       if (args.length !== 1 || typeof args[0] !== 'string' || !args[0].length || args[0].length > 100) throw new Error('Perfil inválido.')
       if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) throw new Error('Janela não autorizada.')
