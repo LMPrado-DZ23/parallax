@@ -61,3 +61,9 @@ existentes e não inclua caches ou credenciais em commits.
 - Matriz canônica: 132 famílias, todas NOT_VERIFIED, zero vínculos atômicos. Progresso global e prazo NOT_VERIFIED. DeepSeek e Qwen permanecem pendentes.
 - Próximo passo: revisar as falhas do gate anterior, validar regressões no SHA atual e reconciliar os requisitos atômicos com evidências. A coexistência de versões de armazenamento permanece sem homologação.
 
+# Reteste local após o checkpoint 7cf605e
+
+- `node --test --test-concurrency=2 test/audit-410-tools.test.js test/hardening-runtime.test.js` em `integrations/agents-runtime`: 28/28, exit 0, log local `dist/v41-runtime-regression-current.log`. As cinco falhas do gate antigo não se reproduziram neste conjunto; não é aprovação do gate integral.
+- A suíte desktop integral foi iniciada no SHA de código `f426b86`, log `dist/v41-desktop-tests-f426b86.log`; consultar o resultado do processo antes de promover qualquer requisito.
+- A coexistência de locks legados e novos permanece em investigação. O teste de caracterização local não é ainda um contrato de migração homologado.
+

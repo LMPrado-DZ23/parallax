@@ -24,6 +24,12 @@ it('inspects portable context over MCP without exposing content or contacting pr
     if (block?.type !== 'text') throw new Error('Expected context JSON')
     const generated = JSON.parse(block.text)
     expect(generated).toMatchObject({schema:'ai_bridge.handoff/v2',handoff_mode:'HANDOFF_CONTEXT_ONLY',destination:''})
+    const roundTrip = await client.callTool({name:'context_handoff_inspect', arguments:{json:block.text}})
+    expect(roundTrip.isError).not.toBe(true)
+    expect(JSON.stringify(roundTrip)).toContain(generated.sha256)
+    expect(JSON.stringify(roundTrip)).not.toContain('private context')
+    const altered = await client.callTool({name:'context_handoff_inspect', arguments:{json:JSON.stringify({...generated, diff:'+changed'})}})
+    expect(altered.isError).toBe(true)
     const rejected = await client.callTool({name:'context_handoff_create', arguments:{objective:'Review',base_sha:'',allowed_files:['.env']}})
     expect(rejected.isError).toBe(true)
     const payload = buildPortableContextHandoff({objective:'Review change', baseSha:'a'.repeat(40),
