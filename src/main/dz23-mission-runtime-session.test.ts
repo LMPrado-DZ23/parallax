@@ -280,6 +280,24 @@ describe('Dz23MissionRuntimeSession', () => {
     await s.status(`job-${'d'.repeat(36)}`)
     await expect(s.close()).resolves.toMatchObject({cleanupConfirmed:true})
   })
+  it('admits auto targets only for a separately authorized adaptive provider mission', async () => {
+    const projectId = 'parallax-0123456789abcdef0123456789abcdef'
+    const gateway = {url:'http://127.0.0.1:49152/v1/request',token:'e'.repeat(64),routes:[
+      {providerId:'openai',origin:'https://api.openai.com',baseURL:'https://api.openai.com/v1',paths:{GET:[],POST:['/v1/chat/completions']},models:['small','large'],auth:{providerId:'openai',header:'authorization',source:'key' as const}},
+    ]}
+    const missionBudget = {routingMode:'adaptive' as const,targets:[
+      {providerId:'openai',model:'small',inputPricePerMillionUsd:1,outputPricePerMillionUsd:2,complexityByTaskType:{general:[1,2] as Array<1|2|3|4>,review:[1,2] as Array<1|2|3|4>}},
+      {providerId:'openai',model:'large',inputPricePerMillionUsd:3,outputPricePerMillionUsd:4,complexityByTaskType:{general:[3,4] as Array<1|2|3|4>,review:[3,4] as Array<1|2|3|4>}},
+    ],dailyLimitUsd:0.1,callLimitUsd:0.05}
+    const s = await setup(projectId,{providerGateway:gateway,missionBudget})
+    const internal = s as unknown as {validate(args:unknown):void}
+    const mission = {project_id:projectId,mission_id:'adaptive-review',goal:'execute and review',plan:{nodes:[
+      {id:'work',role:'worker',prompt:'execute',target:'auto'},
+      {id:'review',role:'reviewer',prompt:'review',target:'auto',depends_on:['work']},
+    ]}}
+    expect(() => internal.validate(mission)).not.toThrow()
+    expect(() => internal.validate({...mission,plan:{nodes:mission.plan.nodes.map(n=>({...n,target:'openai:small'}))}})).toThrow(/routing mode/)
+  })
   it('rejects a provider mission before dispatch when executor and reviewer targets are the same', async () => {
     const projectId = 'parallax-0123456789abcdef0123456789abcdef'
     const route = {providerId:'openai',origin:'https://api.openai.com',baseURL:'https://api.openai.com/v1',paths:{GET:[],POST:['/v1/chat/completions']},models:['gpt-same','gpt-other'],auth:{providerId:'openai',header:'authorization',prefix:'Bearer ',source:'key' as const}}

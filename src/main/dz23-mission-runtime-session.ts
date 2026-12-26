@@ -429,7 +429,9 @@ export class Dz23MissionRuntimeSession {
           || invalidRole || invalidTaskType || invalidAcpRole || invalidAcpPolicy
           || (providerMode ? (node.executor === 'acp' || (node.executor !== undefined && node.executor !== 'delegate'))
             : (node.executor !== undefined && node.executor !== 'acp' || node.target !== undefined))
-          || (node.target !== undefined && (typeof node.target !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}:[^\s,\0]{1,256}$/.test(node.target)))
+          || (node.target !== undefined && (typeof node.target !== 'string' ||
+            !(providerMode && this.options.missionBudget?.routingMode === 'adaptive' && node.target === 'auto') &&
+            !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}:[^\s,\0]{1,256}$/.test(node.target)))
           || (node.depends_on !== undefined && (!Array.isArray(node.depends_on) || node.depends_on.length > 30 || node.depends_on.some(dep => typeof dep !== 'string' || dep.length > 64)))
           || (node.max_attempts !== undefined && (typeof node.max_attempts !== 'number' || !Number.isInteger(node.max_attempts) || node.max_attempts < 1 || node.max_attempts > 3))
           || (node.output_schema !== undefined && (!node.output_schema || typeof node.output_schema !== 'object' || Array.isArray(node.output_schema)))) {
@@ -438,10 +440,13 @@ export class Dz23MissionRuntimeSession {
     }
     if (providerMode) {
       const targets = new Set(args.plan.nodes.map(node => typeof node?.target === 'string' ? node.target : ''))
-      if (targets.has('') || targets.size < 2) throw new TypeError('provider mission requires exact provider:model targets on at least two distinct models')
+      const adaptive = this.options.missionBudget?.routingMode === 'adaptive'
+      if (adaptive ? targets.size !== 1 || !targets.has('auto') : targets.has('') || targets.size < 2) {
+        throw new TypeError('provider mission requires targets matching its authorized routing mode')
+      }
       const configured = new Set((this.options.missionBudget?.targets ?? []).map(target => `${target.providerId}:${target.model}`))
       const gateway = new Set((this.options.providerGateway?.routes ?? []).flatMap(route => route.models.map(model => `${route.providerId}:${model}`)))
-      if (targets.size !== configured.size || [...targets].some(target => !configured.has(target))
+      if ((!adaptive && (targets.size !== configured.size || [...targets].some(target => !configured.has(target))))
           || configured.size !== gateway.size || [...configured].some(target => !gateway.has(target))) {
         throw new TypeError('provider mission targets, prices, and gateway allowlist must match exactly')
       }
@@ -450,7 +455,7 @@ export class Dz23MissionRuntimeSession {
       if (!reviewers.length || reviewers.length === args.plan.nodes.length) throw new TypeError('provider mission requires executor work and at least one reviewer node')
       for (const reviewer of reviewers) {
         if (!Array.isArray(reviewer.depends_on) || reviewer.depends_on.length === 0
-            || reviewer.depends_on.some(id => nodeById.get(String(id))?.target === reviewer.target)) {
+            || reviewer.depends_on.some(id => !nodeById.has(String(id)) || (!adaptive && nodeById.get(String(id))?.target === reviewer.target))) {
           throw new TypeError('every reviewer must depend on a node pinned to a different provider:model target')
         }
       }
