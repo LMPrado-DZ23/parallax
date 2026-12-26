@@ -29,6 +29,11 @@ export const originalMissionPolicySchema = z.object({
   maxCalls:z.number().int().min(1).max(100),
 }).strict()
 
+/** Native swarm routing uses the authorized pool, without pinned DAG targets. */
+export const originalNativeSwarmPolicySchema = originalMissionPolicySchema.omit({
+  executorTarget:true, reviewerTarget:true, targetByNode:true, routingMode:true, planWhenMissing:true,
+}).extend({planWhenMissing:z.literal('native_swarm')}).strict()
+
 // Separate from API/OAuth targets and budgets. Native ACP resolves these opaque
 // profiles and obtains desktop consent before starting any executor.
 export const originalAcpPolicySchema = z.object({
@@ -44,4 +49,4 @@ export const originalCliPolicySchema = z.object({
   cliId:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/),
 }).strict()
 
-export const originalMissionDispatchPolicySchema = z.union([originalMissionPolicySchema,originalAcpPolicySchema,originalCliPolicySchema])
+export const originalMissionDispatchPolicySchema = z.union([originalMissionPolicySchema,originalNativeSwarmPolicySchema,originalAcpPolicySchema,originalCliPolicySchema])

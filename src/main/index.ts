@@ -10,6 +10,7 @@ import { runProviderBridgeOAuthModeIpc, runProviderBridgeCliWritebackIpc, type P
 import { Dz23MissionRuntimeSession } from './dz23-mission-runtime-session'
 import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
 import { createOriginalMissionStart } from './dz23-original-mission-route'
+import { nativeSwarmConsent, type ValidatedNativeSwarm } from './dz23-native-swarm-consent'
 import { runOriginalAcpMission } from './dz23-original-acp-mission'
 import { runRegisteredOriginalCliMission } from './dz23-original-cli-mission'
 import { originalAcpPolicySchema, originalCliPolicySchema } from '../shared/original-mission-policy'
@@ -498,6 +499,44 @@ async function startDz23AcpMission(request: unknown, requestId?: string, signal?
   return operation
 }
 
+async function performNativeSwarmStart(validated:ValidatedNativeSwarm, missionId:string, signal:AbortSignal, binding:string, originalKeyHash?:string) {
+  signal.throwIfAborted()
+  const project=await dz23ProjectRegistry.resolve(validated.mission.project_id)
+  if (project.project_id!==validated.mission.project_id || missionId!==validated.mission.mission_id || !mainWindow || mainWindow.isDestroyed()) {
+    throw new Error('A registered project and trusted Parallax window are required')
+  }
+  const parent=mainWindow
+  const disclosure=nativeSwarmConsent(validated)
+  const choice=await dialog.showMessageBox(parent,{type:'warning',title:'Autorizar swarm API/OAuth',...disclosure,
+    buttons:['Cancelar','Autorizar e iniciar'],defaultId:0,cancelId:0,noLink:true})
+  signal.throwIfAborted()
+  if (parent.isDestroyed() || mainWindow!==parent) throw new Error('Trusted Parallax window changed during consent')
+  if (choice.response!==1) return {status:'cancelled' as const}
+  if (dz23ProviderMissions.has(missionId)) throw new Error('Provider mission identifier collision')
+  const gateway=await startProviderGatewayForMissionTargets({keys,chatgpt,oauth,targets:validated.targets,
+    projectId:project.project_id,missionId,maxCalls:validated.maxCalls})
+  let session:Dz23MissionRuntimeSession | undefined
+  try {
+    session=new Dz23MissionRuntimeSession({projectId:project.project_id,
+      stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),
+      runtimeRoot:dz23RuntimeRoot,workspaceRoots:[project.path],providerGateway:gateway,
+      missionBudget:validated.budget,missionMaxCalls:validated.maxCalls,allowNativeSwarm:true})
+    signal.throwIfAborted()
+    const started=await session.startMission(validated.mission,()=>true,binding,originalKeyHash)
+    dz23ProviderMissions.set(missionId,{projectId:project.project_id,session,gateway,jobId:started.job_id})
+    return {status:'started' as const,project_id:started.project_id,mission_id:started.mission_id,job_id:started.job_id,job_status:started.status}
+  } catch (error) {
+    const pending=await session?.pendingStarts().catch(()=>[]) ?? []
+    if (session && pending.some(item=>item.mission_id===missionId)) {
+      dz23ProviderMissions.set(missionId,{projectId:project.project_id,session,gateway,jobId:''})
+    } else {
+      const closed=await session?.close().catch(()=>({cleanupConfirmed:false}))
+      if (!session || closed?.cleanupConfirmed) await gateway.close().catch(()=>undefined)
+    }
+    throw error
+  }
+}
+
 async function performDz23ProviderMissionRequest(request: unknown, missionId: string, signal?: AbortSignal, trustedSender?: WebContents, binding?: string, originalKeyHash?:string) {
   signal?.throwIfAborted()
   const input=request as Record<string,unknown> | null
@@ -572,6 +611,7 @@ const originalMissionStart = createOriginalMissionStart({
     return {projectId:project.project_id,stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id)}
   },
   start:(request,missionId,signal,binding,keyHash)=>performDz23ProviderMissionRequest(request,missionId,signal,undefined,binding,keyHash),
+  startSwarm:performNativeSwarmStart,
   resume:async(projectId,missionId,jobId,signal,recovery)=>{
     if (!mainWindow || mainWindow.isDestroyed()) throw new Error('A trusted Parallax window is required to resume this mission')
     if (!dz23ProviderMissions.has(missionId)) {

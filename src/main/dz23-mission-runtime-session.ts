@@ -24,8 +24,8 @@ export function stableJson(value: unknown): string {
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 
-export function missionStartIntentHash(mission: MissionArgs, binding?: string): string {
-  const key = `parallax-${sha256(stableJson(binding ? [mission, binding] : mission))}`
+export function missionStartIntentHash(mission: MissionArgs, binding?: string, swarmMaxCalls?: number): string {
+  const key = `parallax-${sha256(stableJson(swarmMaxCalls !== undefined ? [mission, binding, swarmMaxCalls] : binding ? [mission, binding] : mission))}`
   return sha256(key)
 }
 
@@ -40,6 +40,8 @@ export interface Dz23MissionRuntimeSessionOptions {
   projectId: string; stateDir: string; env?: NodeJS.ProcessEnv; runtimeRoot?: string; timeoutMs?: number
   providerGateway?: Dz23ProviderGatewayEnvironment; missionBudget?: Dz23MissionBudget
   missionMaxCalls?: number
+  /** Main-process opt-in after native swarm consent and budget validation. */
+  allowNativeSwarm?: boolean
   /** Main-process-resolved roots of the registered project(s) this session may inspect. */
   workspaceRoots?: readonly string[]
   /** Main-process-owned CLI profiles and task binding. Never sourced from renderer command data. */
@@ -88,7 +90,7 @@ export class Dz23MissionRuntimeSession {
       const mission = structuredClone(args)
       this.validate(mission)
       if (this.localMissionControlMissionId && this.localMissionControlMissionId !== mission.mission_id) throw new Error('mission runtime session is bound to a different local-control mission')
-      const idempotencyKey = `parallax-${sha256(stableJson(binding ? [mission, binding] : mission))}`
+      const idempotencyKey = `parallax-${sha256(stableJson(!mission.plan ? [mission, binding, this.options.missionMaxCalls] : binding ? [mission, binding] : mission))}`
       mission.idempotency_key = idempotencyKey
       const idempotencyHash = sha256(idempotencyKey)
       if (typeof authorizeStart !== 'function' || authorizeStart(structuredClone(mission)) !== true) throw new Error('mission start is not authorized')
@@ -218,6 +220,7 @@ export class Dz23MissionRuntimeSession {
 
   /** Resume a paused job as a new job ID; caller must obtain native cost/action consent first. */
   async resume(jobId: string): Promise<{job_id:string;project_id:string;mission_id:string;status:string}> {
+    if (this.options.allowNativeSwarm) throw new Error('Limited native swarm resume is unsupported; reconcile the original job')
     return this.exclusive(async () => {
       const job = this.requireJob(jobId)
       const recoveredLocalJob = !job.ownedBySession && job.recoveredLocally === true && this.localMissionControlMissionId === job.mission_id
@@ -244,6 +247,7 @@ export class Dz23MissionRuntimeSession {
 
   /** Recover only the exact desktop-authorized intent, never by starting a new mission. */
   async resumePersisted(jobId:string, args:MissionArgs, binding:string, maxCalls:number): Promise<{job_id:string;project_id:string;mission_id:string;status:string}> {
+    if (!args.plan) throw new Error('Limited native swarm resume is unsupported; reconcile the original job')
     return this.exclusive(async () => {
       if (this.closed || !this.options.providerGateway || !this.options.missionBudget ||
           !Number.isSafeInteger(maxCalls) || maxCalls < 1 || maxCalls > 100 ||
@@ -410,8 +414,24 @@ export class Dz23MissionRuntimeSession {
     if (!ID.test(args.mission_id)) throw new TypeError('invalid mission_id')
     if (args.max_iterations !== undefined && (!Number.isInteger(args.max_iterations) || args.max_iterations < 1 || args.max_iterations > 20)) throw new TypeError('max_iterations outside DZ23 schema')
     if (args.plan && (!Array.isArray(args.plan.nodes) || args.plan.nodes.length < 1 || args.plan.nodes.length > 30 || Object.keys(args.plan).some(k => k !== 'nodes'))) throw new TypeError('plan outside DZ23 schema')
-    if (!args.plan) throw new TypeError('mission session requires an explicit DAG plan')
     const providerMode = Boolean(this.options.providerGateway && this.options.missionBudget)
+    if (!args.plan) {
+      const roles = ['architect','backend','frontend','security','qa','devops','reviewer']
+      const strategies = ['first','round_robin','provider_diversity','model_diversity','cost_optimized','latency_optimized']
+      if (!this.options.allowNativeSwarm || !providerMode || !Number.isSafeInteger(this.options.missionMaxCalls)
+          || this.options.missionMaxCalls! < 1 || this.options.missionMaxCalls! > 100 || args.resume_plan !== undefined
+          || (this.options.missionBudget?.routingMode !== undefined && this.options.missionBudget.routingMode !== 'manual')
+          || (args.roles !== undefined && (!Array.isArray(args.roles) || !args.roles.length || args.roles.length > 7 || args.roles.some(role => !roles.includes(String(role)))))
+          || (args.routing_strategy !== undefined && !strategies.includes(String(args.routing_strategy)))) {
+        throw new TypeError('Native swarm requires explicit authorization, bounded calls and valid routing options')
+      }
+      const configured = new Set((this.options.missionBudget?.targets ?? []).map(target => `${target.providerId}:${target.model}`))
+      const gateway = new Set((this.options.providerGateway?.routes ?? []).flatMap(route => route.models.map(model => `${route.providerId}:${model}`)))
+      if (configured.size < 2 || configured.size !== gateway.size || [...configured].some(target => !gateway.has(target))) {
+        throw new TypeError('Native swarm targets, prices, and gateway must match exactly')
+      }
+      return
+    }
     if (!providerMode && args.plan.nodes.some(node => node?.executor !== 'acp')) throw new TypeError('mission session requires an explicit ACP-only plan; provider-router execution is not authorized here')
     for (const node of args.plan?.nodes ?? []) {
       const allowedNodeKeys = new Set(['id','title','role','prompt','task_type','executor','acp_policy','target','output_schema','depends_on','max_attempts'])
