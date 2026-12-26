@@ -770,3 +770,22 @@ test('patch_validate timeout terminates an active Git producer and consumer cont
   assert.equal(result.error?.code, 'sandbox_setup_failed', JSON.stringify(result));
   assert.match(result.error?.message || '', /repository staging timed out/, JSON.stringify(result));
 });
+
+test('Docker cleanup confirms absence after an unclassified rm failure and otherwise fails closed', async () => {
+  const makeSpawn = (inspectCode, inspectError) => (_exe, args) => {
+    const child = new EventEmitter();
+    child.stderr = new EventEmitter();
+    process.nextTick(() => {
+      const stderr = args[0] === 'rm' ? 'unexpected removal response' : inspectError;
+      if (stderr) child.stderr.emit('data', Buffer.from(stderr));
+      child.emit('close', args[0] === 'rm' ? 1 : inspectCode);
+    });
+    return child;
+  };
+  const options = {env: {}, killProcessTree: () => {}};
+  await removeDockerContainer('box', {...options, spawnProcess: makeSpawn(1, 'Error: No such object: box')});
+  await assert.rejects(removeDockerContainer('box', {...options, spawnProcess: makeSpawn(0, '')}),
+    error => error.cleanupFailureKind === 'docker_cleanup_rm_exit_nonzero');
+  await assert.rejects(removeDockerContainer('box', {...options, spawnProcess: makeSpawn(1, 'daemon unavailable')}),
+    error => error.cleanupFailureKind === 'docker_cleanup_inspect_exit_nonzero');
+});

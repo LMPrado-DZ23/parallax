@@ -96,7 +96,16 @@ export async function removeDockerContainer(containerName, {env, spawnProcess, k
     await runDockerCleanupControl(['rm', '-f', containerName], options);
     return;
   } catch (error) {
-    if (error.cleanupFailureKind !== 'docker_container_removal_in_progress') throw error;
+    if (error.cleanupFailureKind !== 'docker_container_removal_in_progress') {
+      // --rm can win the race with rm -f. Only accept a failed removal
+      // after a successful Docker query confirms this exact name is absent.
+      if (error.cleanupFailureKind !== 'docker_cleanup_rm_exit_nonzero') throw error;
+      const inspected = await runDockerCleanupControl(['inspect', '--type', 'container', containerName], {
+        env, spawnProcess, killProcessTree, timeoutMs, allowMissing: /no such (?:object|container)/i
+      });
+      if (inspected.missing) return;
+      throw error;
+    }
   }
 
   const deadline = Date.now() + timeoutMs;
