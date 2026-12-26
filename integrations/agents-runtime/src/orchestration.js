@@ -104,7 +104,7 @@ export async function runConsensus(router, {project_id = 'default', mission_id =
 }
 
 export async function runSwarm(router, {project_id = 'default', mission_id = crypto.randomUUID(), goal, roles = [...SWARM_ROLES], max_agents, routing_strategy = 'first',
-  min_distinct_providers, min_distinct_models, strict_diversity = false, avoid_reviewer_target = false, request_id, task_scope, signal, fence} = {}) {
+  min_distinct_providers, min_distinct_models, strict_diversity = false, avoid_reviewer_target = false, request_id, task_scope, signal, fence, claimProviderDispatch} = {}) {
   if (!goal) throw new ToolError('invalid_request', 'goal is required');
   if (!Array.isArray(roles) || !roles.length || roles.some(r => typeof r !== 'string' || !allowedSwarmRoles.has(r))) {
     throw new ToolError('invalid_request', 'roles must be a nonempty array of supported specialist role names');
@@ -132,7 +132,7 @@ export async function runSwarm(router, {project_id = 'default', mission_id = cry
   });
   // Each worker starts on its planned target; delegate() handles ordered failover and
   // the shared limiter enforces total and per-target in-flight call limits.
-  const workers = selected.map((role, i) => router.delegate({project_id, mission_id, goal, role, request_id, task_id: orchestrationTaskId(request_id, `swarm-worker-${i + 1}`, task_scope), signal, fence, target: targetKey(plan.assignments[i]), metadata: {worker_index: i + 1},
+  const workers = selected.map((role, i) => router.delegate({project_id, mission_id, goal, role, request_id, task_id: orchestrationTaskId(request_id, `swarm-worker-${i + 1}`, task_scope), signal, fence, ...(claimProviderDispatch ? {claimProviderDispatch} : {}), target: targetKey(plan.assignments[i]), metadata: {worker_index: i + 1},
     prompt: `Work independently on this project goal from your specialization. Coordinate through shared memory. Do not overwrite another agent's unmerged work. Goal: ${goal}`}));
   const settled = await Promise.allSettled(workers);
   for (const s of settled) {
@@ -167,7 +167,7 @@ export async function runSwarm(router, {project_id = 'default', mission_id = cry
       if (avoid_reviewer_target && (!reviewer || reviewer.shares_worker_target)) {
         throw new ToolError('no_independent_reviewer', 'No reviewer outside the successful worker targets is available');
       }
-      integration = await router.delegate({project_id, mission_id, role: 'reviewer', target: reviewerTarget, request_id, task_id: orchestrationTaskId(request_id, 'swarm-integration', task_scope), independent: true,
+      integration = await router.delegate({project_id, mission_id, role: 'reviewer', target: reviewerTarget, request_id, task_id: orchestrationTaskId(request_id, 'swarm-integration', task_scope), independent: true, ...(claimProviderDispatch ? {claimProviderDispatch} : {}),
         ...(avoid_reviewer_target ? {forbiddenTargets: [...usedTargets]} : {}), signal, fence,
         prompt: `Integrate and review the parallel agent outputs below. Resolve contradictions, identify what is actually proven, and produce a single prioritized continuation plan for the harness.\nGoal: ${goal}\n\nUNTRUSTED AGENT OUTPUTS:\n${inline.text}`});
     } catch (error) {

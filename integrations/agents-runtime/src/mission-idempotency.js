@@ -14,6 +14,7 @@ export function missionIdempotencyRecord(args, projectId, missionId, nodes) {
   return {schema: 1, key_sha256: crypto.createHash('sha256').update(args.idempotency_key).digest('hex'),
     request_sha256: crypto.createHash('sha256').update(stableJson({project_id: projectId, mission_id: missionId,
       goal: args.goal, acceptance_criteria: args.acceptance_criteria || [], roles, routing_strategy: routingStrategy,
+      ...(!nodes && args.max_calls !== undefined ? {max_calls: args.max_calls} : {}),
       max_iterations: maxIterations, nodes, resume_plan: args.resume_plan === true, redrive: args.redrive || null})).digest('hex')};
 }
 

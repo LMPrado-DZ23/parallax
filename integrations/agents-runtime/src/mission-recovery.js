@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {validateQueuedSwarmBudget} from './mission-swarm-queue-recovery.js';
 import {ToolError} from './errors.js';
 import {planHash, fullPlanHash} from './mission-dag.js';
 import {assertMissionFence, claimMissionFence, releaseMissionFence} from './mission-fencing.js';
@@ -146,7 +147,12 @@ export async function recoverQueuedMissions(deps, {jobs, ACTIVE, launch, validat
     for (const mission_id of await memory.listMissions(project_id)) {
       if ([...jobs.values()].filter(job => ACTIVE.has(job.state)).length >= ((deps.router?.cfg?.maxMissionJobs) || 2)) return result;
       const mission = await memory.getMission(project_id, mission_id);
-      const queue = mission?.job_queue?.spec?.provider_call_limit === undefined ? mission?.job_queue : null;
+      // Limited DAG recovery has its own lineage requirements. Suppress that
+      // path only for an admitted DAG, allowing a swarm with injected nodes
+      // to reach the mode-mismatch rejection below.
+      const queue = mission?.job_queue?.spec?.nodes !== undefined && mission.job_queue.spec.provider_call_limit !== undefined &&
+        mission.job_state?.plan_hash !== undefined
+        ? null : mission?.job_queue;
       if (queue?.state === 'running' && queue.spec?.redrive && mission.job_state?.job_id === queue.job_id &&
           mission.job_state.state === 'running' && !jobs.has(queue.job_id)) {
         result.scanned++;
@@ -242,6 +248,9 @@ export async function recoverQueuedMissions(deps, {jobs, ACTIVE, launch, validat
           mission.job_state?.state !== 'queued') continue;
       result.scanned++;
       if (queue.recoverable !== true || !queue.spec || jobs.has(queue.job_id)) continue;
+      // A live owner may still be admitting this job in another process.
+      if ((queue.spec.provider_call_limit !== undefined || mission.job_state?.provider_call_limit !== undefined) && mission.lease_fence?.released !== true &&
+          Date.parse(mission.lease_fence?.expires_at) > Date.now()) { result.busy++; continue; }
       const key = `${project_id}\0${mission_id}\0${queue.job_id}`;
       if (recovering.has(key)) continue;
       recovering.add(key);
@@ -252,9 +261,12 @@ export async function recoverQueuedMissions(deps, {jobs, ACTIVE, launch, validat
           result[await blockQueuedRecovery(memory, project_id, mission_id, mission, queue, 'plan_hash_mismatch') ? 'blocked' : 'busy']++;
           continue;
         }
+        validateQueuedSwarmBudget(mission, queue, {project_id, mission_id});
         if (spec.redrive) validateQueuedMissionTaskRedrive(mission, spec.redrive, queue.job_id, nodes);
         await launch(deps, {...(nodes ? {nodes, plan_hash: spec.plan_hash, resume_plan: spec.resume_plan === true} : {}),
           ...(spec.redrive ? {redrive: spec.redrive} : {}),
+          ...(spec.nodes === undefined && spec.provider_call_limit !== undefined ? {providerCallLimit: spec.provider_call_limit, providerCallCount: 0, idempotency: mission.job_state.idempotency,
+            recoverySwarmSnapshot: {project_id, mission_id, job_queue: queue, job_state: mission.job_state, loop_state: mission.loop_state}, recoveryQueueSpec: spec} : {}),
           id: queue.job_id, project_id, mission_id, goal: spec.goal, roles: spec.roles, routing_strategy: spec.routing_strategy,
           acceptance_criteria: spec.acceptance_criteria, max_iterations: spec.max_iterations, deadline_at: spec.deadline_at, iteration: 0, repeats: 0,
           state: 'queued', started_at: queue.queued_at, queued_at: queue.queued_at, persistedJobState: 'queued',

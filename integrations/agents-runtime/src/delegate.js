@@ -61,11 +61,12 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
     throwIfAborted(signal);
     const logical_task_id = logicalTaskId(request_id, task_id);
     let localProviderDispatches = 0;
-    const claimDispatch = claimProviderDispatch || (async () => {
+    const claimDispatch = async details => {
       if (localProviderDispatches >= MAX_PROVIDER_DISPATCHES_PER_TASK) return false;
+      // Consume locally before awaiting the shared reservation, including concurrent claims.
       localProviderDispatches++;
-      return true;
-    });
+      return claimProviderDispatch ? await claimProviderDispatch(details) : true;
+    };
     const preferred = router.resolvePreferred(target);
     const log = router.logger.child({request_id, project_id, mission_id, role});
     await router.ensureMission(project_id, mission_id, goal || ''); // explicit goal only; prompts never overwrite harness fields

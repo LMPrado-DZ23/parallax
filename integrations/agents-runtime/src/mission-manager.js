@@ -16,6 +16,8 @@ import {validatePreDispatchMissionTaskRedriveRecovery, prepareMissionTaskRedrive
 import {findMissionStartReplay, prepareMissionStart, replayMissionStartAdmission} from './mission-idempotency.js';
 import {stopError, uncertainDagNodes} from './mission-cancellation.js';
 import {similarity} from './mission-similarity.js';
+import {claimSwarmProviderDispatch} from './mission-swarm-budget.js';
+import {assertQueuedSwarmBudgetUnchanged} from './mission-swarm-queue-recovery.js';
 // Persist mission job progress so another process can detect interrupted work.
 const jobs = new Map();
 let shuttingDown = false;
@@ -44,6 +46,7 @@ function prune() {
 const saveLoop = async (memory, job, fields, {releaseFence = false} = {}) => {
   const updatedAt = now();
   const loop = {job_id: job.id, iteration: job.iteration, max_iterations: job.max_iterations, strategy: job.routing_strategy,
+    ...(job.providerCallLimit !== undefined ? {provider_call_limit: job.providerCallLimit, provider_calls_used: job.providerCallCount} : {}),
     ...(job.plan_hash ? {plan_hash: job.plan_hash} : {}), ...(job.deadline_at ? {deadline_at: job.deadline_at} : {}),
     updated_at: updatedAt, ...fields};
   const state = jobStateForLoopStatus(fields.status);
@@ -62,6 +65,12 @@ const saveLoop = async (memory, job, fields, {releaseFence = false} = {}) => {
   if (fields.queued_at) job.queued_at = fields.queued_at;
   await memory.mutateMission(job.project_id, job.mission_id, current => {
     if (job.fence) assertMissionFence(current, job.fence);
+    if (!job.nodes && job.providerCallLimit !== undefined && current.job_state?.job_id === job.id &&
+        (current.job_state.provider_call_limit !== job.providerCallLimit ||
+         !Number.isSafeInteger(current.job_state.provider_calls_used) ||
+         current.job_state.provider_calls_used > job.providerCallCount)) {
+      throw new ToolError('mission_budget_invalid', 'Refusing to overwrite a newer or invalid provider call count');
+    }
     const history = current.job_history || [];
     if (!Array.isArray(history)) throw new ToolError('memory_integrity', 'Persisted mission job history has an invalid shape');
     const transitions = current.job_transitions || [];
@@ -148,9 +157,25 @@ async function execute(job, {router, memory, acpExecutor, cliExecutor}) {
   while (job.iteration < job.max_iterations) {
     if (signal.aborted) throw stopError(signal);
     job.iteration++;
+    let budgetDenied = false;
+    let budgetError;
     const result = await router.swarmRun({project_id: job.project_id, mission_id: job.mission_id, goal: withDiagnosis(job.goal, job.previous_diagnosis), roles: job.roles, fence: job.fence,
-      routing_strategy: job.routing_strategy, max_agents: job.roles?.length || 3, request_id: job.id, task_scope: `iteration-${job.iteration}`, signal});
+      routing_strategy: job.routing_strategy, max_agents: job.roles?.length || 3, request_id: job.id, task_scope: `iteration-${job.iteration}`, signal,
+      ...(job.providerCallLimit !== undefined ? {claimProviderDispatch: async () => {
+        try {
+          const claimed = await claimSwarmProviderDispatch(memory, job);
+          if (!claimed) budgetDenied = true;
+          return claimed;
+        } catch (error) { budgetError = error; throw error; }
+      }} : {})});
     if (result.stopped || signal.aborted) throw stopError(signal);
+    if (budgetError) throw budgetError;
+    if (budgetDenied) {
+      job.state = 'failed_safe';
+      job.reason = 'provider_call_limit_exceeded';
+      await saveLoop(memory, job, {status: 'failed_safe', reason: job.reason, finished_at: now()});
+      return;
+    }
     const failures = (result.workers || []).filter(w => !w.ok).map(w => w.code || 'failed').sort().join(',');
     const text = result.integration?.content || `no integration; worker failures: ${failures || 'none'}`;
     const repeated = job.previous_diagnosis !== undefined && similarity(text, job.previous_diagnosis) >= SIMILAR;
@@ -227,7 +252,8 @@ async function launch(deps, job) {
       job.initializeMission = !existing || !existing.goal;
       job.tests_baseline = JSON.stringify(existing?.tests || {});
     }
-    const admission = await withMissionAdmission(deps.memory, job, cfg, async () => {
+    // Recovery reattaches the existing admission rather than replaying its submission.
+    const admission = await withMissionAdmission(deps.memory, job.claimingQueued ? {...job, idempotency: undefined} : job, cfg, async () => {
       const leaseMs = Math.min(3_600_000, Math.max(300_000, cfg.missionDeadlineMs || cfg.delegateDeadlineMs || 3_600_000));
       job.fenceToken ||= crypto.randomUUID();
       if (job.recoveryClaimed) {
@@ -252,6 +278,7 @@ async function launch(deps, job) {
               current.job_state?.job_id !== job.id || current.job_state.state !== 'queued') {
             throw new ToolError('mission_queue_changed', 'Queued mission changed before recovery could claim it');
           }
+          if (job.recoverySwarmSnapshot) assertQueuedSwarmBudgetUnchanged(current, job.recoverySwarmSnapshot);
           if (job.redrive) validateQueuedMissionTaskRedrive(current, job.redrive, job.id, job.nodes);
           return {...current, job_queue: {...current.job_queue, state: 'claimed', updated_at: now()},
             sequence: (current.sequence || 0) + 1, updated_at: now()};
@@ -355,8 +382,8 @@ export function startMissionQueueWorker(deps, {logger = {warn() {}, info() {}}, 
 
 export function missionStart(deps, args = {}) {
   const start = prepareMissionStart(args), nodes = start.nodes;
-  if (args.max_calls !== undefined && (!nodes || !start.idempotency || !Number.isSafeInteger(args.max_calls) ||
-      args.max_calls < 1 || args.max_calls > 100)) throw new ToolError('invalid_argument', 'Provider call limit requires an idempotent DAG');
+  if (args.max_calls !== undefined && (!start.idempotency || !Number.isSafeInteger(args.max_calls) ||
+      args.max_calls < 1 || args.max_calls > 100)) throw new ToolError('invalid_argument', 'Provider call limit requires an idempotency key and an integer from 1 to 100');
   return launch(deps, {
     ...(args.max_calls !== undefined ? {providerCallLimit:args.max_calls, providerCallCount:0} : {}),
     ...(nodes ? {nodes, plan_hash: planHash(nodes), resume_plan: args.resume_plan === true} : {}),
@@ -473,6 +500,9 @@ export async function missionCancel(memory, id, {fence_token, external_fence = f
 export async function missionResume(deps, id, {fence_token, external_fence = false} = {}) {
   const old = get(id);
   if (old.state !== 'paused') throw new ToolError('job_not_paused', 'Mission job is not paused');
+  if (!old.nodes && old.providerCallLimit !== undefined) {
+    throw new ToolError('mission_swarm_resume_unsupported', 'Limited swarm resume requires durable iteration and budget lineage');
+  }
   old.state = 'resuming';
   try {
     await old.settled;
