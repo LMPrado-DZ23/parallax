@@ -90,7 +90,7 @@ export function buildPortableContextHandoff(input: PortableContextHandoffInput, 
     throw new TypeError('portable context base SHA is invalid')
   }
   if (input.allowedFiles?.some(path => typeof path !== 'string' || !path || path.startsWith('/') || path.includes('\\')
-      || path.split('/').some(part => !part || part === '.' || part === '..') || /^[A-Za-z]:/.test(path))) {
+      || path.split('/').some(part => !part || part === '.' || part === '..' || PROTECTED_SEGMENT.test(part)) || /^[A-Za-z]:/.test(path))) {
     throw new TypeError('portable context file paths must be safe relative paths')
   }
   const rawDiff = input.diff ?? ''

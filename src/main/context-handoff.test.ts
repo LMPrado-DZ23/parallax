@@ -19,6 +19,10 @@ const sample = () => buildPortableContextHandoff({
 }, new Date('2026-12-20T00:00:00Z'))
 
 describe('portable AI Bridge context handoff', () => {
+  it('does not construct packages with protected file names', () => {
+    expect(() => buildPortableContextHandoff({objective:'Review',baseSha:SHA,allowedFiles:['config/.env']})).toThrow(/file paths/)
+  })
+
   it('rejects protected file names even in a correctly hashed incoming package', () => {
     const payload = {...sample(), allowed_files:['config/.env']}
     const {sha256:_hash, ...body} = payload
