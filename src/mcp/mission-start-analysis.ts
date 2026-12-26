@@ -55,7 +55,10 @@ export function analyzeOriginalMissionStart(input: z.infer<typeof originalMissio
   // This inspection has no project registry, destination policy or consent.
   // Report the limits of the actual original-contract dispatch route separately.
   const blockers = ['registered_project_and_explicit_provider_policy_required', 'native_owner_consent_required']
-  if (!nodes.length) blockers.push('swarm_loop_not_equivalent_to_acp_or_provider_mission')
+  if (!nodes.length) {
+    blockers.push('swarm_loop_not_equivalent_to_acp_or_provider_mission')
+    blockers.push('bounded_worker_review_requires_explicit_plan_when_missing_policy')
+  }
   if (nodes.some(n=>n.executor==='cli')) blockers.push('cli_id_requires_verified_local_profile_and_native_consent')
   if (nodes.some(n=>n.executor==='acp')) blockers.push('acp_requires_registered_profile_selection')
   if (nodes.some(n=>!n.executor)) blockers.push('delegate_requires_explicit_provider_targets_and_budget')
@@ -72,5 +75,5 @@ export function analyzeOriginalMissionStart(input: z.infer<typeof originalMissio
   }
   return { contract_valid:issues.length===0, issues, executable:false, blockers,
     node_count:nodes.length, execution_performed:false,
-    guidance:'For supported provider DAGs use mission_start_original with a registered project and explicit policy. For ACP/CLI use the dedicated consented routes. This analysis never dispatches.' }
+    guidance:'For supported provider DAGs use mission_start_original with a registered project and explicit policy. Without a plan, only the explicit single_worker_review policy can create a bounded provider mission. For ACP/CLI use the dedicated consented routes. This analysis never dispatches.' }
 }

@@ -43,6 +43,8 @@ describe('original mission_start analysis', () => {
   it('does not treat an omitted plan as an executable mission', () => {
     const result = analyzeOriginalMissionStart(originalMissionStartSchema.parse({goal:'Run swarm'}))
     expect(result.blockers).toContain('swarm_loop_not_equivalent_to_acp_or_provider_mission')
+    expect(result.blockers).toContain('bounded_worker_review_requires_explicit_plan_when_missing_policy')
+    expect(result.guidance).toContain('single_worker_review')
     expect(result.executable).toBe(false)
   })
 
