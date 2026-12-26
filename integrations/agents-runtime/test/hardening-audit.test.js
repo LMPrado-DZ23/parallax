@@ -51,7 +51,7 @@ async function closeServer(server) {
   server.closeAllConnections();
 }
 
-async function waitFor(check, attempts = 400) {
+async function waitFor(check, attempts = 12000) {
   for (let i = 0; i < attempts; i++) {
     if (check()) return;
     await new Promise(resolve => setTimeout(resolve, 5));

@@ -116,17 +116,18 @@ test('billable tools stop at DZ23_DELEGATE_DEADLINE_MS with deadline_exceeded', 
 
 test('shared cooldowns let another process skip a target that just failed', async t => {
   const dir = await tempDir(t);
+  const clock = () => 1_800_000_000_000;
   const first = makeRouter(new ProjectMemory(dir, {durableWrites: false}), async target => {
     if (target.name === 'p1') throw new ProviderError({kind: 'rate_limited', provider: 'p1', model: 'm1', status: 429, effectOutcome: 'failed_before_effect'});
     return {content: 'ok'};
-  }, {sharedCooldowns: true, maxRetries: 0});
+  }, {sharedCooldowns: true, maxRetries: 0}, {clock});
   assert.equal((await first.delegate({project_id: 'p', mission_id: 'a', prompt: 'x'})).provider, 'p2');
   const calls = [];
-  const second = makeRouter(new ProjectMemory(dir, {durableWrites: false}), async target => { calls.push(target.name); return {content: 'ok'}; }, {sharedCooldowns: true});
+  const second = makeRouter(new ProjectMemory(dir, {durableWrites: false}), async target => { calls.push(target.name); return {content: 'ok'}; }, {sharedCooldowns: true}, {clock});
   assert.equal((await second.delegate({project_id: 'p', mission_id: 'b', prompt: 'x'})).provider, 'p2');
   assert.deepEqual(calls, ['p2']);
   assert.equal(second.cooldowns()[0].target, 'p1:m1');
-  const isolated = makeRouter(new ProjectMemory(dir, {durableWrites: false}), async target => ({content: target.name}), {sharedCooldowns: false});
+  const isolated = makeRouter(new ProjectMemory(dir, {durableWrites: false}), async target => ({content: target.name}), {sharedCooldowns: false}, {clock});
   assert.equal((await isolated.delegate({project_id: 'p', mission_id: 'c', prompt: 'x'})).provider, 'p1');
 });
 
