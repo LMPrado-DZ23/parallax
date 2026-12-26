@@ -17,8 +17,10 @@ export const CONTEXT_HANDOFF_MAX_DIFF_BYTES = 128 * 1024
 export const CONTEXT_HANDOFF_MAX_ITEMS = 100
 const MAX_SELECTED_FILE_BYTES = 1024 * 1024
 const MAX_SELECTED_TOTAL_BYTES = 2 * 1024 * 1024
-const GIT_TIMEOUT_MS = 5_000
-const WORKSPACE_DIFF_DEADLINE_MS = 30_000
+// Git startup can exceed five seconds on a busy Windows host. Keep both
+// individual subprocesses and the complete operation bounded.
+const GIT_TIMEOUT_MS = 20_000
+const WORKSPACE_DIFF_DEADLINE_MS = 90_000
 const execFileAsync = promisify(execFile)
 const PROTECTED_SEGMENT = /^(?:\.env(?:\..*)?|.*\.env|\.(?:npmrc|yarnrc(?:\.yml)?|pypirc|netrc|git-credentials|htpasswd|pgpass|claude\.json|git|ssh|gnupg|aws|azure|kube|docker)|_netrc|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?|.*\.(?:pem|key|p12|pfx|jks|keystore|kdbx|tfstate|ppk)|[^.]*(?:secret|passw(?:or)?d|credential|private[_-]?key|api[_-]?key|access[_-]?token|auth[_-]?token|service[_-]?account|keyfile)[^.]*(?:\.(?:json|ya?ml|txt|toml|ini|conf|cfg|env|properties|xml|csv))?)$/i
 
@@ -300,7 +302,7 @@ export async function buildPortableContextHandoffFromWorkspace(
   const deadline = Date.now() + WORKSPACE_DIFF_DEADLINE_MS
   const remaining = () => {
     const value = deadline - Date.now()
-    if (value <= 0) throw new RangeError('portable context diff exceeded its 30 second time limit')
+    if (value <= 0) throw new RangeError('portable context diff exceeded its 90 second time limit')
     return Math.min(GIT_TIMEOUT_MS, value)
   }
   try {

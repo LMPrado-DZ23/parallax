@@ -12,6 +12,15 @@ import {
 } from './context-handoff'
 
 const SHA = 'a'.repeat(40)
+// Real Git processes can be slow on Windows, especially under the full suite.
+const GIT_INTEGRATION_TIMEOUT_MS = 120_000
+function fixtureGit(root: string, ...args: string[]) {
+  return execFileSync('git', ['-C', root, '-c', 'user.name=Parallax Test', '-c', 'user.email=test@example.invalid',
+    '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], {windowsHide:true, timeout:GIT_INTEGRATION_TIMEOUT_MS})
+}
+function initFixtureGit(root: string) {
+  fixtureGit(root, 'init', '-q', '--template=')
+}
 const sample = () => buildPortableContextHandoff({
   objective: 'Revisar integração', baseSha: SHA, allowedFiles: ['src/main/index.ts'],
   decisions: ['Manter OAuth separado'], pending: ['Executar E2E'], references: ['issue 12'],
@@ -132,14 +141,12 @@ describe('portable AI Bridge context handoff', () => {
 
   it('builds diffs only from explicitly selected files in a canonical Git workspace', async () => {
     const root = await mkdtemp(join(tmpdir(), 'parallax-context-handoff-'))
-    execFileSync('git', ['init', '-q', root])
-    execFileSync('git', ['-C', root, 'config', 'user.name', 'Parallax Test'])
-    execFileSync('git', ['-C', root, 'config', 'user.email', 'test@example.invalid'])
+    initFixtureGit(root)
     await mkdir(join(root, 'src'))
     await writeFile(join(root, 'src', 'app.ts'), 'export const value = 1\n')
     await writeFile(join(root, 'private.txt'), 'not selected\n')
-    execFileSync('git', ['-C', root, 'add', '--', 'src/app.ts', 'private.txt'])
-    execFileSync('git', ['-C', root, 'commit', '-qm', 'base'])
+    fixtureGit(root, 'add', '--', 'src/app.ts', 'private.txt')
+    fixtureGit(root, 'commit', '-qm', 'base')
     await writeFile(join(root, 'src', 'app.ts'), 'export const value = 2\n')
     await writeFile(join(root, 'new.txt'), 'new file\n')
     const payload = await buildPortableContextHandoffFromWorkspace(root, {
@@ -151,34 +158,34 @@ describe('portable AI Bridge context handoff', () => {
     expect(payload.diff).toContain('new file')
     expect(payload.diff).not.toContain('not selected')
     expect(validatePortableContextHandoff(payload)).toEqual(payload)
-  })
+  }, GIT_INTEGRATION_TIMEOUT_MS)
 
   it('refuses to export selected files when the Git base cannot be verified', async () => {
     const root = await mkdtemp(join(tmpdir(), 'parallax-context-no-git-'))
     await writeFile(join(root, 'selected.txt'), 'selected context')
     await expect(buildPortableContextHandoffFromWorkspace(root, {objective:'review', allowedFiles:['selected.txt']}))
       .rejects.toThrow(/cannot verify the Git base/)
-  })
+  }, GIT_INTEGRATION_TIMEOUT_MS)
 
   it('rejects oversized selected files before collecting their contents', async () => {
     const root = await mkdtemp(join(tmpdir(), 'parallax-context-size-'))
-    execFileSync('git', ['init', '-q', root])
-    execFileSync('git', ['-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'base'])
+    initFixtureGit(root)
+    fixtureGit(root, 'commit', '--allow-empty', '-qm', 'base')
     await writeFile(join(root, 'large.txt'), Buffer.alloc(1024 * 1024 + 1, 65))
     await expect(buildPortableContextHandoffFromWorkspace(root, {objective:'review',allowedFiles:['large.txt']}))
       .rejects.toThrow(/exceeds 1 MiB/)
-  })
+  }, GIT_INTEGRATION_TIMEOUT_MS)
 
   it('refuses a nested workspace even when its parent has a Git base', async () => {
     const root = await mkdtemp(join(tmpdir(), 'parallax-context-root-'))
-    execFileSync('git', ['init', '-q', root])
-    execFileSync('git', ['-C', root, '-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','base'])
+    initFixtureGit(root)
+    fixtureGit(root, 'commit', '--allow-empty', '-qm', 'base')
     const nested = join(root, 'nested')
     await mkdir(nested)
     await writeFile(join(nested, 'selected.txt'), 'context')
     await expect(buildPortableContextHandoffFromWorkspace(nested, {objective:'review',allowedFiles:['selected.txt']}))
       .rejects.toThrow(/repository root/)
-  })
+  }, GIT_INTEGRATION_TIMEOUT_MS)
 
   it('rejects traversal and protected credential paths before reading workspace data', async () => {
     const root = await mkdtemp(join(tmpdir(), 'parallax-context-handoff-'))
