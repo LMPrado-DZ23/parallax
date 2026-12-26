@@ -72,6 +72,7 @@ import { registerAgentRuntimeMissionIpc } from './agent-runtime-ipc'
 import { callAgentRuntimePanelTool, isAgentRuntimePanelTool, visibleAgentRuntimePanelTools } from './agent-runtime-panel-tools'
 import { createAgentRuntimeProvider, type AgentRuntimeBridgeProfile } from './agent-runtime-provider'
 import { syncProviderRuntimeCatalog } from './provider-runtime-catalog-sync'
+import { createProviderRuntimeMutation } from './provider-runtime-mutation'
 // The embedded runtime entry is plain JavaScript and intentionally has no generated declaration file.
 // @ts-expect-error cliDiscoverySummary is exported by the bundled runtime entry.
 import { cliDiscoverySummary } from './agent-runtime-entry.js'
@@ -162,6 +163,21 @@ let chatgpt: ChatGPTAuth
 let oauth: OAuthConnections
 type AgentRuntimeHost = ReturnType<typeof createAgentRuntimeHost>
 let agentRuntimeHost: AgentRuntimeHost | null = null
+const mutateProviderRuntime = createProviderRuntimeMutation({
+  invalidate: () => agentRuntimeHost?.refreshProviderProfiles([]),
+  refresh: async () => {
+    if (!agentRuntimeHost) return
+    const host = agentRuntimeHost
+    await syncProviderRuntimeCatalog({
+      readState: () => ensureProviderBridgeHost().call('state'),
+      replace: profiles => host.refreshProviderProfiles(profiles),
+    })
+  },
+})
+const PROVIDER_CATALOG_MUTATIONS = new Set<ProviderBridgeMethod>([
+  'add_provider', 'add_oauth_provider', 'update_provider', 'remove_provider',
+  'import_dsh_providers', 'refresh_provider_catalog', 'oauth_refresh',
+])
 let agentRuntimeWorkspace: AgentRuntimeWorkspace | null = null
 let agentRuntimeBusy = false
 const patchValidationJobs = new Dz23PatchValidationJobs()
@@ -1667,7 +1683,7 @@ function registerIpc() {
           })
           return response.response === 1
         },
-        setCredentialMode: (name, mode) => ensureProviderBridgeHost().call('oauth_set_credential_mode', name, mode) as Promise<{
+        setCredentialMode: (name, mode) => mutateProviderRuntime(() => ensureProviderBridgeHost().call('oauth_set_credential_mode', name, mode)) as Promise<{
           ok: true; cancelled?: false; auth?: unknown
         } | {ok: false; error: string}>,
       })
@@ -1714,22 +1730,15 @@ function registerIpc() {
         throw error
       }
     }
-    const result = await ensureProviderBridgeHost().call(method, ...args)
-    if (method === 'refresh_provider_catalog' && (result as { ok?: unknown } | null)?.ok === true && agentRuntimeHost) {
-      const host = agentRuntimeHost
-      await syncProviderRuntimeCatalog({
-        readState: () => ensureProviderBridgeHost().call('state'),
-        replace: profiles => host.refreshProviderProfiles(profiles),
-      })
-    }
+    const result = PROVIDER_CATALOG_MUTATIONS.has(method)
+      ? await mutateProviderRuntime(() => ensureProviderBridgeHost().call(method, ...args))
+      : await ensureProviderBridgeHost().call(method, ...args)
     if (method === 'get_settings' && result && typeof result === 'object') {
       const loginItemArgs = app.isPackaged ? ['--autostart'] : [app.getAppPath(), '--autostart']
       return { ...(result as Record<string, unknown>), autostart_supported: process.platform === 'win32',
         autostart: process.platform === 'win32' && app.getLoginItemSettings({ path: process.execPath, args: loginItemArgs }).openAtLogin }
     }
-    if (method === 'state' && result && typeof result === 'object' && Array.isArray((result as { providers?: unknown }).providers)) {
-      agentRuntimeHost?.refreshProviderProfiles((result as { providers: AgentRuntimeBridgeProfile[] }).providers)
-    }
+    if (method === 'state' && agentRuntimeHost) await mutateProviderRuntime.synchronize()
     return result
   })
   handle('provider-bridge:begin-oauth', async (_event, providerName: unknown) => {
