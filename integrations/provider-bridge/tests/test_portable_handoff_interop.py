@@ -23,3 +23,17 @@ def test_v2_context_only_preserves_mode_and_rejects_invalid_mode():
     payload['sha256'] = context_exchange.digest(payload)
     with pytest.raises(ValueError, match='modo'):
         context_exchange.validate(payload)
+
+
+@pytest.mark.parametrize('change', [
+    {'allowed_files': ['../outside']}, {'allowed_files': [42]}, {'allowed_files': ['config/.env']},
+    {'diff': 'x' * (context_exchange.MAX_DIFF_BYTES + 1)},
+    {'diff_truncated': 'false'}, {'base_sha': 'not-a-sha'}, {'extra': True},
+])
+def test_rejects_malformed_even_with_valid_hash(change):
+    fixture = Path(__file__).resolve().parents[3] / 'scripts' / 'fixtures' / 'portable-handoff-v1.json'
+    payload = json.loads(fixture.read_text(encoding='utf-8'))
+    payload.update(change)
+    payload['sha256'] = context_exchange.digest(payload)
+    with pytest.raises(ValueError):
+        context_exchange.validate(payload)

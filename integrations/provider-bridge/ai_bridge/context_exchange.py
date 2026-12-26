@@ -32,6 +32,12 @@ MAX_DIFF_BYTES = 128 * 1024
 MAX_LIST_ITEMS = 100
 
 _REQUIRED = ('schema', 'objective', 'base_sha', 'diff', 'created_at', 'sha256')
+_FIELDS = frozenset((*_REQUIRED, 'allowed_files', 'decisions', 'pending', 'references',
+                     'tests', 'diff_truncated', 'destination'))
+_PROTECTED = re.compile(
+    r'^(?:\.env(?:\..*)?|.*\.env|\.(?:npmrc|yarnrc(?:\.yml)?|pypirc|netrc|git-credentials|htpasswd|pgpass|claude\.json|git|ssh|gnupg|aws|azure|kube|docker)|'
+    r'_netrc|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?|.*\.(?:pem|key|p12|pfx|jks|keystore|kdbx|tfstate|ppk)|'
+    r'[^.]*(?:secret|passw(?:or)?d|credential|private[_-]?key|api[_-]?key|access[_-]?token|auth[_-]?token|service[_-]?account|keyfile)[^.]*(?:\.(?:json|ya?ml|txt|toml|ini|conf|cfg|env|properties|xml|csv))?)$', re.I)
 
 # Ordem importa: padrões mais específicos primeiro.
 _SECRET_PATTERNS: tuple[tuple[re.Pattern, str], ...] = (
@@ -160,17 +166,34 @@ def validate(payload) -> dict:
     """Valida schema, campos e hash. Devolve o payload ou levanta ValueError."""
     if not isinstance(payload, dict):
         raise ValueError('handoff precisa ser um objeto')
-    missing = [key for key in _REQUIRED if key not in payload]
+    expected_fields = _FIELDS | ({'handoff_mode'} if payload.get('schema') == CONTEXT_ONLY_SCHEMA else set())
+    missing = expected_fields - payload.keys()
     if missing:
         raise ValueError(f'campos obrigatórios ausentes: {missing}')
+    if payload.keys() - expected_fields:
+        raise ValueError('campos desconhecidos no handoff')
     if payload.get('schema') not in (SCHEMA, CONTEXT_ONLY_SCHEMA):
         raise ValueError(f"schema inesperado: {payload.get('schema')!r}")
     if payload.get('schema') == CONTEXT_ONLY_SCHEMA and payload.get('handoff_mode') != HANDOFF_CONTEXT_ONLY:
         raise ValueError('modo de handoff V2 inválido')
     if payload.get('schema') == SCHEMA and 'handoff_mode' in payload:
         raise ValueError('modo de handoff não pertence ao formato V1')
-    if not str(payload.get('objective') or '').strip():
+    if not isinstance(payload.get('objective'), str) or not payload['objective'].strip():
         raise ValueError('objetivo vazio')
+    if (not isinstance(payload['base_sha'], str) or
+            (payload['base_sha'] and not re.fullmatch(r'[a-fA-F0-9]{40,64}', payload['base_sha'])) or
+            not isinstance(payload['diff'], str) or len(payload['diff'].encode('utf-8')) > MAX_DIFF_BYTES or
+            not isinstance(payload['diff_truncated'], bool) or not isinstance(payload['destination'], str) or
+            not isinstance(payload['created_at'], str) or not isinstance(payload['sha256'], str)):
+        raise ValueError('campos do handoff inválidos')
+    for key in ('allowed_files', 'decisions', 'pending', 'references', 'tests'):
+        values = payload[key]
+        if not isinstance(values, list) or len(values) > MAX_LIST_ITEMS or any(not isinstance(v, str) for v in values):
+            raise ValueError(f'lista inválida: {key}')
+    if any(not name or name.startswith('/') or '\\' in name or re.match(r'^[A-Za-z]:', name) or
+           any(part in ('', '.', '..') or _PROTECTED.fullmatch(part) for part in name.split('/'))
+           for name in payload['allowed_files']):
+        raise ValueError('caminhos inválidos no handoff')
     size = len(json.dumps(payload, ensure_ascii=False).encode('utf-8'))
     if size > MAX_BYTES:
         raise ValueError(f'handoff acima do limite: {size} bytes > {MAX_BYTES}')
