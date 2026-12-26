@@ -78,11 +78,14 @@ test('swarm provider_diversity spreads workers and picks a reviewer outside work
   assert.equal(out.integration.model, 'm1b');
 });
 
-test('reviewer shares a worker target only when no alternative exists', async t => {
-  const {router} = await fixture(t, {rotation: ['p1:m1', 'p2:m2']});
+test('requested independent reviewer is not dispatched when every target ran a worker', async t => {
+  const {router, calls} = await fixture(t, {rotation: ['p1:m1', 'p2:m2']});
   const out = await router.swarmRun({project_id: 'p', mission_id: 'm', goal: 'build', roles: ['architect', 'qa'], max_agents: 2, routing_strategy: 'round_robin', avoid_reviewer_target: true});
   assert.equal(out.routing.reviewer.shares_worker_target, true);
   assert.ok(out.routing.warnings.includes('avoid_reviewer_target: no eligible target outside the worker targets'));
+  assert.equal(out.integration.ok, false);
+  assert.equal(out.integration.code, 'no_independent_reviewer');
+  assert.equal(calls.length, 2);
 });
 
 test('strict diversity fails before any provider call', async t => {

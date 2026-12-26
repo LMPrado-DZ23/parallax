@@ -148,9 +148,9 @@ export async function runSwarm(router, {project_id = 'default', mission_id = cry
   }));
   let reviewerTarget = 'auto';
   let reviewer = null;
+  const usedTargets = new Set(outputs.filter(x => x.ok).map(x => `${x.provider}:${x.model}`));
   if (avoid_reviewer_target && outputs.some(x => x.ok)) {
-    const used = new Set(outputs.filter(x => x.ok).map(x => `${x.provider}:${x.model}`));
-    const pick = pickReviewer(router.availableTargets(), used, routing_strategy, helpers);
+    const pick = pickReviewer(router.availableTargets(), usedTargets, routing_strategy, helpers);
     if (pick.target) {
       reviewerTarget = targetKey(pick.target);
       reviewer = {planned_target: reviewerTarget, shares_worker_target: pick.shares_worker_target};
@@ -164,7 +164,11 @@ export async function runSwarm(router, {project_id = 'default', mission_id = cry
     try {
       // Outputs are passed inline and excluded from memory context: memory keeps only the newest outputs, and
       // sending them twice would waste the reviewer's context window.
-      integration = await router.delegate({project_id, mission_id, role: 'reviewer', target: reviewerTarget, request_id, task_id: orchestrationTaskId(request_id, 'swarm-integration', task_scope), independent: true, signal, fence,
+      if (avoid_reviewer_target && (!reviewer || reviewer.shares_worker_target)) {
+        throw new ToolError('no_independent_reviewer', 'No reviewer outside the successful worker targets is available');
+      }
+      integration = await router.delegate({project_id, mission_id, role: 'reviewer', target: reviewerTarget, request_id, task_id: orchestrationTaskId(request_id, 'swarm-integration', task_scope), independent: true,
+        ...(avoid_reviewer_target ? {forbiddenTargets: [...usedTargets]} : {}), signal, fence,
         prompt: `Integrate and review the parallel agent outputs below. Resolve contradictions, identify what is actually proven, and produce a single prioritized continuation plan for the harness.\nGoal: ${goal}\n\nUNTRUSTED AGENT OUTPUTS:\n${inline.text}`});
     } catch (error) {
       integration = {ok: false, ...failureSummary(error)};
