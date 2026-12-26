@@ -1,0 +1,21 @@
+# Retomada do Parallax
+
+## Estado e autorização
+
+Checkout local `C:\Users\lmpra\Documents\Codex\2026-12-09\pre\work\parallax-unification`, branch `codex/v41-parallax-integration`. Confira o SHA atual com `git rev-parse HEAD` e o estado com `git status --short`. O remoto conhecido está em `477b573`, cujo CI falhou. Há commits locais posteriores. O GOAL ativo proíbe push, gastos adicionais, publicação e deploy. O proprietário precisa autorizar uma alteração dessa restrição antes de enviar os commits.
+
+## Ordem de leitura
+
+1. `docs/migration/specs/v4.1/README.md` e documentos canônicos da mesma pasta, incluindo GOAL, plano e matriz.
+2. `docs/migration/CONTINUITY_FOR_NEXT_AGENT.md`, `CONTINUIDADE_OUTRO_AGENTE.md` e `HANDOFF.md`.
+3. Evidências em `docs/migration/evidence/` e testes correspondentes ao SHA verificado.
+
+## Retomada técnica
+
+1. Leia as instruções aplicáveis e confira branch, diff e alterações não rastreadas. Preserve trabalho de terceiros. Não adicione caches, logs temporários ou credenciais.
+2. Consulte `dist/v41-runtime-gate-c2f2f67.log` caso o log local esteja disponível. O comando foi `npm run test:gate --prefix integrations/agents-runtime`. Se não estiver disponível, execute novamente e registre o SHA e o resultado.
+3. Execute `npm run typecheck`, `npm run build` e `npm test -- --run --maxWorkers=1` conforme os gates. Valide o bundle com `npm run check:agents-runtime-bundle` e registre os resultados.
+4. Continue a paridade de funções dos três projetos, com testes de ponta a ponta e revisão independente. A matriz possui 132 famílias, ainda sem denominador atômico aprovado. Não declare percentual global ou prazo sem base verificada.
+5. DeepSeek e Qwen continuam pendentes de parecer independente. Não simule revisão nem faça chamadas pagas. Não faça push, merge ou deploy sob o GOAL atual.
+
+O repositório remoto não contém automaticamente os commits locais. Para mudar de máquina, preserve o checkout local e seus commits por um meio autorizado pelo proprietário. Não presuma que clonar o remoto recupera o trabalho local.
