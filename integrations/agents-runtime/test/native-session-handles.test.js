@@ -40,3 +40,10 @@ test('host adapter keeps native IDs private and rejects mismatched scope before 
   assert.deepEqual(calls, ['native-private-id']);
   assert.deepEqual(await createScopedNativeSession({agent:{session:{agentCapabilities:{}}}, vault, scope}), {continuity:'HANDOFF_CONTEXT_ONLY'});
 });
+
+test('invalid lifetime cannot create a native session', async () => {
+  let created = 0;
+  const agent = {session:{agentCapabilities:{loadSession:true}}, newSession:async () => { created++; return 'id'; }};
+  await assert.rejects(createScopedNativeSession({agent, vault:new NativeSessionHandles(), scope, cwd:'/workspace', ttlMs:0}));
+  assert.equal(created, 0);
+});

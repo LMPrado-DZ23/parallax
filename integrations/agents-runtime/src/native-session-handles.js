@@ -8,6 +8,12 @@ function scopeKey(scope) {
   return JSON.stringify(SCOPE_KEYS.map(key => scope[key]));
 }
 
+function validateLifetime(ttlMs) {
+  if (!Number.isSafeInteger(ttlMs) || ttlMs < 1 || ttlMs > 86_400_000) {
+    throw new TypeError('A bounded native session lifetime is required');
+  }
+}
+
 /** Process-local handle vault. The trusted host supplies authenticated scope and
  * the session ID returned by session/new, never a caller-supplied native ID.
  * Handles do not survive restart and cannot establish continuity across hosts. */
@@ -22,7 +28,8 @@ export class NativeSessionHandles {
   }
   issue({scope, sessionId, supportsLoad, ttlMs}) {
     const binding = scopeKey(scope);
-    if (supportsLoad !== true || !opaque(sessionId) || !Number.isSafeInteger(ttlMs) || ttlMs < 1 || ttlMs > 86_400_000) {
+    validateLifetime(ttlMs);
+    if (supportsLoad !== true || !opaque(sessionId)) {
       throw new TypeError('Supported native session and bounded lifetime are required');
     }
     const now = this.#clock();
@@ -51,6 +58,8 @@ export async function createScopedNativeSession({agent, vault, scope, cwd, ttlMs
   if (agent?.session?.agentCapabilities?.loadSession !== true) {
     return {continuity:'HANDOFF_CONTEXT_ONLY'};
   }
+  validateLifetime(ttlMs);
+  if (!(vault instanceof NativeSessionHandles)) throw new TypeError('A trusted native session vault is required');
   const sessionId = await agent.newSession({cwd, timeoutMs});
   return {continuity:'NATIVE_HANDLE', handle:vault.issue({scope, sessionId, supportsLoad:true, ttlMs})};
 }
