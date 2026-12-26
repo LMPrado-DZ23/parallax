@@ -147,7 +147,7 @@ def digest(payload: dict) -> str:
 
 
 def build(objective: str, workspace, *, decisions=(), pending=(), references=(),
-          tests=(), allowed_files=(), include_diff=True) -> dict:
+          tests=(), allowed_files=(), include_diff=True, context_only=False) -> dict:
     """Monta o handoff. Tudo passa por redaction antes de sair."""
     workspace = Path(workspace)
     if not str(objective).strip():
@@ -160,7 +160,7 @@ def build(objective: str, workspace, *, decisions=(), pending=(), references=(),
         truncated = True
 
     payload = {
-        'schema': SCHEMA,
+        'schema': CONTEXT_ONLY_SCHEMA if context_only else SCHEMA,
         'objective': str(objective),
         'base_sha': base_sha(workspace),
         'allowed_files': list(allowed_files),
@@ -173,13 +173,15 @@ def build(objective: str, workspace, *, decisions=(), pending=(), references=(),
         'created_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
         'destination': '',
     }
+    if context_only:
+        payload['handoff_mode'] = HANDOFF_CONTEXT_ONLY
     payload = _clean(payload)
     payload['sha256'] = digest(payload)
 
     size = len(json.dumps(payload, ensure_ascii=False).encode('utf-8'))
     if size > MAX_BYTES:
         raise ValueError(f'handoff acima do limite: {size} bytes > {MAX_BYTES}')
-    return payload
+    return validate(payload)
 
 
 def validate(payload) -> dict:

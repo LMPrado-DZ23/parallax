@@ -85,3 +85,14 @@ def test_selected_diff_refuses_nested_repository_scope(tmp_path):
     nested.mkdir()
     with pytest.raises(ValueError, match='raiz do repositório'):
         context_exchange.working_diff(nested, ['selected.txt'])
+
+
+def test_build_context_only_is_explicit_and_v1_remains_default(tmp_path):
+    subprocess.run(['git', '-C', str(tmp_path), 'init', '-q'], check=True)
+    legacy = context_exchange.build('Review', tmp_path, include_diff=False)
+    portable = context_exchange.build('Review', tmp_path, include_diff=False, context_only=True)
+    assert legacy['schema'] == context_exchange.SCHEMA
+    assert 'handoff_mode' not in legacy
+    assert portable['schema'] == context_exchange.CONTEXT_ONLY_SCHEMA
+    assert portable['handoff_mode'] == context_exchange.HANDOFF_CONTEXT_ONLY
+    assert context_exchange.validate(portable) == portable
