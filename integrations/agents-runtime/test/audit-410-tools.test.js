@@ -161,18 +161,22 @@ test('context attachment: git_diff works, secrets are always masked and the clos
   const dir = await project(s0.root);
   const key = ['gsk_', 'B'.repeat(40)].join('');
   await fs.writeFile(path.join(dir, 'src', 'note.txt'), `key ${key}\n`);
-  const s = await stack(t, {cfg: {workspaceRoots: [dir]}});
-  await s.tool('delegate', {prompt: 'review', workspace: dir, context: {files: ['src/note.txt']}, privacy: 'allow_cloud'});
+  // This test performs real filesystem and Git operations before reaching the fake provider.
+  const s = await stack(t, {cfg: {workspaceRoots: [dir], delegateDeadlineMs: 600_000, workspaceCommandTimeoutMs: 120_000}});
+  const review = await s.tool('delegate', {prompt: 'review', workspace: dir, context: {files: ['src/note.txt']}, privacy: 'allow_cloud'});
+  assert.equal(review.error, undefined, JSON.stringify(review.error));
   const sent = s.calls.at(-1).text;
   assert.doesNotMatch(sent, new RegExp(key));
   const nonce = /nonce="([a-f0-9]+)"/.exec(sent)[1];
   assert.match(sent, new RegExp(`</dz23-untrusted-context nonce="${nonce}">`));
   if (hasGit) {
-    spawnSync('git', ['init', '-q'], {cwd: dir});
-    spawnSync('git', ['-c', 'user.email=a@b.c', '-c', 'user.name=a', 'add', '.'], {cwd: dir});
-    spawnSync('git', ['-c', 'user.email=a@b.c', '-c', 'user.name=a', 'commit', '-qm', 'i'], {cwd: dir});
+    for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.email=a@b.c', '-c', 'user.name=a', 'commit', '-qm', 'i']]) {
+      const result = spawnSync('git', args, {cwd: dir, encoding: 'utf8'});
+      assert.equal(result.status, 0, result.error?.message || result.stderr);
+    }
     await fs.writeFile(path.join(dir, 'src', 'app.js'), 'export const changedLine = 1;\n');
-    await s.tool('delegate', {prompt: 'review diff', workspace: dir, context: {git_diff: true}});
+    const diffReview = await s.tool('delegate', {prompt: 'review diff', workspace: dir, context: {git_diff: true}});
+    assert.equal(diffReview.error, undefined, JSON.stringify(diffReview.error));
     assert.match(s.calls.at(-1).text, /changedLine/);
   }
 });

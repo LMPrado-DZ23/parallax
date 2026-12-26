@@ -371,7 +371,8 @@ test('shutdown closes mission admission and settles a mission already inside adm
     throw new Error('shutdown must prevent executor start');
   }}, {project_id: 'manager-acp', mission_id: 'runtime-shutdown-admission', goal: 'Admission race', plan: plan('acp')});
   await startedGate;
-  const stopping = missionShutdown({graceMs: 10_000, closeAdmission: true});
+  // Admission and cancellation persist state to disk before shutdown settles.
+  const stopping = missionShutdown({graceMs: 120_000, closeAdmission: true});
   finishAdmission();
   const started = await starting;
   assert.equal(started.status, 'cancelled');
