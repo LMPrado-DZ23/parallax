@@ -4,10 +4,11 @@ import { startProviderGatewayForMissionTargets, startProviderGatewayForModel, ty
 import { runDz23McpModelVerification } from './dz23-mcp-model-verification'
 import { createDz23HealthCheckSession } from './dz23-mcp-health-check'
 import { createDz23HealthCheckReceiptStore } from './dz23-mcp-health-check-receipts'
-import { deriveDz23McpProviderMissionId, runDz23ProviderMissionAfterConsent } from './dz23-mission-consent'
+import { deriveDz23McpProviderMissionId, runDz23ProviderMissionAfterConsent, validateDz23ProviderMissionStart } from './dz23-mission-consent'
 import { SharedAbortableFlights } from './shared-abortable-flight'
 import { runProviderBridgeOAuthModeIpc, type ProviderBridgeOAuthCredentialMode } from './provider-bridge-oauth-consent'
 import { Dz23MissionRuntimeSession } from './dz23-mission-runtime-session'
+import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
 import { createOriginalMissionStart } from './dz23-original-mission-route'
 import { selectDistinctAcpProfiles } from './acp-profile-readiness'
 import { findSelectedMissionJobOwner } from './dz23-mission-job-routing'
@@ -506,7 +507,7 @@ Identidade da política e solicitação: ${binding}` : ''),buttons:['Cancelar','
     try {
       session=new Dz23MissionRuntimeSession({projectId:project.project_id,
         stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),
-        runtimeRoot:dz23RuntimeRoot,workspaceRoots:[project.path],providerGateway:gateway,missionBudget:validated.budget})
+        runtimeRoot:dz23RuntimeRoot,workspaceRoots:[project.path],providerGateway:gateway,missionBudget:validated.budget,missionMaxCalls:validated.maxCalls})
     } catch(error) { await gateway.close().catch(()=>undefined); throw error }
     try {
       signal?.throwIfAborted()
@@ -551,6 +552,39 @@ const originalMissionStart = createOriginalMissionStart({
     return {projectId:project.project_id,stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id)}
   },
   start:(request,missionId,signal,binding,keyHash)=>performDz23ProviderMissionRequest(request,missionId,signal,undefined,binding,keyHash),
+  resume:async(projectId,missionId,jobId,signal,recovery)=>{
+    if (!mainWindow || mainWindow.isDestroyed()) throw new Error('A trusted Parallax window is required to resume this mission')
+    if (!dz23ProviderMissions.has(missionId)) {
+      const project=await dz23ProjectRegistry.resolve(projectId)
+      const validated=validateDz23ProviderMissionStart(recovery.request)
+      if (validated.mission.project_id!==project.project_id || validated.mission.mission_id!==missionId) throw new Error('Recovery scope changed')
+      const parent=mainWindow
+      const choice=await dialog.showMessageBox(parent,{type:'warning',title:'Autorizar recuperação de missão',
+        message:'Recuperar a missão pausada após reiniciar o runtime?',
+        detail:`Projeto: ${project.name}\nMissão: ${missionId}\nJob persistido: ${jobId}\nA recuperação pode gerar cobranças dos provedores. Limite diário: US$ ${validated.budget.dailyLimitUsd}. Máximo de chamadas: ${validated.maxCalls}.\nDestinos autorizados: ${validated.targets.map(t=>`${t.providerId}:${t.model} (${t.authSource})`).join(', ')}\nIdentidade da política: ${recovery.binding}`,
+        buttons:['Cancelar','Autorizar recuperação'],defaultId:0,cancelId:0,noLink:true})
+      if (choice.response!==1) return {status:'cancelled' as const}
+      signal.throwIfAborted()
+      if (parent.isDestroyed() || mainWindow!==parent || dz23ProviderMissions.has(missionId)) throw new Error('Recovery session changed during authorization')
+      const gateway=await startProviderGatewayForMissionTargets({keys,chatgpt,oauth,targets:validated.targets,
+        projectId:project.project_id,missionId,maxCalls:validated.maxCalls})
+      let session:Dz23MissionRuntimeSession | undefined
+      try {
+        session=new Dz23MissionRuntimeSession({projectId:project.project_id,
+          stateDir:dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),
+          runtimeRoot:dz23RuntimeRoot,workspaceRoots:[project.path],providerGateway:gateway,missionBudget:validated.budget,missionMaxCalls:validated.maxCalls})
+        signal.throwIfAborted()
+        const resumed=await session.resumePersisted(jobId,validated.mission,recovery.binding,validated.maxCalls)
+        dz23ProviderMissions.set(missionId,{projectId:project.project_id,session,gateway,jobId:resumed.job_id})
+        return {status:'resumed' as const,project_id:resumed.project_id,mission_id:resumed.mission_id,job_id:resumed.job_id,job_status:resumed.status}
+      } catch (error) {
+        if (session) await session.close().catch(()=>undefined)
+        await gateway.close().catch(()=>undefined)
+        throw error
+      }
+    }
+    return resumeDz23Mission(projectId,missionId,mainWindow,signal,jobId)
+  },
 })
 
 async function startOriginalMissionFromMcp(input: unknown, policy: unknown, signal?: AbortSignal) {
@@ -616,7 +650,7 @@ async function pauseDz23Mission(projectId: string, missionId: string): Promise<R
   return {...result,project_id:project.project_id,mission_id:missionId}
 }
 
-async function resumeDz23Mission(projectId: string, missionId: string, window: BrowserWindow | null, signal?:AbortSignal) {
+async function resumeDz23Mission(projectId: string, missionId: string, window: BrowserWindow | null, signal?:AbortSignal, expectedProviderJobId?:string) {
   signal?.throwIfAborted()
   const project = await dz23ProjectRegistry.resolve(projectId)
   const provider = dz23ProviderMissions.get(missionId)
@@ -633,7 +667,9 @@ async function resumeDz23Mission(projectId: string, missionId: string, window: B
   }
   const active = provider?.projectId === project.project_id ? provider : acp?.projectId === project.project_id ? acp : undefined
   if (!active?.jobId) throw new Error('A retomada só está disponível para uma missão ainda controlada pela sessão Parallax ativa')
-  const before = await active.session.status(active.jobId)
+  const jobId = active.jobId
+  if (expectedProviderJobId && (active !== provider || jobId !== expectedProviderJobId)) throw new Error('O job de provedor não corresponde ao recibo persistido')
+  const before = await active.session.status(jobId)
   if (before.status !== 'paused' || before.project_id !== project.project_id || before.mission_id !== missionId) {
     throw new Error('A missão não está pausada ou seu estado não pôde ser confirmado')
   }
@@ -641,15 +677,25 @@ async function resumeDz23Mission(projectId: string, missionId: string, window: B
   const consentOptions:MessageBoxOptions = {
     type:'warning',title:'Retomar missão',message:'Retomar pode iniciar novas chamadas de agentes.',
     detail:isProvider
-      ? `Projeto: ${project.name}\nMissão: ${missionId}\nJob pausado: ${active.jobId}\nA execução pode gerar cobranças do provedor. Os limites e reservas configurados para a missão continuam aplicáveis, mas a cobrança real pode diferir da estimativa.`
-      : `Projeto: ${project.name}\nMissão: ${missionId}\nJob pausado: ${active.jobId}\nA missão ACP local continuará em staging. Nenhuma alteração é aplicada automaticamente à pasta do projeto.`,
+      ? `Projeto: ${project.name}\nMissão: ${missionId}\nJob pausado: ${jobId}\nA execução pode gerar cobranças do provedor. Os limites e reservas configurados para a missão continuam aplicáveis, mas a cobrança real pode diferir da estimativa.`
+      : `Projeto: ${project.name}\nMissão: ${missionId}\nJob pausado: ${jobId}\nA missão ACP local continuará em staging. Nenhuma alteração é aplicada automaticamente à pasta do projeto.`,
     buttons:['Manter pausada','Retomar missão'],defaultId:0,cancelId:0,noLink:true,
   }
   const consent = window ? await dialog.showMessageBox(window,consentOptions) : await dialog.showMessageBox(consentOptions)
   if (consent.response !== 1) return {status:'cancelled' as const}
   signal?.throwIfAborted()
-  const resumed = await active.session.resume(active.jobId)
+  if ((window && window.isDestroyed()) || active.jobId !== jobId) throw new Error('A sessão de retomada mudou durante a autorização')
+  // Direct desktop resumes must advance the same durable receipt used by original missions.
+  const store = isProvider && !expectedProviderJobId
+    ? new Dz23MissionIntentStore(dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),project.project_id)
+    : undefined
+  const intent = store ? await store.get(missionId) : null
+  if (store && (!intent || intent.phase !== 'admitted' || intent.job_id !== jobId)) throw new Error('O recibo persistido da missão mudou')
+  if (store && intent) await store.beginResume(missionId,intent.idempotency_key_sha256,jobId)
+  const resumed = await active.session.resume(jobId)
   active.jobId = resumed.job_id
+  if (store && intent) await store.finishResume(missionId,intent.idempotency_key_sha256,jobId,
+    {job_id:resumed.job_id,job_status:resumed.status})
   return {status:'resumed' as const,project_id:resumed.project_id,mission_id:resumed.mission_id,job_id:resumed.job_id,job_status:resumed.status}
 }
 

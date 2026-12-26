@@ -6,11 +6,14 @@ import { missionStartIntentHash, stableJson } from './dz23-mission-runtime-sessi
 import { runOriginalMissionStart } from './dz23-original-mission-start'
 import { SharedAbortableFlights } from './shared-abortable-flight'
 
-type Receipt = {status:'cancelled'} | {status:'started';project_id:string;mission_id:string;job_id:string;job_status:string}
+type JobReceipt = {project_id:string;mission_id:string;job_id:string;job_status:string}
+type Receipt = {status:'cancelled'} | ({status:'started'|'resumed'} & JobReceipt)
 
 export function createOriginalMissionStart(options:{
   resolveState(projectId:string):Promise<{projectId:string;stateDir:string}>
   start(request:unknown,missionId:string,signal:AbortSignal,binding:string,originalKeyHash?:string):Promise<Receipt>
+  resume?(projectId:string,missionId:string,expectedJobId:string,signal:AbortSignal,
+    recovery:{request:Dz23ProviderMissionStartRequest;binding:string;keyHash:string}):Promise<Receipt>
 }) {
   const bindings=new Map<string,string>()
   const flights=new SharedAbortableFlights<Receipt>()
@@ -18,14 +21,20 @@ export function createOriginalMissionStart(options:{
     signal?.throwIfAborted()
     const policy=originalMissionPolicySchema.parse(rawPolicy)
     if (!input || typeof input!=='object' || Array.isArray(input)) throw new TypeError('Invalid original mission')
-    const projectId=(input as Record<string,unknown>).project_id
+    const original=input as Record<string,unknown>
+    const projectId=original.project_id
     if (typeof projectId!=='string' || !/^parallax-[a-f0-9]{32}$/.test(projectId)) throw new TypeError('Registered project ID required')
-    return runOriginalMissionStart(input,{...policy,projectId}, async (adapted:Dz23ProviderMissionStartRequest) => {
-      const binding=createHash('sha256').update(stableJson([input,policy])).digest('hex')
-      const originalKey=(input as Record<string,unknown>).idempotency_key as string|undefined
+    if (original.resume_plan !== undefined && typeof original.resume_plan !== 'boolean') throw new TypeError('Invalid resume_plan')
+    const resuming=original.resume_plan===true
+    const {resume_plan:_resume,...withoutResume}=original
+    const startInput=resuming ? withoutResume : original
+    return runOriginalMissionStart(startInput,{...policy,projectId}, async (adapted:Dz23ProviderMissionStartRequest) => {
+      const hash=(value:unknown)=>createHash('sha256').update(stableJson([value,policy])).digest('hex')
+      const binding=hash(startInput)
+      const originalKey=original.idempotency_key as string|undefined
       const originalKeyHash=originalKey ? createHash('sha256').update(originalKey).digest('hex') : undefined
       const key=adapted.mission_id
-      const flightKey=`${projectId}:${key}`
+      const flightKey=`${projectId}:${key}:${resuming?'resume':'start'}`
       const prior=bindings.get(flightKey)
       if (prior && prior!==binding) throw new Error('mission idempotency conflict')
       bindings.set(flightKey,binding)
@@ -38,10 +47,31 @@ export function createOriginalMissionStart(options:{
         if (keyOwner && keyOwner.mission_id!==key) throw new Error('original idempotency key conflict')
         const intent=await store.get(key)
         if (intent) {
-          if (intent.idempotency_key_sha256!==missionStartIntentHash(validated.mission,binding)) throw new Error('mission idempotency conflict')
-          if (intent.phase!=='admitted' || !intent.job_id || !intent.job_status) throw new Error('Original mission start is unresolved; reconcile before retry')
-          return {status:'started',project_id:state.projectId,mission_id:key,job_id:intent.job_id,job_status:intent.job_status}
+          const candidates=[binding]
+          if (resuming) candidates.push(hash({...withoutResume,resume_plan:false}))
+          const matched=candidates.find(candidate=>intent.idempotency_key_sha256===missionStartIntentHash(validated.mission,candidate))
+          if (!matched) throw new Error('mission idempotency conflict')
+          if (intent.phase!=='admitted' || !intent.job_id || !intent.job_status || intent.resume_pending) {
+            throw new Error('Original mission start or resume is unresolved; reconcile before retry')
+          }
+          if (!resuming) return {status:'started',project_id:state.projectId,mission_id:key,job_id:intent.job_id,job_status:intent.job_status}
+          if (!options.resume) throw new Error('Original plan resume requires a supported native resume route')
+          flightSignal.throwIfAborted()
+          await store.beginResume(key,intent.idempotency_key_sha256,intent.job_id)
+          // A thrown or interrupted dispatch leaves the durable reservation for reconciliation.
+          const result=await options.resume(projectId,key,intent.job_id,flightSignal,
+            {request:adapted,binding:matched,keyHash:intent.idempotency_key_sha256})
+          if (result.status==='cancelled') {
+            await store.finishResume(key,intent.idempotency_key_sha256,intent.job_id,null)
+            return result
+          }
+          if (result.status!=='resumed' || result.project_id!==projectId || result.mission_id!==key) {
+            throw new Error('Invalid native mission resume receipt; reconciliation required')
+          }
+          await store.finishResume(key,intent.idempotency_key_sha256,intent.job_id,result)
+          return result
         }
+        if (resuming) throw new Error('Original plan resume requires a persisted admitted intent for native resume')
         flightSignal.throwIfAborted()
         return await options.start(adapted,key,flightSignal,binding,originalKeyHash)
       },signal,()=>{ if (bindings.get(flightKey)===binding) bindings.delete(flightKey) })

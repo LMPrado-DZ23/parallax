@@ -16,6 +16,8 @@ const providerMissionTargetSchema = z.object({
 
 
 export const originalMissionPolicySchema = z.object({
+  // Explicit opt-in to a deterministic plan when the caller supplies no DAG.
+  planWhenMissing:z.literal('single_worker_review').optional(),
   executorTarget:z.string().min(1).max(320),
   reviewerTarget:z.string().min(1).max(320),
   targetByNode:z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/),z.string().min(1).max(320))

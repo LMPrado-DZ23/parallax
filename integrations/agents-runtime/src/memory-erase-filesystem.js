@@ -25,6 +25,7 @@ async function readTree(directory, prefix, output) {
     // Match the portable exporter: lock protocol files are operational state,
     // and can change while the project lock is held.
     if (guardFile) {
+      if (child.name === '.lock-protocol.sqlite' && stat.isDirectory()) continue;
       if (!stat.isFile() || stat.nlink !== 1) throw new Error('Erasure refused an invalid lock guard');
       continue;
     }

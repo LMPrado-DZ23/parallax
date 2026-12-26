@@ -21,13 +21,15 @@ const original = z.object({
   mission_id: id,
   goal: z.string().min(1).max(8000).regex(/\S/),
   acceptance_criteria: z.array(z.string().min(1).max(2000).regex(/\S/)).max(32).optional(),
-  plan: z.object({ nodes: z.array(node).min(2).max(30) }).strict(),
+  plan: z.object({ nodes: z.array(node).min(2).max(30) }).strict().optional(),
+  resume_plan: z.boolean().optional(),
 }).strict()
 
 /** Explicit caller policy, validated and disclosed before any provider dispatch. */
 export type OriginalMissionProviderPolicy = Pick<Dz23ProviderMissionStartRequest,
   'targets' | 'dailyLimitUsd' | 'callLimitUsd' | 'maxCalls'> & {
   projectId: string
+  planWhenMissing?: 'single_worker_review'
   executorTarget: string
   reviewerTarget: string
   targetByNode?: Record<string, string>
@@ -38,7 +40,16 @@ export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissio
   if (request.project_id !== policy.projectId) {
     throw new Error('Original mission project or independent targets are not authorized')
   }
-  const nodes = request.plan.nodes
+  // Native provider missions do not expose resume_plan or caller-owned leases.
+  // Identical retries use the existing durable intent, without restarting work.
+  if (request.resume_plan) throw new Error('Original plan resume requires a supported native resume route')
+  if (!request.plan && policy.planWhenMissing !== 'single_worker_review') {
+    throw new Error('Original mission without a plan requires an explicit planWhenMissing policy')
+  }
+  const nodes: z.infer<typeof node>[] = request.plan?.nodes ?? [
+    { id: 'work', role: 'worker' as const, prompt: `Execute the mission goal:\n${request.goal}` },
+    { id: 'review', role: 'reviewer' as const, prompt: `Independently review the worker's result against the mission goal and acceptance criteria.\n${request.goal}`, depends_on: ['work'] },
+  ]
   const byId = new Map(nodes.map(node => [node.id, node]))
   const workers = nodes.filter(node => node.role !== 'reviewer')
   const reviewers = nodes.filter(node => node.role === 'reviewer')

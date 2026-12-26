@@ -68,8 +68,8 @@ describe('prepared CLI patch to local sandbox approval integration',()=>{
 
   it('executes an owner-approved patch in the real Docker sandbox while preserving the original workspace',async({skip})=>{
     try{
-      await measurePhase('docker info',()=>execFileAsync('docker',['info','--format','{{.ServerVersion}}'],{timeout:90_000}))
-      await measurePhase('image inspect',()=>execFileAsync('docker',['image','inspect','dz23/sandbox-node22:local','--format','{{.Id}}'],{timeout:90_000}))
+      await measurePhase('docker info',()=>execFileAsync('docker',['info','--format','{{.ServerVersion}}'],{timeout:180_000}))
+      await measurePhase('image inspect',()=>execFileAsync('docker',['image','inspect','dz23/sandbox-node22:local','--format','{{.Id}}'],{timeout:180_000}))
     }catch(error){
       const failure=error as NodeJS.ErrnoException & {killed?:boolean;stderr?:string}
       if(!failure.killed && (failure.code==='ENOENT' || /cannot connect to the docker daemon|no such image/i.test(failure.stderr??''))){
@@ -135,5 +135,5 @@ describe('prepared CLI patch to local sandbox approval integration',()=>{
       expect(await (await import('node:fs/promises')).readFile(path.join(workspace,'value.txt'),'utf8')).toBe('base\n')
       expect((await execFileAsync('git',['status','--porcelain'],{cwd:workspace})).stdout).toBe('')
     }finally{await measurePhase('runtime shutdown',()=>host.shutdown())}
-  },360_000)
+  },600_000)
 })

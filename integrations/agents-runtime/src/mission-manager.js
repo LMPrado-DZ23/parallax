@@ -1,3 +1,4 @@
+import {countDagDispatches, nextResumeLineage, validatePersistedResume, resumePersistedMission} from './mission-resume-lineage.js';
 import crypto from 'node:crypto';
 import {ToolError} from './errors.js';
 import {validatePlan, planHash, fullPlanHash, runDag, initialDagState, dagSummary} from './mission-dag.js';
@@ -53,6 +54,8 @@ const saveLoop = async (memory, job, fields, {releaseFence = false} = {}) => {
     ...(fields.reason ? {reason: fields.reason} : {}), ...(job.plan_hash ? {plan_hash: job.plan_hash} : {}),
     ...(job.deadline_at ? {deadline_at: job.deadline_at} : {}),
     ...(job.resumes_job_id ? {resumes_job_id: job.resumes_job_id} : {}),
+    ...(job.resumeLineage ? {resume_lineage:{...job.resumeLineage, provider_calls_used:job.providerCallCount}} : {}),
+    ...(job.providerCallLimit !== undefined ? {provider_call_limit:job.providerCallLimit, provider_calls_used:job.providerCallCount} : {}),
     ...(job.fence?.epoch ? {lease_epoch: job.fence.epoch} : {}),
     ...(job.idempotency ? {idempotency: job.idempotency} : {})};
   if (fields.started_at) job.executionStartedAt = fields.started_at;
@@ -99,6 +102,9 @@ const saveLoop = async (memory, job, fields, {releaseFence = false} = {}) => {
     if (persistedState !== state) addTransition(job.id, persistedState, state, fields.reason || fields.status);
     if (archived?.state === 'superseded') addTransition(archived.job_id, previous.state, 'superseded', 'resume');
     const priorQueue = current.job_queue?.job_id === job.id ? current.job_queue : null;
+    if (job.persistedResume && state === 'queued') {
+      validatePersistedResume(current, job.persistedResume);
+    }
     let queue = priorQueue;
     if (state === 'queued') {
       queue = {schema: 1, job_id: job.id, state: job.claimingQueued ? 'claimed' : 'queued',
@@ -107,7 +113,8 @@ const saveLoop = async (memory, job, fields, {releaseFence = false} = {}) => {
         updated_at: updatedAt};
     } else if (priorQueue) {
       queue = {...priorQueue, state: state === 'running' ? 'running' : state, updated_at: updatedAt};
-      if (!['queued', 'running', 'retry_wait'].includes(state)) delete queue.spec;
+      if (!['queued', 'running', 'retry_wait'].includes(state) &&
+          !(state === 'paused' && (job.idempotency || job.resumeLineage) && job.nodes && queue.recoverable)) delete queue.spec;
     }
     const patch = {loop_state: loop, job_state: jobState, ...(queue ? {job_queue: queue} : {}),
       ...(archived ? {job_history: [...history, archived]} : history.length ? {job_history: history} : {}),
@@ -348,7 +355,10 @@ export function startMissionQueueWorker(deps, {logger = {warn() {}, info() {}}, 
 
 export function missionStart(deps, args = {}) {
   const start = prepareMissionStart(args), nodes = start.nodes;
+  if (args.max_calls !== undefined && (!nodes || !start.idempotency || !Number.isSafeInteger(args.max_calls) ||
+      args.max_calls < 1 || args.max_calls > 100)) throw new ToolError('invalid_argument', 'Provider call limit requires an idempotent DAG');
   return launch(deps, {
+    ...(args.max_calls !== undefined ? {providerCallLimit:args.max_calls, providerCallCount:0} : {}),
     ...(nodes ? {nodes, plan_hash: planHash(nodes), resume_plan: args.resume_plan === true} : {}),
     ...(args.redrive ? {redrive: args.redrive} : {}),
     id: `job-${crypto.randomUUID()}`, project_id: start.projectId, mission_id: start.missionId, goal: args.goal,
@@ -466,7 +476,10 @@ export async function missionResume(deps, id, {fence_token, external_fence = fal
   old.state = 'resuming';
   try {
     await old.settled;
+    const lineage = old.nodes && (old.resumeLineage || old.idempotency) ? nextResumeLineage(old, old.id) : undefined;
     const started = await launch(deps, {...old, id: `job-${crypto.randomUUID()}`, state: 'queued', resumed: true,
+      persistedResume:undefined, ...(lineage ? {resumeLineage:lineage, idempotency:undefined,
+        providerCallCount:countDagDispatches(old.dag)} : {}),
       resumes_job_id: old.id, started_at: now(), persistedJobState: undefined, queued_at: undefined, executionStartedAt: undefined,
       fenceToken: external_fence ? fence_token : undefined, externalFence: Boolean(external_fence && fence_token), controller: new AbortController(), pauseRequested: false});
     old.state = 'resumed';
@@ -476,4 +489,8 @@ export async function missionResume(deps, id, {fence_token, external_fence = fal
     old.state = 'paused';
     throw error;
   }
+}
+
+export function missionResumePersisted(deps, args) {
+  return resumePersistedMission(deps, args, {jobs, launch, now});
 }

@@ -1,5 +1,5 @@
 import {ToolError} from './errors.js';
-import {MAX_PROVIDER_DISPATCHES_PER_TASK, ROLES} from './constants.js';
+import {MAX_PROVIDER_DISPATCHES_PER_TASK, ROLES, TARGET_PATTERN} from './constants.js';
 import {TASK_TYPES} from './routing-stats.js';
 import {assertMissionFence} from './mission-fencing.js';
 import {assertMissionTaskTransition, TASK_TRANSITION_LIMIT, taskTransitionReason} from './mission-task-state.js';
@@ -39,6 +39,10 @@ export function validatePlan(plan) {
       throw new ToolError('invalid_plan', 'CLI executor requires a reviewer or worker role and a valid cli_id of at most 128 characters', {id: node.id});
     }
     if (node.executor !== 'cli' && node.cli_id !== undefined) throw new ToolError('invalid_plan', 'cli_id is only valid for CLI executor nodes', {id: node.id});
+    if (node.target !== undefined && (typeof node.target !== 'string' || !new RegExp(TARGET_PATTERN).test(node.target) ||
+        (node.executor !== undefined && node.executor !== 'delegate'))) {
+      throw new ToolError('invalid_plan', 'target requires a valid provider delegate target', {id: node.id});
+    }
     if (node.output_schema !== undefined && (!node.output_schema || typeof node.output_schema !== 'object' || Array.isArray(node.output_schema))) {
       throw new ToolError('invalid_plan', 'output_schema must be an object', {id: node.id});
     }
@@ -51,7 +55,8 @@ export function validatePlan(plan) {
       ...(node.executor === 'acp' ? {executor: 'acp'} : {}),
       ...(node.executor === 'cli' ? {executor: 'cli', cli_id: node.cli_id} : {}),
       ...(node.output_schema !== undefined ? {output_schema: node.output_schema} : {}),
-      depends_on: [...new Set(node.depends_on || [])], max_attempts: Math.min(Math.max(Number(node.max_attempts) || 2, 1), 3)};
+      depends_on: [...new Set(node.depends_on || [])], max_attempts: Math.min(Math.max(Number(node.max_attempts) || 2, 1), 3),
+      ...(node.target !== undefined ? {target:node.target} : {})};
   });
   for (const node of normalized) {
     for (const dep of node.depends_on) if (dep === node.id || !ids.has(dep)) throw new ToolError('invalid_plan', 'depends_on must reference other existing nodes', {id: node.id, depends_on: dep});
@@ -300,7 +305,7 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
           await persist();
           return;
         }
-        const call = async value => router.delegate({...value, project_id: job.project_id, mission_id: job.mission_id, role: node.role, task_type: node.task_type,
+        const call = async value => router.delegate({...value, ...(node.target ? {target:node.target, strictTarget:node.target !== 'auto'} : {}), project_id: job.project_id, mission_id: job.mission_id, role: node.role, task_type: node.task_type,
           // Keep the stable DAG task identity for recovery/ledger correlation; make each schema repair a distinct request.
           request_id: value.task_id?.startsWith('structured-attempt-') ? `${job.id}:${node.id}:${value.task_id}` : job.id,
           task_id: node.id, task_attempt_id: entry.attempt_id, task_generation: entry.generation, plan_hash: fullPlanHash(nodes), signal, fence: job.fence,
@@ -313,6 +318,10 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
             return true;
           },
           claimProviderDispatch: async () => {
+            if (job.providerCallCount !== undefined) {
+              if (job.providerCallLimit !== undefined && job.providerCallCount >= job.providerCallLimit) return false;
+              job.providerCallCount++;
+            }
             const used = Number.isSafeInteger(entry.provider_dispatches) && entry.provider_dispatches >= 0 ? entry.provider_dispatches : MAX_PROVIDER_DISPATCHES_PER_TASK;
             if (used >= MAX_PROVIDER_DISPATCHES_PER_TASK) return false;
             entry.provider_dispatches = used + 1;
@@ -443,52 +452,4 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
   return failed.length ? {status: 'failed', failed_nodes: failed} : {status: 'nodes_completed'};
 }
 
-export function initialDagState(nodes, persisted, hash) {
-  const previous = persisted?.plan_hash === hash ? persisted.tasks || persisted.nodes || {} : {};
-  return Object.fromEntries(nodes.map(n => {
-    const old = previous[n.id];
-    const escalationClaim = old?.escalation_claimed === true ? {escalation_claimed: true} : {};
-    const providerDispatches = Number.isSafeInteger(old?.provider_dispatches) && old.provider_dispatches >= 0
-      ? old.provider_dispatches : old && (old.attempts || old.attempt_count || 0) > 0 ? MAX_PROVIDER_DISPATCHES_PER_TASK : 0;
-    const providerDispatchState = {provider_dispatches: providerDispatches};
-    const routeAttemptState = validateRouteAttemptEvents(old?.route_attempt_events, {expectedAttemptId: old?.route_attempt_binding_id});
-    const routeAttemptFields = routeAttemptState.length
-      ? {route_attempt_events: routeAttemptState, route_attempt_binding_id: old.route_attempt_binding_id} : {};
-    const legacy = {done: 'succeeded', running: 'uncertain'};
-    const oldStatus = old?.state === 'running' ? 'uncertain' : old?.state || legacy[old?.status] || old?.status;
-    const succeeded = oldStatus === 'succeeded';
-    if (succeeded) return [n.id, {title: n.title, role: n.role, depends_on: n.depends_on, status: 'done',
-      attempts: old.attempts || old.attempt_count || 0, generation: old.generation || 1,
-      ...escalationClaim, ...providerDispatchState, ...routeAttemptFields,
-      ...(old.staged_changes !== undefined ? {staged_changes: validateAcpStagedChanges(old.staged_changes)} : {}),
-      ...(old.acp_route_escalation ? {acp_route_escalation: validateAcpRouteEscalation(old.acp_route_escalation)} : {}),
-      ...(old.acp_route_escalation ? {acp_route_attempt_count: 2} : {}),
-      ...(old.output !== undefined ? {output: old.output} : {}), ...(old.provider ? {provider: old.provider} : {}), ...(old.model ? {model: old.model} : {}),
-      ...(old.structured_output !== undefined ? {structured_output: old.structured_output} : {}),
-      ...(old.finished_at ? {finished_at: old.finished_at} : {})}];
-    if (oldStatus === 'retry_wait') {
-      const nextAttempt = Date.parse(old.next_attempt_at || '');
-      const attempts = Number(old.attempts ?? old.attempt_count);
-      if (!Number.isFinite(nextAttempt) || old.attempt_effect_outcome !== 'failed_before_effect' ||
-          old.attempt_status !== 'error_returned' || typeof old.attempt_id !== 'string' || !old.attempt_id ||
-          !Number.isInteger(attempts) || attempts < 1 || attempts >= n.max_attempts) return [n.id, {title: n.title, role: n.role, depends_on: n.depends_on, status: 'failed',
-        attempts: Number.isInteger(attempts) && attempts >= 0 ? attempts : 0, generation: old.generation || 1, ...escalationClaim, ...providerDispatchState, error: 'retry_evidence_invalid'}];
-      return [n.id, {title: n.title, role: n.role, depends_on: n.depends_on, status: 'retry_wait',
-        attempts, generation: old.generation || 1, attempt_id: old.attempt_id, attempt_status: old.attempt_status,
-        ...escalationClaim, ...providerDispatchState, ...routeAttemptFields,
-        next_attempt_at: new Date(nextAttempt).toISOString(),
-        ...(old.attempt_effect_outcome === 'failed_before_effect' ? {attempt_effect_outcome: old.attempt_effect_outcome} : {}),
-        ...(old.error ? {error: old.error} : {})}];
-    }
-    const terminal = ['failed', 'skipped', 'uncertain', 'dead_letter', 'cancelled'].includes(oldStatus);
-    if (terminal) return [n.id, {title: n.title, role: n.role, depends_on: n.depends_on, status: oldStatus,
-      attempts: old.attempts || old.attempt_count || 0, generation: old.generation || 1,
-      ...escalationClaim, ...providerDispatchState, ...routeAttemptFields,
-      ...(old.error ? {error: old.error} : oldStatus === 'uncertain' ? {error: 'effect_outcome_unknown'} : {}),
-      ...(old.finished_at ? {finished_at: old.finished_at} : {})}];
-    return [n.id, {title: n.title, role: n.role, depends_on: n.depends_on, status: 'pending',
-      attempts: old ? (old.attempts || old.attempt_count || 0) : 0, generation: old?.generation || 1,
-      ...escalationClaim, ...providerDispatchState, ...routeAttemptFields,
-      ...(old?.error ? {error: old.error} : {})}];
-  }));
-}
+export {initialDagState} from './mission-dag-checkpoint.js';

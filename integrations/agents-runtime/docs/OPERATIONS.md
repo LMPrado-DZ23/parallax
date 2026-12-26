@@ -606,3 +606,36 @@ o teste Docker de `patch_validate` foi exercitado separadamente.
 `npm run build:agents-runtime-native` seleciona MSVC quando `cl.exe` e `link.exe` estão disponíveis; caso contrário usa MinGW-w64 com alvo Rust GNU. Para fixar um alvo, defina `PARALLAX_WINDOWS_RUST_TARGET` como `x86_64-pc-windows-msvc` ou `x86_64-pc-windows-gnu`. O addon é colocado em `integrations/agents-runtime/native/prebuilds/win32-x64/dz23_workspace_napi.node` e copiado para o bundle do runtime. Rode `npm run check:agents-runtime-native` para verificar isolamento de diretório e encerramento de processos em Windows. Esses testes locais não provam compatibilidade com todas as máquinas Windows nem com integrações externas.
 
 O builder publica o prebuild Windows versionado com rename atômico relativo a handles nativos do Windows. Ele mantém a cadeia de diretórios aberta sem compartilhamento de exclusão, recusa reparse points e limpa falhas apenas pelo handle do temporário; não substitui o arquivo por operações de pathname em Node. Isso altera o arquivo `.node` na árvore local; reveja o diff antes de incluí-lo num commit. O empacotador chamado diretamente mantém o modo sem sobrescrita por padrão.
+
+
+### Filesystem lock protocol without node:sqlite
+
+Filesystem memory can run without the SQLite built-in. The first lock in a
+new directory atomically selects the protocol at `.lock-protocol.sqlite`.
+A regular file denotes the existing SQLite guard. A directory denotes the
+filesystem protocol, with an exclusive `held` directory and owner metadata.
+SQLite-enabled versions of this runtime honor either marker. Older versions
+cannot open the directory as a SQLite database and must be upgraded before
+sharing the directory. Never replace or delete the marker while processes
+may use the state directory.
+
+An existing SQLite guard file cannot be used without node:sqlite. The runtime
+fails closed with `lock_guard_sqlite_required`. Keep the original directory
+and use a compatible Node runtime to export a portable memory snapshot.
+Stop all writers, back up the original state, and import the validated snapshot
+into a fresh, separate filesystem state directory. Verify projects, missions,
+usage and snapshot integrity before changing the configured state directory.
+Keep the original available for rollback. Do not rename or delete the guard
+file to force an in-place conversion.
+
+The filesystem guard is never automatically stolen. A process crash while
+holding it may leave `.lock-protocol.sqlite/held` and a directory `.lock`.
+The runtime times out rather than entering concurrently. To recover, stop all
+processes that can access the state directory, verify no holder or contender
+is running on any host, and take a backup. Inspect the guard's owner.json and
+the lock's owner.json. Only after confirming the guard holder is dead and
+all participants are stopped, remove the `held` directory and its owner
+record, retaining the `.lock-protocol.sqlite` directory itself. Restart one
+instance. Normal stale-lock recovery still requires the existing host/process
+identity checks. If ownership cannot be established, leave the guard in place
+and escalate to an operator. Never automatically remove a guard on age alone.

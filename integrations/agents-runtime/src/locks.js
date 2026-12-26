@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {DatabaseSync} from 'node:sqlite';
 import {SCHEMA_VERSIONS} from './constants.js';
 import {ToolError} from './errors.js';
 import {sleep, ensureDir} from './fsutil.js';
@@ -151,20 +150,81 @@ async function removeStaleLockUnderGuard(lockPath, inspection) {
   return true;
 }
 
-/** The guard file is permanent. SQLite releases its OS lock when the process dies.
- * Every participant must hold this transaction throughout the directory lock lifecycle. */
+// A directory at the SQLite guard path reserves the protocol for filesystem-only
+// participants. Older SQLite participants cannot open it as a database. Never
+// convert an existing guard file or automatically break an abandoned guard.
+async function acquireFilesystemProtocolGuard(file, deadline, dir) {
+  const guard = path.join(file, 'held');
+  const token = crypto.randomUUID();
+  for (;;) {
+    try { await fs.mkdir(guard, {mode: 0o700}); break; }
+    catch (error) {
+      if (!TRANSIENT.has(error.code)) throw error;
+      if (Date.now() > deadline) throw new ToolError('lock_timeout', `Memory protocol guard timeout for ${path.basename(dir)}`,
+        {recovery: 'Verify all holders have stopped before manually recovering the protocol guard'});
+      await sleep(20 + Math.random() * 30);
+    }
+  }
+  const ownerFile = path.join(guard, OWNER_FILE);
+  try { await fs.writeFile(ownerFile, JSON.stringify({token, pid: process.pid, created_at: new Date().toISOString()}), {flag: 'wx', mode: 0o600}); }
+  catch (error) { await fs.rmdir(guard).catch(() => {}); throw error; }
+  return async () => {
+    const owner = JSON.parse(await fs.readFile(ownerFile, 'utf8'));
+    if (owner.token !== token) throw new ToolError('lock_release_unconfirmed', 'Memory protocol guard ownership changed');
+    await fs.unlink(ownerFile);
+    await fs.rmdir(guard);
+  };
+}
+
+let sqliteModule;
+async function loadSqlite() {
+  if (!sqliteModule) sqliteModule = import('node:sqlite').catch(error => {
+    if (error.code === 'ERR_UNKNOWN_BUILTIN_MODULE') return null;
+    throw error;
+  });
+  return sqliteModule;
+}
+
+/** Hold the protocol guard for the entire directory-lock lifecycle. */
 async function acquireProtocolGuard(dir, deadline) {
   await ensureDir(dir);
   const file = path.join(dir, '.lock-protocol.sqlite');
-  const handle = await fs.open(file, 'a', 0o600);
+  const existing = await fs.lstat(file).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
+  if (existing?.isDirectory() && !existing.isSymbolicLink()) return acquireFilesystemProtocolGuard(file, deadline, dir);
+  if (existing && (!existing.isFile() || existing.nlink !== 1)) {
+    throw new ToolError('lock_guard_invalid', 'Memory lock guard is not a regular private file');
+  }
+  const sqlite = await loadSqlite();
+  if (!sqlite) {
+    if (existing) throw new ToolError('lock_guard_sqlite_required', 'Existing SQLite lock guard requires node:sqlite; no data was changed');
+    try { await fs.mkdir(file, {mode: 0o700}); }
+    catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      // Another process selected the protocol first. Re-evaluate without conversion.
+      const current = await fs.lstat(file);
+      if (!current.isDirectory() || current.isSymbolicLink()) {
+        throw new ToolError('lock_guard_sqlite_required', 'Existing SQLite lock guard requires node:sqlite; no data was changed');
+      }
+    }
+    return acquireFilesystemProtocolGuard(file, deadline, dir);
+  }
+  let handle;
+  try { handle = await fs.open(file, 'a', 0o600); }
+  catch (error) {
+    const current = await fs.lstat(file).catch(() => null);
+    if (current?.isDirectory() && !current.isSymbolicLink()) return acquireFilesystemProtocolGuard(file, deadline, dir);
+    throw error;
+  }
   await handle.close();
   const stat = await fs.lstat(file);
   if (!stat.isFile() || stat.nlink !== 1) throw new ToolError('lock_guard_invalid', 'Memory lock guard is not a regular private file');
-  const db = new DatabaseSync(file);
+  const db = new sqlite.DatabaseSync(file);
   try {
     db.exec('PRAGMA busy_timeout=0');
     for (;;) {
-      try { db.exec('BEGIN IMMEDIATE'); return db; }
+      try { db.exec('BEGIN IMMEDIATE'); return async () => {
+        try { db.exec('ROLLBACK'); } finally { db.close(); }
+      }; }
       catch (error) {
         if (![5, 6].includes(error.errcode)) throw error;
         if (Date.now() > deadline) {
@@ -179,15 +239,11 @@ async function acquireProtocolGuard(dir, deadline) {
   } catch (error) { db.close(); throw error; }
 }
 
-function releaseProtocolGuard(db) {
-  try { db.exec('ROLLBACK'); } finally { db.close(); }
-}
-
 /** Administrative recovery uses the same exclusion protocol as normal holders. */
 export async function removeStaleLock(lockPath, inspection) {
   const db = await acquireProtocolGuard(path.dirname(lockPath), Date.now() + DEFAULT_LOCK_TIMEOUT_MS);
   try { return await removeStaleLockUnderGuard(lockPath, inspection); }
-  finally { releaseProtocolGuard(db); }
+  finally { await db(); }
 }
 
 /** An unreadable or malformed owner record never proves ownership. */
@@ -235,7 +291,7 @@ export async function withDirLock(dir, fn, options = {}) {
   const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS);
   const db = await acquireProtocolGuard(dir, deadline);
   try { return await withDirLockUnderGuard(dir, fn, {...options, timeoutMs: Math.max(0, deadline - Date.now())}); }
-  finally { releaseProtocolGuard(db); }
+  finally { await db(); }
 }
 
 async function withDirLockUnderGuard(dir, fn, {timeoutMs = DEFAULT_LOCK_TIMEOUT_MS, staleMs = DEFAULT_LOCK_STALE_MS, onRecovered} = {}) {

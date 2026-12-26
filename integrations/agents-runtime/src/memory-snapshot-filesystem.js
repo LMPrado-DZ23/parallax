@@ -48,6 +48,8 @@ async function collectFiles(dir, prefix = '', budget = {bytes: 0}) {
     if (stat.isSymbolicLink()) throw new Error(`Snapshot refused a symbolic link: ${relative}`);
     // The lock protocol's SQLite files are operational state, never portable memory.
     if (guardFile) {
+      // The filesystem protocol reserves the SQLite guard path as a directory.
+      if (child.name === '.lock-protocol.sqlite' && stat.isDirectory()) continue;
       if (!stat.isFile() || stat.nlink !== 1) throw new Error(`Snapshot refused an invalid lock guard: ${relative}`);
       continue;
     }

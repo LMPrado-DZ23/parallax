@@ -21,3 +21,15 @@ A guarda SQLite do protocolo de locks foi testada entre participantes novos. A c
 
 ## Operação
 O checkpoint registra trabalho em andamento. Consulte o resultado mais recente de cada teste nos registros de continuidade. Não inclua credenciais, caches, builds ou dados privados em commits. O proprietário autorizou enviar o material de continuidade à branch de trabalho. Esta autorização não inclui gastos, publicação de releases ou deploy.
+
+## Checkpoint de integração local
+
+O SHA remoto 477b573 teve CI com falhas em lint e bundle desatualizado. As correções posteriores estão na árvore local e precisam ser incluídas em novo checkpoint autorizado.
+
+O fluxo de missão original ganhou planejamento explícito sem DAG, retomada com recibo persistido e recuperação de DAG pausado em outro processo. O teste multiprocesso usa provedores locais controlados. A autorização desktop e os provedores comerciais ainda exigem homologação real. A linhagem de retomadas subsequentes passou no teste multiprocesso 4/4, com limite de 100 gerações.
+
+O runtime recebeu fallback de lock filesystem quando SQLite não está disponível. O fallback exige recuperação administrativa após morte do processo que segura o guard. A coexistência com versões legadas continua sem homologação. Não remover guards automaticamente por idade.
+
+A regressão desktop registrou 951 aprovados, 2 ignorados e 1 falha na consulta inicial ao Docker. O reteste focado após ampliação do prazo passou 2/2. Typecheck passou. O lint após extração passou em 307 arquivos. O manifesto passou em 470 entradas e o smoke do bundle passou. Typecheck passou. A regressão integral deve ser repetida na árvore final. O CI remoto de 477b573 falhou e as correções posteriores estão locais.
+
+Progresso global e prazo permanecem NOT_VERIFIED até reconciliação do denominador obrigatório. Revisões DeepSeek e Qwen permanecem pendentes. Nenhum custo externo autorizado para este bloco.

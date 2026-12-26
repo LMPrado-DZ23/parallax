@@ -22,6 +22,7 @@ import {withMemoryMissionAdmissionLock} from './mission-admission-lock.js';
 import {isFilesystemCaseInsensitive} from './filesystem-case-sensitivity.js';
 import {reserveFilesystemBudgetReservation, updateFilesystemBudgetReservation, listFilesystemBudgetReservations, listFilesystemSystemBudgetReservations, appendFilesystemSystemProviderAttemptEvent, listFilesystemSystemProviderAttemptEvents, appendFilesystemSystemProviderReconciliation, appendFilesystemSystemProviderTerminalReconciliation, listFilesystemSystemProviderReconciliations, prepareFilesystemSystemProviderAppliedReconciliationWrite, prepareFilesystemSystemProviderAttemptWrite, prepareFilesystemSystemProviderAttemptSettlementWrite, prepareFilesystemBudgetSettlementWrite} from './memory-budget-reservations.js'; import {reconcileFilesystemMissionTask} from './filesystem-mission-task-reconciliation.js';
 import {publicDailyUsage, dailyTotalsOnly, budgetReservations, systemProviderAttemptReceiptMetadata} from './usage-private-metadata.js';
+import {readFilesystemProviderStatus, updateFilesystemProviderStatus} from './filesystem-provider-status.js';
 
 // No trailing dot: Windows strips it, so `proj.` and `proj` would share one directory.
 const ID = /^[a-zA-Z0-9](?:[a-zA-Z0-9._-]{0,118}[a-zA-Z0-9_-])?$/;
@@ -454,24 +455,10 @@ export class ProjectMemory {
     });
   }
 
-  getProviderStatus() {
-    const dir = this.providersDir();
-    return this.readLocked(dir, () => readJson(path.join(dir, 'status.json'), {schema: 1, providers: {}}, {root: this.root}));
-  }
+  getProviderStatus() { return readFilesystemProviderStatus(this); }
 
   /** Replace one provider's persisted catalog/verification status with update(previous). */
-  updateProviderStatus(provider, update) {
-    const dir = this.providersDir();
-    return this.lockAt(dir, async () => {
-      const file = path.join(dir, 'status.json');
-      const current = await readJson(file, {schema: 1, providers: {}}, {root: this.root});
-      const providers = {...(current.providers || {})};
-      const next = update(Object.hasOwn(providers, provider) ? providers[provider] : {});
-      Object.defineProperty(providers, provider, {value: next, enumerable: true, writable: true, configurable: true});
-      await this.write(file, {schema: 1, updated_at: new Date().toISOString(), providers});
-      return next;
-    });
-  }
+  updateProviderStatus(provider, update) { return updateFilesystemProviderStatus(this, provider, update); }
   async listProjects() {
     const directory = path.join(this.root, 'projects');
     const ids = await listIds(directory);

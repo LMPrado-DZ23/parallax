@@ -42,7 +42,7 @@ function assertRole(role) {
 
 export async function delegate(router, {project_id = 'default', mission_id = crypto.randomUUID(), goal, prompt, role = 'worker', target = 'auto', metadata = {}, request_id, task_id,
     task_attempt_id, task_generation, plan_hash, independent = false, signal, task_type, fence, claimEscalation, claimProviderDispatch, disableProviderRetries = false,
-    forceEscalation = false, escalationTrigger, suppressTaskTypeEscalationAudit = false, forbiddenTargets = [], complexity_signals, complexitySignals = complexity_signals} = {}) {
+    forceEscalation = false, escalationTrigger, suppressTaskTypeEscalationAudit = false, forbiddenTargets = [], strictTarget = false, complexity_signals, complexitySignals = complexity_signals} = {}) {
     if (!goal && !prompt) throw new ToolError('invalid_request', 'goal or prompt is required');
     const correlationValues = [task_attempt_id, task_generation, plan_hash];
     if (correlationValues.some(value => value !== undefined) &&
@@ -75,7 +75,8 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
     await router.refreshSharedCooldowns();
     const taskType = taskTypeOf(role, task_type);
     const forbidden = new Set(forbiddenTargets);
-    const availableCandidates = [...preferred, ...router.availableTargets(taskType).filter(t => !preferred.some(p => targetKey(p) === targetKey(t)))];
+    const availableCandidates = strictTarget ? [...preferred] :
+      [...preferred, ...router.availableTargets(taskType).filter(t => !preferred.some(p => targetKey(p) === targetKey(t)))];
     let candidates = availableCandidates.filter(candidate => !forbidden.has(targetKey(candidate)));
     const excludedIndependentTargets = availableCandidates.length - candidates.length;
     if (independent && forbiddenTargets.length) {

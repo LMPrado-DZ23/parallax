@@ -1,3 +1,4 @@
+import {createMissionResumeRunner} from './mission-resume-mcp.js';
 import crypto from 'node:crypto';
 import {
   SERVER_NAME, SERVER_VERSION, SERVER_DESCRIPTION, SUPPORTED_PROTOCOL_VERSIONS, LEGACY_PROTOCOL_VERSIONS, LATEST_LEGACY_PROTOCOL_VERSION,
@@ -9,7 +10,7 @@ import {RpcError, ToolError, ForbiddenError, RateLimitError, safeText} from './e
 import {nullLogger} from './logger.js';
 import {readWorkspace, searchWorkspace, gitReadonly, resolveWorkspace} from './workspace.js';
 import {attachProjectContext} from './context-attachment.js';
-import {missionStart, missionStartReplay, missionStatus, missionPause, missionResume, missionCancel, missionProject, missionJobsForScope, assertMissionJobLease} from './mission-manager.js';
+import {missionStart, missionStartReplay, missionStatus, missionPause, missionResume, missionResumePersisted, missionCancel, missionProject, missionJobsForScope, assertMissionJobLease} from './mission-manager.js';
 import {cancelLocalMissionControl, validateLocalMissionControl} from './mission-local-control.js';
 import {claimMission, releaseMission, exportHandoff, assertLease, activeLeasesForScope, clearExpiredLeasesForScope, withMissionLeaseGuard} from './coordination.js';
 import {scrubAutomaticMemoryBackupsUnlocked} from './memory-erasure-backups.js';
@@ -245,15 +246,8 @@ function toolRunner(router, memory, {acpExecutor, cliExecutor, cliInventory, rea
       return missionStatus(memory, args);
     },
     mission_pause: async ({job_id, lease_token}, ctx) => { authorizeMissionJob(ctx, job_id); await assertMissionJobLease(router.cfg, job_id, lease_token); return missionPause(job_id); },
-    mission_resume: async ({job_id, lease_token}, ctx) => {
-      authorizeMissionJob(ctx, job_id);
-      const scope = await assertMissionJobLease(router.cfg, job_id, lease_token);
-      if (!scope) throw new ToolError('job_not_found', 'Mission job was not found');
-      return withMissionStartGuard(memory, scope.project_id, async () => {
-        await assertNoErasureGuard(memory, scope.project_id, scope.mission_id);
-        return missionResume(missionDeps, job_id, {fence_token: lease_token, external_fence: Boolean(lease_token)});
-      });
-    },
+    mission_resume: createMissionResumeRunner({authorizeProject, authorizeMissionJob, assertMissionJobLease, router, memory,
+      withMissionStartGuard, assertNoErasureGuard, missionResumePersisted, missionResume, missionDeps}),
     mission_cancel: async ({job_id, lease_token}, ctx) => {
       authorizeMissionJob(ctx, job_id);
       const scope = await assertMissionJobLease(router.cfg, job_id, lease_token);

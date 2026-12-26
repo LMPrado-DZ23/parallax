@@ -8,6 +8,7 @@ export const MISSION_QUEUE_SPEC_LIMIT_BYTES = 512 * 1024;
 export function missionQueueSpec(job) {
   if (job.externalFence) return null;
   const spec = {schema: 1, goal: job.goal, ...(job.nodes ? {nodes: job.nodes, plan_hash: job.plan_hash, resume_plan: job.resume_plan === true} : {}),
+    ...(job.providerCallLimit !== undefined ? {provider_call_limit:job.providerCallLimit} : {}),
     ...(job.redrive ? {redrive: job.redrive} : {}),
     roles: job.roles, routing_strategy: job.routing_strategy, acceptance_criteria: job.acceptance_criteria,
     max_iterations: job.max_iterations, ...(job.deadline_at ? {deadline_at: job.deadline_at} : {})};
@@ -20,6 +21,10 @@ export function missionQueueSpec(job) {
 }
 
 export function validateMissionQueueSpec(spec) {
+  if (spec?.provider_call_limit !== undefined && (!Number.isSafeInteger(spec.provider_call_limit) ||
+      spec.provider_call_limit < 1 || spec.provider_call_limit > 100)) {
+    throw new ToolError('mission_queue_spec_invalid', 'Invalid persisted provider call limit');
+  }
   if (!spec || typeof spec !== 'object' || Array.isArray(spec) || spec.schema !== 1 ||
       typeof spec.goal !== 'string' || !spec.goal.trim() || !Array.isArray(spec.roles) ||
       !spec.roles.length || spec.roles.length > 7 || spec.roles.some(role => !SWARM_ROLES.includes(role)) ||

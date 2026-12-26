@@ -146,7 +146,7 @@ export async function recoverQueuedMissions(deps, {jobs, ACTIVE, launch, validat
     for (const mission_id of await memory.listMissions(project_id)) {
       if ([...jobs.values()].filter(job => ACTIVE.has(job.state)).length >= ((deps.router?.cfg?.maxMissionJobs) || 2)) return result;
       const mission = await memory.getMission(project_id, mission_id);
-      const queue = mission?.job_queue;
+      const queue = mission?.job_queue?.spec?.provider_call_limit === undefined ? mission?.job_queue : null;
       if (queue?.state === 'running' && queue.spec?.redrive && mission.job_state?.job_id === queue.job_id &&
           mission.job_state.state === 'running' && !jobs.has(queue.job_id)) {
         result.scanned++;

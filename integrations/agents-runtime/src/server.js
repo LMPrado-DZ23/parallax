@@ -29,6 +29,8 @@ export async function serve(argv = [], {acpExecutor, cliExecutor} = {}) {
   if (acpExecutor !== undefined && typeof acpExecutor !== 'function') throw new TypeError('acpExecutor must be supplied by trusted server composition');
   if (cliExecutor !== undefined && typeof cliExecutor !== 'function') throw new TypeError('cliExecutor must be supplied by trusted server composition');
   const readOnly = argv.includes('--read-only');
+  const noQueueRecovery = argv.includes('--no-queue-recovery');
+  if (noQueueRecovery && argv.includes('--http')) throw new TypeError('queue recovery override is available only over stdio');
   const proposalMaintenance = argv.includes('--proposal-maintenance');
   if (readOnly && proposalMaintenance) throw new TypeError('read-only and proposal maintenance modes cannot be combined');
   if (readOnly && argv.includes('--http')) throw new TypeError('read-only mode is available only over stdio');
@@ -128,7 +130,7 @@ export async function serve(argv = [], {acpExecutor, cliExecutor} = {}) {
     stdio = startStdio({processMessage: createRpcProcessor(handler, {logger}), maxFrameBytes: cfg.maxStdioFrameBytes, maxInflight: cfg.stdioMaxInflight, logger});
     logger.info('server_started', {transport: 'stdio', version: SERVER_VERSION, protocol_versions: SUPPORTED_PROTOCOL_VERSIONS});
   }
-  const missionQueueWorker = readOnly || proposalMaintenance ? null : startMissionQueueWorker(missionDeps, {logger});
+  const missionQueueWorker = readOnly || proposalMaintenance || noQueueRecovery ? null : startMissionQueueWorker(missionDeps, {logger});
   const backupScheduler = readOnly || proposalMaintenance ? null : startMemoryBackupScheduler({memory, directory: cfg.memoryBackupDir,
     intervalMs: cfg.memoryBackupIntervalMs, logger, metrics});
 

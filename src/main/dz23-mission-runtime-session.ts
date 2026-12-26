@@ -38,6 +38,7 @@ async function withTimeout<T>(operation: Promise<T>, timeoutMs: number, message:
 export interface Dz23MissionRuntimeSessionOptions {
   projectId: string; stateDir: string; env?: NodeJS.ProcessEnv; runtimeRoot?: string; timeoutMs?: number
   providerGateway?: Dz23ProviderGatewayEnvironment; missionBudget?: Dz23MissionBudget
+  missionMaxCalls?: number
   /** Main-process-resolved roots of the registered project(s) this session may inspect. */
   workspaceRoots?: readonly string[]
   /** Main-process-owned CLI profiles and task binding. Never sourced from renderer command data. */
@@ -99,7 +100,8 @@ export class Dz23MissionRuntimeSession {
         return {project_id:this.options.projectId,mission_id:mission.mission_id!,job_id:intent.job_id,status:intent.job_status}
       }
       let response: unknown
-      try { response = await this.call('mission_start', mission) }
+      try { response = await this.call('mission_start', {...mission,
+        ...(this.options.missionMaxCalls !== undefined ? {max_calls:this.options.missionMaxCalls} : {})}) }
       catch (cause) { throw this.markStartUncertain(mission.mission_id!, idempotencyHash, cause) }
       const value = response as Record<string, unknown>
       const leaseTokenValid = typeof value?.lease_token === 'string' && value.lease_token.length >= 16 && value.lease_token.length <= 512
@@ -236,6 +238,36 @@ export class Dz23MissionRuntimeSession {
       this.jobs.set(result.job_id,{project_id:job.project_id,mission_id:job.mission_id,lease_token:result.lease_token as string,
         status:result.status,ownedBySession:true})
       return this.withoutLease(result) as {job_id:string;project_id:string;mission_id:string;status:string}
+    })
+  }
+
+  /** Recover only the exact desktop-authorized intent, never by starting a new mission. */
+  async resumePersisted(jobId:string, args:MissionArgs, binding:string, maxCalls:number): Promise<{job_id:string;project_id:string;mission_id:string;status:string}> {
+    return this.exclusive(async () => {
+      if (this.closed || !this.options.providerGateway || !this.options.missionBudget ||
+          !Number.isSafeInteger(maxCalls) || maxCalls < 1 || maxCalls > 100 ||
+          this.options.missionMaxCalls !== maxCalls) throw new Error('Provider recovery is not configured')
+      const mission=structuredClone(args)
+      this.validate(mission)
+      const keyHash=missionStartIntentHash(mission,binding)
+      const intent=await this.intentStore.get(mission.mission_id!)
+      if (!intent || intent.phase!=='admitted' || !intent.resume_pending || intent.job_id!==jobId ||
+          intent.idempotency_key_sha256!==keyHash) throw new Error('Persisted mission recovery identity does not match')
+      this.localMissionControlMissionId=mission.mission_id
+      await this.ensureStarted()
+      const scope:Job={project_id:this.options.projectId,mission_id:mission.mission_id!,lease_token:'',status:'paused',ownedBySession:false}
+      const before=await this.readJobStatus(jobId,scope)
+      if (before.status!=='paused' || before.persisted!==true) throw new Error('Only a persisted paused job can be recovered')
+      const result=await this.call('mission_resume',{job_id:jobId,project_id:scope.project_id,mission_id:scope.mission_id,
+        idempotency_key_sha256:keyHash,max_calls:maxCalls}) as Record<string,unknown>
+      if (result.project_id!==scope.project_id || result.mission_id!==scope.mission_id || typeof result.job_id!=='string' ||
+          !/^job-[0-9a-f-]{36}$/i.test(result.job_id) || result.job_id===jobId ||
+          typeof result.lease_token!=='string' || result.lease_token.length<16 || result.lease_token.length>512 ||
+          typeof result.status!=='string' || !JOB_STATUSES.has(result.status)) {
+        throw new Error('Invalid persisted mission resume receipt; reconciliation required')
+      }
+      this.jobs.set(result.job_id,{...scope,lease_token:result.lease_token,status:result.status,ownedBySession:true})
+      return {job_id:result.job_id,project_id:scope.project_id,mission_id:scope.mission_id,status:result.status}
     })
   }
 
@@ -450,7 +482,8 @@ export class Dz23MissionRuntimeSession {
     if (this.closed) throw new Error('mission runtime session is closed')
     if (!this.starting) this.starting = (async () => {
       const runtime = await resolveDz23Node(this.env); if (!runtime) throw new Error('supported DZ23 Node runtime unavailable')
-      const transport = new StdioClientTransport({command: runtime.executable, args: [resolve(this.runtimeRoot, 'src/index.js'), '--stdio'], cwd: this.runtimeRoot,
+      const transport = new StdioClientTransport({command: runtime.executable, args: [resolve(this.runtimeRoot, 'src/index.js'), '--stdio',
+        ...(this.options.providerGateway ? ['--no-queue-recovery'] : [])], cwd: this.runtimeRoot,
         env: dz23RuntimeEnvironment(this.env, resolve(this.options.stateDir), runtime.runAsElectron, this.options.providerGateway,
           undefined, this.options.missionBudget, this.options.workspaceRoots, this.options.acpMission,
           this.localMissionControlMissionId ? {projectId:this.options.projectId,missionId:this.localMissionControlMissionId,

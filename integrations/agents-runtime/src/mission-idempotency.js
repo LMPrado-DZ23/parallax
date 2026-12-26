@@ -51,6 +51,9 @@ export async function findMissionStartReplay(memory, args = {}, jobs = new Map()
       .filter(state => state?.idempotency?.key_sha256 === idem.key_sha256);
     if (prior.length > 1) throw new ToolError('memory_integrity', 'Mission has duplicate persisted idempotency records', {kind: 'mission_idempotency_duplicate'});
     if (!prior.length) return null;
+  if (prior[0].provider_call_limit !== args.max_calls) {
+    throw new ToolError('idempotency_conflict', 'Provider call limit differs from the original mission');
+  }
     if (prior[0].idempotency.request_sha256 !== idem.request_sha256) {
       throw new ToolError('idempotency_conflict', 'idempotency_key was already used with different mission_start arguments');
     }

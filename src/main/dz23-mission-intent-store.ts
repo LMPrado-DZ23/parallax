@@ -23,6 +23,10 @@ export interface Dz23MissionIntent {
   updated_at: string
   job_id?: string
   job_status?: string
+  resume_pending?: true
+  root_job_id?: string
+  previous_job_id?: string
+  resume_generation?: number
 }
 
 interface IntentFile { version: 1; project_id: string; operations: Dz23MissionIntent[] }
@@ -53,6 +57,12 @@ function validateFile(value: unknown, projectId: string): IntentFile {
     if (item.phase === 'admitted' && (typeof item.job_id !== 'string' || typeof item.job_status !== 'string')) {
       throw new Error('DZ23 admitted mission intent lacks its job receipt')
     }
+    if (item.resume_pending !== undefined && (item.resume_pending !== true || item.phase !== 'admitted')) throw new Error('DZ23 mission resume intent is invalid')
+    const hasLineage = item.root_job_id !== undefined || item.previous_job_id !== undefined || item.resume_generation !== undefined
+    if (hasLineage && (item.phase !== 'admitted' || typeof item.root_job_id !== 'string' || !JOB_ID.test(item.root_job_id) ||
+        typeof item.previous_job_id !== 'string' || !JOB_ID.test(item.previous_job_id) ||
+        !Number.isSafeInteger(item.resume_generation) || Number(item.resume_generation) < 1 || Number(item.resume_generation) > 100 ||
+        item.job_id === item.previous_job_id)) throw new Error('DZ23 mission resume lineage is invalid')
     if (item.phase === 'pending' && (item.job_id !== undefined || item.job_status !== undefined)) {
       throw new Error('DZ23 pending mission intent contains an unconfirmed job receipt')
     }
@@ -60,7 +70,10 @@ function validateFile(value: unknown, projectId: string): IntentFile {
       ...(typeof item.original_key_sha256 === 'string' ? {original_key_sha256:item.original_key_sha256} : {}),
       phase: item.phase as Dz23MissionIntent['phase'], created_at: item.created_at, updated_at: item.updated_at,
       ...(typeof item.job_id === 'string' ? {job_id: item.job_id} : {}),
-      ...(typeof item.job_status === 'string' ? {job_status: item.job_status} : {})}
+      ...(typeof item.job_status === 'string' ? {job_status: item.job_status} : {}),
+      ...(hasLineage ? {root_job_id:item.root_job_id as string,previous_job_id:item.previous_job_id as string,
+        resume_generation:item.resume_generation as number} : {}),
+      ...(item.resume_pending === true ? {resume_pending: true as const} : {})}
   })
   const missions = new Set(operations.map(item => item.mission_id))
   const originalKeys = operations.flatMap(item => item.original_key_sha256 ? [item.original_key_sha256] : [])
@@ -151,6 +164,46 @@ export class Dz23MissionIntentStore {
       operations[index] = intent
       await this.write({...file, operations})
       return intent
+    })
+  }
+
+  /** Reserve a resume before dispatch. An uncertain outcome requires reconciliation. */
+  async beginResume(missionId: string, keyHash: string, jobId: string): Promise<void> {
+    return this.exclusive(async () => {
+      this.validateOperation(missionId, keyHash)
+      const file = await this.read()
+      const index = file.operations.findIndex(item => item.mission_id === missionId && item.idempotency_key_sha256 === keyHash)
+      const prior = file.operations[index]
+      if (!prior || prior.phase !== 'admitted' || prior.job_id !== jobId || prior.resume_pending || (prior.resume_generation ?? 0) >= 100) {
+        throw new Error('mission resume is unresolved or its receipt changed; reconciliation required')
+      }
+      const operations = [...file.operations]
+      operations[index] = {...prior, resume_pending:true, updated_at:new Date().toISOString()}
+      await this.write({...file, operations})
+    })
+  }
+
+  async finishResume(missionId: string, keyHash: string, oldJobId: string,
+    receipt: {job_id:string; job_status:string} | null): Promise<void> {
+    return this.exclusive(async () => {
+      this.validateOperation(missionId, keyHash)
+      const file = await this.read()
+      const index = file.operations.findIndex(item => item.mission_id === missionId && item.idempotency_key_sha256 === keyHash)
+      const prior = file.operations[index]
+      if (!prior || prior.phase !== 'admitted' || prior.job_id !== oldJobId || !prior.resume_pending) {
+        throw new Error('mission resume receipt changed; reconciliation required')
+      }
+      if (receipt && (!JOB_ID.test(receipt.job_id) || [oldJobId,prior.root_job_id,prior.previous_job_id]
+          .some(id=>id?.toLowerCase() === receipt.job_id.toLowerCase()) ||
+          !JOB_STATUSES.has(receipt.job_status) || file.operations.some(item => item.job_id?.toLowerCase() === receipt.job_id.toLowerCase()))) {
+        throw new Error('invalid mission resume receipt; reconciliation required')
+      }
+      const {resume_pending: _pending, ...rest} = prior
+      const operations = [...file.operations]
+      operations[index] = {...rest, ...(receipt ? {job_id:receipt.job_id, job_status:receipt.job_status,
+        root_job_id:prior.root_job_id ?? oldJobId, previous_job_id:oldJobId, resume_generation:(prior.resume_generation ?? 0)+1} : {}),
+        updated_at:new Date().toISOString()}
+      await this.write({...file, operations})
     })
   }
 

@@ -1,3 +1,4 @@
+import {missionPlanSchema} from './mission-tool-schema.js';
 import {
   ID_PATTERN, PROVIDER_NAME_PATTERN, TARGET_PATTERN, ROLES, SWARM_ROLES, ROUTING_STRATEGIES,
   SYNTHESIS_MODES, MISSION_STATUSES, CHECKPOINT_MERGE_MODES, EXPLICIT_TARGET_PATTERN, RESPONSE_MODES
@@ -288,17 +289,10 @@ export function buildTools(limits = toolLimits()) {
       description: `Start a mission in the background and return a job_id and lease_token immediately. The token fences writes from stale workers; use it for memory_checkpoint while this job is active. With plan, runs a task graph: nodes whose depends_on are done run in parallel (dependency results passed as untrusted data), failed nodes retry up to max_attempts, nodes after a failure are skipped, progress is saved in dag_state and resume_plan: true skips nodes already done (also after a restart). Without plan, runs a loop where each iteration runs swarm_run with the previous integration as diagnosis; near-identical results switch routing strategy and then stop as failed_safe. Progress is kept in the mission loop_state, never in status, next_action or goal. The job ends completed only when the harness recorded new passing tests (memory_checkpoint) during the job; otherwise awaiting_acceptance. May consume provider credits. ${REUSE_IDS}`,
       inputSchema: object({project_id: workProjectId, mission_id: workMissionId, goal: text(limits.maxGoalChars, 'Mission goal.'),
         idempotency_key: {type: 'string', minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$', description: 'Optional durable submission key; requires mission_id. Reusing it with the same arguments returns the original job_id without another dispatch; different arguments fail with idempotency_conflict. The key is stored as a SHA-256 digest.'},
+        max_calls: {type:'integer', minimum:1, maximum:100, description:'Persist a provider dispatch limit for an idempotent DAG.'},
         acceptance_criteria: stringList(limits, 'Objective criteria the harness must prove with evidence.'), roles: {type: 'array', maxItems: 7, items: {type: 'string', enum: SWARM_ROLES}},
         routing_strategy: {type: 'string', enum: ROUTING_STRATEGIES, default: 'first'}, max_iterations: {type: 'integer', minimum: 1, maximum: 20, default: 3},
-        plan: {type: 'object', additionalProperties: false, required: ['nodes'], description: 'Task graph (up to 30 nodes).', properties: {nodes: {type: 'array', minItems: 1, maxItems: 30, items: {
-          type: 'object', additionalProperties: false, required: ['id', 'prompt'], properties: {
-            id: {type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$', description: 'Unique node id.'}, title: plain(200, 'Short title.'),
-            role: {type: 'string', enum: ROLES, default: 'worker'}, prompt: text(limits.maxPromptChars, 'Task for this node.'),
-            executor: {type: 'string', enum: ['acp', 'cli'], description: 'Select only a trusted executor injected by server composition. CLI nodes support reviewer and worker roles and require cli_id; if the selected executor is unavailable or fails, the node fails closed and never falls back to inference.'},
-            cli_id: {type: 'string', minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$', description: 'Required only for executor cli. A trusted host validates whether this exact local CLI can act in the selected worker or reviewer role.'},
-            depends_on: {type: 'array', maxItems: 30, uniqueItems: true, items: {type: 'string', maxLength: 64}}, task_type: {type: 'string', enum: TASK_TYPES},
-            output_schema: outputFields.output_schema,
-            max_attempts: {type: 'integer', minimum: 1, maximum: 3, default: 2}}}}}},
+        plan: missionPlanSchema(limits, {plain, text, outputFields}),
         resume_plan: {type: 'boolean', default: false, description: 'Reuse nodes already done in this mission dag_state when the plan is identical.'},
         lease_token: outputFields.lease_token}, ['goal']), annotations: annotations('Start asynchronous mission', {openWorld: true})},
     {name: 'cli_mission_review_start', title: 'Start independent CLI review',
@@ -332,7 +326,10 @@ export function buildTools(limits = toolLimits()) {
     {name: 'mission_pause', title: 'Pause asynchronous mission', description: 'Request a pause; the job stops after the current iteration and can be resumed. Supply lease_token when the mission is claimed by another harness.',
       inputSchema: object({job_id: text(128, 'Job id.'), lease_token: outputFields.lease_token}, ['job_id']), annotations: annotations('Pause asynchronous mission')},
     {name: 'mission_resume', title: 'Resume asynchronous mission', description: 'Resume a paused job as a new job_id with the same goal, roles, criteria and remaining iterations. Supply lease_token when the mission is claimed by another harness.',
-      inputSchema: object({job_id: text(128, 'Paused job id.'), lease_token: outputFields.lease_token}, ['job_id']), annotations: annotations('Resume asynchronous mission', {openWorld: true})},
+      inputSchema: object({job_id: text(128, 'Paused job id.'), lease_token: outputFields.lease_token,
+        project_id: idField('Required for persisted recovery.'), mission_id: idField('Required for persisted recovery.'),
+        idempotency_key_sha256: text(64, 'Original admitted start key digest, required for persisted recovery.'),
+        max_calls: {type:'integer', minimum:1, maximum:100, description:'Original provider call limit for persisted recovery.'}}, ['job_id']), annotations: annotations('Resume asynchronous mission', {openWorld: true})},
     {name: 'mission_cancel', title: 'Cancel asynchronous mission', description: 'Cancel a running or paused job. A finished job keeps its final status. Supply lease_token when the mission is claimed by another harness.',
       inputSchema: object({job_id: text(128, 'Job id.'), lease_token: outputFields.lease_token}, ['job_id']), annotations: annotations('Cancel asynchronous mission')},
     {name: 'mission_task_reconciliation_preview', title: 'Preview uncertain DAG task reconciliation',
