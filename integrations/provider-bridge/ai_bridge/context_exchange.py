@@ -94,7 +94,8 @@ def _git(workspace: Path, *args: str, timeout: float = 20.0) -> str:
     executable = 'git'
     try:
         completed = subprocess.run(
-            [executable, '-C', str(workspace), *args],
+            [executable, '--no-pager', '-c', 'core.fsmonitor=false', '-c', 'diff.external=',
+             '-C', str(workspace), *args],
             stdin=subprocess.DEVNULL, capture_output=True, text=True,
             timeout=timeout, shell=False, errors='replace')
     except (OSError, subprocess.SubprocessError):
