@@ -215,3 +215,18 @@ test('independent review fails closed if target exclusion cannot be journaled', 
   assert.equal(s.called(), null);
   await fs.rm(s.root, {recursive: true, force: true});
 });
+
+test('adaptive cost ceiling includes mission context before selecting a route', async () => {
+  const s = await setup({inferenceCapabilities: {'local:m': {code: [1, 2, 3, 4]}}, budget: {
+    callCostUsd: 0.01, prices: {'local:m': {input_per_million_usd: 1, output_per_million_usd: 0}}
+  }});
+  try {
+    s.router.contextFor = async () => 'x'.repeat(80000);
+    await assert.rejects(s.router.delegate({mission_id: 'large-context-cost', prompt: 'short', task_type: 'code',
+      complexity_signals: signals}), {code: 'no_providers'});
+    assert.equal(s.called(), null);
+    const event = (await s.router.memory.recentEvents('default', 'large-context-cost'))
+      .find(item => item.type === 'delegation_route_unavailable');
+    assert.ok(event?.payload.exclusion_reason_counts.cost_over_ceiling > 0);
+  } finally { await fs.rm(s.root, {recursive: true, force: true}); }
+});

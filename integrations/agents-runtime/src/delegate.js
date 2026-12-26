@@ -89,10 +89,18 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
         throw new ToolError('routing_audit_failed', 'Independent review target exclusions could not be confirmed in the audit journal; no provider was dispatched');
       }
     }
+    // Independent reviewers must use the same restricted context for routing and dispatch.
+    const contextOptions = independent ? {exclude: ['acceptance_criteria', 'decisions', 'invariants', 'tasks', 'files_and_tests',
+      'known_failures', 'checkpoint', 'recent_events', 'recent_outputs']} : {};
+    let context;
     let complexityRoute = null;
     if (target === 'auto' && router.cfg.adaptiveRouting !== false && (router.cfg.policy || 'free-first') === 'free-first' && Object.keys(router.cfg.inferenceCapabilities || {}).length) {
       const complexity = classifyComplexity(complexitySignals);
-      const inputTokens = estimateRoutingInputTokens(prompt || goal || '');
+      context = await router.contextFor(project_id, mission_id, contextOptions);
+      // Include role instructions and mission context in the cost ceiling. Reserve
+      // the slightly longer failover message for every candidate.
+      const routingMessages = buildMessages(role, context, prompt || goal, {previousTargetFailed: true});
+      const inputTokens = estimateRoutingInputTokens(routingMessages.map(message => message.content).join('\n'));
       const routed = candidates.map(candidate => {
         const complexityLevels = router.cfg.inferenceCapabilities?.[targetKey(candidate)]?.[taskType];
         const cost = router.budget.estimateCost(candidate, inputTokens, router.cfg.maxOutputTokens || 4096);
@@ -185,17 +193,13 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
     }
     router.metrics?.increment('delegations_total', {role});
     const assignment = prompt || goal;
-    // Independent reviewers receive no mutable mission memory that may contain executor-derived summaries,
-    // events, decisions, test results or outputs. Project identity and the original goal remain available.
-    const contextOptions = independent ? {exclude: ['acceptance_criteria', 'decisions', 'invariants', 'tasks', 'files_and_tests',
-      'known_failures', 'checkpoint', 'recent_events', 'recent_outputs']} : {};
     const attempts = [];
     const denials = [];
     const attemptedTargets = new Set();
     let escalationAttempted = false;
     let adaptiveFallback = null;
     let adaptiveEscalationClaimed = false;
-    let context = await router.contextFor(project_id, mission_id, contextOptions);
+    context ??= await router.contextFor(project_id, mission_id, contextOptions);
     for (let index = 0; index < candidates.length; index++) {
       const candidate = candidates[index];
       throwIfAborted(signal);
