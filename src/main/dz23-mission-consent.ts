@@ -149,14 +149,6 @@ export function validateDz23ProviderMissionStart(value: unknown): ValidatedDz23P
         || !dependencies.some((id: unknown) => typeof id === 'string' && nodeById.get(id)?.role !== 'reviewer')) {
       throw new TypeError('Every reviewer must depend on work from a different provider/model target')
     }
-    if (routingMode === 'manual' && [...missionReviewAncestors(dependencies as string[], nodeById)]
-      .some(id => nodeById.get(id)?.target === reviewer.target)) {
-      throw new TypeError('Every reviewer must differ from all ancestor targets')
-    }
-  }
-  const reviewed = new Set(reviewers.flatMap(reviewer => Array.isArray(reviewer.depends_on) ? reviewer.depends_on : []))
-  if (executors.some(executor => !reviewed.has(executor.id))) {
-    throw new TypeError('Every provider mission executor must have independent reviewer coverage')
   }
   const dependents = new Map(nodes.map(node => [node.id as string, [] as string[]]))
   const indegree = new Map<string, number>()
@@ -179,6 +171,14 @@ export function validateDz23ProviderMissionStart(value: unknown): ValidatedDz23P
     }
   }
   if (visited !== nodes.length) throw new TypeError('Provider mission plan must be an acyclic dependency graph')
+  if (routingMode === 'manual' && reviewers.some(reviewer =>
+    [...missionReviewAncestors(reviewer.depends_on as string[], nodeById)].some(id => nodeById.get(id)?.target === reviewer.target))) {
+    throw new TypeError('Every reviewer must differ from all ancestor targets')
+  }
+  const reviewed = new Set(reviewers.flatMap(reviewer => Array.isArray(reviewer.depends_on) ? reviewer.depends_on : []))
+  if (executors.some(executor => !reviewed.has(executor.id))) {
+    throw new TypeError('Every provider mission executor must have independent reviewer coverage')
+  }
   if (routingMode === 'manual') {
     const plannedTargets = new Set(nodes.map(node => node.target as string))
     if (plannedTargets.size !== targetPairs.size || [...targetPairs].some(target => !plannedTargets.has(target))) {
