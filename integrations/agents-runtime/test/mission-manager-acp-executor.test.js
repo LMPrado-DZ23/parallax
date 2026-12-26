@@ -11,7 +11,7 @@ const plan = executor => ({nodes: [{id: 'task-1', title: 'Bounded task', role: '
   ...(executor ? {executor, acp_policy: 'STAGED_EXECUTION'} : {})}]});
 
 test('missionStart passes its optional ACP executor through dispatch and completes the ACP node', async t => {
-  const s = await stack(t);
+  const s = await stack(t, {cfg: {missionDeadlineMs: 600_000, delegateDeadlineMs: 300_000}});
   let acpCalls = 0;
   let delegateCalls = 0;
   let acpJobNodes;
@@ -30,7 +30,7 @@ test('missionStart passes its optional ACP executor through dispatch and complet
   };
   const runtime = {id: 'fixture-acp', version: '1.0.0', executableSha256: 'a'.repeat(64), command: process.execPath,
     args: [], env: {}, isolation: {filesystem: 'read_only', network: 'restricted'}};
-  const runAcp = createAcpDagExecutor({cfg: {}, runtimeId: 'fixture-acp', resolveWorkspace: () => process.cwd(),
+  const runAcp = createAcpDagExecutor({cfg: {}, budgetMs: 300_000, deadlineMs: 300_000, runtimeId: 'fixture-acp', resolveWorkspace: () => process.cwd(),
     resolveRuntime: async () => runtime, verifyRuntime: async value => ({...value, verified: true}),
     createReader: async () => async () => 'fixture workspace contents',
     createStagedFilesystem: async () => ({readTextFile: async () => 'fixture workspace contents', writeTextFile: async () => true,
@@ -76,7 +76,7 @@ test('persists bounded ACP fallback evidence separately from the logical DAG att
 });
 
 test('persists ordered ACP route-attempt transitions in the fenced task checkpoint', async t => {
-  const s=await stack(t);
+  const s=await stack(t,{cfg:{missionDeadlineMs:600_000,delegateDeadlineMs:300_000}});
   const acpExecutor=async ({task})=>{
     const routeHash='f'.repeat(64);
     const primary=task.attempt_id, fallback=`${primary}:fallback`;
@@ -113,7 +113,7 @@ test('persists ordered ACP route-attempt transitions in the fenced task checkpoi
 });
 
 test('persists unknown ACP effect outcome without admitting fallback during recovery', async t => {
-  const s=await stack(t);
+  const s=await stack(t,{cfg:{missionDeadlineMs:600_000,delegateDeadlineMs:300_000}});
   let dispatches=0;
   const acpExecutor=async ({task})=>{
     const event=(state,effect_outcome,failure_code)=>task.recordRouteAttempt({schema:1,stage:'primary',state,
@@ -126,7 +126,7 @@ test('persists unknown ACP effect outcome without admitting fallback during reco
   };
   const started=await missionStart({router:s.router,memory:s.memory,acpExecutor},
     {project_id:'manager-acp',mission_id:'persist-unknown-route-outcome',goal:'Run ACP task',plan:plan('acp')});
-  await waitFor(async()=>['awaiting_acceptance','completed','failed'].includes((await missionStatus(s.memory,{job_id:started.job_id})).status));
+  await waitFor(async()=>['awaiting_acceptance','completed','failed','failed_safe','deadline_exceeded','cancelled'].includes((await missionStatus(s.memory,{job_id:started.job_id})).status),{attempts:12000,delay:50});
   const saved=await s.memory.getMission('manager-acp','persist-unknown-route-outcome');
   assert.equal(dispatches,1);
   assert.equal(saved.task_state.tasks['task-1'].state,'uncertain');
