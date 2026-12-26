@@ -35,6 +35,7 @@ const original = z.object({
 export type OriginalMissionProviderPolicy = Pick<Dz23ProviderMissionStartRequest,
   'targets' | 'dailyLimitUsd' | 'callLimitUsd' | 'maxCalls'> & {
   projectId: string
+  routingMode?: 'manual' | 'adaptive'
   planWhenMissing?: 'single_worker_review'
   executorTarget: string
   reviewerTarget: string
@@ -78,6 +79,10 @@ export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissio
   const workers = nodes.filter(node => node.role !== 'reviewer')
   const reviewers = nodes.filter(node => node.role === 'reviewer')
   const selections = policy.targetByNode ?? {}
+  const adaptive = policy.routingMode === 'adaptive'
+  if (adaptive && (Object.keys(selections).length || (request.routing_strategy && request.routing_strategy !== 'first'))) {
+    throw new Error('Adaptive mission routing cannot be combined with pinned node targets or an ordering strategy')
+  }
   if (Object.keys(selections).some(key => !byId.has(key))) throw new Error('Unknown original mission target node')
   const routed = new Map<string, string>()
   if (request.routing_strategy && request.routing_strategy !== 'first') {
@@ -118,7 +123,7 @@ export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissio
       throw new Error('Original mission requires valid worker dependencies for review')
     }
     if (node.role === 'reviewer') for (const dependency of dependencies) reviewed.add(dependency)
-    if (node.role === 'reviewer' && dependencies.some(dep => targetFor(byId.get(dep)!) === targetFor(node))) {
+    if (!adaptive && node.role === 'reviewer' && dependencies.some(dep => targetFor(byId.get(dep)!) === targetFor(node))) {
       throw new Error('Original mission reviewer must use a distinct target from each reviewed worker')
     }
   }
@@ -132,11 +137,11 @@ export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissio
     plan: { nodes: nodes.map(node => ({
       ...node, executor: 'delegate',
       task_type: node.task_type,
-      target: targetFor(node),
+      target: adaptive ? 'auto' : targetFor(node),
     })) },
-    targets: structuredClone(request.routing_strategy && request.routing_strategy !== 'first'
+    targets: structuredClone(!adaptive && request.routing_strategy && request.routing_strategy !== 'first'
       ? policy.targets.filter(t => nodes.some(n => targetFor(n) === `${t.providerId}:${t.model}`)) : policy.targets), dailyLimitUsd: policy.dailyLimitUsd,
-    callLimitUsd: policy.callLimitUsd, maxCalls: policy.maxCalls, routingMode: 'manual',
+    callLimitUsd: policy.callLimitUsd, maxCalls: policy.maxCalls, routingMode: adaptive ? 'adaptive' : 'manual',
   }
   // Reuse the native target, budget, DAG and independence checks.
   validateDz23ProviderMissionStart(adapted)

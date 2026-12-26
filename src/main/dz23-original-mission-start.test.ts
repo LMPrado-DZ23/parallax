@@ -113,6 +113,21 @@ describe('original mission multi-node DAG', () => {
       {...policy(), targetByNode:{work:policy().executorTarget}})).toThrow(/pinned/)
   })
 
+  it('passes adaptive routing and capability declarations to the native mission', () => {
+    const p = policy()
+    p.targets[0].complexityByTaskType = {general:[1,2],review:[1,2]}
+    p.targets[1].complexityByTaskType = {general:[3,4],review:[3,4]}
+    const result = adaptOriginalMissionStart(request(), {...p, routingMode:'adaptive'})
+    expect(result.routingMode).toBe('adaptive')
+    expect(result.plan.nodes.every(n => n.target === 'auto')).toBe(true)
+    expect(result.targets[1].complexityByTaskType?.review).toEqual([3,4])
+    expect(() => adaptOriginalMissionStart(request(), {...p,routingMode:'adaptive',targetByNode:{work:p.executorTarget}})).toThrow(/Adaptive/)
+  })
+
+  it('rejects adaptive routing without declared independent review capabilities', () => {
+    expect(() => adaptOriginalMissionStart(request(), {...policy(),routingMode:'adaptive'})).toThrow(/adaptive/i)
+  })
+
   it('preserves out-of-order dependencies and pins every role to its authorized target', () => {
     const result = adaptOriginalMissionStart(dag(), policy())
     expect(result.plan.nodes).toMatchObject([
