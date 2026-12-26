@@ -47,6 +47,16 @@ describe('buildProviderMissionPlan', () => {
     expect(() => buildProviderMissionPlan(input)).toThrow(/outro destino autorizado/i)
   })
 
+  it('rejects unreviewed work and mixed reviewer dependencies', () => {
+    const uncovered = base()
+    uncovered.nodes.push(worker('other', 0))
+    expect(() => buildProviderMissionPlan(uncovered)).toThrow(/cada etapa.*auditoria/i)
+    const mixed = base()
+    mixed.nodes.push(worker('other', 1))
+    mixed.nodes[1] = {...reviewer, dependsOn: ['work', 'other']}
+    expect(() => buildProviderMissionPlan(mixed)).toThrow(/outro destino/i)
+  })
+
   it('rejects cycles and unknown dependencies', () => {
     const cycle = base()
     cycle.nodes[0] = worker('work', 0, ['review'])

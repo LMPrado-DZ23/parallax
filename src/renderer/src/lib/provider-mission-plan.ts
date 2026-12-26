@@ -54,11 +54,15 @@ export function buildProviderMissionPlan(input: {
   if (routingMode === 'adaptive' && nodes.some(node => node.role === 'reviewer' && node.taskType !== 'review')) {
     throw new TypeError('A rota adaptativa exige task_type review para auditores independentes.')
   }
-  if (reviewers.some(reviewer => !reviewer.dependsOn.some(id => {
+  if (reviewers.some(reviewer => !reviewer.dependsOn.length || reviewer.dependsOn.some(id => {
     const work = byId.get(id)
-    return work && work.role !== 'reviewer' && (routingMode === 'adaptive' || work.targetIndex !== reviewer.targetIndex)
+    return !work || work.role === 'reviewer' || (routingMode === 'manual' && work.targetIndex === reviewer.targetIndex)
   }))) {
     throw new TypeError('Cada auditor precisa depender de trabalho de outro destino autorizado.')
+  }
+  const reviewed = new Set(reviewers.flatMap(reviewer => reviewer.dependsOn))
+  if (workers.some(worker => !reviewed.has(worker.id))) {
+    throw new TypeError('Cada etapa de execução precisa de auditoria independente.')
   }
 
   const dependents = new Map(nodes.map(node => [node.id, [] as string[]]))
