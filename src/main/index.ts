@@ -11,7 +11,8 @@ import { Dz23MissionRuntimeSession } from './dz23-mission-runtime-session'
 import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
 import { createOriginalMissionStart } from './dz23-original-mission-route'
 import { runOriginalAcpMission } from './dz23-original-acp-mission'
-import { originalAcpPolicySchema } from '../shared/original-mission-policy'
+import { runRegisteredOriginalCliMission } from './dz23-original-cli-mission'
+import { originalAcpPolicySchema, originalCliPolicySchema } from '../shared/original-mission-policy'
 import { selectDistinctAcpProfiles } from './acp-profile-readiness'
 import { findSelectedMissionJobOwner } from './dz23-mission-job-routing'
 import { controlOwnedMissionJob } from './dz23-owned-mission-job-control'
@@ -590,6 +591,34 @@ const originalMissionStart = createOriginalMissionStart({
 })
 
 async function startOriginalMissionFromMcp(input: unknown, policy: unknown, signal?: AbortSignal) {
+  if (policy && typeof policy==='object' && 'kind' in policy && (policy.kind==='cli_review' || policy.kind==='cli_patch')) {
+    signal?.throwIfAborted()
+    const selectedPolicy=originalCliPolicySchema.parse(policy)
+    const host=agentRuntimeHost
+    const workspace=agentRuntimeWorkspace
+    if (!host || !workspace || agentRuntimeBusy || !mainWindow || mainWindow.isDestroyed() || !host.hasCliExecutorInjection()) {
+      throw new Error('A selected workspace and trusted desktop CLI executor are required')
+    }
+    agentRuntimeBusy=true
+    try {
+      const current=()=>!signal?.aborted && agentRuntimeHost===host && agentRuntimeWorkspace===workspace && !!mainWindow && !mainWindow.isDestroyed()
+      if (!current()) throw new Error('The CLI workspace or authorization context changed')
+      const patch=selectedPolicy.kind==='cli_patch'
+      const options={host,cliAgents,workspace,grantId:AGENT_RUNTIME_GRANT,signal,isWorkspaceCurrent:current,
+        resolveProject:(id:string)=>dz23ProjectRegistry.resolve(id),
+        confirm:async (disclosure:Parameters<Parameters<typeof runConsentedCliMissionReview>[0]['confirm']>[0])=>{
+          signal?.throwIfAborted()
+          if (!current()) throw new Error('A trusted desktop window is required for CLI consent')
+          const choice=await dialog.showMessageBox(mainWindow!,{type:'warning',title:patch?'Autorizar proposta de patch por CLI':'Autorizar revisão por CLI',
+            message:`Enviar esta tarefa para ${disclosure.cliName}?`,
+            detail:`Projeto: ${disclosure.projectName}\nMissão: ${disclosure.missionId}\nCLI: ${disclosure.cliId} ${disclosure.version??''}\nTexto: ${disclosure.promptChars} caracteres\nSHA-256: ${disclosure.promptSha256}\n\nA CLI usa a sessão local e pode consumir cota ou gerar cobrança. O processo mantém as permissões do usuário do sistema. ${patch?'O resultado é uma proposta textual de diff, sem aplicação automática.':'A revisão recebe apenas o texto fornecido.'}`,
+            buttons:['Cancelar','Enviar uma vez'],defaultId:0,cancelId:0,noLink:true})
+          signal?.throwIfAborted()
+          return choice.response===1 && current()
+        }}
+      return await runRegisteredOriginalCliMission(input,selectedPolicy,options)
+    } finally { agentRuntimeBusy=false }
+  }
   if (policy && typeof policy==='object' && 'kind' in policy && policy.kind==='acp') {
     signal?.throwIfAborted()
     const selected=originalAcpPolicySchema.parse(policy)

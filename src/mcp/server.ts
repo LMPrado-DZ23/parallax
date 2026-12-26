@@ -584,7 +584,7 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
 
   server.registerTool('mission_start_original', {
     title:'Start a bounded original DZ23 mission',
-    description:'Requests a bounded mission with explicit policy and native desktop consent. API/OAuth policies specify targets, prices and limits. An ACP policy with kind acp and distinct executorProfileId and reviewerProfileId accepts only the exact native staged execution and read-only review plan. CLI nodes and ACP resume or idempotency keys are rejected. Inspect mission status before retrying an ACP start.',
+    description:'Requests a bounded mission with explicit policy and native desktop consent. API/OAuth policies specify targets, prices and limits. ACP requires distinct registered profiles and the native staged execution and review plan. CLI review or patch policies require projectId and cliId and a matching single-node native plan. CLI uses the selected desktop workspace and may consume account quota. Unsupported plans are rejected.',
     inputSchema:{request:originalMissionStartSchema,policy:originalMissionDispatchPolicySchema},
     annotations:{readOnlyHint:false,openWorldHint:true,destructiveHint:false},
   },async(input,extra)=>runtimeBridge.startOriginalMission

@@ -37,4 +37,10 @@ export const originalAcpPolicySchema = z.object({
 }).strict().refine(value=>value.executorProfileId!==value.reviewerProfileId,
   'ACP executor and reviewer profiles must be distinct')
 
-export const originalMissionDispatchPolicySchema = z.union([originalMissionPolicySchema,originalAcpPolicySchema])
+export const originalCliPolicySchema = z.object({
+  kind:z.enum(['cli_review','cli_patch']),
+  projectId:z.string().regex(/^parallax-[a-f0-9]{32}$/),
+  cliId:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/),
+}).strict()
+
+export const originalMissionDispatchPolicySchema = z.union([originalMissionPolicySchema,originalAcpPolicySchema,originalCliPolicySchema])
