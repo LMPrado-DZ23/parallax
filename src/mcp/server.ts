@@ -2,6 +2,7 @@
 // models at once or run a group discussion between them, with the user's own
 // API keys. It reuses the desktop app's provider adapters and prompt builders.
 import { randomUUID } from 'node:crypto'
+import { CONTEXT_HANDOFF_MAX_BYTES, inspectPortableContextHandoff } from '../main/context-handoff'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult, ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types.js'
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js'
@@ -457,6 +458,16 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
       merge:z.enum(['append','replace']).optional()},
     annotations:{readOnlyHint:false,idempotentHint:false,openWorldHint:false,destructiveHint:false}},
     async ({mission_id,...checkpoint},extra)=>inspectAgentRuntimeTool({tool:'memory_checkpoint',arguments:{mission_id,...checkpoint}},{signal:extra.signal}))
+
+  server.registerTool('context_handoff_inspect', {
+    title:'Inspect a portable context package',
+    description:'Validates a supplied portable context JSON package and its integrity hash. Returns metadata only. Does not apply changes, import a native session or contact a provider.',
+    inputSchema:{json:z.string().max(CONTEXT_HANDOFF_MAX_BYTES)},
+    annotations:{readOnlyHint:true,openWorldHint:false,idempotentHint:true},
+  }, async ({json})=>{
+    try { return text(JSON.stringify(inspectPortableContextHandoff(Buffer.from(json,'utf8')))) }
+    catch { return text('Invalid portable context package or integrity hash.',true) }
+  })
 
   server.registerTool('handoff_export', {
     title:'Export DZ23 mission handoff',

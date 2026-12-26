@@ -50,6 +50,7 @@
     { "name": "mission_list", "description": "List bounded mission summaries for a registered project." },
     { "name": "mission_status", "description": "Read mission status and staged proposal metadata without staged file contents." },
     { "name": "mission_status_job", "description": "Read the local DZ23 asynchronous job status and recovery projection without dispatching work." },
+    { "name": "context_handoff_inspect", "description": "Validate a portable context package and its hash without applying changes." },
     { "name": "handoff_export", "description": "Export one local DZ23 mission handoff as Markdown without changing mission state." },
     { "name": "playbook_get", "description": "List or render a local DZ23 agent playbook as untrusted text data; no tools are executed." },
     { "name": "cost_estimate", "description": "Estimate local DZ23 agent call count, tokens and configured cost without provider requests." },
