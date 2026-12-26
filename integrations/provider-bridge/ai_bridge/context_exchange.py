@@ -119,7 +119,7 @@ def working_diff(workspace, allowed_files=()) -> str:
             for name in files):
         raise ValueError('caminhos inválidos no handoff')
     args = ['--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'diff.external=',
-            'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--', *files]
+            'diff', '--no-ext-diff', '--no-textconv', '--no-color', 'HEAD', '--', *files]
     try:
         completed = subprocess.run(['git', '-C', str(workspace), *args], stdin=subprocess.DEVNULL,
                                    capture_output=True, text=True, encoding='utf-8', errors='strict',

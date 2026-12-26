@@ -66,6 +66,7 @@ def test_working_diff_requires_explicit_safe_file_selection(tmp_path):
     git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'base')
     for name in ('selected.txt', 'other.txt'):
         (tmp_path / name).write_text('after\n', encoding='utf-8')
+    git('add', 'selected.txt')
     assert context_exchange.working_diff(tmp_path) == ''
     diff = context_exchange.working_diff(tmp_path, ['selected.txt'])
     assert 'selected.txt' in diff and 'other.txt' not in diff
