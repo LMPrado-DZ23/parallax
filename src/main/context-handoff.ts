@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto'
 import {execFile} from 'node:child_process'
-import {lstat, readFile, realpath} from 'node:fs/promises'
+import {lstat, open, realpath} from 'node:fs/promises'
+import {constants as fsConstants} from 'node:fs'
 import {homedir} from 'node:os'
 import {isAbsolute, relative, resolve, sep} from 'node:path'
 import {promisify} from 'node:util'
@@ -256,8 +257,23 @@ async function readSelectedFile(root: string, file: string): Promise<string> {
   }
   const canonical = await realpath(absolute)
   if (!inside(root, canonical)) throw new TypeError('portable context file resolves outside its registered workspace')
-  const bytes = await readFile(canonical)
-  if (bytes.byteLength > MAX_SELECTED_FILE_BYTES) throw new RangeError('selected context file exceeds 1 MiB')
+  const handle = await open(canonical, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0))
+  let bytes: Buffer
+  try {
+    const stat = await handle.stat()
+    if (!stat.isFile()) throw new TypeError('portable context accepts regular files only')
+    if (stat.size > MAX_SELECTED_FILE_BYTES) throw new RangeError('selected context file exceeds 1 MiB')
+    // Bound allocation and reads even if the file grows after stat().
+    const buffer = Buffer.alloc(MAX_SELECTED_FILE_BYTES + 1)
+    let offset = 0
+    while (offset < buffer.length) {
+      const {bytesRead} = await handle.read(buffer, offset, buffer.length - offset, offset)
+      if (!bytesRead) break
+      offset += bytesRead
+    }
+    if (offset > MAX_SELECTED_FILE_BYTES) throw new RangeError('selected context file exceeds 1 MiB')
+    bytes = buffer.subarray(0, offset)
+  } finally { await handle.close() }
   try { return new TextDecoder('utf-8', {fatal:true}).decode(bytes) }
   catch { throw new TypeError('portable context selected file is not valid UTF-8 text') }
 }

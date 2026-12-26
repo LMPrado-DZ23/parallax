@@ -160,6 +160,15 @@ describe('portable AI Bridge context handoff', () => {
       .rejects.toThrow(/cannot verify the Git base/)
   })
 
+  it('rejects oversized selected files before collecting their contents', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'parallax-context-size-'))
+    execFileSync('git', ['init', '-q', root])
+    execFileSync('git', ['-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'base'])
+    await writeFile(join(root, 'large.txt'), Buffer.alloc(1024 * 1024 + 1, 65))
+    await expect(buildPortableContextHandoffFromWorkspace(root, {objective:'review',allowedFiles:['large.txt']}))
+      .rejects.toThrow(/exceeds 1 MiB/)
+  })
+
   it('refuses a nested workspace even when its parent has a Git base', async () => {
     const root = await mkdtemp(join(tmpdir(), 'parallax-context-root-'))
     execFileSync('git', ['init', '-q', root])
