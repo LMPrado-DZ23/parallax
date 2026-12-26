@@ -123,6 +123,12 @@ def working_diff(workspace, allowed_files=()) -> str:
     root = Path(workspace).resolve()
     if any(not (root / name).resolve().is_relative_to(root) for name in files):
         raise ValueError('caminho fora do workspace')
+    for name in files:
+        selected = root
+        for part in name.split('/'):
+            selected = selected / part
+            if selected.is_symlink():
+                raise ValueError('links não são permitidos no handoff')
     top = _git(root, 'rev-parse', '--show-toplevel').strip()
     if not top or Path(top).resolve() != root:
         raise ValueError('workspace não é a raiz do repositório')
