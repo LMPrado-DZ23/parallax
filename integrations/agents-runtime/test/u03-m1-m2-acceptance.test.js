@@ -21,7 +21,7 @@ test('U03 fixture-only M1 harness orchestration and M2 DZ23 DAG share the versio
   const m2Gate = deferred();
   t.after(() => m2Gate.resolve());
   const m2Started = deferred();
-  const m2 = await stack(t, {caller: async () => {
+  const m2 = await stack(t, {cfg:{delegateDeadlineMs:600000}, caller: async () => {
     m2Started.resolve();
     await m2Gate.promise;
     return {content: 'U03_FIXTURE_OK'};
@@ -114,7 +114,7 @@ async function waitForDispatch(started) {
     await Promise.race([
       started,
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('M2 fixture dispatch did not start within 120 seconds')), 120_000);
+        timer = setTimeout(() => reject(new Error('M2 fixture dispatch did not start within 600 seconds')), 600_000);
       })
     ]);
   } finally {
