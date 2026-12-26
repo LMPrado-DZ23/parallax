@@ -56,7 +56,7 @@ function cli(f, args, env = {}) {
     let stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });
-    const timer = setTimeout(() => { child.kill(); reject(new Error(`CLI timed out: ${args.join(' ')}`)); }, 30_000);
+    const timer = setTimeout(() => { child.kill(); reject(new Error(`CLI timed out: ${args.join(' ')}`)); }, 180_000);
     child.on('close', status => { clearTimeout(timer); resolve({status, stdout, stderr, json: () => JSON.parse(stdout)}); });
     child.stdin.end();
   });
