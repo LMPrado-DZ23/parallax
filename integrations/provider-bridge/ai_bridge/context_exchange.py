@@ -108,10 +108,18 @@ def base_sha(workspace) -> str:
 
 
 def working_diff(workspace, allowed_files=()) -> str:
-    """Diff do working tree; se `allowed_files` for dado, restringe a eles."""
-    args = ['diff', '--no-color', '--']
-    if allowed_files:
-        args.extend(str(name) for name in allowed_files)
+    """Diff apenas dos caminhos relativos explicitamente selecionados."""
+    files = list(allowed_files)
+    if not files:
+        return ''
+    if len(files) > MAX_LIST_ITEMS or any(
+            not isinstance(name, str) or not name or name.startswith('/') or '\\' in name or
+            re.match(r'^[A-Za-z]:', name) or
+            any(part in ('', '.', '..') or _PROTECTED.fullmatch(part) for part in name.split('/'))
+            for name in files):
+        raise ValueError('caminhos inválidos no handoff')
+    args = ['--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'diff.external=',
+            'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--', *files]
     return _git(Path(workspace), *args)
 
 

@@ -1,5 +1,6 @@
 """Cross-language contract for the portable V1 handoff (no provider calls)."""
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -52,3 +53,21 @@ def test_destination_requires_valid_payload_and_explicit_allowlist():
     marked = context_exchange.for_destination(payload, 'reviewer', consent=True, allowed=['reviewer'])
     assert context_exchange.validate(marked)['destination'] == 'reviewer'
     assert marked['sha256'] != payload['sha256']
+
+
+def test_working_diff_requires_explicit_safe_file_selection(tmp_path):
+    def git(*args):
+        subprocess.run(['git', '-C', str(tmp_path), *args], check=True, capture_output=True)
+
+    git('init', '-q')
+    for name in ('selected.txt', 'other.txt'):
+        (tmp_path / name).write_text('before\n', encoding='utf-8')
+    git('add', '.')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'base')
+    for name in ('selected.txt', 'other.txt'):
+        (tmp_path / name).write_text('after\n', encoding='utf-8')
+    assert context_exchange.working_diff(tmp_path) == ''
+    diff = context_exchange.working_diff(tmp_path, ['selected.txt'])
+    assert 'selected.txt' in diff and 'other.txt' not in diff
+    with pytest.raises(ValueError):
+        context_exchange.working_diff(tmp_path, ['../outside'])
