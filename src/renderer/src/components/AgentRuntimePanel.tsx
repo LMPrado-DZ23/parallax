@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import './AgentRuntimePanel.css'
 import { MissionExecutionSummary } from './MissionExecutionSummary'
+import { formatConsensus } from '../lib/consensus-display'
 
 export type RuntimeTool = { name: string; description?: string; inputSchema?: unknown }
 export type RuntimeWorkspace = { path: string; displayName: string; projectId: string }
@@ -223,7 +224,10 @@ export function AgentRuntimePanel({
           onClick={() => void synthesizeOpinions()}>Sintetizar pareceres</button>
         {consensusError && <p role="alert">{consensusError}</p>}
         {consensusResult != null && <>
-          <pre role="status" className="runtime-schema">{JSON.stringify(consensusResult, null, 2)}</pre>
+          {formatConsensus(consensusResult) && <pre role="status" className="runtime-schema">{formatConsensus(consensusResult)}</pre>}
+          <details open={!formatConsensus(consensusResult)}><summary>Resultado JSON completo</summary>
+            <pre className="runtime-schema">{JSON.stringify(consensusResult, null, 2)}</pre>
+          </details>
           {onSaveResult && <button type="button" className="runtime-button" disabled={consensusSaving || consensusBusy} onClick={async () => {
             setConsensusSaving(true)
             setConsensusSaveStatus('')
