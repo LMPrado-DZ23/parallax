@@ -51,3 +51,13 @@ O GOAL vigente autoriza alterações locais e proíbe push, publicação e gasto
 A matriz global permanece NOT_VERIFIED. Preserve os arquivos não rastreados
 existentes e não inclua caches ou credenciais em commits.
 
+# Checkpoint local — 2026-12-26
+
+- Branch `codex/v41-parallax-integration`, commit `f426b86`. Sem push ou deploy.
+- MCP: criação de pacote portátil com entradas explícitas em `1138d66`; 29/29 testes focados, typecheck e build do plugin aprovados.
+- Roteamento: inspeção limitada dos sinais de risco em `999ecaf`; 12/12 testes focados aprovados.
+- AI Bridge: atualização de política protegida pelo lock de configuração no mesmo processo em `f426b86`. Suíte Python 513 aprovados e 2 ignorados, exit 0. Coordenação entre processos permanece não verificada.
+- Build desktop aprovado. Gate runtime de `63459e5` terminou com exit 1 e cinco falhas registradas; não certifica a revisão atual.
+- Matriz canônica: 132 famílias, todas NOT_VERIFIED, zero vínculos atômicos. Progresso global e prazo NOT_VERIFIED. DeepSeek e Qwen permanecem pendentes.
+- Próximo passo: revisar as falhas do gate anterior, validar regressões no SHA atual e reconciliar os requisitos atômicos com evidências. A coexistência de versões de armazenamento permanece sem homologação.
+
