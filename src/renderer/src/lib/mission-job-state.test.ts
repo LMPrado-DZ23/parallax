@@ -1,10 +1,14 @@
 import {describe, expect, it} from 'vitest'
-import {resolveMissionJobReceipt} from './mission-job-state'
+import {resolveMissionJobReceipt, shouldPollMission} from './mission-job-state'
 
 const oldJob = `job-${'a'.repeat(36)}`
 const newJob = `job-${'b'.repeat(36)}`
 
 describe('mission job receipt resolution', () => {
+  it('polls active and pausing jobs until a terminal or paused receipt arrives', () => {
+    for (const status of ['queued','running','retry_wait','iteration_completed','pausing']) expect(shouldPollMission(status)).toBe(true)
+    for (const status of ['paused','completed','awaiting_acceptance','failed','cancelled','resumed','unknown']) expect(shouldPollMission(status)).toBe(false)
+  })
   it('follows multiple persisted resumptions to the latest job', () => {
     const latest = `job-${'c'.repeat(36)}`
     expect(resolveMissionJobReceipt(oldJob, 'pausing', [

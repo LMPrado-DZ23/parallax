@@ -7,7 +7,7 @@ import Dz23AcpRoutingSettings from './Dz23AcpRoutingSettings'
 import { AcpSelectionReadiness } from './AcpSelectionReadiness'
 import { bridge, hasBackend } from '../lib/platform'
 import { formatRecordedCost } from '../lib/mission-display'
-import { resolveMissionJobReceipt } from '../lib/mission-job-state'
+import { resolveMissionJobReceipt, shouldPollMission } from '../lib/mission-job-state'
 import { buildProviderMissionPlan } from '../lib/provider-mission-plan'
 import type { ProviderMissionPlanNode } from '../lib/provider-mission-plan'
 import { formatProposalDiff, proposalDiff } from '../lib/proposal-diff'
@@ -807,8 +807,9 @@ export function Dz23Missions() {
   useEffect(() => {
     const projectId = selectedProject?.project_id
     const missionsApi = bridge?.dz23Missions
-    if (!missionsApi || !projectId || !startedMission || startedMission.status !== 'pausing') return
+    if (!missionsApi || !projectId || !startedMission || !shouldPollMission(startedMission.status)) return
     let current = true
+    let continuePolling = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const poll = async () => {
       try {
@@ -822,7 +823,8 @@ export function Dz23Missions() {
           return active.jobId === resolved.jobId && active.status === resolved.status ? active : {...active,jobId:resolved.jobId,status:resolved.status}
         })
         setMissionStatus(status)
-        if (resolved.status !== 'pausing') {
+        if (!shouldPollMission(resolved.status)) {
+          continuePolling = false
           const notice = resolved.successorPending
             ? `Este job foi retomado como ${resolved.successorPending}; atualize a missão para consultar o novo job.`
             : resolved.jobId !== startedMission.jobId
@@ -834,12 +836,12 @@ export function Dz23Missions() {
         }
       } catch (cause) {
         if (current && selectedProjectRef.current === projectId) {
-          const message = cause instanceof Error ? cause.message : 'Falha temporária ao consultar a pausa; novas tentativas continuarão automaticamente.'
+          const message = cause instanceof Error ? cause.message : 'Falha temporária ao consultar a missão; novas tentativas continuarão automaticamente.'
           if (startedMission.mode === 'acp') setAcpMissionError(message)
           else setMissionFormError(message)
         }
       } finally {
-        if (current && selectedProjectRef.current === projectId) timer = setTimeout(() => void poll(), 2500)
+        if (current && continuePolling && selectedProjectRef.current === projectId) timer = setTimeout(() => void poll(), 2500)
       }
     }
     timer = setTimeout(() => void poll(), 2500)

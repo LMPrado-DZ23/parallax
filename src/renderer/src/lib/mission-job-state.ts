@@ -3,6 +3,11 @@ import type { Dz23PersistedJobStatus } from '../../../shared/bridge'
 export type MissionJobReceipt = {job_id: string; status: Dz23PersistedJobStatus; resumed_as?: string}
 export type MissionJobResolution = {jobId: string; status: string; successorPending?: string}
 
+/** Continue observing active jobs, including a pause that has not been confirmed. */
+export function shouldPollMission(status: string): boolean {
+  return ['queued', 'running', 'retry_wait', 'iteration_completed', 'pausing'].includes(status)
+}
+
 /** Resolve the selected mission job from the bounded, read-only receipt list. */
 export function resolveMissionJobReceipt(
   jobId: string,
