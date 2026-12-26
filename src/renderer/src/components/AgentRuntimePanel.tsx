@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import './AgentRuntimePanel.css'
+import { MissionExecutionSummary } from './MissionExecutionSummary'
 
 export type RuntimeTool = { name: string; description?: string; inputSchema?: unknown }
 export type RuntimeWorkspace = { path: string; displayName: string; projectId: string }
@@ -159,7 +160,8 @@ export function AgentRuntimePanel({
             {jobControlAvailable && onCancelMission &&
               <button type="button" className="runtime-button runtime-cancel" disabled={Boolean(operation)} onClick={() => onCancelMission(activeJobId)}>Cancelar missão</button>}
           </div>}
-          <pre>{missionStatus === undefined || missionStatus === null ? 'Selecione uma missão para carregar os detalhes.' : typeof missionStatus === 'string' ? missionStatus : JSON.stringify(missionStatus, null, 2)}</pre></div>}
+          <MissionExecutionSummary value={missionStatus} />
+          <details><summary>Dados completos da missão</summary><pre>{missionStatus === undefined || missionStatus === null ? 'Selecione uma missão para carregar os detalhes.' : typeof missionStatus === 'string' ? missionStatus : JSON.stringify(missionStatus, null, 2)}</pre></details></div>}
       </section>
 
       <section className="runtime-missions" aria-labelledby="runtime-readiness-title">
