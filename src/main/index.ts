@@ -10,6 +10,8 @@ import { runProviderBridgeOAuthModeIpc, type ProviderBridgeOAuthCredentialMode }
 import { Dz23MissionRuntimeSession } from './dz23-mission-runtime-session'
 import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
 import { createOriginalMissionStart } from './dz23-original-mission-route'
+import { runOriginalAcpMission } from './dz23-original-acp-mission'
+import { originalAcpPolicySchema } from '../shared/original-mission-policy'
 import { selectDistinctAcpProfiles } from './acp-profile-readiness'
 import { findSelectedMissionJobOwner } from './dz23-mission-job-routing'
 import { controlOwnedMissionJob } from './dz23-owned-mission-job-control'
@@ -588,6 +590,22 @@ const originalMissionStart = createOriginalMissionStart({
 })
 
 async function startOriginalMissionFromMcp(input: unknown, policy: unknown, signal?: AbortSignal) {
+  if (policy && typeof policy==='object' && 'kind' in policy && policy.kind==='acp') {
+    signal?.throwIfAborted()
+    const selected=originalAcpPolicySchema.parse(policy)
+    const projectId=(input as {project_id?:unknown} | null)?.project_id
+    if (typeof projectId!=='string') throw new TypeError('Registered project ID required')
+    return runOriginalAcpMission(input,{projectId,executorProfileId:selected.executorProfileId,
+      reviewerProfileId:selected.reviewerProfileId},async (request,missionId)=>{
+      signal?.throwIfAborted()
+      if (dz23AcpMissionStarts.has(missionId) || dz23AcpMissions.has(missionId)) {
+        throw new Error('ACP mission is already active; inspect its status before retrying')
+      }
+      const operation=performDz23AcpMission(request,missionId,signal).finally(()=>dz23AcpMissionStarts.delete(missionId))
+      dz23AcpMissionStarts.set(missionId,operation)
+      return operation
+    })
+  }
   return originalMissionStart(input,policy,signal)
 }
 

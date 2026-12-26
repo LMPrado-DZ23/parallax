@@ -47,13 +47,13 @@ test('opt-in scheduler writes a verified restorable snapshot and does not purge 
   try {
     const result = await scheduler.backupOnce();
     assert.equal(result.verified, true);
-    const files = await fs.readdir(backupDir);
+    const files = (await fs.readdir(backupDir)).filter(name => name !== '.lock-protocol.sqlite');
     assert.deepEqual(files, [path.basename(result.path)]);
     const restored = new ProjectMemory(path.join(root, 'manual-restore'));
     await restored.importSnapshot(JSON.parse(await fs.readFile(result.path, 'utf8')));
     assert.equal((await restored.getProject('backup-project')).summary, 'retained');
     await scheduler.backupOnce();
-    assert.equal((await fs.readdir(backupDir)).length, 2);
+    assert.equal((await fs.readdir(backupDir)).filter(name => name.endsWith('.json')).length, 2);
   } finally { await scheduler.stop(); }
 });
 
@@ -373,7 +373,7 @@ test('automatic backup fails closed before publication when capacity is insuffic
     assert.equal(failure.event, 'memory_backup_failed');
     assert.equal(failure.fields.code, 'ENOSPC');
     assert.equal(retryTimer.delay, 60_000);
-    assert.deepEqual(await fs.readdir(path.join(root, 'backups')), []);
+    assert.deepEqual((await fs.readdir(path.join(root, 'backups'))).filter(name => name !== '.lock-protocol.sqlite'), []);
     assert.equal(metrics.snapshot().counters.memory_backup_failures_total, 1);
     assert.equal(metrics.snapshot().gauges.memory_backup_last_success_timestamp_seconds, null);
     assert.equal(errors.length, 1);
@@ -452,7 +452,7 @@ test('automatic backup removes a partially written snapshot after ENOSPC and res
     assert.equal(failure.event, 'memory_backup_failed');
     assert.equal(failure.fields.code, 'ENOSPC');
     assert.equal(retryTimer.delay, 60_000);
-    assert.deepEqual(await fs.readdir(path.join(root, 'backups')), []);
+    assert.deepEqual((await fs.readdir(path.join(root, 'backups'))).filter(name => name !== '.lock-protocol.sqlite'), []);
     assert.equal(metrics.snapshot().counters.memory_backup_failures_total, 1);
     assert.equal(metrics.snapshot().gauges.memory_backup_last_success_timestamp_seconds, null);
 
@@ -528,7 +528,7 @@ test('automatic snapshots fail closed while a confirmed memory erasure is active
     logger: {info() {}, error() {}}});
   try {
     await assert.rejects(scheduler.backupOnce(), error => error.code === 'memory_erasure_in_progress');
-    assert.deepEqual(await fs.readdir(path.join(root, 'backups')), []);
+    assert.deepEqual((await fs.readdir(path.join(root, 'backups'))).filter(name => name !== '.lock-protocol.sqlite'), []);
   } finally {
     await scheduler.stop();
     await clearMemoryErasureGuard(marker);

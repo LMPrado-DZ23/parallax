@@ -31,7 +31,7 @@ export interface ParallaxRuntimeBridge {
   providerCatalog():Promise<unknown>
   providerGatewayStatus():Promise<unknown>
   verifyModel?(input:{request_id:string;target:string;confirm_billable:true;base_url:string;auth_source:'key'|'oauth';input_price_per_million_usd:number;output_price_per_million_usd:number;timeout_ms?:number;max_output_tokens?:number},control?:RequestControl):Promise<unknown>
-  healthCheck?(input:{targets:Record<string,unknown>[];confirm_billable:true;estimated_budget_usd:number},control?:RequestControl):Promise<unknown>
+  healthCheck?(input:{targets:Record<string,unknown>[];selection?:{mode:'lowest_estimated_cost';max_targets:number};confirm_billable:true;estimated_budget_usd:number},control?:RequestControl):Promise<unknown>
   beginProviderOAuth(input:{request_id:string;provider_name:string},control?:RequestControl): Promise<unknown>
   cancelProviderOAuth(input:{request_id:string;provider_name:string},control?:RequestControl): Promise<unknown>
 }

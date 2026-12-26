@@ -1016,7 +1016,7 @@
     },
     {
       "path": "src/mission-dag.js",
-      "sha256": "eae0e4329b129fa1cdcd1edf3940250022935cea408ede51bb9e07f9bde47269"
+      "sha256": "eaffba116d610ee0463da730971dce5dddc23186ed14b0a1de9363735692bc03"
     },
     {
       "path": "src/mission-dlq-redrive.js",
@@ -1080,7 +1080,7 @@
     },
     {
       "path": "src/mission-tool-schema.js",
-      "sha256": "0221445f3f44d8f5fd8d71ccd43d5fe2e6e630d49a35dffb3ce8f3f32686b00b"
+      "sha256": "50deacf979d1873b3474b30166c33e9547edc839ad6c6a0c1a65d98a5bbbb18b"
     },
     {
       "path": "src/native-workspace.js",
@@ -1343,6 +1343,10 @@
       "sha256": "a9be89c9d5e9fdc0ae3377642ae861cce228999335eb04b171860aadc40d07a3"
     },
     {
+      "path": "test-fixtures/persisted-resume-worker.mjs",
+      "sha256": "345c8fc6120a9afa02edcf3e367485874554a65294588651cb10a7de14593162"
+    },
+    {
       "path": "test-fixtures/system-reconciliation-crash.mjs",
       "sha256": "571372291e4ec50e26eea982360b322c81165d5a62671d55c72b4929c3b519f5"
     },
@@ -1543,10 +1547,6 @@
       "sha256": "d8dc746487656cd0a336968d7816ef5b80545385c6d302ab316dadff82690434"
     },
     {
-      "path": "test/fixtures/persisted-resume-worker.js",
-      "sha256": "fa03706671e133d7ca99d39dfcc548866e66e56ecd65003c5937d603f475c3de"
-    },
-    {
       "path": "test/g00-atomization-parity.test.js",
       "sha256": "d57ca3cf6395c06d521f5b8241f0303f7afdd68f3117bcb04b6ceeef44f84fb4"
     },
@@ -1636,7 +1636,7 @@
     },
     {
       "path": "test/memory-backup-scheduler.test.js",
-      "sha256": "cbfb6ae66d9c5ee43a492fc09802d2841121651cb37931d11086beec097f3618"
+      "sha256": "0ace2617282aaf1250b804631dc14f8b388b4746a142fec65b6f4c629d323222"
     },
     {
       "path": "test/memory-erase-filesystem.test.js",
@@ -1732,7 +1732,7 @@
     },
     {
       "path": "test/persisted-paused-resume.test.js",
-      "sha256": "85919cec971794c51ee40d06fee23c4afc41ccca3bf054381227525631513b7a"
+      "sha256": "c23cd056d4fd56190dd4e6dfe10f5f0b71555fea14f2f778c6116e8aea87e78b"
     },
     {
       "path": "test/process-identity-contract.test.js",

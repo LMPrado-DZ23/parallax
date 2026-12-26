@@ -1,9 +1,9 @@
 import {createHash} from 'node:crypto';
-import {ProjectMemory} from '../../src/memory.js';
-import {missionStart, missionPause, missionResumePersisted, missionStatus} from '../../src/mission-manager.js';
-import {waitFor} from '../helpers-410.js';
-import {createMcpHandler} from '../../src/mcp.js';
-import {createRpcProcessor} from '../../src/rpc.js';
+import {ProjectMemory} from '../src/memory.js';
+import {missionStart, missionPause, missionResumePersisted, missionStatus} from '../src/mission-manager.js';
+import {waitFor} from '../test/helpers-410.js';
+import {createMcpHandler} from '../src/mcp.js';
+import {createRpcProcessor} from '../src/rpc.js';
 
 const [mode, root, jobId] = process.argv.slice(2);
 const memory = new ProjectMemory(root, {durableWrites:false});

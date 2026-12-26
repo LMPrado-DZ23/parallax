@@ -35,6 +35,11 @@ it('publishes the bounded health check schema and dispatches only explicitly con
     expect(result.isError).not.toBe(true)
     expect(healthCheck).toHaveBeenCalledOnce()
     expect(healthCheck.mock.calls[0]).toEqual([input,expect.objectContaining({signal:expect.any(AbortSignal)})])
+    const selection={...input,selection:{mode:'lowest_estimated_cost',max_targets:1}}
+    expect((await client.callTool({name:'health_check',arguments:selection})).isError).not.toBe(true)
+    expect(healthCheck.mock.calls[1]).toEqual([selection,expect.objectContaining({signal:expect.any(AbortSignal)})])
+    expect((await client.callTool({name:'health_check',arguments:{...input,selection:{mode:'lowest_estimated_cost',max_targets:8}}})).isError).toBe(true)
+    expect(healthCheck).toHaveBeenCalledTimes(2)
   } finally { await client.close(); await app.close(); await rm(root,{recursive:true,force:true}) }
 })
 

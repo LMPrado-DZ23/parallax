@@ -378,6 +378,15 @@ export async function runDag(job, {router, memory, parallel = 3, stopError, acpE
   let stopped = null;
   for (;;) {
     if (signal.aborted && !stopped) stopped = stopError(signal);
+    // Commit the drained retry state even when persistence consumed its delay.
+    const drained = nodes.filter(node => state[node.id].status === 'retry_wait');
+    if (!running.size && !stopped && !job.pauseRequested && drained.length) {
+      const snapshot = JSON.stringify(drained.map(node => [node.id, state[node.id].attempt_id, state[node.id].next_attempt_at]).sort(([a], [b]) => a.localeCompare(b)));
+      if (snapshot !== drainedRetrySnapshot) {
+        await persist();
+        drainedRetrySnapshot = snapshot;
+      }
+    }
     if (!stopped && !job.pauseRequested) {
       let promoted = false;
       for (const node of nodes) {

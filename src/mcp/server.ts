@@ -12,7 +12,7 @@ import { AskJob, GroupJob, JobStore, type AnyJob, type GroupMember } from './job
 import { startKeyPage, type KeyPage } from './keypage'
 import { envValue, Registry, type ProviderState, type ResolvedModel } from './providers'
 import { createParallaxRuntimeBridge, type ParallaxRuntimeBridge } from './runtime-bridge'
-import { originalMissionPolicySchema } from '../shared/original-mission-policy'
+import { originalMissionDispatchPolicySchema } from '../shared/original-mission-policy'
 import { analyzeOriginalMissionStart, originalMissionStartSchema } from './mission-start-analysis'
 
 export interface ParallaxServerOptions {
@@ -247,8 +247,8 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     input_price_per_million_usd:z.number().finite().gt(0).max(1_000_000),output_price_per_million_usd:z.number().finite().gt(0).max(1_000_000),
     timeout_ms:z.number().int().min(1000).max(60000).optional(),max_output_tokens:z.number().int().min(1).max(512).optional()}).strict()
   server.registerTool('health_check', {title:'Request a bounded collective model check (billable)',
-    description:'Checks explicit targets after native owner consent. Each target can incur charges. The declared budget is an estimate, not a provider invoice limit. No automatic retries.',
-    inputSchema:{targets:z.array(healthTargetSchema).min(1).max(7),confirm_billable:z.literal(true),estimated_budget_usd:z.number().finite().gt(0).max(0.10)},
+    description:'Checks explicit targets after native owner consent. Optional selection chooses the lowest estimated cost from up to 50 supplied priced candidates, at most 7 within budget. Each target can incur charges. The budget is an estimate, not a provider invoice limit. No automatic retries.',
+    inputSchema:{targets:z.array(healthTargetSchema).min(1).max(50),selection:z.object({mode:z.literal('lowest_estimated_cost'),max_targets:z.number().int().min(1).max(7)}).strict().optional(),confirm_billable:z.literal(true),estimated_budget_usd:z.number().finite().gt(0).max(0.10)},
     annotations:{readOnlyHint:false,openWorldHint:true,destructiveHint:false}},
     async(input,extra)=>runtimeBridge.healthCheck
       ? readRuntime(()=>runtimeBridge.healthCheck!(input,{signal:extra.signal}),extra.signal)
@@ -584,8 +584,8 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
 
   server.registerTool('mission_start_original', {
     title:'Start a bounded original DZ23 mission',
-    description:'Requests a bounded provider DAG with specialist roles and independent review of each worker using an explicit API/OAuth policy. Supply registered project_id, original mission_id, targets, prices and local limits. Optional targetByNode overrides the default executorTarget and reviewerTarget for individual node IDs. The desktop displays destinations and limits for owner consent. Unsupported original fields or plans are rejected. Reuse the identical request and policy for retries. No CLI execution is implied.',
-    inputSchema:{request:originalMissionStartSchema,policy:originalMissionPolicySchema},
+    description:'Requests a bounded mission with explicit policy and native desktop consent. API/OAuth policies specify targets, prices and limits. An ACP policy with kind acp and distinct executorProfileId and reviewerProfileId accepts only the exact native staged execution and read-only review plan. CLI nodes and ACP resume or idempotency keys are rejected. Inspect mission status before retrying an ACP start.',
+    inputSchema:{request:originalMissionStartSchema,policy:originalMissionDispatchPolicySchema},
     annotations:{readOnlyHint:false,openWorldHint:true,destructiveHint:false},
   },async(input,extra)=>runtimeBridge.startOriginalMission
     ? readRuntime(()=>runtimeBridge.startOriginalMission!(input,{signal:extra.signal}))

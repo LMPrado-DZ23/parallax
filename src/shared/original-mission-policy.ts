@@ -27,3 +27,14 @@ export const originalMissionPolicySchema = z.object({
   callLimitUsd:z.number().finite().gt(0).max(0.10),
   maxCalls:z.number().int().min(1).max(100),
 }).strict()
+
+// Separate from API/OAuth targets and budgets. Native ACP resolves these opaque
+// profiles and obtains desktop consent before starting any executor.
+export const originalAcpPolicySchema = z.object({
+  kind:z.literal('acp'),
+  executorProfileId:z.string().regex(/^parallax-acp-[a-f0-9]{32}$/),
+  reviewerProfileId:z.string().regex(/^parallax-acp-[a-f0-9]{32}$/),
+}).strict().refine(value=>value.executorProfileId!==value.reviewerProfileId,
+  'ACP executor and reviewer profiles must be distinct')
+
+export const originalMissionDispatchPolicySchema = z.union([originalMissionPolicySchema,originalAcpPolicySchema])

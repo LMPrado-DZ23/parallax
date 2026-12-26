@@ -26,7 +26,7 @@ test('a live resume carries the original provider limit into its lineage', () =>
 });
 
 const exec = promisify(execFile);
-const worker = fileURLToPath(new URL('./fixtures/persisted-resume-worker.js', import.meta.url));
+const worker = fileURLToPath(new URL('../test-fixtures/persisted-resume-worker.mjs', import.meta.url));
 test('successive restarts preserve lineage, completed tasks and the original call limit', {timeout:300000}, async t => {
   const root = await tempDir(t);
   const run = async (...args) => JSON.parse((await exec(process.execPath, [worker, ...args], {timeout:180000})).stdout.trim().split('\n').at(-1));

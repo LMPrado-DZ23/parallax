@@ -1,5 +1,6 @@
 import { validateDz23McpModelVerification, type ValidatedDz23McpModelVerification } from './dz23-mcp-model-verification'
 import type { HealthCheckReceiptResult, HealthCheckReceiptStore } from './dz23-mcp-health-check-receipts'
+import { selectDz23HealthCheckTargets } from './dz23-health-check-selection'
 
 /** A bounded batch of explicit model checks. No credentials or network are accessed during planning. */
 export function planDz23HealthCheck(value: unknown) {
@@ -52,8 +53,9 @@ export async function runDz23HealthCheck<T extends VerifiedHealthResult>(value: 
 export function createDz23HealthCheckSession(store:HealthCheckReceiptStore) {
   return (value:unknown, consent:Parameters<typeof runDz23HealthCheck>[1],
     execute:Parameters<typeof runDz23HealthCheck<VerifiedHealthResult>>[2], signal?:AbortSignal) => {
-    const plan=planDz23HealthCheck(value)
+    const selected=selectDz23HealthCheckTargets(value)
+    const plan=planDz23HealthCheck(selected)
     return store.run({requestIds:plan.targets.map(target=>target.requestId),plan},
-      ()=>runDz23HealthCheck(value,consent,execute,signal),signal)
+      ()=>runDz23HealthCheck(selected,consent,execute,signal),signal)
   }
 }
