@@ -13,7 +13,10 @@ async function tempRoot() {
 }
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
+  // Windows may briefly retain handles after the runtime store closes.
+  await Promise.all(roots.splice(0).map(root => rm(root, {
+    recursive: true, force: true, maxRetries: 10, retryDelay: 100,
+  })))
 })
 
 describe('agent runtime mission IPC handlers', () => {
@@ -50,23 +53,23 @@ describe('agent runtime mission IPC handlers', () => {
     const handlers = new Map<string, (...args: any[]) => unknown>()
     let busy = false
     const confirmMissionControl = vi.fn(async () => true)
-    await host.init()
-    await host.initializeProject('selected', { project_id: 'parallax_selected', workspace: workspacePath, repository: workspacePath })
-    registerAgentRuntimeMissionIpc((channel, handler) => handlers.set(channel, handler), {
-      getHost: () => host,
-      getWorkspace: () => ({ path: workspacePath, displayName: 'Selected', projectId: 'parallax_selected' }),
-      grantId: 'selected',
-      acquire: () => { if (busy) throw new Error('busy'); busy = true },
-      release: () => { busy = false },
-      confirmMissionControl,
-      getMissionReadiness: () => ({ready: false, checks: [
-        {id: 'acp_executor', status: 'blocked', detail: 'ACP executor is not configured.'},
-        {id: 'process_isolation', status: 'blocked', detail: 'Process isolation is not verified.'},
-        {id: 'cost_bound', status: 'blocked', detail: 'No finite cost bound is configured.'},
-        {id: 'dispatch_permission', status: 'blocked', detail: 'Mission dispatch is not authorized.'},
-      ]}),
-    })
     try {
+      await host.init()
+      await host.initializeProject('selected', { project_id: 'parallax_selected', workspace: workspacePath, repository: workspacePath })
+      registerAgentRuntimeMissionIpc((channel, handler) => handlers.set(channel, handler), {
+        getHost: () => host,
+        getWorkspace: () => ({ path: workspacePath, displayName: 'Selected', projectId: 'parallax_selected' }),
+        grantId: 'selected',
+        acquire: () => { if (busy) throw new Error('busy'); busy = true },
+        release: () => { busy = false },
+        confirmMissionControl,
+        getMissionReadiness: () => ({ready: false, checks: [
+          {id: 'acp_executor', status: 'blocked', detail: 'ACP executor is not configured.'},
+          {id: 'process_isolation', status: 'blocked', detail: 'Process isolation is not verified.'},
+          {id: 'cost_bound', status: 'blocked', detail: 'No finite cost bound is configured.'},
+          {id: 'dispatch_permission', status: 'blocked', detail: 'Mission dispatch is not authorized.'},
+        ]}),
+      })
       const readiness = await handlers.get('agent-runtime:mission-readiness')!() as AgentRuntimeMissionReadiness
       expect(readiness.ready).toBe(false)
       expect(readiness.projectId).toBe('parallax_selected')
