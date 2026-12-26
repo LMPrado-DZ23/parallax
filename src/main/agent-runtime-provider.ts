@@ -59,10 +59,11 @@ export function createAgentRuntimeProvider(profiles: AgentRuntimeBridgeProfile[]
 
   const replaceProfiles = (nextProfiles: AgentRuntimeBridgeProfile[]) => {
     if (!Array.isArray(nextProfiles) || nextProfiles.length > MAX_PROFILES) throw new TypeError('provider profile catalog is invalid')
-    for (const key of Object.keys(registry)) delete registry[key]
-    mappings.clear()
-    records.splice(0)
-    rotation.splice(0)
+    // Validate the complete replacement before changing the live routing registry.
+    const nextRegistry: typeof registry = {}
+    const nextMappings: typeof mappings = new Map()
+    const nextRecords: typeof records = []
+    const nextRotation: string[] = []
     const seenProfiles = new Set<string>()
     let totalModels = 0
     for (const profile of nextProfiles) {
@@ -85,7 +86,7 @@ export function createAgentRuntimeProvider(profiles: AgentRuntimeBridgeProfile[]
       totalModels += models.length
       if (totalModels > MAX_MODELS) throw new TypeError('provider model catalog exceeds its limit')
       const modelIds = models.map(model => model.id)
-      registry[name] = {
+      nextRegistry[name] = {
         name,
         // This is a routing marker, not a network endpoint. The trusted callback
         // obtains the actual ephemeral loopback URL from ProviderBridgeHost.
@@ -104,11 +105,17 @@ export function createAgentRuntimeProvider(profiles: AgentRuntimeBridgeProfile[]
         capabilities,
       }
       for (const model of models) {
-        mappings.set(`${name}\0${model.id}`, { providerName, modelId: model.id, protocol })
-        records.push({provider: name, model: model.id, label: model.label || model.id, capabilities})
-        if (connected) rotation.push(`${name}:${model.id}`)
+        nextMappings.set(`${name}\0${model.id}`, { providerName, modelId: model.id, protocol })
+        nextRecords.push({provider: name, model: model.id, label: model.label || model.id, capabilities})
+        if (connected) nextRotation.push(`${name}:${model.id}`)
       }
     }
+    for (const key of Object.keys(registry)) delete registry[key]
+    Object.assign(registry, nextRegistry)
+    mappings.clear()
+    for (const [key, value] of nextMappings) mappings.set(key, value)
+    records.splice(0, records.length, ...nextRecords)
+    rotation.splice(0, rotation.length, ...nextRotation)
   }
 
   replaceProfiles(profiles)

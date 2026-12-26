@@ -55,6 +55,17 @@ describe('Parallax agent runtime provider adapter', () => {
     expect(adapter.rotation[0]).toMatch(/^bridge_claude_[a-f0-9]{10}:claude-sonnet$/)
   })
 
+  it('preserves the previous complete catalog when replacement validation fails', async () => {
+    const adapter = createAgentRuntimeProvider(profiles, async () => ({content: 'ok'}))
+    const before = [...adapter.rotation]
+    const target = adapter.parseTarget(before[0])
+    const tooMany = Array.from({length: 2001}, (_, index) => ({id: `model-${index}`}))
+    expect(() => adapter.replaceProfiles([{name:'oversized',auth_type:'api_key',auth:{has_key:true},models:tooMany}])).toThrow(/limit/)
+    expect(adapter.rotation).toEqual(before)
+    expect((await adapter.call(target, [])).content).toBe('ok')
+    expect((await adapter.discoverModels()).models).toHaveLength(profiles.reduce((count, profile) => count + profile.models.length, 0))
+  })
+
   it('passes abort and provider failures through a sanitized provider error', async () => {
     const adapter = createAgentRuntimeProvider(profiles, async () => { throw new Error('token=never-leak') })
     const target = adapter.parseTarget(adapter.rotation[0])
