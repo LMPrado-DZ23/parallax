@@ -59,10 +59,11 @@ export function analyzeOriginalMissionStart(input: z.infer<typeof originalMissio
   if (nodes.some(n=>n.executor==='cli')) blockers.push('cli_id_requires_verified_local_profile_and_native_consent')
   if (nodes.some(n=>n.executor==='acp')) blockers.push('acp_requires_registered_profile_selection')
   if (nodes.some(n=>!n.executor)) blockers.push('delegate_requires_explicit_provider_targets_and_budget')
-  if (input.lease_token!==undefined || input.resume_plan) blockers.push('original_lease_resume_semantics_not_mapped')
+  if (input.lease_token!==undefined) blockers.push('original_external_lease_semantics_not_mapped')
+  if (input.resume_plan) blockers.push('resume_requires_persisted_matching_intent_and_native_consent')
   if (input.idempotency_key) blockers.push('original_idempotency_requires_identical_request_and_policy')
   if (input.roles?.length || input.routing_strategy !== undefined || input.max_iterations !== undefined) {
-    blockers.push('swarm_routing_options_not_mapped')
+    blockers.push('dag_options_require_exact_pinned_target_compatibility')
   }
   const workers = nodes.filter(n => (n.role ?? 'worker') !== 'reviewer')
   const reviewers = nodes.filter(n => n.role === 'reviewer')

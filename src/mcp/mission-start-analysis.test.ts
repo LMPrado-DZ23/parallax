@@ -22,7 +22,8 @@ describe('original mission_start analysis', () => {
     const result = analyzeOriginalMissionStart(input)
     expect(result).toMatchObject({contract_valid:true,executable:false,execution_performed:false,node_count:1})
     expect(result.blockers).toContain('cli_id_requires_verified_local_profile_and_native_consent')
-    expect(result.blockers).toContain('original_lease_resume_semantics_not_mapped')
+    expect(result.blockers).toContain('original_external_lease_semantics_not_mapped')
+    expect(result.blockers).toContain('resume_requires_persisted_matching_intent_and_native_consent')
     expect(result.blockers).toContain('original_idempotency_requires_identical_request_and_policy')
     expect(JSON.stringify(result)).not.toContain('private-lease')
   })
@@ -53,6 +54,6 @@ describe('original mission_start analysis', () => {
     expect(result.blockers).toEqual(['registered_project_and_explicit_provider_policy_required', 'native_owner_consent_required',
       'delegate_requires_explicit_provider_targets_and_budget'])
     expect(result.executable).toBe(false)
-    expect(analyzeOriginalMissionStart({...input,routing_strategy:'cost_optimized'}).blockers).toContain('swarm_routing_options_not_mapped')
+    expect(analyzeOriginalMissionStart({...input,routing_strategy:'cost_optimized'}).blockers).toContain('dag_options_require_exact_pinned_target_compatibility')
   })
 })
