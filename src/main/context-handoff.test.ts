@@ -19,6 +19,13 @@ const sample = () => buildPortableContextHandoff({
 }, new Date('2026-12-20T00:00:00Z'))
 
 describe('portable AI Bridge context handoff', () => {
+  it('rejects protected file names even in a correctly hashed incoming package', () => {
+    const payload = {...sample(), allowed_files:['config/.env']}
+    const {sha256:_hash, ...body} = payload
+    const sha256 = createHash('sha256').update(JSON.stringify(body,Object.keys(body).sort()),'utf8').digest('hex')
+    expect(() => validatePortableContextHandoff({...body,sha256})).toThrow(/file paths/)
+  })
+
   it('inspects bounded local JSON without returning or applying its diff', () => {
     const payload = sample()
     const inspected = inspectPortableContextHandoff(Buffer.from(serializePortableContextHandoff(payload)))

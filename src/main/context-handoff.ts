@@ -141,7 +141,7 @@ export function validatePortableContextHandoff(value: unknown): PortableContextH
   if (Buffer.byteLength(JSON.stringify(typed), 'utf8') > CONTEXT_HANDOFF_MAX_BYTES
       || Buffer.byteLength(typed.diff, 'utf8') > CONTEXT_HANDOFF_MAX_DIFF_BYTES) throw new RangeError('portable context handoff exceeds size limits')
   if (typed.allowed_files.some(path => !path || path.startsWith('/') || path.includes('\\')
-      || path.split('/').some(part => !part || part === '.' || part === '..') || /^[A-Za-z]:/.test(path))) {
+      || path.split('/').some(part => !part || part === '.' || part === '..' || PROTECTED_SEGMENT.test(part)) || /^[A-Za-z]:/.test(path))) {
     throw new TypeError('portable context file paths are invalid')
   }
   if (digest(typed) !== typed.sha256) throw new TypeError('portable context handoff hash does not match')
