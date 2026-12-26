@@ -236,7 +236,9 @@ test('missions start requires confirmation before services and runs a persisted 
   assert.equal(requests, 0);
   await assert.rejects(fsp.stat(f.state), {code: 'ENOENT'});
 
-  const started = await cli(f, ['missions', 'start', 'cli-project', 'cli-mission', '--goal', 'Review the sample change', '--max-iterations', '1', '--yes', '--json'], {env, timeoutMs: 90_000});
+  // The foreground lifecycle includes durable journal writes in a child process.
+  // Coverage and slow filesystem flushes can exceed the former 90s limit.
+  const started = await cli(f, ['missions', 'start', 'cli-project', 'cli-mission', '--goal', 'Review the sample change', '--max-iterations', '1', '--yes', '--json'], {env, timeoutMs: 300_000});
   assert.equal(started.status, 0, `${started.stderr}\n${started.stdout}`);
   const result = started.json();
   assert.equal(result.project_id, 'cli-project');
