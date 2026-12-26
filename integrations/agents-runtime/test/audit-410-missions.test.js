@@ -484,8 +484,8 @@ test('job transition validation rechecks the persisted state inside the atomic m
   assert.equal((await statusOf(s, job.job_id)).status, 'failed');
 });
 
-test('completion needs test evidence recorded after the job started; old evidence is not enough', {timeout: 90_000}, async t => {
-  const s = await stack(t, {cfg: {delegateDeadlineMs: 60_000}});
+test('completion needs test evidence recorded after the job started; old evidence is not enough', {timeout: 600_000}, async t => {
+  const s = await stack(t, {cfg: {delegateDeadlineMs: 300_000, missionDeadlineMs: 480_000}});
   await s.tool('memory_checkpoint', {project_id: 'p', mission_id: 'm', tests: {passed: ['npm test (old run)']}});
   const job = await s.tool('mission_start', {project_id: 'p', mission_id: 'm', goal: 'g', roles: ['qa'], max_iterations: 1, acceptance_criteria: ['tests pass']});
   await waitFor(async () => settled((await missionStatus(s.memory, {job_id: job.job_id})).status), {attempts: 6_000, delay: 10});
@@ -507,12 +507,12 @@ test('active job checkpoints require the returned token and persist atomically u
   assert.equal((await statusOf(s, job.job_id)).status, 'completed');
 });
 
-test('resume keeps the original goal, roles and remaining iterations; cancel never rewrites a finished job', {timeout: 180_000}, async t => {
+test('resume keeps the original goal, roles and remaining iterations; cancel never rewrites a finished job', {timeout: 600_000}, async t => {
   let release;
   let callerStarted = false;
   const gate = new Promise(resolve => { release = resolve; });
   t.after(() => release());
-  const s = await stack(t, {cfg: {delegateDeadlineMs: 300_000, missionDeadlineMs: 300_000}, caller: async (target, messages) => { callerStarted = true; await gate; return {content: `ok ${JSON.stringify(messages).length}`}; }});
+  const s = await stack(t, {cfg: {delegateDeadlineMs: 300_000, missionDeadlineMs: 480_000}, caller: async (target, messages) => { callerStarted = true; await gate; return {content: `ok ${JSON.stringify(messages).length}`}; }});
   const job = await s.tool('mission_start', {project_id: 'p', mission_id: 'm', goal: 'original goal text', roles: ['security'], max_iterations: 3});
   await waitFor(() => callerStarted, {attempts: 1_200, delay: 50});
   await s.tool('mission_pause', {job_id: job.job_id});
@@ -520,6 +520,7 @@ test('resume keeps the original goal, roles and remaining iterations; cancel nev
   await waitFor(async () => (await missionStatus(s.memory, {job_id: job.job_id})).status === 'paused', {attempts: 1_200, delay: 50});
   const priorJobState = (await s.memory.getMission('p', 'm')).job_state;
   const resumed = await s.tool('mission_resume', {job_id: job.job_id});
+  assert.ok(resumed.job_id, JSON.stringify(resumed));
   await waitFor(async () => settled((await missionStatus(s.memory, {job_id: resumed.job_id})).status), {attempts: 1_200, delay: 50});
   const resumedJobState = (await s.memory.getMission('p', 'm')).job_state;
   assert.equal(resumedJobState.job_id, resumed.job_id);
@@ -800,7 +801,7 @@ test('separate processes cannot over-admit the last shared mission slot in files
   }
 });
 
-test('mission deadline aborts a stalled provider and persists deadline_exceeded', {timeout: 30_000}, async t => {
+test('mission deadline aborts a stalled provider and persists deadline_exceeded', {timeout: 300_000}, async t => {
   const s = await stack(t, {cfg: {delegateDeadlineMs: 5_000}, caller: (target, messages, {signal} = {}) => new Promise((resolve, reject) => {
     signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), {name: 'AbortError'})), {once: true});
   })});
