@@ -1,4 +1,5 @@
 import type { Dz23ProviderMissionTargetRequest } from '../../../shared/bridge'
+import { missionReviewAncestors } from '../../../shared/mission-review-ancestors'
 
 export type ProviderMissionPlanRole = 'worker' | 'architect' | 'backend' | 'frontend' | 'security' | 'qa' | 'devops' | 'reviewer'
 export type ProviderMissionTaskType = 'general' | 'code' | 'review' | 'design' | 'security' | 'testing' | 'ops' | 'summary'
@@ -80,6 +81,12 @@ export function buildProviderMissionPlan(input: {
     }
   }
   if (visited !== nodes.length) throw new TypeError('O plano contém dependências cíclicas.')
+
+  const reviewGraph = new Map(nodes.map(node => [node.id, {depends_on: node.dependsOn}]))
+  if (routingMode === 'manual' && reviewers.some(reviewer =>
+    [...missionReviewAncestors(reviewer.dependsOn, reviewGraph)].some(id => byId.get(id)?.targetIndex === reviewer.targetIndex))) {
+    throw new TypeError('O auditor precisa usar um destino diferente de todas as etapas antecedentes.')
+  }
 
   const targetIds = targets.map(target => `${target.providerId}:${target.model.trim()}`)
   if (new Set(targetIds).size !== targetIds.length) throw new TypeError('Escolha destinos distintos para execução e revisão independente.')

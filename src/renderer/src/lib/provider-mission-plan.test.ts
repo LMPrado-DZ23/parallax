@@ -68,6 +68,16 @@ describe('buildProviderMissionPlan', () => {
     expect(() => buildProviderMissionPlan(input)).toThrow(/outro destino autorizado/i)
   })
 
+  it('rejects a reviewer sharing a destination with a transitive ancestor', () => {
+    const input = base()
+    input.targets.push(target('deepseek', 'model-c'))
+    // The immediate dependency differs, but its ancestor shares the reviewer target.
+    input.nodes = [worker('first', 1), worker('work', 0, ['first']),
+      {...reviewer, dependsOn: ['work']},
+      {...reviewer, id:'other-review', targetIndex:2, dependsOn:['first']}]
+    expect(() => buildProviderMissionPlan(input)).toThrow(/antecedentes/i)
+  })
+
   it('rejects unreviewed work and mixed reviewer dependencies', () => {
     const uncovered = base()
     uncovered.nodes.push(worker('other', 0))
