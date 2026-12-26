@@ -513,11 +513,18 @@ test('resume keeps the original goal, roles and remaining iterations; cancel nev
   const gate = new Promise(resolve => { release = resolve; });
   t.after(() => release());
   const s = await stack(t, {cfg: {delegateDeadlineMs: 300_000, missionDeadlineMs: 480_000}, caller: async (target, messages) => { callerStarted = true; await gate; return {content: `ok ${JSON.stringify(messages).length}`}; }});
+  const dispatches = [];
+  const swarmRun = s.router.swarmRun.bind(s.router);
+  s.router.swarmRun = args => {
+    dispatches.push({goal: args.goal, roles: [...args.roles], task_scope: args.task_scope});
+    return swarmRun(args);
+  };
   const job = await s.tool('mission_start', {project_id: 'p', mission_id: 'm', goal: 'original goal text', roles: ['security'], max_iterations: 3});
   await waitFor(() => callerStarted, {attempts: 1_200, delay: 50});
   await s.tool('mission_pause', {job_id: job.job_id});
   release();
-  await waitFor(async () => (await missionStatus(s.memory, {job_id: job.job_id})).status === 'paused', {attempts: 1_200, delay: 50});
+  // The in-process state can become paused before the durable checkpoint is written.
+  await waitFor(async () => (await s.memory.getMission('p', 'm'))?.job_state?.state === 'paused', {attempts: 1_200, delay: 50});
   const priorJobState = (await s.memory.getMission('p', 'm')).job_state;
   const resumed = await s.tool('mission_resume', {job_id: job.job_id});
   assert.ok(resumed.job_id, JSON.stringify(resumed));
@@ -540,7 +547,11 @@ test('resume keeps the original goal, roles and remaining iterations; cancel nev
   assert.deepEqual([restoredStatus.status, restoredStatus.resumed_as, restoredStatus.persisted], ['superseded', resumed.job_id, true]);
   const workerPrompts = s.calls.map(c => c.text).filter(text => !text.includes('Integrate and review'));
   assert.ok(workerPrompts.slice(1).every(text => text.includes('original goal text')), 'resumed iterations keep the goal');
-  assert.ok(s.calls.every(c => !/role: (architect|backend|frontend|qa|devops)\b/i.test(c.text)) || true);
+  assert.deepEqual(dispatches.map(item => item.task_scope), ['iteration-1', 'iteration-2', 'iteration-3']);
+  for (const dispatch of dispatches) {
+    assert.deepEqual(dispatch.roles, ['security'], 'resume preserves the requested roles');
+    assert.ok(dispatch.goal.startsWith('original goal text'), 'every iteration retains the original goal');
+  }
   const finished = (await statusOf(s, resumed.job_id)).status;
   assert.equal((await s.tool('mission_cancel', {job_id: resumed.job_id})).status, finished);
   assert.ok((await statusOf(s, resumed.job_id)).iteration <= 3);
