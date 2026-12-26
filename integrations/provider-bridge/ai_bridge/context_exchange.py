@@ -208,17 +208,18 @@ def validate(payload) -> dict:
 def for_destination(payload: dict, destination: str, *, consent: bool = False,
                     allowed=()) -> dict:
     """Marca o destino só com consentimento explícito e dentro da lista."""
+    validate(payload)
     destination = str(destination or '').strip()
     if not destination:
         raise ValueError('destino vazio')
     if consent is not True:
         raise PermissionError('envio para outro destino exige consentimento explícito')
-    if allowed and destination not in {str(item) for item in allowed}:
+    if destination not in {str(item) for item in allowed}:
         raise PermissionError(f'destino não autorizado: {destination}')
     copy = dict(payload)
     copy['destination'] = _clean(destination)
     copy['sha256'] = digest(copy)
-    return copy
+    return validate(copy)
 
 
 def to_json(payload: dict) -> str:

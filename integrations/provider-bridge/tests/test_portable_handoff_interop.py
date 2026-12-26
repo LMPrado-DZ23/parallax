@@ -37,3 +37,18 @@ def test_rejects_malformed_even_with_valid_hash(change):
     payload['sha256'] = context_exchange.digest(payload)
     with pytest.raises(ValueError):
         context_exchange.validate(payload)
+
+
+def test_destination_requires_valid_payload_and_explicit_allowlist():
+    fixture = Path(__file__).resolve().parents[3] / 'scripts' / 'fixtures' / 'portable-handoff-v2.json'
+    payload = json.loads(fixture.read_text(encoding='utf-8'))
+    with pytest.raises(PermissionError):
+        context_exchange.for_destination(payload, 'reviewer', consent=True)
+    with pytest.raises(PermissionError):
+        context_exchange.for_destination(payload, 'reviewer', allowed=['reviewer'])
+    with pytest.raises(ValueError):
+        context_exchange.for_destination({**payload, 'objective': 'changed'}, 'reviewer',
+                                         consent=True, allowed=['reviewer'])
+    marked = context_exchange.for_destination(payload, 'reviewer', consent=True, allowed=['reviewer'])
+    assert context_exchange.validate(marked)['destination'] == 'reviewer'
+    assert marked['sha256'] != payload['sha256']
