@@ -7,7 +7,7 @@ const target = (providerId: string, model: string): Dz23ProviderMissionTargetReq
   providerId, model, baseURL: `https://${providerId}.example/v1`, authSource: 'key',
   inputPricePerMillionUsd: 1, outputPricePerMillionUsd: 1,
 })
-const worker = (id: string, targetIndex: 0 | 1, dependsOn: string[] = []): ProviderMissionPlanNode => ({
+const worker = (id: string, targetIndex: number, dependsOn: string[] = []): ProviderMissionPlanNode => ({
   id, title: id, role: 'worker', taskType: 'code', prompt: '', targetIndex, dependsOn,
 })
 const reviewer: ProviderMissionPlanNode = {
