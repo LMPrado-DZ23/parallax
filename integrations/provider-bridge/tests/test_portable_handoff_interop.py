@@ -117,3 +117,16 @@ def test_selected_diff_has_total_size_limit(tmp_path):
         (tmp_path / name).write_text('x' * (800 * 1024), encoding='utf-8')
     with pytest.raises(ValueError, match='2 MiB'):
         context_exchange.working_diff(tmp_path, names)
+
+
+def test_selected_symlink_is_rejected(tmp_path):
+    subprocess.run(['git', '-C', str(tmp_path), 'init', '-q'], check=True)
+    target = tmp_path / 'real.txt'
+    target.write_text('context', encoding='utf-8')
+    link = tmp_path / 'link.txt'
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip('symlinks unavailable on this host')
+    with pytest.raises(ValueError, match='links'):
+        context_exchange.working_diff(tmp_path, ['link.txt'])
