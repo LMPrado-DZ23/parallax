@@ -10,7 +10,7 @@ const MISSION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const ROLES = new Set(['worker', 'architect', 'backend', 'frontend', 'security', 'qa', 'devops', 'reviewer'])
 const TASK_TYPES = new Set(['general', 'code', 'review', 'design', 'security', 'testing', 'ops', 'summary'])
 const TARGET_KEYS = new Set(['providerId', 'model', 'baseURL', 'authSource', 'inputPricePerMillionUsd', 'outputPricePerMillionUsd', 'complexityByTaskType'])
-const REQUEST_KEYS = new Set(['project_id', 'mission_id', 'goal', 'acceptance_criteria', 'plan', 'targets', 'dailyLimitUsd', 'callLimitUsd', 'maxCalls', 'routingMode'])
+const REQUEST_KEYS = new Set(['project_id', 'mission_id', 'goal', 'acceptance_criteria', 'plan', 'targets', 'dailyLimitUsd', 'callLimitUsd', 'maxCalls', 'routingMode', 'routingDisclosure'])
 const NODE_KEYS = new Set(['id', 'title', 'role', 'prompt', 'task_type', 'executor', 'target', 'output_schema', 'depends_on', 'max_attempts'])
 
 export interface Dz23PricedMissionTarget extends MissionProviderTarget {
@@ -30,14 +30,26 @@ export interface Dz23ProviderMissionStartRequest {
   callLimitUsd: number
   maxCalls: number
   routingMode?: 'manual' | 'adaptive'
+  routingDisclosure?: MissionRoutingDisclosure
+}
+
+const ROUTING_STRATEGIES = ['first', 'round_robin', 'provider_diversity', 'model_diversity', 'cost_optimized', 'latency_optimized'] as const
+type RoutingStrategy = typeof ROUTING_STRATEGIES[number]
+export interface MissionRoutingDisclosure {
+  requested: RoutingStrategy
+  effective: RoutingStrategy
+  distinctProviders: number
+  distinctModels: number
+  warnings: string[]
 }
 
 export interface ValidatedDz23ProviderMissionStart {
-  mission: Omit<Dz23ProviderMissionStartRequest, 'targets' | 'dailyLimitUsd' | 'callLimitUsd' | 'maxCalls' | 'routingMode'>
+  mission: Omit<Dz23ProviderMissionStartRequest, 'targets' | 'dailyLimitUsd' | 'callLimitUsd' | 'maxCalls' | 'routingMode' | 'routingDisclosure'>
   targets: MissionProviderTarget[]
   budget: Dz23MissionBudget
   maxCalls: number
   routingMode: 'manual' | 'adaptive'
+  routingDisclosure?: MissionRoutingDisclosure
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -77,6 +89,20 @@ export function validateDz23ProviderMissionStart(value: unknown): ValidatedDz23P
   }
 
   const routingMode = (value.routingMode ?? 'manual') as 'manual' | 'adaptive'
+  let routingDisclosure: MissionRoutingDisclosure | undefined
+  if (value.routingDisclosure !== undefined) {
+    const d = value.routingDisclosure
+    if (routingMode !== 'manual' || !record(d) ||
+        !hasOnlyKeys(d, new Set(['requested', 'effective', 'distinctProviders', 'distinctModels', 'warnings'])) ||
+        !ROUTING_STRATEGIES.includes(d.requested as RoutingStrategy) || !ROUTING_STRATEGIES.includes(d.effective as RoutingStrategy) ||
+        !Number.isSafeInteger(d.distinctProviders) || (d.distinctProviders as number) < 1 || (d.distinctProviders as number) > 7 ||
+        !Number.isSafeInteger(d.distinctModels) || (d.distinctModels as number) < 1 || (d.distinctModels as number) > 7 ||
+        !Array.isArray(d.warnings) || d.warnings.length > 10 || d.warnings.some(w => !nonEmptyText(w, 300))) {
+      throw new TypeError('Invalid mission routing disclosure')
+    }
+    routingDisclosure = {requested: d.requested as RoutingStrategy, effective: d.effective as RoutingStrategy,
+      distinctProviders: d.distinctProviders as number, distinctModels: d.distinctModels as number, warnings: [...d.warnings] as string[]}
+  }
   const targets = value.targets.map((target): Dz23PricedMissionTarget => {
     if (!record(target) || !hasOnlyKeys(target, TARGET_KEYS)) throw new TypeError('Mission target contains unsupported fields')
     if (typeof target.inputPricePerMillionUsd !== 'number' || target.inputPricePerMillionUsd <= 0
@@ -184,6 +210,10 @@ export function validateDz23ProviderMissionStart(value: unknown): ValidatedDz23P
     if (plannedTargets.size !== targetPairs.size || [...targetPairs].some(target => !plannedTargets.has(target))) {
       throw new TypeError('Every authorized mission target must appear in the plan')
     }
+    if (routingDisclosure && (
+      routingDisclosure.distinctProviders !== new Set(targets.map(t => t.providerId)).size ||
+      routingDisclosure.distinctModels !== new Set(targets.map(t => t.model)).size
+    )) throw new TypeError('Mission routing disclosure does not match planned targets')
   } else {
     const eligibleFor = (taskType: MissionTaskType) => targets.filter(target => target.complexityByTaskType?.[taskType]?.length)
     if (reviewers.some(node => missionTaskType(node.role, node.task_type) !== 'review')
@@ -210,6 +240,7 @@ export function validateDz23ProviderMissionStart(value: unknown): ValidatedDz23P
       ...(routingMode === 'adaptive' ? {routingMode} : {})},
     maxCalls: value.maxCalls as number,
     routingMode,
+    ...(routingDisclosure ? {routingDisclosure} : {}),
   }
 }
 
@@ -221,7 +252,8 @@ export function deriveDz23McpProviderMissionId(requestId: string, value: unknown
   const validated = validateDz23ProviderMissionStart({...value as Record<string, unknown>, mission_id: 'mcp-pending'})
   const digestInput = [requestId, validated.mission.project_id, validated.mission.goal,
     validated.mission.acceptance_criteria ?? [], validated.mission.plan.nodes, validated.targets,
-    validated.budget, validated.maxCalls, validated.routingMode]
+    validated.budget, validated.maxCalls, validated.routingMode,
+    ...(validated.routingDisclosure ? [validated.routingDisclosure] : [])]
   const digest = createHash('sha256').update(JSON.stringify(digestInput)).digest('hex').slice(0, 32)
   return `mcp-${digest}`
 }
@@ -240,6 +272,10 @@ export function dz23ProviderMissionConsent(value: ValidatedDz23ProviderMissionSt
       'Esta missão enviará contexto do projeto e das tarefas aos provedores e modelos selecionados.',
       `Destinos e credenciais escolhidos:\n${providerText}`,
       ...(value.routingMode === 'manual' ? [`Rota de cada tarefa:\n${nodeRoutes}`] : []),
+      ...(value.routingDisclosure ? [
+        `Planejamento de roteamento: solicitado ${value.routingDisclosure.requested}, efetivo ${value.routingDisclosure.effective}. Provedores distintos nas rotas das tarefas: ${value.routingDisclosure.distinctProviders}. Modelos distintos: ${value.routingDisclosure.distinctModels}.`,
+        ...value.routingDisclosure.warnings.map(warning => `Aviso de roteamento: ${consentTitle(warning)}`),
+      ] : []),
       `Tarifas informadas:\n${rateText}`,
       ...(value.routingMode === 'adaptive' ? ['Modo adaptativo: as tarefas serão roteadas apenas entre os destinos listados e autorizados, segundo a complexidade estimada, os níveis de capacidade que você declarou, a verificação de inferência existente e os tetos locais. Identidade e capacidade declaradas não são prova de qualidade, e os tetos não limitam a fatura do provedor. Após falha comprovada sem efeito, uma rota elegível de maior capacidade pode ser tentada uma vez. Resultados incertos exigem reconciliação.'] : []),
       `Limite contábil local por chamada: US$ ${value.budget.callLimitUsd}; por dia: US$ ${value.budget.dailyLimitUsd}; máximo de chamadas no gateway desta missão: ${value.maxCalls}.`,

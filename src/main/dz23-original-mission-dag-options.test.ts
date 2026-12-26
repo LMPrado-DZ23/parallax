@@ -34,11 +34,7 @@ describe('original DAG scheduling declarations',()=>{
     [{roles:['architect','reviewer','reviewer']},/roles/],
     [{roles:[]},/roles/],
     [{roles:['worker']},/./],
-    [{routing_strategy:'provider_diversity'},/routing_strategy/],
-    [{routing_strategy:'round_robin'},/routing_strategy/],
-    [{routing_strategy:'model_diversity'},/routing_strategy/],
-    [{routing_strategy:'cost_optimized'},/routing_strategy/],
-    [{routing_strategy:'latency_optimized'},/routing_strategy/],
+    [{routing_strategy:'unsupported'},/./],
     [{max_iterations:3},/max_iterations/],
     [{max_iterations:0},/./],
     [{max_iterations:1.5},/./],
@@ -47,6 +43,12 @@ describe('original DAG scheduling declarations',()=>{
     await expect(runOriginalMissionStart({...request(),...options},policy,native)).rejects.toThrow(error)
     expect(native).not.toHaveBeenCalled()
   })
+  it.each(['round_robin','provider_diversity','model_diversity','cost_optimized','latency_optimized'])(
+    'accepts %s with an explicit DAG and preserves dependencies', strategy => {
+      const result = adaptOriginalMissionStart({...request(),routing_strategy:strategy},policy)
+      expect(result.plan.nodes[1]).toMatchObject({id:'review',depends_on:['design']})
+      expect(result.plan.nodes[1].target).not.toBe(result.plan.nodes[0].target)
+    })
   it.each([{roles:['reviewer']},{routing_strategy:'first'},{max_iterations:2}])(
     'rejects swarm options without an explicit DAG %j',async options=>{
       const {plan:_plan,...withoutPlan}=request()

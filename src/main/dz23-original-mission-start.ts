@@ -1,5 +1,7 @@
 import { z } from 'zod'
-import { validateDz23ProviderMissionStart, type Dz23ProviderMissionStartRequest } from './dz23-mission-consent'
+import { validateDz23ProviderMissionStart, type Dz23ProviderMissionStartRequest, type MissionRoutingDisclosure } from './dz23-mission-consent'
+// @ts-expect-error The embedded runtime exports its JavaScript routing implementation.
+import { planRouting } from '../../integrations/agents-runtime/src/routing.js'
 
 const id = z.string().min(1).max(120).regex(/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/)
 const role = z.enum(['worker', 'architect', 'backend', 'frontend', 'security', 'qa', 'devops', 'reviewer'])
@@ -62,9 +64,6 @@ export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissio
         request.roles.length !== declared.size || request.roles.some(value => !declared.has(value)))) {
       throw new Error('Original roles must match the distinct non-worker DAG roles')
     }
-    if (request.routing_strategy && request.routing_strategy !== 'first') {
-      throw new Error('Original routing_strategy cannot reorder a pinned DAG')
-    }
     if (request.max_iterations !== undefined && request.max_iterations !== request.plan.nodes.length) {
       throw new Error('Original max_iterations must equal the DAG node count')
     }
@@ -78,12 +77,96 @@ export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissio
   const reviewers = nodes.filter(node => node.role === 'reviewer')
   const selections = policy.targetByNode ?? {}
   const adaptive = policy.routingMode === 'adaptive'
-  if (adaptive && (Object.keys(selections).length || (request.routing_strategy && request.routing_strategy !== 'first'))) {
+  if (adaptive && (Object.keys(selections).length || (request.routing_strategy !== undefined && request.routing_strategy !== 'first'))) {
     throw new Error('Adaptive mission routing cannot be combined with pinned node targets or an ordering strategy')
   }
   if (Object.keys(selections).some(key => !byId.has(key))) throw new Error('Unknown original mission target node')
+  const key = (target: typeof policy.targets[number]) => `${target.providerId}:${target.model}`
+  // Every eligible target must have a usable rate for local budget accounting,
+  // including targets that the planner might eventually leave unused.
+  if (policy.targets.some(target => !Number.isFinite(target.inputPricePerMillionUsd) ||
+      !Number.isFinite(target.outputPricePerMillionUsd) || target.inputPricePerMillionUsd <= 0 ||
+      target.outputPricePerMillionUsd <= 0)) {
+    throw new Error('Original mission requires known positive target prices')
+  }
+  const authorized = new Set(policy.targets.map(key))
+  if (authorized.size !== policy.targets.length ||
+      Object.values(selections).some(target => !authorized.has(target))) {
+    throw new Error('Original mission target selection is not authorized')
+  }
+  const strategy = request.routing_strategy
+  if (strategy && strategy !== 'first' && Object.keys(selections).length) {
+    throw new Error('Original routing_strategy cannot be combined with pinned node targets')
+  }
+  const routed = new Map<string, string>()
+  let routingDisclosure: MissionRoutingDisclosure | undefined
+  const ancestors = (node: typeof nodes[number]) => {
+    const seen = new Set<string>()
+    const pending = [...(node.depends_on ?? [])]
+    while (pending.length) {
+      const id = pending.pop()!
+      if (seen.has(id)) continue
+      seen.add(id)
+      pending.push(...(byId.get(id)?.depends_on ?? []))
+    }
+    return seen
+  }
+  if (strategy && strategy !== 'first') {
+    // Prices are supplied by policy. No measured latency is available here.
+    // The runtime retains stable order for unknown metrics.
+    const pool = policy.targets.map(target => ({ ...target, name: target.providerId }))
+    const helpers = {
+      priceOf: (target: typeof pool[number]) =>
+        Number.isFinite(target.inputPricePerMillionUsd) && Number.isFinite(target.outputPricePerMillionUsd) &&
+        target.inputPricePerMillionUsd > 0 && target.outputPricePerMillionUsd > 0
+          ? { input_per_million_usd: target.inputPricePerMillionUsd, output_per_million_usd: target.outputPricePerMillionUsd }
+          : null,
+      latencyOf: () => null,
+    }
+    let workerRouting: {effective_strategy: MissionRoutingDisclosure['effective']; warnings: string[];
+      planned_distinct_providers: number; planned_distinct_models: number}
+    const warnings: string[] = []
+    const assignWorkers = (targets: typeof pool) => {
+      const plan = planRouting({ targets, count: workers.length, strategy, ...helpers }) as {
+        assignments: typeof pool
+        routing: typeof workerRouting
+      }
+      if (plan.assignments.length !== workers.length) throw new Error('Original mission requires authorized routing targets')
+      workerRouting = plan.routing
+      workers.forEach((worker, index) => routed.set(worker.id, key(plan.assignments[index])))
+    }
+    const ordered = (planRouting({ targets: pool, count: pool.length, strategy, distinctOnly: true, ...helpers }) as { assignments: typeof pool }).assignments
+    assignWorkers(pool)
+    const availableReviewer = (reviewer: typeof reviewers[number]) =>
+      ordered.find(target => ![...ancestors(reviewer)].some(dep => routed.get(dep) === key(target)))
+    if (reviewers.some(reviewer => !availableReviewer(reviewer))) {
+      // Reserve an authorized reviewer target and re-plan workers before dispatch.
+      const reserved = ordered.find(target => key(target) === policy.reviewerTarget) ?? ordered[ordered.length - 1]
+      if (!reserved) throw new Error('Original mission requires a distinct reviewer target')
+      assignWorkers(pool.filter(target => key(target) !== key(reserved)))
+      warnings.push('Um destino foi reservado para garantir revisão independente. O plano dos executores foi recalculado.')
+    }
+    for (const reviewer of reviewers) {
+      const candidate = availableReviewer(reviewer)
+      if (!candidate) throw new Error('Original mission requires a distinct reviewer target')
+      routed.set(reviewer.id, key(candidate))
+    }
+    routingDisclosure = {
+      requested: strategy, effective: workerRouting!.effective_strategy,
+      distinctProviders: new Set(nodes.map(n => routed.get(n.id)!.split(':')[0])).size,
+      distinctModels: new Set(nodes.map(n => routed.get(n.id)!.slice(routed.get(n.id)!.indexOf(':') + 1))).size,
+      warnings: [...workerRouting!.warnings, ...warnings],
+    }
+    if (routingDisclosure.effective !== strategy) {
+      routingDisclosure.warnings.push(`Estratégia efetiva dos executores: ${routingDisclosure.effective}.`)
+    }
+    if ((strategy === 'provider_diversity' && workerRouting!.planned_distinct_providers < 2) ||
+        (strategy === 'model_diversity' && workerRouting!.planned_distinct_models < 2)) {
+      routingDisclosure.warnings.push('A diversidade solicitada não foi alcançada entre os executores planejados.')
+    }
+  }
   const targetFor = (node: typeof nodes[number]) => Object.hasOwn(selections, node.id)
-    ? selections[node.id] : (node.role === 'reviewer' ? policy.reviewerTarget : policy.executorTarget)
+    ? selections[node.id] : routed.get(node.id) ?? (node.role === 'reviewer' ? policy.reviewerTarget : policy.executorTarget)
   if (byId.size !== nodes.length || !workers.length || !reviewers.length) {
     throw new Error('Original mission requires unique workers and independent reviewers')
   }
@@ -112,7 +195,9 @@ export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissio
       task_type: node.task_type,
       target: adaptive ? 'auto' : targetFor(node),
     })) },
-    targets: structuredClone(policy.targets), dailyLimitUsd: policy.dailyLimitUsd,
+    targets: structuredClone(strategy && strategy !== 'first'
+      ? policy.targets.filter(target => nodes.some(node => targetFor(node) === key(target))) : policy.targets), dailyLimitUsd: policy.dailyLimitUsd,
+    ...(routingDisclosure ? { routingDisclosure } : {}),
     callLimitUsd: policy.callLimitUsd, maxCalls: policy.maxCalls, routingMode: adaptive ? 'adaptive' : 'manual',
   }
   // Reuse the native target, budget, DAG and independence checks.

@@ -98,10 +98,117 @@ describe('original mission multi-node DAG', () => {
     { id: 'work', role: 'worker', prompt: 'Implement' },
   ] } })
 
-  it.each(['round_robin', 'provider_diversity', 'model_diversity', 'cost_optimized', 'latency_optimized'])(
-    'rejects %s for a pinned DAG', routing_strategy => {
-      expect(() => adaptOriginalMissionStart({...dag(), routing_strategy}, policy())).toThrow(/routing_strategy/)
+  it.each(['first', 'round_robin', 'provider_diversity', 'model_diversity', 'cost_optimized', 'latency_optimized'])(
+    'routes %s using authorized targets with independent review', routing_strategy => {
+      const result = adaptOriginalMissionStart({...dag(), routing_strategy}, policy())
+      const byId = new Map(result.plan.nodes.map(n => [n.id, n.target]))
+      expect(byId.get('review')).not.toBe(byId.get('work'))
+      expect(byId.get('review')).not.toBe(byId.get('follow'))
+      expect(new Set(result.targets.map(t => `${t.providerId}:${t.model}`))).toEqual(new Set(byId.values()))
     })
+
+  it('uses configured prices and rejects unknown prices before dispatch', () => {
+    const p = policy()
+    p.targets[0].inputPricePerMillionUsd = 20
+    const result = adaptOriginalMissionStart({...dag(), routing_strategy: 'cost_optimized'}, p)
+    expect(result.plan.nodes.find(n => n.id === 'work')?.target).toBe(p.reviewerTarget)
+    p.targets[0].inputPricePerMillionUsd = NaN
+    expect(() => adaptOriginalMissionStart({...dag(), routing_strategy: 'cost_optimized'}, p)).toThrow()
+  })
+
+  it('keeps stable policy order when latency is unknown', () => {
+    const result = adaptOriginalMissionStart({...dag(), routing_strategy: 'latency_optimized'}, policy())
+    expect(result.plan.nodes.find(n => n.id === 'work')?.target).toBe(policy().executorTarget)
+  })
+
+  it('spreads workers across eligible targets and reserves a reviewer', () => {
+    const p = policy()
+    p.targets.push({providerId:'deepseek',model:'third',baseURL:'https://api.deepseek.com/v1',authSource:'key',inputPricePerMillionUsd:1,outputPricePerMillionUsd:2})
+    const result = adaptOriginalMissionStart({...dag(), routing_strategy:'round_robin'}, p)
+    const byId = new Map(result.plan.nodes.map(n => [n.id, n.target]))
+    expect(byId.get('work')).not.toBe(byId.get('follow'))
+    expect(byId.get('review')).not.toBe(byId.get('work'))
+    expect(byId.get('review')).not.toBe(byId.get('follow'))
+  })
+
+  it.each(['provider_diversity', 'model_diversity'])('interleaves targets for %s', routing_strategy => {
+    const p = policy()
+    const first = p.targets[0]
+    p.targets = [
+      {...first, model:'a'},
+      {...first, model: routing_strategy === 'model_diversity' ? 'a' : 'b',
+        providerId: routing_strategy === 'model_diversity' ? 'anthropic' : 'openai',
+        baseURL: routing_strategy === 'model_diversity' ? 'https://api.anthropic.com/v1' : first.baseURL},
+      {...p.targets[1], model:'c'},
+      {providerId:'deepseek',model:'d',baseURL:'https://api.deepseek.com/v1',authSource:'key',
+        inputPricePerMillionUsd:1,outputPricePerMillionUsd:2},
+    ]
+    const result = adaptOriginalMissionStart({...request(), routing_strategy, plan:{nodes:[
+      {id:'a',prompt:'A'}, {id:'b',prompt:'B'}, {id:'c',prompt:'C'},
+      {id:'review',role:'reviewer',prompt:'Review',depends_on:['a','b','c']},
+    ]}}, p)
+    expect(result.plan.nodes[0].target).toBe('openai:a')
+    expect(result.plan.nodes[1].target).toBe('anthropic:c')
+    expect(result.plan.nodes[3].target).not.toBe(result.plan.nodes[0].target)
+  })
+
+  it('rejects unauthorized selections and adaptive strategy conflicts', () => {
+    expect(() => adaptOriginalMissionStart({...dag()}, {...policy(), targetByNode:{work:'other:model'}})).toThrow(/authorized/)
+    expect(() => adaptOriginalMissionStart({...dag(), routing_strategy:'round_robin'}, {...policy(), routingMode:'adaptive'})).toThrow(/Adaptive/)
+  })
+
+  it('accepts explicit first in adaptive mode without pinning targets', () => {
+    const p = policy()
+    p.targets.forEach(t => { t.complexityByTaskType = {general:[1,2], review:[1,2]} })
+    const result = adaptOriginalMissionStart({...request(), routing_strategy:'first'}, {...p, routingMode:'adaptive'})
+    expect(result.plan.nodes.every(n => n.target === 'auto')).toBe(true)
+    expect(result.routingDisclosure).toBeUndefined()
+  })
+
+  it('discloses actual two-target fallback and reservation before consent', async () => {
+    const native = (value: ReturnType<typeof adaptOriginalMissionStart>) =>
+      runDz23ProviderMissionAfterConsent(value, async disclosure => {
+        expect(disclosure.detail).toContain('solicitado provider_diversity')
+        expect(disclosure.detail).toContain('efetivo first')
+        expect(disclosure.detail).toContain('destino foi reservado')
+        expect(disclosure.detail).toContain('diversidade solicitada não foi alcançada')
+        expect(disclosure.detail).toContain('review (reviewer)')
+        return false
+      }, async () => { throw new Error('must not execute') })
+    expect(await runOriginalMissionStart({...dag(), routing_strategy:'provider_diversity'}, policy(), native))
+      .toEqual({status:'cancelled'})
+  })
+
+  it('discloses unknown latency fallback with two targets', async () => {
+    const result = adaptOriginalMissionStart({...request(), routing_strategy:'latency_optimized'}, policy())
+    expect(result.routingDisclosure).toMatchObject({requested:'latency_optimized', effective:'first', distinctProviders:2, distinctModels:2})
+    expect(result.routingDisclosure?.warnings.join(' ')).toContain('no latency samples')
+  })
+
+  it('reports reduced model diversity when two providers expose the same model name', () => {
+    const p = policy()
+    p.targets[1].model = p.targets[0].model
+    p.reviewerTarget = `anthropic:${p.targets[0].model}`
+    const result = adaptOriginalMissionStart({...dag(), routing_strategy:'model_diversity'}, p)
+    expect(result.routingDisclosure?.distinctModels).toBe(1)
+    expect(result.routingDisclosure?.warnings.join(' ')).toContain('diversidade solicitada não foi alcançada')
+  })
+
+  it.each([undefined, NaN, Infinity, 0, -1])('rejects unknown or invalid price %s before consent', async price => {
+    const p = policy()
+    p.targets[1].inputPricePerMillionUsd = price as number
+    const native = vi.fn()
+    await expect(runOriginalMissionStart({...request(), routing_strategy:'cost_optimized'}, p, native)).rejects.toThrow(/prices/)
+    expect(native).not.toHaveBeenCalled()
+  })
+
+  it('rejects a disclosure whose counts disagree with the authorized routes', async () => {
+    const result = adaptOriginalMissionStart({...request(), routing_strategy:'latency_optimized'}, policy())
+    result.routingDisclosure!.distinctProviders = 1
+    const consent = vi.fn(async () => true)
+    await expect(runDz23ProviderMissionAfterConsent(result, consent, async () => true)).rejects.toThrow(/disclosure/)
+    expect(consent).not.toHaveBeenCalled()
+  })
 
   it('rejects a conflicting routing strategy even with pinned node targets', () => {
     expect(() => adaptOriginalMissionStart({...dag(), routing_strategy:'round_robin'},
