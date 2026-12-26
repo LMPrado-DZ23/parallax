@@ -97,6 +97,9 @@ export async function serve(argv = [], {acpExecutor, cliExecutor} = {}) {
     const providerAdapter = createDefaultProviderAdapter(runtimeEnv, providerGatewayFetch ? {fetchImpl: providerGatewayFetch} : {});
     router = new Router(cfg, memory, {providerAdapter, logger, metrics});
     for (const entry of cfg.rotation) parseTarget(entry, providerAdapter.registry);
+    // Adaptive routing requires the persisted inference verification records.
+    // Load them even when shared cooldowns are disabled.
+    await router.loadProviderStatus();
   } catch (error) {
     logger.error('config_invalid', {message: `invalid provider configuration: ${String(error?.message).slice(0, 200)}; run: dz23-subagents config validate`});
     process.exit(EX_CONFIG);
