@@ -75,5 +75,13 @@ def test_working_diff_requires_explicit_safe_file_selection(tmp_path):
 
 
 def test_selected_diff_failure_is_not_reported_as_empty(tmp_path):
-    with pytest.raises(ValueError, match='verificar o diff'):
+    with pytest.raises(ValueError, match='raiz do repositório'):
         context_exchange.working_diff(tmp_path / 'missing-workspace', ['selected.txt'])
+
+
+def test_selected_diff_refuses_nested_repository_scope(tmp_path):
+    subprocess.run(['git', '-C', str(tmp_path), 'init', '-q'], check=True)
+    nested = tmp_path / 'nested'
+    nested.mkdir()
+    with pytest.raises(ValueError, match='raiz do repositório'):
+        context_exchange.working_diff(nested, ['selected.txt'])

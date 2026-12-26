@@ -118,6 +118,12 @@ def working_diff(workspace, allowed_files=()) -> str:
             any(part in ('', '.', '..') or _PROTECTED.fullmatch(part) for part in name.split('/'))
             for name in files):
         raise ValueError('caminhos inválidos no handoff')
+    root = Path(workspace).resolve()
+    if any(not (root / name).resolve().is_relative_to(root) for name in files):
+        raise ValueError('caminho fora do workspace')
+    top = _git(root, 'rev-parse', '--show-toplevel').strip()
+    if not top or Path(top).resolve() != root:
+        raise ValueError('workspace não é a raiz do repositório')
     args = ['--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'diff.external=',
             'diff', '--no-ext-diff', '--no-textconv', '--no-color', 'HEAD', '--', *files]
     try:
