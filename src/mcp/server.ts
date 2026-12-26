@@ -2,7 +2,7 @@
 // models at once or run a group discussion between them, with the user's own
 // API keys. It reuses the desktop app's provider adapters and prompt builders.
 import { randomUUID } from 'node:crypto'
-import { CONTEXT_HANDOFF_MAX_BYTES, inspectPortableContextHandoff } from '../main/context-handoff'
+import { buildPortableContextHandoff, CONTEXT_HANDOFF_MAX_BYTES, CONTEXT_HANDOFF_MAX_DIFF_BYTES, HANDOFF_CONTEXT_ONLY, inspectPortableContextHandoff, serializePortableContextHandoff } from '../main/context-handoff'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult, ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types.js'
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js'
@@ -458,6 +458,23 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
       merge:z.enum(['append','replace']).optional()},
     annotations:{readOnlyHint:false,idempotentHint:false,openWorldHint:false,destructiveHint:false}},
     async ({mission_id,...checkpoint},extra)=>inspectAgentRuntimeTool({tool:'memory_checkpoint',arguments:{mission_id,...checkpoint}},{signal:extra.signal}))
+
+  server.registerTool('context_handoff_create', {
+    title:'Create a portable context package',
+    description:'Creates a context-only V2 package from explicitly supplied text and metadata. Does not read project files, transfer native sessions or contact providers. Review the returned package before sharing it.',
+    inputSchema:{objective:z.string().min(1).max(8000),base_sha:z.string().regex(/^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})?$/),
+      allowed_files:z.array(z.string().max(1024)).max(100).optional(), decisions:z.array(z.string().max(8000)).max(100).optional(),
+      pending:z.array(z.string().max(8000)).max(100).optional(), references:z.array(z.string().max(8000)).max(100).optional(),
+      tests:z.array(z.string().max(8000)).max(100).optional(), diff:z.string().max(CONTEXT_HANDOFF_MAX_DIFF_BYTES).optional()},
+    annotations:{readOnlyHint:true,openWorldHint:false,idempotentHint:false},
+  },async input=>{
+    try {
+      if (input.diff && Buffer.byteLength(input.diff,'utf8') > CONTEXT_HANDOFF_MAX_DIFF_BYTES) throw new Error('diff exceeds limit')
+      const payload=buildPortableContextHandoff({objective:input.objective,baseSha:input.base_sha,handoffMode:HANDOFF_CONTEXT_ONLY,
+        allowedFiles:input.allowed_files,decisions:input.decisions,pending:input.pending,references:input.references,tests:input.tests,diff:input.diff})
+      return text(serializePortableContextHandoff(payload))
+    } catch { return text('Invalid portable context input or size limit exceeded.',true) }
+  })
 
   server.registerTool('context_handoff_inspect', {
     title:'Inspect a portable context package',

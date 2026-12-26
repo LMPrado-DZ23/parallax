@@ -16,6 +16,16 @@ it('inspects portable context over MCP without exposing content or contacting pr
   try {
     await app.server.connect(serverTransport)
     await client.connect(clientTransport)
+    const created = await client.callTool({name:'context_handoff_create', arguments:{objective:'Review change',
+      base_sha:'a'.repeat(40),allowed_files:['src/example.ts'],diff:'+private context'}})
+    expect(created.isError).not.toBe(true)
+    if (!Array.isArray(created.content)) throw new Error('Expected context content')
+    const block = created.content[0]
+    if (block?.type !== 'text') throw new Error('Expected context JSON')
+    const generated = JSON.parse(block.text)
+    expect(generated).toMatchObject({schema:'ai_bridge.handoff/v2',handoff_mode:'HANDOFF_CONTEXT_ONLY',destination:''})
+    const rejected = await client.callTool({name:'context_handoff_create', arguments:{objective:'Review',base_sha:'',allowed_files:['.env']}})
+    expect(rejected.isError).toBe(true)
     const payload = buildPortableContextHandoff({objective:'Review change', baseSha:'a'.repeat(40),
       allowedFiles:['src/example.ts'], diff:'+private context'})
     const json = serializePortableContextHandoff(payload)
