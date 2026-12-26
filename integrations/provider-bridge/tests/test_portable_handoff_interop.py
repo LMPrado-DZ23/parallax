@@ -106,3 +106,14 @@ def test_selected_new_file_is_included_without_unselected_files(tmp_path):
     (tmp_path / 'other.txt').write_text('other content\n', encoding='utf-8')
     diff = context_exchange.working_diff(tmp_path, ['selected.txt'])
     assert '+selected content' in diff and 'other content' not in diff
+
+
+def test_selected_diff_has_total_size_limit(tmp_path):
+    subprocess.run(['git', '-C', str(tmp_path), 'init', '-q'], check=True)
+    subprocess.run(['git', '-C', str(tmp_path), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                    'commit', '--allow-empty', '-qm', 'base'], check=True)
+    names = ['one.txt', 'two.txt', 'three.txt']
+    for name in names:
+        (tmp_path / name).write_text('x' * (800 * 1024), encoding='utf-8')
+    with pytest.raises(ValueError, match='2 MiB'):
+        context_exchange.working_diff(tmp_path, names)
