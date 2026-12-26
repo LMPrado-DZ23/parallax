@@ -96,3 +96,13 @@ def test_build_context_only_is_explicit_and_v1_remains_default(tmp_path):
     assert portable['schema'] == context_exchange.CONTEXT_ONLY_SCHEMA
     assert portable['handoff_mode'] == context_exchange.HANDOFF_CONTEXT_ONLY
     assert context_exchange.validate(portable) == portable
+
+
+def test_selected_new_file_is_included_without_unselected_files(tmp_path):
+    subprocess.run(['git', '-C', str(tmp_path), 'init', '-q'], check=True)
+    subprocess.run(['git', '-C', str(tmp_path), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                    'commit', '--allow-empty', '-qm', 'base'], check=True)
+    (tmp_path / 'selected.txt').write_text('selected content\n', encoding='utf-8')
+    (tmp_path / 'other.txt').write_text('other content\n', encoding='utf-8')
+    diff = context_exchange.working_diff(tmp_path, ['selected.txt'])
+    assert '+selected content' in diff and 'other content' not in diff

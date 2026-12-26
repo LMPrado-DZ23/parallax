@@ -17,6 +17,7 @@ Regras aplicadas aqui:
 from __future__ import annotations
 
 import hashlib
+import difflib
 import json
 import os
 import re
@@ -132,7 +133,27 @@ def working_diff(workspace, allowed_files=()) -> str:
                                    timeout=20, shell=False, check=True)
     except (OSError, subprocess.SubprocessError, UnicodeError) as error:
         raise ValueError('não foi possível verificar o diff selecionado') from error
-    return completed.stdout
+    try:
+        tracked = subprocess.run(['git', '-C', str(root), '--literal-pathspecs', 'ls-files', '--cached', '-z', '--', *files],
+                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=True).stdout
+        tracked_names = set(tracked.decode('utf-8').split('\0'))
+        patches = [completed.stdout]
+        for name in dict.fromkeys(files):
+            if name in tracked_names:
+                continue
+            selected = root / name
+            if not selected.exists():
+                raise ValueError('arquivo selecionado não encontrado')
+            if any(part.is_symlink() for part in [selected, *selected.parents] if part != root and part.is_relative_to(root)):
+                raise ValueError('links não são permitidos no handoff')
+            if not selected.is_file() or selected.stat().st_size > 1024 * 1024:
+                raise ValueError('arquivo selecionado inválido ou acima de 1 MiB')
+            content = selected.read_text(encoding='utf-8')
+            patches.extend(difflib.unified_diff([], content.splitlines(keepends=True),
+                                                fromfile=f'a/{name}', tofile=f'b/{name}'))
+    except (OSError, subprocess.SubprocessError, UnicodeError) as error:
+        raise ValueError('não foi possível verificar os arquivos selecionados') from error
+    return ''.join(patches)
 
 
 def canonical(payload: dict) -> bytes:
