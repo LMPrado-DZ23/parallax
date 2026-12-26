@@ -99,18 +99,13 @@ describe('original mission multi-node DAG', () => {
   ] } })
 
   it.each(['round_robin', 'provider_diversity', 'model_diversity', 'cost_optimized', 'latency_optimized'])(
-    'routes %s through the embedded runtime ordering while preserving independent review', routing_strategy => {
-      const result = adaptOriginalMissionStart({...dag(), routing_strategy}, policy())
-      const work = result.plan.nodes.find(n => n.id === 'work')!
-      const review = result.plan.nodes.find(n => n.id === 'review')!
-      expect(work.target).not.toBe(review.target)
-      expect(result.targets.map(t => `${t.providerId}:${t.model}`)).toContain(work.target)
-      expect(result.targets.map(t => `${t.providerId}:${t.model}`)).toContain(review.target)
+    'rejects %s for a pinned DAG', routing_strategy => {
+      expect(() => adaptOriginalMissionStart({...dag(), routing_strategy}, policy())).toThrow(/routing_strategy/)
     })
 
-  it('rejects conflicting pinned targets for a routing strategy', () => {
+  it('rejects a conflicting routing strategy even with pinned node targets', () => {
     expect(() => adaptOriginalMissionStart({...dag(), routing_strategy:'round_robin'},
-      {...policy(), targetByNode:{work:policy().executorTarget}})).toThrow(/pinned/)
+      {...policy(), targetByNode:{work:policy().executorTarget}})).toThrow(/routing_strategy/)
   })
 
   it('passes adaptive routing and capability declarations to the native mission', () => {
