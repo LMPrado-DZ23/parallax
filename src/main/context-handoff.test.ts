@@ -160,6 +160,17 @@ describe('portable AI Bridge context handoff', () => {
       .rejects.toThrow(/cannot verify the Git base/)
   })
 
+  it('refuses a nested workspace even when its parent has a Git base', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'parallax-context-root-'))
+    execFileSync('git', ['init', '-q', root])
+    execFileSync('git', ['-C', root, '-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','base'])
+    const nested = join(root, 'nested')
+    await mkdir(nested)
+    await writeFile(join(nested, 'selected.txt'), 'context')
+    await expect(buildPortableContextHandoffFromWorkspace(nested, {objective:'review',allowedFiles:['selected.txt']}))
+      .rejects.toThrow(/repository root/)
+  })
+
   it('rejects traversal and protected credential paths before reading workspace data', async () => {
     const root = await mkdtemp(join(tmpdir(), 'parallax-context-handoff-'))
     await writeFile(join(root, '.env'), 'API_KEY=abcdef1234567890')

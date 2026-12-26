@@ -298,6 +298,10 @@ export async function buildPortableContextHandoffFromWorkspace(
   if (files.length && !gitAvailable) {
     throw new Error('portable context cannot verify the Git base for selected files')
   }
+  if (files.length) {
+    const top = (await runGit(root, ['rev-parse','--show-toplevel'], remaining())).toString('utf8').trim()
+    if (!top || await realpath(top) !== root) throw new Error('portable context workspace must be the repository root')
+  }
 
   const patches: string[] = []
   let selectedBytes = 0
