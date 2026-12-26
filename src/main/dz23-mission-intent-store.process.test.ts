@@ -55,11 +55,16 @@ function start(root: string, mission: string, hash: string) {
   const result = new Promise<Result>((res, rej) => { resultResolve = res; resultReject = rej })
   // Attach a handler immediately so early process failures cannot become unhandled rejections.
   void result.catch(() => undefined)
-  const timer = setTimeout(() => child.kill(), 15000)
+  // Startup includes Node initialization for every competing process. Give it
+  // its own budget so waiting for the other workers cannot consume the work budget.
+  let timer = setTimeout(() => child.kill(), 60000)
   let received = false
   child.on('message', message => {
     const data = message as {ready?: boolean} & Result
-    if (data.ready) readyResolve()
+    if (data.ready) {
+      clearTimeout(timer)
+      readyResolve()
+    }
     else { received = true; resultResolve(data) }
   })
   const fail = (error: Error) => { readyReject(error); resultReject(error) }
@@ -69,7 +74,11 @@ function start(root: string, mission: string, hash: string) {
     children.delete(child)
     if (!received) fail(new Error(`worker exited ${code}/${signal}: ${stderr}`))
   })
-  return {ready, result, go: () => child.send('go')}
+  return {ready, result, go: () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => child.kill(), 30000)
+    child.send('go')
+  }}
 }
 
 describe('mission intent directory lock across processes', () => {
@@ -86,7 +95,7 @@ describe('mission intent directory lock across processes', () => {
     } finally { await rmdir(lock) }
     expect(await child.result).toMatchObject({ok:true, value:{phase:'pending'}})
     expect(await readdir(root)).toEqual(['parallax-mission-intents.json'])
-  }, 20000)
+  }, 90000)
 
   it('preserves all distinct prepares and admits only one competing start', async () => {
     const root = await mkdtemp(join(fixture, 'race-'))
@@ -105,5 +114,5 @@ describe('mission intent directory lock across processes', () => {
     expect(ledger.operations).toHaveLength(7)
     expect(ledger.operations.map((item: {mission_id: string}) => item.mission_id).sort())
       .toEqual(['mission-0','mission-1','mission-2','mission-3','mission-4','mission-5','mission-shared'])
-  }, 30000)
+  }, 120000)
 })
