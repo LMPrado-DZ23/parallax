@@ -130,3 +130,10 @@ def test_selected_symlink_is_rejected(tmp_path):
         pytest.skip('symlinks unavailable on this host')
     with pytest.raises(ValueError, match='links'):
         context_exchange.working_diff(tmp_path, ['link.txt'])
+
+
+def test_directory_cannot_expand_selected_diff(tmp_path):
+    subprocess.run(['git', '-C', str(tmp_path), 'init', '-q'], check=True)
+    (tmp_path / 'folder').mkdir()
+    with pytest.raises(ValueError, match='arquivos individuais'):
+        context_exchange.working_diff(tmp_path, ['folder'])

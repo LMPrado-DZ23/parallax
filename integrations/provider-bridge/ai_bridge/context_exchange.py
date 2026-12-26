@@ -129,6 +129,8 @@ def working_diff(workspace, allowed_files=()) -> str:
             selected = selected / part
             if selected.is_symlink():
                 raise ValueError('links não são permitidos no handoff')
+        if selected.is_dir():
+            raise ValueError('selecione arquivos individuais no handoff')
     top = _git(root, 'rev-parse', '--show-toplevel').strip()
     if not top or Path(top).resolve() != root:
         raise ValueError('workspace não é a raiz do repositório')
