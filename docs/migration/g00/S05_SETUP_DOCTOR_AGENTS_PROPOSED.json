@@ -2,9 +2,9 @@
   "schema": "parallax.g00.proposed-setup-doctor-agents/v1",
   "source_commit": "57233db61b4317b9678e217c326d8f7db9fbdb5f",
   "inputs_sha256": {
-    "docs/migration/specs/v4.1/PARALLAX_DZ23_MATRIZ_V4.1.csv": "03cfd5a2ebf4bb935a7ae97ecc014f2b96ff232aebf6b593e2eba8803c959704",
+    "docs/migration/specs/v4.1/PARALLAX_DZ23_MATRIZ_V4.1.csv": "e5f1e7e798cd74172d7e2b9739e0c100353150b6d591d1bdd68a0e5ca4ebc1aa",
     "docs/migration/evidence/G00_ATOMIC_DECOMPOSITION_V32_SECTION05_DRAFT_2026-12-23.md": "a4164057bcdf0e35b61ff70aec644df6f31a1f575278030354e942fef18ac3c5",
-    "docs/migration/g00/S05_CHANNELS_PROPOSED.json": "1830a3ece193959232fecdc6ffae59b8117e7bc7c5ebc359b6a22ebf3fb16ea1"
+    "docs/migration/g00/S05_CHANNELS_PROPOSED.json": "b1e62ccafdd3e740cd61391984e5ad05abe9543262709a0c99ed672c77bd5c79"
   },
   "source_evidence": {
     "dispatch": {

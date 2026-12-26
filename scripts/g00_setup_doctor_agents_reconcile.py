@@ -3,6 +3,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -33,9 +34,30 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def source_bytes(source, name):
-    return subprocess.run(["git", "-C", str(source), "show", f"{REV}:{name}"],
-                          check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+def input_sha(data):
+    """Hash UTF-8 input text with LF line endings on every checkout."""
+    return sha(data.replace(b"\r\n", b"\n"))
+
+
+def git_object(source, kind, object_name):
+    # A partial clone must never fetch missing objects during verification.
+    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        result = subprocess.run(["git", "--no-optional-locks", "-C", str(source), "cat-file", kind, object_name],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    except OSError as exc:
+        raise ValueError("Git executable unavailable") from exc
+    if result.returncode:
+        raise ValueError(f"Local Git {kind} unavailable: {object_name}; check source checkout and objects")
+    return result.stdout
+
+
+def source_files(source):
+    if source is None:
+        raise ValueError("G00_DZ23_SOURCE must point to a local DZ23 Git checkout")
+    git_object(source, "commit", REV)
+    return {name: git_object(source, "blob", f"{REV}:{name}")
+            for name in dict.fromkeys(name for name, _ in ANCHORS.values())}
 
 
 def build(root, source):
@@ -47,11 +69,9 @@ def build(root, source):
     draft = (root / DRAFT).read_text(encoding="utf-8-sig").splitlines()
     existing = json.loads((root / S05).read_text(encoding="utf-8"))
     used = {r["provisional_id"] for r in existing["rows"]}
-    files = {}
+    files = source_files(source)
     evidence = {}
     for key, (name, marker) in ANCHORS.items():
-        if name not in files:
-            files[name] = source_bytes(source, name)
         lines = files[name].decode("utf-8-sig").splitlines()
         hits = [i for i, line in enumerate(lines, 1) if marker in line]
         if len(hits) != 1:
@@ -80,7 +100,7 @@ def build(root, source):
                      "residual": residual, "acceptance": "NOT_VERIFIED",
                      "review": "PENDING_REVIEW", "canonical_id": None})
     return {"schema": "parallax.g00.proposed-setup-doctor-agents/v1", "source_commit": REV,
-            "inputs_sha256": {name: sha((root / name).read_bytes()) for name in (MATRIX, DRAFT, S05)},
+            "inputs_sha256": {name: input_sha((root / name).read_bytes()) for name in (MATRIX, DRAFT, S05)},
             "source_evidence": evidence, "observed_cli_dispatch_cases": commands,
             "matrix_rows": len(matrix), "subset_rows": len(rows),
             "approved_links": 0, "verified_rows": 0, "canonical_denominator": None, "rows": rows}
