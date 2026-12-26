@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { build } from 'esbuild'
 import { fork, type ChildProcess } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, readdir, rm, rmdir, writeFile } from 'node:fs/promises'
@@ -36,8 +36,16 @@ beforeAll(async () => {
   await writeFile(worker, result.outputFiles[0].contents)
 }, 30000)
 
+async function stopChildren() {
+  await Promise.all([...children].map(child => new Promise<void>(resolveExit => {
+    child.once('close', () => resolveExit())
+    child.kill()
+  })))
+}
+
+afterEach(stopChildren)
 afterAll(async () => {
-  for (const child of children) child.kill()
+  await stopChildren()
   if (fixture) await rm(fixture, {recursive:true, force:true})
 })
 
@@ -56,20 +64,18 @@ function start(root: string, mission: string, hash: string) {
   // Attach a handler immediately so early process failures cannot become unhandled rejections.
   void result.catch(() => undefined)
   // Startup includes Node initialization for every competing process. Give it
-  // its own budget so waiting for the other workers cannot consume the work budget.
+  // its own budget, including time at the ready barrier. Per-test cleanup
+  // terminates workers that never receive go; exit clears the watchdog.
   let timer = setTimeout(() => child.kill(), 60000)
   let received = false
   child.on('message', message => {
     const data = message as {ready?: boolean} & Result
-    if (data.ready) {
-      clearTimeout(timer)
-      readyResolve()
-    }
+    if (data.ready) readyResolve()
     else { received = true; resultResolve(data) }
   })
   const fail = (error: Error) => { readyReject(error); resultReject(error) }
   child.on('error', fail)
-  child.on('exit', (code, signal) => {
+  child.on('close', (code, signal) => {
     clearTimeout(timer)
     children.delete(child)
     if (!received) fail(new Error(`worker exited ${code}/${signal}: ${stderr}`))
