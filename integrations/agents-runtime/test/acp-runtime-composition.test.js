@@ -84,6 +84,18 @@ test('rejects unbound project, unknown task and renderer-controlled profile iden
   assert.throws(() => fixture({taskProfiles:{execute:'../../host', review:'reviewer-v1'}}), /opaque profile ID/);
 });
 
+test('native session resolver cannot bind a different project or an asynchronous scope', async () => {
+  const projectId = `parallax-${'d'.repeat(32)}`;
+  const job = {id:'job-1', mission_id:'mission-1', project_id:projectId,
+    nodes:[{id:'execute',executor:'acp',role:'worker',max_attempts:1}, {id:'review',executor:'acp',role:'reviewer',max_attempts:1,depends_on:['execute']}]};
+  const task = {id:'execute',role:'worker',prompt:'Work',acp_policy:'STAGED_EXECUTION',attempt:1,attempt_id:'attempt-1'};
+  for (const resolveNativeSession of [() => ({project:'other'}), async () => ({project:projectId})]) {
+    const {executor, seen} = fixture({resolveNativeSession});
+    await assert.rejects(executor({job, task, signal:new AbortController().signal}), {code:'acp_project_scope_denied'});
+    assert.deepEqual(seen, []);
+  }
+});
+
 test('selects exactly the main-process-authorized fallback on attempt two', async () => {
   const secondExecutor = profile('executor-v2');
   const {executor, seen} = fixture({profiles:[profile('executor-v1'), secondExecutor, profile('reviewer-v1')],

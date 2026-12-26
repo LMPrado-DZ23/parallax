@@ -6,6 +6,7 @@ import path from 'node:path';
 import {createAcpDagExecutor, executeAcpMissionTask} from '../src/acp-mission-executor.js';
 import {validateAcpRouteEscalation} from '../src/mission-dag-support.js';
 import {raceAbort, closeAgent, withTimeout} from '../src/acp-execution-lifecycle.js';
+import {NativeSessionHandles} from '../src/native-session-handles.js';
 
 function task(overrides = {}) {
   return {
@@ -55,6 +56,25 @@ function dependencies(agent, calls = {}) {
     startIsolatedProcess: async options => { calls.launch = options; return agent; }
   };
 }
+
+test('trusted native session scope binds runtime and rejects cross-project reuse', async () => {
+  const vault = new NativeSessionHandles();
+  const agent = fixtureAgent({capabilities:{loadSession:true}});
+  agent.newSession = async () => 'native-secret';
+  const loaded = [];
+  agent.loadSession = async id => loaded.push(id);
+  let continuity;
+  const nativeSession = {vault, principal:'local-user', account:'account', project:'project-a', host:'parallax',
+    ttlMs:10000, onContinuity:value => { continuity = value; }};
+  await executeAcpMissionTask(task(), {...dependencies(agent), nativeSession});
+  assert.equal(continuity.continuity, 'NATIVE_HANDLE');
+  assert.ok(!JSON.stringify(continuity).includes('native-secret'));
+  const handle = continuity.handle;
+  await assert.rejects(executeAcpMissionTask(task(), {...dependencies(agent), nativeSession:{...nativeSession, handle, project:'project-b'}}));
+  assert.deepEqual(loaded, []);
+  await executeAcpMissionTask(task(), {...dependencies(agent), nativeSession:{...nativeSession, handle}});
+  assert.deepEqual(loaded, ['native-secret']);
+});
 
 test('drains in-flight staged writes before accepting an agent response and seals the broker', async () => {
   const agent = fixtureAgent();

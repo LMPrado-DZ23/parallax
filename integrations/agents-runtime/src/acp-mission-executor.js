@@ -1,5 +1,7 @@
 import path from 'node:path';
 import pathPosix from 'node:path/posix';
+import {createHash} from 'node:crypto';
+import {createScopedNativeSession, loadScopedNativeSession} from './native-session-handles.js';
 import {createAcpReadOnlyFileReader} from './acp-readonly-filesystem.js';
 import {createAcpStagedFilesystem} from './acp-staged-filesystem.js';
 import {validateAcpStagedChanges} from './acp-staged-proposal.js';
@@ -134,7 +136,7 @@ function bindRuntimeWorkspace(runtime, workspace, readTextFile, writeTextFile, r
  */
 export async function executeAcpMissionTask(input, {cfg, signal, resolveRuntime, verifyRuntime, startIsolatedProcess,
   createReader = createAcpReadOnlyFileReader, createStagedFilesystem = createAcpStagedFilesystem, claimDispatch,
-  networkDisabled = false, clampBudgetToDeadline = false, now = Date.now} = {}) {
+  nativeSession, networkDisabled = false, clampBudgetToDeadline = false, now = Date.now} = {}) {
   const reviewChanges = validateInput(input, clampBudgetToDeadline);
   if (!cfg) throw new TypeError('cfg is required to authorize the native workspace reader');
   if (typeof resolveRuntime !== 'function' || typeof verifyRuntime !== 'function') {
@@ -249,7 +251,31 @@ export async function executeAcpMissionTask(input, {cfg, signal, resolveRuntime,
     if (advertisesForbiddenCapability(agent.session.agentCapabilities)) {
       throw fail('acp_agent_capability_denied', 'ACP agent advertises writable or terminal capability');
     }
-    await raceAbort(agent.newSession({cwd: agentWorkspace.cwd, timeoutMs: Math.max(1, effectiveDeadline - now())}), abortController.signal);
+    const sessionOptions = {cwd:agentWorkspace.cwd, timeoutMs:Math.max(1, effectiveDeadline - now())};
+    if (nativeSession) {
+      // This dependency is supplied only by the trusted host composition, never by task input.
+      if (!nativeSession.vault || typeof nativeSession.principal !== 'string' || typeof nativeSession.account !== 'string'
+          || typeof nativeSession.host !== 'string' || typeof nativeSession.project !== 'string'
+          || typeof nativeSession.onContinuity !== 'function') {
+        throw fail('acp_native_scope_invalid', 'Authenticated native session scope is required', {effects:'none'});
+      }
+      const runtimeBinding = createHash('sha256').update(JSON.stringify([
+        runtime.id, runtime.version, runtime.executableSha256, input.workspace
+      ])).digest('hex');
+      const scope = {principal:nativeSession.principal, account:nativeSession.account,
+        project:nativeSession.project, host:nativeSession.host, runtime:runtimeBinding};
+      const continuity = nativeSession.handle
+        ? await raceAbort(loadScopedNativeSession({agent, vault:nativeSession.vault, scope,
+          handle:nativeSession.handle, ...sessionOptions}), abortController.signal)
+        : await raceAbort(createScopedNativeSession({agent, vault:nativeSession.vault, scope,
+          ttlMs:nativeSession.ttlMs, ...sessionOptions}), abortController.signal);
+      if (continuity.continuity === 'HANDOFF_CONTEXT_ONLY') {
+        await raceAbort(agent.newSession(sessionOptions), abortController.signal);
+      }
+      await nativeSession.onContinuity(continuity);
+    } else {
+      await raceAbort(agent.newSession(sessionOptions), abortController.signal);
+    }
     if (abortController.signal.aborted) throw fail('acp_task_cancelled', 'Task cancelled before prompt; no retry is permitted', {effects: 'none'});
     const taskPrompt = input.outputSchema === undefined ? input.prompt
       : withOutputSchemaInstruction({prompt: input.prompt}, input.outputSchema, {privacy: 'local'}).prompt;
@@ -387,12 +413,13 @@ export async function executeAcpMissionTask(input, {cfg, signal, resolveRuntime,
 /** Bind trusted workspace/runtime policy to the DAG's {task, job, signal} contract. */
 export function createAcpDagExecutor({cfg, runtimeId, resolveWorkspace, budgetMs = 60_000, deadlineMs = budgetMs,
   resolveRuntime, resolveRuntimeId, verifyRuntime, startIsolatedProcess, createReader, createStagedFilesystem,
-  routeDecisionSha256, singleRouteOnly = false, networkDisabled = false, now = Date.now} = {}) {
+  resolveNativeSession, routeDecisionSha256, singleRouteOnly = false, networkDisabled = false, now = Date.now} = {}) {
   if (!cfg || typeof runtimeId !== 'string' || !ID.test(runtimeId) || typeof resolveWorkspace !== 'function'
       || !Number.isSafeInteger(budgetMs) || budgetMs < 1 || budgetMs > MAX_DURATION_MS
       || !Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > MAX_DURATION_MS
       || typeof resolveRuntime !== 'function' || (resolveRuntimeId !== undefined && typeof resolveRuntimeId !== 'function')
       || typeof verifyRuntime !== 'function'
+      || (resolveNativeSession !== undefined && typeof resolveNativeSession !== 'function')
       || (routeDecisionSha256 !== undefined && (typeof routeDecisionSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(routeDecisionSha256)))
       || typeof singleRouteOnly !== 'boolean'
       || (typeof resolveRuntimeId === 'function' && !singleRouteOnly && routeDecisionSha256 === undefined)
@@ -433,6 +460,7 @@ export function createAcpDagExecutor({cfg, runtimeId, resolveWorkspace, budgetMs
         capabilities, ...(task.output_schema !== undefined ? {outputSchema:task.output_schema} : {}),
         ...(task.review_changes !== undefined ? {reviewChanges: task.review_changes} : {})
       }, {cfg, signal, resolveRuntime, verifyRuntime, startIsolatedProcess, createReader, createStagedFilesystem,
+        nativeSession:resolveNativeSession?.({job, task, runtimeId}),
         claimDispatch:async () => {
           try { return await task.claimDispatch() === true; }
           catch (cause) { throw fail('acp_dispatch_reservation_failed', 'ACP dispatch reservation could not be persisted', {effects:'unknown', cause}); }

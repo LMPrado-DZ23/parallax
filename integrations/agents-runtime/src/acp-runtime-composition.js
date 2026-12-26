@@ -13,12 +13,23 @@ const PROFILE_ID = /^[a-z0-9](?:[a-z0-9._-]{0,62})$/;
  */
 export function createTrustedDockerAcpMissionExecutor({cfg, projectId, profiles, taskProfiles, routeDecisionSha256, verifyProfile,
   createReader, createStagedFilesystem, createEgressNetwork, startAcpProcess, resolveContext, remove,
-  hostPlatform, timeoutMs, budgetMs, deadlineMs, now} = {}) {
+  hostPlatform, timeoutMs, budgetMs, deadlineMs, resolveNativeSession, now} = {}) {
   if (!cfg || !PROJECT_ID.test(projectId ?? '') || !Array.isArray(cfg.workspaceRoots)
       || cfg.workspaceRoots.length !== 1 || typeof cfg.workspaceRoots[0] !== 'string'
       || !path.isAbsolute(cfg.workspaceRoots[0]) || path.resolve(cfg.workspaceRoots[0]) !== cfg.workspaceRoots[0]) {
     throw new TypeError('ACP mission composition requires one canonical workspace bound to a registered project');
   }
+  if (resolveNativeSession !== undefined && typeof resolveNativeSession !== 'function') {
+    throw new TypeError('Native session resolution must be supplied by the trusted host');
+  }
+  const scopedNativeSession = resolveNativeSession && (context => {
+    if (context?.job?.project_id !== projectId) throw Object.assign(new Error('Native session project scope denied'), {code:'acp_project_scope_denied'});
+    const session = resolveNativeSession(context);
+    if (session && (typeof session.then === 'function' || session.project !== projectId)) {
+      throw Object.assign(new Error('Native session scope does not match the registered project'), {code:'acp_project_scope_denied'});
+    }
+    return session;
+  });
   if (!taskProfiles || typeof taskProfiles !== 'object' || Array.isArray(taskProfiles)
       || (Object.getPrototypeOf(taskProfiles) !== Object.prototype && Object.getPrototypeOf(taskProfiles) !== null)
       || Object.keys(taskProfiles).length < 2 || Object.keys(taskProfiles).length > 30) {
@@ -94,6 +105,7 @@ export function createTrustedDockerAcpMissionExecutor({cfg, projectId, profiles,
   };
 
   const executor = createDockerAcpDagExecutor({cfg, runtimeId: defaultRuntimeId, resolveRuntimeId, resolveWorkspace,
+    ...(scopedNativeSession ? {resolveNativeSession:scopedNativeSession} : {}),
     singleRouteOnly: Object.values(selected).every(ids => ids.length === 1),
     ...(routeDecisionSha256 ? {routeDecisionSha256} : {}),
     resolveRuntime, verifyRuntime, ...(createReader ? {createReader} : {}),
