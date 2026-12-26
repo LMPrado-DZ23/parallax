@@ -110,6 +110,16 @@ test('candidate identity is required and truncated risk lists fail to highest co
   assert.equal(classified.level, 4);
 });
 
+test('risk inspection stays bounded and truncation fails closed even for malformed entries', () => {
+  const signals = Array(65).fill('production_change');
+  signals[0] = null;
+  Object.defineProperty(signals, 64, {get() { throw new Error('outside inspection bound'); }});
+  const result = classifyComplexity({steps: 0, highRiskSignals: signals});
+  assert.equal(result.level, 4);
+  assert.equal(result.riskSignalsTruncated, true);
+  assert.ok(result.unknownSignals.includes('highRiskSignals'));
+});
+
 test('cost ceiling is inclusive and no eligible candidate returns null with reasons', () => {
   const result = selectLeastCostCandidate({request: req({maxCostUsdPerDispatch: 1}), candidates: [candidate('edge', {costUsdPerDispatch: 1}), candidate('over', {costUsdPerDispatch: 1.01})]});
   assert.equal(result.selected.id, 'edge');

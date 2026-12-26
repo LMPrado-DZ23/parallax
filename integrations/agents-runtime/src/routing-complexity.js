@@ -29,10 +29,10 @@ export function classifyComplexity(input) {
     else { normalized[key] = value; score += value * weights[key]; }
   }
   const riskSignalsSupplied = Object.hasOwn(signals, 'highRiskSignals');
-  const riskSignalsValid = Array.isArray(signals.highRiskSignals) && signals.highRiskSignals.every(value => typeof value === 'string');
-  const sourceRiskSignals = riskSignalsValid ? signals.highRiskSignals : [];
-  const riskSignalsTruncated = sourceRiskSignals.length > MAX_HIGH_RISK_SIGNALS;
-  const suppliedRiskSignals = sourceRiskSignals.slice(0, MAX_HIGH_RISK_SIGNALS);
+  const riskSignalsTruncated = Array.isArray(signals.highRiskSignals) && signals.highRiskSignals.length > MAX_HIGH_RISK_SIGNALS;
+  const riskPrefix = Array.isArray(signals.highRiskSignals) ? signals.highRiskSignals.slice(0, MAX_HIGH_RISK_SIGNALS) : [];
+  const riskSignalsValid = Array.isArray(signals.highRiskSignals) && riskPrefix.every(value => typeof value === 'string');
+  const suppliedRiskSignals = riskPrefix.filter(value => typeof value === 'string');
   const highRisk = [...new Set(suppliedRiskSignals.filter(value => HIGH_RISK_SIGNALS.has(value)))].sort();
   const unknownRiskSignals = riskSignalsSupplied
     ? [...new Set(suppliedRiskSignals.filter(value => !HIGH_RISK_SIGNALS.has(value)))].sort()
