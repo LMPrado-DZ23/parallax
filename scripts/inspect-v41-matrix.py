@@ -12,7 +12,7 @@ def inspect(path):
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream, delimiter=";")
         rows = list(reader)
-        required = {"ID", "Estado V4", "ID atômico vinculado", "Vínculo atômico"}
+        required = {"ID", "Estado V4", "Prioridade", "ID atômico vinculado", "Vínculo atômico"}
         if not required.issubset(reader.fieldnames or []):
             raise ValueError("Missing matrix columns")
     ids = [row["ID"] for row in rows]
