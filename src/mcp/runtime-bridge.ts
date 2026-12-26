@@ -28,6 +28,8 @@ export interface ParallaxRuntimeBridge {
   providerInventory(): Promise<unknown>
   listDesktopTargets(): Promise<unknown>
   changeDesktopTarget(input:{request_id:string;target_id:'claude_code'|'claude_desktop'|'codex';action:'connect'|'disconnect'},control?:RequestControl):Promise<unknown>
+  routingStatus?():Promise<unknown>
+  setRoutingPolicy?(input:{request_id:string;allow_fallback:boolean;max_attempts:number},control?:RequestControl):Promise<unknown>
   providerCatalog():Promise<unknown>
   providerGatewayStatus():Promise<unknown>
   verifyModel?(input:{request_id:string;target:string;confirm_billable:true;base_url:string;auth_source:'key'|'oauth';input_price_per_million_usd:number;output_price_per_million_usd:number;timeout_ms?:number;max_output_tokens?:number},control?:RequestControl):Promise<unknown>
@@ -116,6 +118,14 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
       if (!input||!/^([a-f0-9]{8})-([a-f0-9]{4})-([1-8][a-f0-9]{3})-([89ab][a-f0-9]{3})-([a-f0-9]{12})$/i.test(input.request_id)
           || !['claude_code','claude_desktop','codex'].includes(input.target_id)||!['connect','disconnect'].includes(input.action)) throw new Error('invalid Parallax desktop target action')
       return request('providers/desktop-target-action',input,control?.signal)
+    },
+    routingStatus:() => request('providers/routing-policy'),
+    setRoutingPolicy(input,control) {
+      if (!input || Object.keys(input).some(key=>!['request_id','allow_fallback','max_attempts'].includes(key))
+          || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
+          || typeof input.allow_fallback!=='boolean' || !Number.isInteger(input.max_attempts) || input.max_attempts<1 || input.max_attempts>5
+          || (!input.allow_fallback && input.max_attempts!==1)) throw new TypeError('Invalid routing policy request')
+      return request('providers/routing-policy',input,control?.signal,300_000)
     },
     providerCatalog:() => request('providers/catalog'),
     providerGatewayStatus:() => request('providers/gateway-status'),

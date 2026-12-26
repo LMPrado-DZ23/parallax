@@ -22,6 +22,8 @@ export interface Dz23McpRuntimeBridgeOptions {
   providerInventory(): Promise<unknown>
   listDesktopTargets(): Promise<unknown>
   changeDesktopTarget(input:{request_id:string;target_id:'claude_code'|'claude_desktop'|'codex';action:'connect'|'disconnect'},control:RequestControl):Promise<unknown>
+  routingStatus?():Promise<unknown>
+  setRoutingPolicy?(input:{request_id:string;allow_fallback:boolean;max_attempts:number},control:RequestControl):Promise<unknown>
   providerCatalog():Promise<unknown>
   providerGatewayStatus():Promise<unknown>
   verifyModel?(input:Record<string,unknown>,control:RequestControl):Promise<unknown>
@@ -304,6 +306,16 @@ function publicProviderGatewayStatus(value:unknown):Record<string,unknown> {
   return {running:result.running,requests:result.requests,errors:result.errors,average_latency_ms:result.avg_ms,uptime_seconds:result.uptime_s}
 }
 
+function publicRoutingPolicy(value:unknown):{policy:{allow_fallback:boolean;max_attempts:number}} {
+  if (!value || typeof value!=='object' || Array.isArray(value)) throw new Error('Invalid routing policy response')
+  const policy=(value as Record<string,unknown>).policy
+  if (!policy || typeof policy!=='object' || Array.isArray(policy)) throw new Error('Invalid routing policy response')
+  const item=policy as Record<string,unknown>
+  if (typeof item.allow_fallback!=='boolean' || !Number.isInteger(item.max_attempts)
+      || Number(item.max_attempts)<1 || Number(item.max_attempts)>5 || (!item.allow_fallback && item.max_attempts!==1)) throw new Error('Invalid routing policy response')
+  return {policy:{allow_fallback:item.allow_fallback,max_attempts:Number(item.max_attempts)}}
+}
+
 function publicProviderOAuthResult(value:unknown, input:{request_id:string;provider_name:string}, action:'begin'|'cancel'):Record<string,unknown> {
   if (!value || typeof value!=='object' || Array.isArray(value)) throw new Error('OAuth result is invalid')
   const result=value as Record<string,unknown>
@@ -479,11 +491,15 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
       if (req.method === 'GET' && req.url === '/v1/acp/profiles') {
         return send(res,200,{profiles:validateAcpProfiles(await options.listAcpProfiles())})
       }
+      if (req.method === 'GET' && req.url === '/v1/providers/routing-policy') {
+        if (!options.routingStatus) return send(res,503,{error:'operation_unavailable'})
+        return send(res,200,publicRoutingPolicy(await options.routingStatus()))
+      }
       if (req.method === 'GET' && req.url === '/v1/providers/inventory') return send(res,200,publicProviderInventory(await options.providerInventory()))
       if (req.method === 'GET' && req.url === '/v1/providers/desktop-targets') return send(res,200,publicDesktopTargets(await options.listDesktopTargets()))
       if (req.method === 'GET' && req.url === '/v1/providers/catalog') return send(res,200,publicProviderCatalog(await options.providerCatalog()))
       if (req.method === 'GET' && req.url === '/v1/providers/gateway-status') return send(res,200,publicProviderGatewayStatus(await options.providerGatewayStatus()))
-      if (req.method !== 'POST' || !['/v1/projects/initialize','/v1/missions/list','/v1/missions/status','/v1/missions/start-provider','/v1/missions/start-original','/v1/missions/start-acp','/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel','/v1/workspace/inspect','/v1/runtime/inspect','/v1/runtime/execute-consented','/v1/providers/oauth/begin','/v1/providers/oauth/cancel','/v1/providers/desktop-target-action','/v1/providers/verify-model','/v1/providers/health-check'].includes(req.url ?? '')) return send(res,404,{error:'not_found'})
+      if (req.method !== 'POST' || !['/v1/projects/initialize','/v1/missions/list','/v1/missions/status','/v1/missions/start-provider','/v1/missions/start-original','/v1/missions/start-acp','/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel','/v1/workspace/inspect','/v1/runtime/inspect','/v1/runtime/execute-consented','/v1/providers/routing-policy','/v1/providers/oauth/begin','/v1/providers/oauth/cancel','/v1/providers/desktop-target-action','/v1/providers/verify-model','/v1/providers/health-check'].includes(req.url ?? '')) return send(res,404,{error:'not_found'})
       const input = await readJson(req,req.url==='/v1/runtime/inspect'||req.url==='/v1/runtime/execute-consented'?MAX_RUNTIME_INSPECT_BYTES:MAX_REQUEST_BYTES)
       if (!input) return send(res,400,{error:'invalid_request'})
       if (controller.signal.aborted) throw new DOMException('MCP runtime request was cancelled','AbortError')
@@ -500,6 +516,23 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
             || (result as Record<string,unknown>).project_id!==input.project_id
             || (result as Record<string,unknown>).status!=='initialized') return send(res,502,{error:'invalid_response'})
         return send(res,200,{project_id:input.project_id,status:'initialized'})
+      }
+      if (req.url==='/v1/providers/routing-policy') {
+        if (!options.setRoutingPolicy) return send(res,503,{error:'operation_unavailable'})
+        if (Object.keys(input).some(key=>!['request_id','allow_fallback','max_attempts'].includes(key))
+            || typeof input.request_id!=='string' || !REQUEST_ID.test(input.request_id)
+            || typeof input.allow_fallback!=='boolean' || !Number.isInteger(input.max_attempts)
+            || Number(input.max_attempts)<1 || Number(input.max_attempts)>5
+            || (!input.allow_fallback && input.max_attempts!==1)) return send(res,400,{error:'invalid_request'})
+        const request={request_id:input.request_id,allow_fallback:input.allow_fallback,max_attempts:Number(input.max_attempts)}
+        const result=await options.setRoutingPolicy(request,control)
+        if (!result || typeof result!=='object' || Array.isArray(result)) return send(res,502,{error:'invalid_response'})
+        const receipt=result as Record<string,unknown>
+        if (receipt.request_id!==request.request_id || !['updated','cancelled'].includes(String(receipt.status))) return send(res,502,{error:'invalid_response'})
+        if (receipt.status==='cancelled') return send(res,200,{request_id:request.request_id,status:'cancelled'})
+        const policy=publicRoutingPolicy(receipt)
+        if (policy.policy.allow_fallback!==request.allow_fallback || policy.policy.max_attempts!==request.max_attempts) return send(res,502,{error:'invalid_response'})
+        return send(res,200,{request_id:request.request_id,status:'updated',...policy})
       }
       if (req.url==='/v1/providers/oauth/begin' || req.url==='/v1/providers/oauth/cancel') {
         if (Object.keys(input).some(key=>!['request_id','provider_name'].includes(key))

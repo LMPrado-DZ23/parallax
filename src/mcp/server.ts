@@ -235,6 +235,17 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     description:'Lists AI Bridge provider names, supported protocol, model catalog and whether API, cookie or OAuth credentials are configured. This is local metadata only and never returns credentials, OAuth accounts or provider URLs.',
     inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false},
   },async ()=>readRuntime(()=>runtimeBridge.providerInventory()))
+  server.registerTool('provider_routing_policy_get',{title:'Read AI Bridge routing policy',
+    description:'Reads local fallback settings. No provider request is sent.',
+    inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false},
+  },async()=>runtimeBridge.routingStatus?readRuntime(()=>runtimeBridge.routingStatus!()):text('Routing policy unavailable.',true))
+  server.registerTool('provider_routing_policy_set',{title:'Request AI Bridge routing policy change',
+    description:'Requests a local policy change after native owner confirmation. Fallback may send the same context to another configured provider. Disabled fallback requires one attempt. No inference is requested.',
+    inputSchema:{request_id:z.string().uuid(),allow_fallback:z.boolean(),max_attempts:z.number().int().min(1).max(5)},
+    annotations:{readOnlyHint:false,openWorldHint:false,destructiveHint:false},
+  },async(input,extra)=>runtimeBridge.setRoutingPolicy && (input.allow_fallback || input.max_attempts===1)
+    ?readRuntime(()=>runtimeBridge.setRoutingPolicy!(input,{signal:extra.signal}),extra.signal)
+    :text('Routing policy unavailable or invalid.',true))
   server.registerTool('provider_catalog', {title:'List local provider presets',
     description:'Lists local AI Bridge preset labels, auth mode, protocol and model suggestions. This catalogue does not prove provider availability, authentication or inference; provider URLs, descriptions, environment variable names and credentials are omitted.',
     inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false},

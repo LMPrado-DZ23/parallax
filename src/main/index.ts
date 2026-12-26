@@ -2358,6 +2358,21 @@ if (!app.requestSingleInstanceLock()) {
         providerInventory:() => ensureProviderBridgeHost().call('state'),
         listDesktopTargets:() => ensureProviderBridgeHost().desktopTargets(),
         changeDesktopTarget:(input,control)=>dz23McpDesktopTarget.execute(input,{signal:control.signal}),
+        routingStatus:() => ensureProviderBridgeHost().call('routing_status'),
+        setRoutingPolicy:async (input,control) => {
+          control.signal.throwIfAborted()
+          showParallaxWindow()
+          if (!mainWindow || mainWindow.isDestroyed()) throw new Error('A trusted Parallax window is required')
+          const choice=await dialog.showMessageBox(mainWindow,{type:'warning',title:'Alterar roteamento AI Bridge via MCP',
+            message:input.allow_fallback?`Habilitar fallback com até ${input.max_attempts} tentativas?`:'Desabilitar fallback entre provedores?',
+            detail:'Quando habilitado, uma falha transitória pode enviar o mesmo contexto a outro provedor configurado. A alteração será salva localmente.',
+            buttons:['Cancelar','Confirmar'],defaultId:0,cancelId:0,noLink:true})
+          control.signal.throwIfAborted()
+          if (choice.response!==1) return {request_id:input.request_id,status:'cancelled'}
+          const result=await ensureProviderBridgeHost().call('routing_set',input.allow_fallback,input.max_attempts)
+          if (!result || typeof result!=='object' || (result as Record<string,unknown>).ok!==true) throw new Error('Routing policy update failed')
+          return {request_id:input.request_id,status:'updated',policy:(result as Record<string,unknown>).policy}
+        },
         providerCatalog:() => ensureProviderBridgeHost().call('catalog'),
         providerGatewayStatus:() => ensureProviderBridgeHost().call('get_metrics'),
         healthCheck:async (input,control) => dz23HealthCheckSession(input,async disclosure=>{
