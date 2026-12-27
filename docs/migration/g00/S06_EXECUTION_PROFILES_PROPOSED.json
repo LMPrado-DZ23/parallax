@@ -1,0 +1,178 @@
+{
+  "schema": "parallax.g00.proposed-execution-profiles/v1",
+  "source_commit": "57233db61b4317b9678e217c326d8f7db9fbdb5f",
+  "inputs_sha256": {
+    "docs/migration/specs/v4.1/PARALLAX_DZ23_MATRIZ_V4.1.csv": "e5f1e7e798cd74172d7e2b9739e0c100353150b6d591d1bdd68a0e5ca4ebc1aa",
+    "docs/migration/sources/v3/DZ23_ADENDO_V3.2_UNIVERSAL_AGENT_DELEGATION.txt": "aa9ad159e37e7386975acdd4913264d5f21128eb8cc64d4f50162a7a67874c2f",
+    "docs/migration/evidence/G00_V32_06_08_SEMANTIC_RECONCILIATION_DRAFT_2026-12-22.md": "c212fa33de67b26a717cadcd44e342c9e2b6d14dc5393146a5994a02c6af48c0",
+    "docs/migration/g00/S05_REVIEW_TRANSFER_GATE_PROPOSED.json": "a0c81f208605865786f6a9fffc699b5a2d3676ce196460e21b32e81204d7a0cf"
+  },
+  "source_evidence": {
+    "read": {
+      "path": "src/workspace.js",
+      "line": 54,
+      "anchor": "export async function readWorkspace(",
+      "sha256": "4f2f12f4273857734a437db7bfd9537133aa4f711bbb26081b1a07b407bc5f84"
+    },
+    "resolve": {
+      "path": "src/workspace.js",
+      "line": 36,
+      "anchor": "export async function resolveWorkspace(",
+      "sha256": "4f2f12f4273857734a437db7bfd9537133aa4f711bbb26081b1a07b407bc5f84"
+    },
+    "patch": {
+      "path": "src/sandbox.js",
+      "line": 88,
+      "anchor": "export async function patchValidate(",
+      "sha256": "0318c528bf41a0d573371e58b7c7309cc2864640fbfb34f3566b0f4a1659a05d"
+    },
+    "paths": {
+      "path": "src/sandbox.js",
+      "line": 17,
+      "anchor": "export function patchedFiles(",
+      "sha256": "0318c528bf41a0d573371e58b7c7309cc2864640fbfb34f3566b0f4a1659a05d"
+    },
+    "environment": {
+      "path": "src/sandbox.js",
+      "line": 42,
+      "anchor": "function minimalEnv(",
+      "sha256": "0318c528bf41a0d573371e58b7c7309cc2864640fbfb34f3566b0f4a1659a05d"
+    },
+    "process": {
+      "path": "src/sandbox.js",
+      "line": 62,
+      "anchor": "function run(cfg,",
+      "sha256": "0318c528bf41a0d573371e58b7c7309cc2864640fbfb34f3566b0f4a1659a05d"
+    }
+  },
+  "matrix_rows": 132,
+  "subset_rows": 6,
+  "approved_links": 0,
+  "verified_rows": 0,
+  "canonical_denominator": null,
+  "rows": [
+    {
+      "provisional_id": "G00-PROP-S06-ANALYSIS",
+      "alias": "V32-06-PROFILE-ANALYSIS",
+      "outcome": "ANALYSIS_ONLY",
+      "related_v41_parents": [
+        "U03",
+        "U07",
+        "U09",
+        "U21"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "source_anchors": [
+        "read",
+        "resolve"
+      ],
+      "residual": "Workspace reads exist; blanket denial of shell, writes and egress for this profile is unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S06-APPLICABILITY",
+      "alias": "V32-06-PROFILE-APPLICABILITY",
+      "outcome": "Profile applicability",
+      "related_v41_parents": [
+        "G08",
+        "G09",
+        "U02",
+        "U13"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "source_anchors": [
+        "resolve",
+        "process"
+      ],
+      "residual": "Workspace and process entry points do not establish profile capability across OS and runtime combinations.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S06-REVIEW",
+      "alias": "V32-06-PROFILE-REVIEW",
+      "outcome": "READ_ONLY_REVIEW",
+      "related_v41_parents": [
+        "G07",
+        "G08",
+        "U21",
+        "H04"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "source_anchors": [
+        "read",
+        "resolve"
+      ],
+      "residual": "Read boundaries exist; immutable base and denial through every delegated write path remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S06-PATCH",
+      "alias": "V32-06-PROFILE-PATCH",
+      "outcome": "PATCH_PROPOSAL",
+      "related_v41_parents": [
+        "G08",
+        "U11",
+        "U21",
+        "H05"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "source_anchors": [
+        "patch",
+        "paths"
+      ],
+      "residual": "Patch validation exists; persisted manifest, base binding and rollback per platform remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S06-ISOLATED-EXEC",
+      "alias": "V32-06-PROFILE-ISOLATED-EXEC",
+      "outcome": "ISOLATED_EXECUTION",
+      "related_v41_parents": [
+        "G08",
+        "U09",
+        "U10",
+        "U21",
+        "H11"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "source_anchors": [
+        "patch",
+        "environment",
+        "process"
+      ],
+      "residual": "Process and container paths exist; independently verified isolation and resource limits per profile remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S06-INTEGRATION",
+      "alias": "V32-06-PROFILE-INTEGRATION",
+      "outcome": "APPROVED_INTEGRATION",
+      "related_v41_parents": [
+        "G08",
+        "G11",
+        "U04",
+        "U09",
+        "U11"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "source_anchors": [
+        "patch",
+        "paths"
+      ],
+      "residual": "Validation in a temporary copy does not prove approval bound to identity, exact diff, base and expiry.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    }
+  ]
+}
