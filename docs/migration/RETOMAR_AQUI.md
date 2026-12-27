@@ -35,3 +35,13 @@ A branch de trabalho contém seleção de até sete destinos de inferência por 
 O build desktop foi compilado em `c6a6145`. A suíte desktop iniciada nesse estado registrou falhas de prazo no teste de manutenção e na consulta ao Docker. O teste de manutenção passou isoladamente após ajuste do prazo de fixture. A integração Docker real permanece pendente. O gate anterior do runtime terminou com 1.204 aprovações e 17 falhas em 1.242 testes, antes das correções posteriores. Consulte os commits e repita os gates sobre o SHA atual.
 
 O percentual global e a previsão em dias permanecem NOT_VERIFIED. O denominador atômico exige reconciliação e aprovação conforme o Plano V4.1. Não considere os testes focados como homologação integral. Sem push, publicação ou chamadas pagas enquanto vigorar o GOAL atual.
+
+## Checkpoint local 2026-12-27 — 0654ea9
+
+O percentual global permanece NOT_VERIFIED. A matriz tem 132 famílias, todas NOT_VERIFIED, e o denominador atômico ainda exige aprovação em G00. A contagem não representa percentual de implementação. Prazo em dias também NOT_VERIFIED.
+
+Commits locais d40bf7b e 36b25a8 corrigem o limite de linhas do runtime, os testes do conector e o bundle do plugin. Lint passou em 328 arquivos. O conector passou 538 testes, 2 ignorados. Revisão independente do refactor não encontrou regressão confirmada nos caminhos inspecionados.
+
+0812246 corrige a seleção de destinos em planos manuais. 0654ea9 conecta os controles Claude Code ao bridge existente. Typecheck passou. A autenticação real do cliente permanece não verificada.
+
+O gate do runtime foi iniciado em dist/runtime-gate-36b25a8.log. O gate anterior foi interrompido sem resumo final e não conta como PASS. Conferir o resultado do processo e repetir as verificações afetadas antes de homologar. O último push remoto foi 9a016a4, CI 52089347683 falhou. O GOAL vigente proíbe novos pushes, publicação e gastos.
