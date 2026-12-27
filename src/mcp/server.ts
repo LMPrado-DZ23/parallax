@@ -1,4 +1,5 @@
 import { registerDz23Prompts } from './dz23-prompts'
+import { registerDz23Resources } from './dz23-resources'
 // The Parallax MCP server: lets Claude, Codex and other MCP hosts ask several
 // models at once or run a group discussion between them, with the user's own
 // API keys. It reuses the desktop app's provider adapters and prompt builders.
@@ -146,6 +147,7 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
 
   const server = new McpServer({ name: 'parallax', title: 'Parallax', version: __APP_VERSION__ }, { instructions: INSTRUCTIONS })
   registerDz23Prompts(server)
+  registerDz23Resources(server, runtimeBridge)
 
   /** In Claude Code, points a Claude model that has no API key at the subagent route. */
   function withPlanHint(ref: string, error: string): string {
