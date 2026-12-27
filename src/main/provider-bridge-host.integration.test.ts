@@ -24,6 +24,20 @@ function pythonWithBridgeDeps(): string | null {
 
 describe('Provider Bridge sidecar integration', () => {
   const python = pythonWithBridgeDeps()
+  it.skipIf(!python)('synthesizes conflicting reviews in the actual local sidecar without inference', async () => {
+    const userData = await mkdtemp(path.join(os.tmpdir(), 'parallax-review-integration-'))
+    const host = createProviderBridgeHost({userData, integrationDir:path.resolve('integrations/provider-bridge'), pythonExecutable:python!, requestTimeoutMs:90_000})
+    try {
+      const result=await host.call('review_synthesize',[
+        {reviewer:'executor-audit',verdict:'approve'},
+        {reviewer:'independent-audit',verdict:'reject'},
+      ])
+      expect(result).toMatchObject({ok:true,result:{decision:'divergent',auto_merge:false}})
+    } finally {
+      await host.shutdown()
+      await rm(userData,{recursive:true,force:true})
+    }
+  }, 240_000)
   const packagedExe = process.env.PARALLAX_PROVIDER_BRIDGE_TEST_EXE
     ? path.resolve(process.env.PARALLAX_PROVIDER_BRIDGE_TEST_EXE)
     : path.resolve('integrations/provider-bridge/dist/ParallaxProviderBridge.exe')
