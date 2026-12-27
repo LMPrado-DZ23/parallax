@@ -12,7 +12,7 @@ async function connect() {
     listProjects: vi.fn(async () => ({ projects: [{ project_id: project, path: 'private' }] })),
     listMissions: vi.fn(async (): Promise<{ missions: unknown[]; total?: number; next_cursor?: string }> =>
       ({ missions: [{ project_id: project, mission_id: 'mission-1', status: 'paused', goal: '', next_action: '' }], total: 1 })),
-    missionStatus: vi.fn(async () => ({ project_id: project, mission_id: 'mission-1', status: 'paused', goal: '', next_action: '',
+    missionStatus: vi.fn(async (): Promise<{ project_id: string; mission_id: string; status: string; goal: string; next_action: string; job_receipts: unknown[]; job_receipts_truncated: boolean; proposal_digest: string | null; staged_proposals: unknown[]; counts: Record<string, unknown>; usage: Record<string, unknown> | null; active_reservations: Record<string, unknown> }> => ({ project_id: project, mission_id: 'mission-1', status: 'paused', goal: '', next_action: '',
       job_receipts: [], job_receipts_truncated: false, proposal_digest: null, staged_proposals: [], counts: {}, usage: {}, active_reservations: {} })),
   }
   const server = new McpServer({ name: 'test', version: '1.0.0' })

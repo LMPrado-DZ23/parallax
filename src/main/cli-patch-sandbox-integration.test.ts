@@ -66,17 +66,11 @@ describe('prepared CLI patch to local sandbox approval integration',()=>{
   // Allow its finally block to finish before Vitest starts directory cleanup.
   },240_000)
 
-  it('executes an owner-approved patch in the real Docker sandbox while preserving the original workspace',async({skip})=>{
-    try{
-      await measurePhase('docker info',()=>execFileAsync('docker',['info','--format','{{.ServerVersion}}'],{timeout:180_000}))
-      await measurePhase('image inspect',()=>execFileAsync('docker',['image','inspect','dz23/sandbox-node22:local','--format','{{.Id}}'],{timeout:180_000}))
-    }catch(error){
-      const failure=error as NodeJS.ErrnoException & {killed?:boolean;stderr?:string}
-      if(!failure.killed && (failure.code==='ENOENT' || /cannot connect to the docker daemon|no such image/i.test(failure.stderr??''))){
-        skip('Docker daemon or dz23/sandbox-node22:local image is unavailable');return
-      }
-      throw error
-    }
+  // This test needs a running local Docker engine and a prebuilt local image.
+  // Enable explicitly to make infrastructure failures fail the integration gate.
+  it.skipIf(process.env.PARALLAX_TEST_DOCKER !== '1')('executes an owner-approved patch in the real Docker sandbox while preserving the original workspace',async()=>{
+    await measurePhase('docker info',()=>execFileAsync('docker',['info','--format','{{.ServerVersion}}'],{timeout:15_000}))
+    await measurePhase('image inspect',()=>execFileAsync('docker',['image','inspect','dz23/sandbox-node22:local','--format','{{.Id}}'],{timeout:15_000}))
 
     const parent=await tempRoot()
     const workspace=path.join(parent,'project')

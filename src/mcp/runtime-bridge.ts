@@ -11,6 +11,9 @@ const MISSION_CONSENT_TIMEOUT_MS = 300_000
 type RequestControl = {signal?:AbortSignal}
 
 export interface ParallaxRuntimeBridge {
+  requestConversationHistory?(id: string, control?: RequestControl): Promise<unknown>
+  readConversationHistory?(id: string, capability: string, control?: RequestControl): Promise<unknown>
+  revokeConversationHistory?(capability: string, control?: RequestControl): Promise<unknown>
   listProjects(): Promise<unknown>
   initializeProject?(input:{project_id:string;workspace?:string;repository?:string;branch?:string},control?:RequestControl):Promise<unknown>
   listCliInventory(): Promise<unknown>
@@ -105,6 +108,18 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
     return value
   }
   return {
+    requestConversationHistory(id, control) {
+      if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new TypeError('Invalid conversation ID')
+      return request('history/request', { conversation_id: id }, control?.signal, MISSION_CONSENT_TIMEOUT_MS)
+    },
+    readConversationHistory(id, capability, control) {
+      if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id) || typeof capability !== 'string' || !/^[a-f0-9]{64}$/.test(capability)) throw new TypeError('Invalid history request')
+      return request('history/read', { conversation_id: id, capability }, control?.signal)
+    },
+    revokeConversationHistory(capability, control) {
+      if (typeof capability !== 'string' || !/^[a-f0-9]{64}$/.test(capability)) throw new TypeError('Invalid history capability')
+      return request('history/revoke', { capability }, control?.signal)
+    },
     listProjects:() => request('projects'),
     initializeProject(input,control) {
       if (!PROJECT_ID.test(input.project_id)

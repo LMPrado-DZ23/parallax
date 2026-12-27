@@ -1,4 +1,6 @@
 import { open, realpath, stat, writeFile } from 'node:fs/promises'
+import { createDesktopConversationHistoryConsent } from './conversation-history-desktop'
+import { bindConversationHistoryNavigation, createScopedIndexedDbReader, rendererFileUrl } from './conversation-history-indexeddb'
 import { discardParallaxMissionProposals, getParallaxMissionStatus, listParallaxMissions, verifyParallaxModel } from './dz23-mcp'
 import { startProviderGatewayForMissionTargets, startProviderGatewayForModel, type LocalProviderGateway } from './dz23-provider-gateway'
 import { runDz23McpModelVerification } from './dz23-mcp-model-verification'
@@ -2174,6 +2176,10 @@ function openClaudeTerminal(command: string): Promise<void> {
 // ---------------------------------------------------------------------------
 
 let mainWindow: BrowserWindow | null = null
+const conversationHistory = createDesktopConversationHistoryConsent(
+  () => mainWindow,
+  createScopedIndexedDbReader(() => mainWindow, devServerUrl || rendererFileUrl(join(__dirname, '../renderer/index.html'))),
+)
 const dz23HealthCheckSession=createDz23HealthCheckSession(createDz23HealthCheckReceiptStore(join(app.getPath('userData'),'dz23-runtime','health-check-receipts')))
 const dz23McpDesktopTarget=createDz23McpDesktopTarget({
   getState:async targetId=>{
@@ -2279,6 +2285,8 @@ function createWindow() {
     },
   })
   mainWindow = win
+  // A reload or navigation invalidates grants and pending confirmations.
+  bindConversationHistoryNavigation(win.webContents, () => conversationHistory.revokeAll())
 
   win.once('ready-to-show', () => {
     const shouldStartHidden = launchedAtLogin && parallaxTray !== null
@@ -2318,6 +2326,7 @@ function createWindow() {
   if (process.env.PARALLAX_CAPTURE) void captureAndQuit(win, process.env.PARALLAX_CAPTURE)
 
   win.on('closed', () => {
+    conversationHistory.revokeAll()
     if (mainWindow === win) mainWindow = null
   })
 }
@@ -2351,6 +2360,15 @@ function buildMenu() {
     },
     { role: 'windowMenu' },
     {
+      label: 'Privacidade',
+      submenu: [{ label: 'Revogar todo acesso MCP ao histórico', click: () => {
+        conversationHistory.revokeAll()
+        if (mainWindow && !mainWindow.isDestroyed()) void dialog.showMessageBox(mainWindow, {
+          type: 'info', message: 'Acesso MCP ao histórico revogado.',
+        })
+      } }],
+    },
+    {
       role: 'help',
       submenu: [
         { label: 'Parallax no GitHub', click: () => void openExternalSafe(REPO_URL) },
@@ -2373,6 +2391,14 @@ if (!app.requestSingleInstanceLock()) {
     try {
       dz23McpRuntimeBridge = await startDz23McpRuntimeBridge({
         dataDir:localDataDir(),
+        history: {
+          requestAccess: async id => {
+            showParallaxWindow()
+            return conversationHistory.requestAccess(id)
+          },
+          read: (token, id) => conversationHistory.read(token, id),
+          revoke: token => conversationHistory.revoke(token),
+        },
         listProjects:() => dz23ProjectRegistry.list(),
         initializeProject:async (input,control) => {
           control.signal.throwIfAborted()
@@ -2922,6 +2948,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('before-quit', () => {
+    conversationHistory.revokeAll()
     appIsQuitting = true
     parallaxTray?.destroy()
     parallaxTray = null

@@ -56,12 +56,15 @@ export class ConversationHistoryConsent {
     const id = conversationId(value)
     const epoch = this.epoch
     // Verify existence and bounds before asking. The session may change before a subsequent read.
-    projectSession(await this.deps.readSession(id), id)
+    const session = await this.deps.readSession(id)
+    projectSession(session, id)
+    const rawTitle = (session as Record<string, unknown>).title
+    const title = typeof rawTitle === 'string' ? rawTitle.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 120) : ''
     if (epoch !== this.epoch) return { status: 'cancelled' }
     const accepted = await this.deps.confirm({
       conversationId: id,
       message: 'Autorizar leitura do histórico desta conversa pelo MCP?',
-      detail: 'Conversa: ' + id + '\nO acesso inclui o texto visível das mensagens desta conversa, inclusive novas mensagens até a revogação ou encerramento do aplicativo.',
+      detail: (title ? 'Título: ' + title + '\n' : '') + 'Conversa: ' + id + '\nO acesso inclui o texto visível das mensagens desta conversa, inclusive novas mensagens até a revogação ou encerramento do aplicativo.',
     })
     if (!accepted || epoch !== this.epoch) return { status: 'cancelled' }
     const token = randomBytes(32).toString('hex')

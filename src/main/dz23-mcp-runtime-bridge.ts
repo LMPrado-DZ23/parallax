@@ -15,6 +15,11 @@ type RequestControl = {signal:AbortSignal}
 
 export interface Dz23McpRuntimeBridgeOptions {
   dataDir: string
+  history?: {
+    requestAccess(id: string): Promise<{ status: 'cancelled' } | { status: 'granted'; capability: string }>
+    read(capability: string, id: string): Promise<unknown>
+    revoke(capability: string): boolean
+  }
   listProjects(): Promise<unknown>
   initializeProject?(input:{project_id:string;workspace?:string;repository?:string;branch?:string},control:RequestControl):Promise<unknown>
   listCliInventory(): Promise<unknown>
@@ -510,6 +515,30 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
     res.once('close',abortOnDisconnect)
     const control={signal:controller.signal}
     try {
+      if (req.method === 'POST' && ['/v1/history/request','/v1/history/read','/v1/history/revoke'].includes(req.url ?? '')) {
+        if (!options.history) return send(res,503,{error:'operation_unavailable'})
+        const input = await readJson(req, 1024)
+        const keys = req.url === '/v1/history/request' ? ['conversation_id']
+          : req.url === '/v1/history/read' ? ['conversation_id','capability'] : ['capability']
+        if (!input || Object.keys(input).length !== keys.length || keys.some(key => !Object.hasOwn(input,key))
+            || (keys.includes('conversation_id') && (typeof input.conversation_id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(input.conversation_id)))
+            || (keys.includes('capability') && (typeof input.capability !== 'string' || !/^[a-f0-9]{64}$/.test(input.capability)))) {
+          return send(res,400,{error:'invalid_request'})
+        }
+        control.signal.throwIfAborted()
+        if (req.url === '/v1/history/request') {
+          const grant = await options.history.requestAccess(input.conversation_id as string)
+          if (control.signal.aborted) {
+            if (grant.status === 'granted') options.history.revoke(grant.capability)
+            return
+          }
+          return send(res,200,grant)
+        }
+        if (req.url === '/v1/history/revoke') return send(res,200,{revoked:options.history.revoke(input.capability as string)})
+        const result = await options.history.read(input.capability as string,input.conversation_id as string)
+        control.signal.throwIfAborted()
+        return send(res,200,result)
+      }
       if (req.method === 'GET' && req.url === '/v1/projects') {
         return send(res,200,{projects:validateProjects(await options.listProjects())})
       }

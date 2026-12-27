@@ -150,6 +150,30 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
   registerDz23Prompts(server)
   registerDz23Resources(server, runtimeBridge)
 
+  const historyId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
+  const historyCapability = z.string().regex(/^[a-f0-9]{64}$/)
+  server.registerTool('conversation_history_request', {
+    description: 'Ask the Parallax desktop owner to authorize one specific conversation. A native dialog is required. The capability grants visible message text only and remains valid until revoked or desktop exit.',
+    inputSchema: { conversation_id: historyId },
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  }, async ({ conversation_id }, extra) => runtimeBridge.requestConversationHistory
+    ? readRuntime(() => runtimeBridge.requestConversationHistory!(conversation_id, { signal: extra.signal }), extra.signal)
+    : text('Desktop history consent is unavailable.', true))
+  server.registerTool('conversation_history_read', {
+    description: 'Read visible message text for the single conversation approved by the desktop owner. Requires its capability.',
+    inputSchema: { conversation_id: historyId, capability: historyCapability },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, async ({ conversation_id, capability }, extra) => runtimeBridge.readConversationHistory
+    ? readRuntime(() => runtimeBridge.readConversationHistory!(conversation_id, capability, { signal: extra.signal }), extra.signal)
+    : text('Desktop history consent is unavailable.', true))
+  server.registerTool('conversation_history_revoke', {
+    description: 'Revoke one history capability. The desktop owner can revoke all grants from the Privacy menu.',
+    inputSchema: { capability: historyCapability },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  }, async ({ capability }, extra) => runtimeBridge.revokeConversationHistory
+    ? readRuntime(() => runtimeBridge.revokeConversationHistory!(capability, { signal: extra.signal }), extra.signal)
+    : text('Desktop history consent is unavailable.', true))
+
   /** In Claude Code, points a Claude model that has no API key at the subagent route. */
   function withPlanHint(ref: string, error: string): string {
     const isClaude = /^(anthropic:|claude:|claude-)/i.test(ref.trim())
