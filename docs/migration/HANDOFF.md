@@ -1,5 +1,11 @@
 # Continuidade do Parallax V4.1
 
+## Cancelamento OAuth — e2986f8
+
+O controlador exige confirmação `ok: true` do serviço antes de remover o
+estado de cancelamento local. Em resposta inválida, preserva o estado para
+inspeção ou nova tentativa. EVIDENCE: `npx vitest run src/main/dz23-mcp-provider-oauth.test.ts --reporter=dot` | PASS 13/13 | exit 0. O teste usa um serviço simulado e não homologa autenticação real.
+
 ## Recibo de retomada — ce67232
 
 O desktop valida respostas de retomada e devolve somente identificadores e
