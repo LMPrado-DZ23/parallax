@@ -67,6 +67,7 @@ export interface AppState extends PersistedState {
   /** Provider to select when Settings opens on the Providers tab. */
   settingsProviderId: string | null
   compareBroadcastId: string | null
+  compareGroupTurn: { sessionId: string; messageId: string } | null
   newCompareOpen: boolean
   /** Sign in with ChatGPT accounts by provider id (desktop only). Not persisted. */
   chatgptAccounts: Record<string, ChatGPTAccount>
@@ -118,6 +119,7 @@ export interface AppState extends PersistedState {
   openSettings(tab?: SettingsTab, providerId?: string): void
   closeSettings(): void
   openCompare(broadcastId: string): void
+  openGroupCompare(sessionId: string, messageId: string): void
   closeCompare(): void
   setNewCompareOpen(open: boolean): void
   toggleSidebar(): void
@@ -339,6 +341,7 @@ export const useStore = create<AppState>()(
       settingsTab: 'providers',
       settingsProviderId: null,
       compareBroadcastId: null,
+      compareGroupTurn: null,
       newCompareOpen: false,
       chatgptAccounts: {},
       chatgptWelcomeOpen: false,
@@ -724,10 +727,13 @@ export const useStore = create<AppState>()(
         set({ settingsOpen: false })
       },
       openCompare(broadcastId) {
-        set({ compareBroadcastId: broadcastId })
+        set({ compareBroadcastId: broadcastId, compareGroupTurn: null })
+      },
+      openGroupCompare(sessionId, messageId) {
+        set({ compareBroadcastId: null, compareGroupTurn: { sessionId, messageId } })
       },
       closeCompare() {
-        set({ compareBroadcastId: null })
+        set({ compareBroadcastId: null, compareGroupTurn: null })
       },
       setNewCompareOpen(open) {
         set({ newCompareOpen: open })

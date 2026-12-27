@@ -3,6 +3,7 @@ import { diffWords } from 'diff'
 import { ExternalLink, Star } from 'lucide-react'
 import { metricParts } from '../lib/format'
 import { metricWinner } from '../lib/compare-metrics'
+import { groupComparison } from '../lib/group-comparison'
 import { authorName } from '../lib/prompt'
 import type { Message, Participant, Session } from '../lib/types'
 import { useStore } from '../store'
@@ -62,6 +63,7 @@ type View = 'rendered' | 'diff'
 
 export function CompareDialog() {
   const broadcastId = useStore((s) => s.compareBroadcastId)
+  const groupTurn = useStore((s) => s.compareGroupTurn)
   const sessions = useStore((s) => s.sessions)
   const panes = useStore((s) => s.panes)
   const close = useStore((s) => s.closeCompare)
@@ -71,8 +73,10 @@ export function CompareDialog() {
   const [baseline, setBaseline] = useState(0)
 
   const { prompt, entries } = useMemo(
-    () => (broadcastId ? collect(sessions, panes, broadcastId) : { prompt: '', entries: [] }),
-    [broadcastId, sessions, panes],
+    () => groupTurn
+      ? groupComparison(sessions[groupTurn.sessionId], groupTurn.messageId)
+      : broadcastId ? collect(sessions, panes, broadcastId) : { prompt: '', entries: [] },
+    [broadcastId, groupTurn, sessions, panes],
   )
 
   const finished = entries.filter((e) => e.message.status === 'done' && e.message.metrics)
@@ -84,13 +88,14 @@ export function CompareDialog() {
   }
   award(pick((e) => e.message.metrics?.firstTokenMs, 'min'), 'Início mais rápido')
   award(pick((e) => e.message.metrics?.totalMs, 'min'), 'Terminou primeiro')
-  award(pick((e) => e.message.metrics?.outputTokens, 'max'), 'Mais detalhada')
-  award(pick((e) => e.message.metrics?.outputTokens, 'min'), 'Mais concisa')
+  award(pick((e) => e.message.metrics?.outputTokens, 'max'), 'Mais tokens')
+  award(pick((e) => e.message.metrics?.outputTokens, 'min'), 'Menos tokens')
 
-  const base = entries[Math.min(baseline, entries.length - 1)]
+  const baseIndex = Math.min(baseline, Math.max(0, entries.length - 1))
+  const base = entries[baseIndex]
 
   return (
-    <Dialog open={!!broadcastId} onClose={close} title="Comparar respostas" className="h-[88vh] max-w-[min(96vw,1680px)]">
+    <Dialog open={!!broadcastId || !!groupTurn} onClose={close} title="Comparar respostas" className="h-[88vh] max-w-[min(96vw,1680px)]">
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
         <div className="min-w-0 flex-1">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-subtle">Pergunta</div>
@@ -108,7 +113,7 @@ export function CompareDialog() {
           <label className="flex items-center gap-2 text-sm text-muted">
             Comparado com
             <select
-              value={baseline}
+              value={baseIndex}
               onChange={(e) => setBaseline(Number(e.target.value))}
               className="rounded-lg border border-line bg-surface px-2 py-1 text-sm text-fg"
             >
@@ -171,7 +176,7 @@ export function CompareDialog() {
                     {isBase && <span className="rounded-full bg-hover px-2 py-0.5 text-[11px] text-muted">Referência</span>}
                     {overlap != null && (
                       <span className="rounded-full bg-hover px-2 py-0.5 text-[11px] text-muted">
-                        {Math.round(overlap * 100)}% same wording
+                        {Math.round(overlap * 100)}% de palavras em comum
                       </span>
                     )}
                   </div>
@@ -180,11 +185,17 @@ export function CompareDialog() {
                       ? 'Gerando…'
                       : message.status === 'error'
                         ? 'Falhou'
-                        : metricParts(message.metrics).join(' · ')}
+                        : message.status === 'stopped'
+                          ? 'Interrompida'
+                          : message.status === 'refused'
+                            ? 'Resposta recusada'
+                            : metricParts(message.metrics).join(' · ')}
                   </div>
                 </header>
                 <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-                  {message.status === 'error' ? (
+                  {message.status === 'refused' ? (
+                    <p className="text-sm text-muted">{message.notice ?? 'O modelo recusou a resposta.'}</p>
+                  ) : message.status === 'error' ? (
                     <p className="text-sm text-danger">{message.error}</p>
                   ) : view === 'diff' && base && !isBase ? (
                     <DiffText base={base.message.content} other={message.content} />

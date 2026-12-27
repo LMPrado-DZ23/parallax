@@ -3,6 +3,7 @@ import { memo, useState } from 'react'
 import { Brain, ChevronRight, GitCompareArrows, Paperclip, Pencil, RotateCcw, Sparkles, Star, TriangleAlert, Info } from 'lucide-react'
 import { editAndResend, refineSynthesis, regenerate } from '../lib/engine'
 import { metricParts } from '../lib/format'
+import { groupComparison } from '../lib/group-comparison'
 import { openExternal } from '../lib/platform'
 import { CHATGPT_SETTINGS_CODES, CHATGPT_USAGE_LIMIT, CHATGPT_USAGE_URL } from '../lib/providers/chatgpt'
 import type { Message, Participant } from '../lib/types'
@@ -55,6 +56,8 @@ function useBroadcastSize(broadcastId: string | undefined): number {
 function UserMessage({ message, sessionId, canEdit }: { message: Message; sessionId: string; canEdit: boolean }) {
   const features = useFeatures()
   const openCompare = useStore((s) => s.openCompare)
+  const openGroupCompare = useStore((s) => s.openGroupCompare)
+  const groupReplyCount = useStore((s) => groupComparison(s.sessions[sessionId], message.id).entries.length)
   const sendOnEnter = useStore((s) => s.settings.sendOnEnter)
   const broadcastSize = useBroadcastSize(message.broadcastId)
   const [draft, setDraft] = useState<string | null>(null)
@@ -107,6 +110,16 @@ function UserMessage({ message, sessionId, canEdit }: { message: Message; sessio
         {message.content}
       </div>
       <div className="mt-1 flex items-center gap-0.5">
+        {features.compare && groupReplyCount > 1 && (
+          <button
+            type="button"
+            onClick={() => openGroupCompare(sessionId, message.id)}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-accent hover:bg-accent-soft"
+          >
+            <GitCompareArrows className="size-3.5" />
+            Comparar falas ({groupReplyCount})
+          </button>
+        )}
         {features.compare && broadcastSize > 1 && message.broadcastId && (
           <button
             type="button"
