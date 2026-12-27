@@ -773,13 +773,18 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
       description:
         'Shows which AI providers Parallax can use with the API keys the user set up, and the models each one offers, as provider:model ids for ask_models and group_discussion.',
       inputSchema: {
+        routing_targets: z.boolean().optional().describe('Read locally eligible DZ23 routing targets instead of querying provider catalogs.'),
         provider: z.string().optional().describe('Only this provider, e.g. "openai" or "openrouter".'),
         search: z.string().optional().describe('Only models whose id or name contains this text, e.g. "sonnet" or "llama".'),
         refresh: z.boolean().optional().describe('Fetch the model lists again instead of using the 10-minute cache.'),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ provider, search, refresh }, extra) => {
+    async ({ provider, search, refresh, routing_targets }, extra) => {
+      if (routing_targets) {
+        if (provider!==undefined || search!==undefined || refresh!==undefined) return text('routing_targets cannot be combined with catalog filters.',true)
+        return inspectAgentRuntimeTool({tool:'list_models',arguments:{}},{signal:extra.signal})
+      }
       await registry.refresh()
       let providers = registry.all()
       if (provider) {

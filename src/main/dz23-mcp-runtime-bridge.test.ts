@@ -56,6 +56,21 @@ async function fixture(overrides: Partial<Parameters<typeof startDz23McpRuntimeB
 afterEach(async()=>{for(const item of active.splice(0)){await item.close();await rm(item.root,{recursive:true,force:true})}})
 
 describe('Parallax desktop runtime MCP bridge',()=>{
+  it('projects local routing models without URLs or credentials',async()=>{
+    const calls:unknown[]=[]
+    const {descriptor}=await fixture({inspectAgentRuntimeTool:async input=>{
+      calls.push(input)
+      return [{provider:'local',model:'test',tier:'local',enabled:true,location:'local',
+        inference_verified:false,base_url:'http://private.example',credential_source:'secret'}]
+    }})
+    const url=`${descriptor.url}/v1/runtime/inspect`
+    const input={tool:'list_models',arguments:{}}
+    expect((await http(url,descriptor.token,{...input,arguments:{refresh:true}})).status).toBe(400)
+    const response=await http(url,descriptor.token,input)
+    expect(response.status).toBe(200)
+    expect(response.body).toEqual({value:[{provider:'local',model:'test',tier:'local',enabled:true,location:'local',inference_verified:false}]})
+    expect(calls).toEqual([input])
+  })
   it('serves authenticated health checks over HTTP and exposes only public receipts',async()=>{
     const calls:unknown[]=[]
     const {descriptor}=await fixture({healthCheck:async(input,control)=>{
