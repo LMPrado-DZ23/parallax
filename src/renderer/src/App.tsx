@@ -155,15 +155,16 @@ export default function App() {
     }
   }
 
-  const controlMission = async (action: 'pause' | 'cancel', jobId: string) => {
+  const controlMission = async (action: 'pause' | 'cancel' | 'resume', jobId: string) => {
     const api = window.parallax?.agentRuntime
     if (!api || !selectedMissionId || runtimeOperation) return
     if (action === 'cancel' && !window.confirm('Cancelar esta missão? A execução atual será interrompida e não poderá ser retomada.')) return
-    setRuntimeOperation({ id: `mission-${action}-${jobId}`, label: action === 'pause' ? 'Pausando missão' : 'Cancelando missão' })
+    setRuntimeOperation({ id: `mission-${action}-${jobId}`, label: action === 'pause' ? 'Pausando missão' : action === 'resume' ? 'Retomando missão' : 'Cancelando missão' })
     setRuntimeError(null)
     try {
-      const result = await api.controlMission(action, jobId)
+      const result = action === 'resume' ? await api.resumeMission(selectedMissionId, jobId) : await api.controlMission(action, jobId)
       if (!result.ok) throw new Error(result.error.message)
+      if (action === 'resume' && (result.value as {status?:string} | undefined)?.status === 'owner_declined') return
       const mission = await api.missionStatus(selectedMissionId)
       if (!mission.ok) throw new Error(mission.error.message)
       const value = mission.value as { state?: { loop_state?: { job_id?: unknown }; job_state?: { job_id?: unknown } } }
@@ -464,6 +465,7 @@ export default function App() {
             onCallTool={(name, args) => void callRuntimeTool(name, args)}
             onRefreshMissions={() => void refreshMissions()}
             onSelectMission={(missionId) => void openMission(missionId)}
+            onResumeMission={(jobId) => void controlMission('resume', jobId)}
             onPauseMission={(jobId) => void controlMission('pause', jobId)}
             onCancelMission={(jobId) => void controlMission('cancel', jobId)}
             onCheckMissionReadiness={() => void checkMissionReadiness()}

@@ -83,6 +83,17 @@ describe('AgentRuntimePanel', () => {
     expect(callback).toHaveBeenCalledExactlyOnceWith('review', { depth: 2 })
   })
 
+  it('offers resume only for a live paused job', () => {
+    const props = {
+      connected:true,workspace:{path:'C:/work',displayName:'Demo',projectId:'project-a'},
+      selectedMissionId:'mission-1',missionStatus:{job:{job_id:'job-123',status:'paused'}},
+      onResumeMission:()=>{},onCallTool:()=>{},
+    }
+    expect(renderToStaticMarkup(createElement(AgentRuntimePanel,props))).toContain('Retomar execucao'.replace('execucao','execu\u00e7\u00e3o'))
+    const persisted={...props,missionStatus:{job:{job_id:'job-123',status:'paused',persisted:true}}}
+    expect(renderToStaticMarkup(createElement(AgentRuntimePanel,persisted))).not.toContain('Retomar execu\u00e7\u00e3o')
+  })
+
   it('does not offer live controls for persisted orphaned jobs', () => {
     const html = renderToStaticMarkup(createElement(AgentRuntimePanel, {
       connected: true, workspace: { path: 'C:\\work\\demo', displayName: 'Demo', projectId: 'parallax_demo' },

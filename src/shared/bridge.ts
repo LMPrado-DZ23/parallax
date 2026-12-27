@@ -515,6 +515,7 @@ export interface ParallaxBridge {
     missions(): Promise<AgentRuntimeCallResult>
     missionStatus(missionId: string): Promise<AgentRuntimeCallResult>
     missionJobStatus(missionId: string, jobId: string): Promise<AgentRuntimeCallResult>
+    resumeMission(missionId: string, jobId: string): Promise<AgentRuntimeCallResult>
     controlMission(action: 'pause' | 'cancel', jobId: string): Promise<AgentRuntimeCallResult>
     missionReadiness(): Promise<AgentRuntimeMissionReadiness>
   }

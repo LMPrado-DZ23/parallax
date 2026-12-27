@@ -35,6 +35,7 @@ export type AgentRuntimePanelProps = {
   onCallTool?: (name: string, args: Record<string, unknown>) => void
   onRefreshMissions?: () => void
   onSelectMission?: (missionId: string) => void
+  onResumeMission?: (jobId: string) => void
   onPauseMission?: (jobId: string) => void
   onCancelMission?: (jobId: string) => void
   onCheckMissionReadiness?: () => void
@@ -66,7 +67,7 @@ export async function saveConsensus(result: unknown, save: (content: string) => 
 
 export function AgentRuntimePanel({
   connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, missionReadiness, cliReviewers = [], cliPatchArtifact, error,
-  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onStartCliReview, onReadCliPatch, onAuditCliPatch, onRefreshCliReviewers, onCancel, onSaveResult,
+  onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onResumeMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onStartCliReview, onReadCliPatch, onAuditCliPatch, onRefreshCliReviewers, onCancel, onSaveResult,
 }: AgentRuntimePanelProps) {
   const [opinionsText, setOpinionsText] = useState('')
   const [consensusResult, setConsensusResult] = useState<unknown>(null)
@@ -158,6 +159,8 @@ export function AgentRuntimePanel({
             {missionDetails?.job?.persisted && <span>Execução persistida após reinício: controles indisponíveis até reconciliação.</span>}
             {jobControlAvailable && ['queued', 'running'].includes(jobStatus || '') && onPauseMission &&
               <button type="button" className="runtime-button" disabled={Boolean(operation)} onClick={() => onPauseMission(activeJobId)}>Pausar após esta etapa</button>}
+            {jobControlAvailable && jobStatus === 'paused' && onResumeMission &&
+              <button type="button" className="runtime-button" disabled={Boolean(operation)} onClick={() => onResumeMission(activeJobId)}>Retomar execução</button>}
             {jobControlAvailable && onCancelMission &&
               <button type="button" className="runtime-button runtime-cancel" disabled={Boolean(operation)} onClick={() => onCancelMission(activeJobId)}>Cancelar missão</button>}
           </div>}

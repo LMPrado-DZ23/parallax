@@ -3,6 +3,7 @@ import { verifySelectedAcpProfiles } from './acp-selected-profile-readiness'
 
 type RuntimeHost = {
   executeTool(name: string, args: unknown, grantId: string): Promise<any>
+  executeConsentedMissionResume?(args: {job_id:string}, grantId:string): Promise<any>
   listTools(): Array<{ name: string }>
 }
 
@@ -19,6 +20,7 @@ type Dependencies = {
   acquire(): void
   release(): void
   confirmMissionControl(action: 'pause' | 'cancel', workspace: AgentRuntimeWorkspace, jobId: string): Promise<boolean>
+  confirmMissionResume?(workspace: AgentRuntimeWorkspace, jobId: string): Promise<boolean>
   getMissionReadiness(): AgentRuntimeMissionReadiness
   /** Supply the main-process ACP catalog. Never accept a verifier from IPC. */
   getAcpCatalog?(): Parameters<typeof verifySelectedAcpProfiles>[1]
@@ -103,6 +105,33 @@ export function registerAgentRuntimeMissionIpc(register: Register, deps: Depende
         project_id: workspace.projectId, mission_id: missionId, job_id: jobId,
       }, deps.grantId)
       return callResult(result, 'Não foi possível consultar a execução.')
+    }))
+
+  register('agent-runtime:mission-resume', (_event, missionId: unknown, jobId: unknown) => withRuntime(deps,
+    'Selecione um workspace antes de retomar uma execução.', async (host, workspace) => {
+      if (typeof missionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(missionId)
+          || typeof jobId !== 'string' || !/^job-[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId)) throw new Error('ID de missão ou execução inválido.')
+      if (!host.executeConsentedMissionResume || !deps.confirmMissionResume) throw new Error('Retomada indisponível.')
+      const projectId = workspace.projectId
+      const path = workspace.path
+      const recheck = () => {
+        const current = deps.getWorkspace()
+        if (deps.getHost() !== host || !current || current.projectId !== projectId || current.path !== path)
+          throw new Error('O workspace ou runtime mudou durante a confirmação.')
+      }
+      const checkJob = async () => {
+        const result = await host.executeTool('mission_status_job', {project_id:projectId, mission_id:missionId, job_id:jobId}, deps.grantId)
+        if (!result?.ok || result.value?.job_id !== jobId || result.value?.project_id !== projectId
+            || result.value?.mission_id !== missionId || result.value?.persisted === true || result.value?.status !== 'paused')
+          throw new Error('A execução selecionada não está pausada ou não pertence à missão.')
+        recheck()
+      }
+      await checkJob()
+      if (!await deps.confirmMissionResume(workspace, jobId)) return {ok:true as const,value:{job_id:jobId,status:'owner_declined'}}
+      recheck()
+      await checkJob()
+      recheck()
+      return callResult(await host.executeConsentedMissionResume({job_id:jobId}, deps.grantId), 'Não foi possível retomar a execução.')
     }))
 
   register('agent-runtime:mission-control', (_event, action: unknown, jobId: unknown) => withRuntime(deps,

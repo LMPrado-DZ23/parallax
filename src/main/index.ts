@@ -1331,6 +1331,15 @@ function registerIpc() {
       agentRuntimeBusy = true
     },
     release: () => { agentRuntimeBusy = false },
+    confirmMissionResume: async (workspace, jobId) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return false
+      const decision = await dialog.showMessageBox(mainWindow, {
+        type:'warning', title:'Confirmar retomada da missão', message:'Retomar esta execução?',
+        detail:`Projeto: ${workspace.displayName}\nExecução: ${jobId}\nA retomada pode iniciar chamadas faturáveis a provedores conforme os limites do runtime.`,
+        buttons:['Manter pausada','Retomar execução'], defaultId:0, cancelId:0, noLink:true,
+      })
+      return decision.response === 1
+    },
     confirmMissionControl: async (action, workspace, jobId) => {
       if (!mainWindow || mainWindow.isDestroyed()) return false
       const isPause = action === 'pause'

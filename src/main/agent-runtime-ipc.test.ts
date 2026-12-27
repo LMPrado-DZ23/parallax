@@ -78,6 +78,35 @@ describe('agent runtime mission IPC handlers', () => {
     }
   })
 
+  it('resumes only the selected paused job after consent and a fresh status check', async () => {
+    const handlers = new Map<string, (...args: any[]) => unknown>()
+    const executeTool = vi.fn(async () => ({ok:true,value:{job_id:'job-123',project_id:'project-first',mission_id:'mission-1',status:'paused',persisted:false}}))
+    const resume = vi.fn(async () => ({ok:true,value:{job_id:'job-new',status:'resumed'}}))
+    const host = {executeTool, executeConsentedMissionResume:resume, listTools:()=>[]}
+    const workspace = {path:'C:/first',displayName:'First',projectId:'project-first'}
+    const confirm = vi.fn(async()=>true)
+    registerAgentRuntimeMissionIpc((channel, handler)=>handlers.set(channel,handler),{
+      getHost:()=>host,getWorkspace:()=>workspace,grantId:'selected',acquire:()=>{},release:()=>{},
+      confirmMissionControl:async()=>false,confirmMissionResume:confirm,getMissionReadiness:()=>({ready:false,checks:[]}),
+    })
+    const handler=handlers.get('agent-runtime:mission-resume')!
+    await expect(handler(null,'mission-1','job-123')).resolves.toMatchObject({ok:true,value:{status:'resumed'}})
+    expect(executeTool).toHaveBeenCalledTimes(2)
+    expect(executeTool).toHaveBeenCalledWith('mission_status_job',{project_id:'project-first',mission_id:'mission-1',job_id:'job-123'},'selected')
+    expect(resume).toHaveBeenCalledExactlyOnceWith({job_id:'job-123'},'selected')
+    resume.mockClear()
+    confirm.mockResolvedValue(false)
+    await expect(handler(null,'mission-1','job-123')).resolves.toMatchObject({ok:true,value:{status:'owner_declined'}})
+    expect(resume).not.toHaveBeenCalled()
+    confirm.mockImplementation(async()=>{executeTool.mockResolvedValue({ok:true,value:{job_id:'job-123',project_id:'project-first',mission_id:'mission-1',status:'cancelled',persisted:false}});return true})
+    await expect(handler(null,'mission-1','job-123')).rejects.toThrow(/nao esta pausada|n\u00e3o est\u00e1 pausada/)
+    expect(resume).not.toHaveBeenCalled()
+    confirm.mockClear()
+    executeTool.mockResolvedValue({ok:true,value:{job_id:'job-123',project_id:'project-first',mission_id:'mission-1',status:'paused',persisted:true}})
+    await expect(handler(null,'mission-1','job-123')).rejects.toThrow()
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
   it('binds calls to the selected project, validates identifiers, and keeps billable controls unavailable', async () => {
     const workspacePath = await tempRoot()
     const host = createAgentRuntimeHost({
@@ -134,7 +163,7 @@ describe('agent runtime mission IPC handlers', () => {
       const declinedPause = await handlers.get('agent-runtime:mission-control')!(null, 'pause', 'job-123')
       expect(declinedPause).toEqual({ ok: true, value: { job_id: 'job-123', status: 'owner_declined', pause_requested: false } })
       expect(handlers.has('agent-runtime:mission-start')).toBe(false)
-      expect(handlers.has('agent-runtime:mission-resume')).toBe(false)
+      expect(handlers.has('agent-runtime:mission-resume')).toBe(true)
       busy = true
       await expect(handlers.get('agent-runtime:missions')!()).rejects.toThrow('busy')
       busy = false
