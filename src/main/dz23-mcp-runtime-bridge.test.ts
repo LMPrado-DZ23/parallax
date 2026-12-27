@@ -26,6 +26,16 @@ describe('local review synthesis route', () => {
 })
 
 describe('stored result read route',()=>{
+  it('validates deletion receipts and never returns content',async()=>{
+    const requestId='8ac2a930-9b4a-4e74-994b-300f376982eb'
+    const resultId='a'.repeat(16)
+    const {descriptor}=await fixture({deleteStoredResult:async input=>({...input,status:'deleted',content:'private'})})
+    const url=descriptor.url+'/v1/providers/results-delete'
+    expect((await http(url,undefined,{request_id:requestId,result_id:resultId})).status).toBe(401)
+    expect((await http(url,descriptor.token,{request_id:requestId,result_id:'../other'})).status).toBe(400)
+    expect((await http(url,descriptor.token,{request_id:requestId,result_id:resultId})).body)
+      .toEqual({request_id:requestId,result_id:resultId,status:'deleted'})
+  })
   it('lists only approved metadata and rejects extra input',async()=>{
     const requestId='8ac2a930-9b4a-4e74-994b-300f376982eb'
     const {descriptor}=await fixture({listStoredResults:async input=>({...input,status:'listed',enabled:true,

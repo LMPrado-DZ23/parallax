@@ -65,6 +65,12 @@ describe('MCP stored result read through local sidecar',()=>{
       listMissions:unused,missionStatus:unused,startAcpMission:unused,pauseMission:unused,resumeMission:unused,cancelMission:unused,
       listStoredResults:async input=>!consent ? {request_id:input.request_id,status:'cancelled'}
         : {request_id:input.request_id,status:'listed',...publicStoredResultList(await host.call('results_status'))},
+      deleteStoredResult:async input=>{
+        if (!consent) return {request_id:input.request_id,status:'cancelled'}
+        const result=await host.call('results_delete',input.result_id) as {ok:boolean}
+        if (!result.ok) throw new Error('Deletion failed')
+        return {...input,status:'deleted'}
+      },
       readStoredResult:async input=>{
         if (!consent) return {request_id:input.request_id,status:'cancelled'}
         reads++
@@ -98,6 +104,17 @@ describe('MCP stored result read through local sidecar',()=>{
       expect(result.isError,JSON.stringify(result.content)).not.toBe(true)
       expect(JSON.stringify(result.content)).toContain('Local integration result')
       expect(reads).toBe(1)
+      consent=false
+      const deleteArgs={name:'provider_result_delete',arguments:{result_id:saved.result.id}}
+      const cancelledDelete=await client.callTool(deleteArgs)
+      expect(JSON.stringify(cancelledDelete.content)).toContain('cancelled')
+      expect(await host.call('results_read',saved.result.id)).toMatchObject({ok:true})
+      consent=true
+      const deleted=await client.callTool(deleteArgs)
+      expect(deleted.isError).not.toBe(true)
+      expect(JSON.stringify(deleted.content)).toContain('deleted')
+      const after=await host.call('results_status') as {items:unknown[]}
+      expect(after.items).toHaveLength(0)
     } finally {
       await client.close(); await parallax.close(); await runtime.close(); await host.shutdown()
       await rm(root,{recursive:true,force:true})

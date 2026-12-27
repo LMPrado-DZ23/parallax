@@ -82,7 +82,7 @@ import { createProviderRuntimeMutation } from './provider-runtime-mutation'
 // @ts-expect-error cliDiscoverySummary is exported by the bundled runtime entry.
 import { cliDiscoverySummary } from './agent-runtime-entry.js'
 import { createProviderBridgeHost, type DesktopTargetId, type ProviderBridgeMethod } from './provider-bridge-host'
-import { validateProviderBridgeArgumentLimit, runProviderBridgeResultSaveIpc, readConsentedProviderResult, publicStoredResultList } from './provider-bridge-argument-policy'
+import { validateProviderBridgeArgumentLimit, runProviderBridgeResultSaveIpc, readConsentedProviderResult, publicStoredResultList, deleteConsentedProviderResult } from './provider-bridge-argument-policy'
 import { validateProviderAuthorizeUrl } from './provider-oauth-url'
 import { Dz23ProjectRegistry } from './dz23-project-registry'
 import { initializeAuthorizedProject } from './dz23-project-initialization'
@@ -2443,6 +2443,14 @@ if (!app.requestSingleInstanceLock()) {
         listDesktopTargets:() => ensureProviderBridgeHost().desktopTargets(),
         changeDesktopTarget:(input,control)=>dz23McpDesktopTarget.execute(input,{signal:control.signal}),
         resultsPolicy:() => ensureProviderBridgeHost().call('results_status'),
+        deleteStoredResult:async (input,control) => {
+          showParallaxWindow()
+          return deleteConsentedProviderResult(input,control.signal,{getTrustedWindow:()=>mainWindow,
+            confirm:async (window,id)=>(await dialog.showMessageBox(window,{type:'warning',title:'Excluir resultado local via MCP',
+              message:`Excluir definitivamente o resultado ${id}?`,detail:'Esta exclusão local não pode ser desfeita.',
+              buttons:['Cancelar','Excluir resultado'],defaultId:0,cancelId:0,noLink:true})).response===1,
+            deleteResult:id=>ensureProviderBridgeHost().call('results_delete',id)})
+        },
         listStoredResults:async (input,control) => {
           control.signal.throwIfAborted()
           showParallaxWindow()

@@ -39,6 +39,7 @@ export interface ParallaxRuntimeBridge {
   resultsPolicy?():Promise<unknown>
   listStoredResults?(input:{request_id:string},control?:RequestControl):Promise<unknown>
   readStoredResult?(input:{request_id:string;result_id:string},control?:RequestControl):Promise<unknown>
+  deleteStoredResult?(input:{request_id:string;result_id:string},control?:RequestControl):Promise<unknown>
   setResultsPolicy?(input:{request_id:string;enabled:boolean},control?:RequestControl):Promise<unknown>
   routingStatus?():Promise<unknown>
   setRoutingPolicy?(input:{request_id:string;allow_fallback:boolean;max_attempts:number},control?:RequestControl):Promise<unknown>
@@ -156,6 +157,11 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
       if (!input || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
           || !/^[a-f0-9]{16}$/.test(input.result_id)) throw new TypeError('Invalid stored result request')
       return request('providers/results-read',input,control?.signal,300_000)
+    },
+    deleteStoredResult(input,control) {
+      if (!input || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
+          || !/^[a-f0-9]{16}$/.test(input.result_id)) throw new TypeError('Invalid stored result deletion')
+      return request('providers/results-delete',input,control?.signal,300_000)
     },
     setResultsPolicy(input,control) {
       if (!input || Object.keys(input).some(key=>!['request_id','enabled'].includes(key))

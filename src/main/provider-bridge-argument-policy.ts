@@ -16,6 +16,23 @@ export function validateProviderBridgeResultSaveArgs(args:unknown):ProviderBridg
 
 export type ResultSaveWindow={isDestroyed():boolean;webContents:unknown}
 
+export async function deleteConsentedProviderResult<TWindow extends ResultSaveWindow>(
+  input:{request_id:string;result_id:string},signal:AbortSignal,deps:{getTrustedWindow:()=>TWindow|null;
+    confirm:(window:TWindow,id:string)=>Promise<boolean>;deleteResult:(id:string)=>Promise<unknown>},
+) {
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
+      || !/^[a-f0-9]{16}$/.test(input.result_id)) throw new Error('Resultado inválido.')
+  signal.throwIfAborted()
+  const window=deps.getTrustedWindow()
+  if (!window || window.isDestroyed()) throw new Error('Janela não autorizada.')
+  if (await deps.confirm(window,input.result_id)!==true) return {request_id:input.request_id,status:'cancelled'}
+  signal.throwIfAborted()
+  if (deps.getTrustedWindow()!==window || window.isDestroyed()) throw new Error('Janela não autorizada.')
+  const result=await deps.deleteResult(input.result_id) as {ok?:boolean}|null
+  if (result?.ok!==true) throw new Error('Stored result deletion was not confirmed')
+  return {request_id:input.request_id,result_id:input.result_id,status:'deleted'}
+}
+
 /** Project only bounded result metadata; never disclose stored content or paths. */
 export function publicStoredResultList(value:unknown) {
   if (!value || typeof value!=='object' || Array.isArray(value)) throw new Error('Invalid result list')

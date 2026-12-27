@@ -1,5 +1,19 @@
 import {describe,expect,it,vi} from 'vitest'
-import {runProviderBridgeResultSaveIpc,validateProviderBridgeArgumentLimit,validateProviderBridgeResultSaveArgs,readConsentedProviderResult,publicStoredResultList} from './provider-bridge-argument-policy'
+import {runProviderBridgeResultSaveIpc,validateProviderBridgeArgumentLimit,validateProviderBridgeResultSaveArgs,readConsentedProviderResult,publicStoredResultList,deleteConsentedProviderResult} from './provider-bridge-argument-policy'
+
+it('deletes one result only after confirmation for the same trusted window',async()=>{
+  const input={request_id:'8ac2a930-9b4a-4e74-994b-300f376982eb',result_id:'a'.repeat(16)}
+  const window={isDestroyed:()=>false,webContents:{}}
+  const deleteResult=vi.fn(async()=>({ok:true}))
+  const signal=new AbortController().signal
+  await expect(deleteConsentedProviderResult(input,signal,{getTrustedWindow:()=>window,confirm:async()=>false,deleteResult}))
+    .resolves.toMatchObject({status:'cancelled'})
+  await expect(deleteConsentedProviderResult(input,signal,{getTrustedWindow:()=>({...window}),confirm:async()=>true,deleteResult})).rejects.toThrow('autorizada')
+  expect(deleteResult).not.toHaveBeenCalled()
+  await expect(deleteConsentedProviderResult(input,signal,{getTrustedWindow:()=>window,confirm:async()=>true,deleteResult}))
+    .resolves.toEqual({...input,status:'deleted'})
+  expect(deleteResult).toHaveBeenCalledExactlyOnceWith(input.result_id)
+})
 
 it('projects bounded result metadata without content or paths',()=>{
   const item={id:'a'.repeat(16),job_id:'job',agent:'agent',bytes:5,created_at:123,content:'private'}
