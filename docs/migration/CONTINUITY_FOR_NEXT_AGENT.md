@@ -81,3 +81,15 @@ Branch codex/v41-parallax-integration. Sem push, publicação, deploy ou chamada
 - Atribuição de modelo em streaming: testes de autenticação Gemini preservados junto aos novos testes, 7 PASS.
 - G00 mantém propostas provisórias, 132 famílias e 151 candidatos sem denominador atômico aprovado. Progresso global e prazo NOT_VERIFIED. G11 bloqueado. Revisões DeepSeek e Qwen pendentes.
 - Próximo passo: revisar paridade funcional e evidência por requisito; executar gates finais sobre o mesmo SHA, incluindo Docker quando disponível.
+
+## Checkpoint local após fe7cc61
+
+- Branch codex/v41-parallax-integration. Sem push, publicação, deploy ou chamadas pagas.
+- Build desktop PASS em ba108b5, log local dist/build-ba108b5.log. O endpoint adicionado depois é Python e recebeu testes próprios.
+- dd24520: teste MCP executor/revisor PASS 1/1 com transporte em memória, executores controlados e SQLite real. Não comprova CLIs externas.
+- fe7cc61: consulta autenticada de modelo individual no gateway, 2/2 testes focados PASS; agente reportou 46 testes de endpoint e regressão do proxy PASS.
+- 449911e e fd931f0: correções de shutdown, fence e rejeição atômica, com reauditoria focada. Testes negativos preservam incerteza de escrita.
+- Gate runtime de 10b96fb interrompido após falhas. Quatro casos foram retestados no código posterior e passaram, incluindo cobertura focal. Sem resumo de cobertura integral aprovado.
+- G00: propostas documentais adicionais em 0792bb3, 28c33f7 e ba108b5. Continuam provisórias, sem vínculos canônicos aprovados. Matriz de 132 famílias NOT_VERIFIED, denominador atômico não aprovado. Percentual e prazo globais NOT_VERIFIED.
+- Revisões DeepSeek/Qwen pendentes. Docker real, integração de CLIs reais, continuidade ACP no desktop e Codex Desktop seguem sem homologação. G11 bloqueado.
+- Próximo passo: validar paridade funcional por requisito, resolver lacunas de integração e reexecutar gates sobre o SHA final. Preservar alterações locais não rastreadas.
