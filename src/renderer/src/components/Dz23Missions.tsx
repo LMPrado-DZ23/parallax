@@ -7,6 +7,7 @@ import Dz23AcpRoutingSettings from './Dz23AcpRoutingSettings'
 import { AcpSelectionReadiness } from './AcpSelectionReadiness'
 import { MissionJobReceipts } from './MissionJobReceipts'
 import { bridge, hasBackend } from '../lib/platform'
+import { isCurrentMissionResponse } from '../lib/mission-response-scope'
 import { proposalExportNotice } from '../lib/proposal-export-notice'
 import { formatRecordedCost } from '../lib/mission-display'
 import { resolveMissionJobReceipt, shouldPollMission } from '../lib/mission-job-state'
@@ -296,6 +297,8 @@ export function Dz23Missions() {
 
   const toggleMissionStatus = useCallback(async (missionId: string) => {
     if (expandedMissionId === missionId) {
+      statusRequestVersion.current += 1
+      setStatusLoading(false)
       setExpandedMissionId(null)
       setMissionStatus(null)
       setCanResumeExpandedAcp(false)
@@ -340,19 +343,24 @@ export function Dz23Missions() {
     const fileCount = missionStatus.staged_proposals.reduce((count, proposal) => count + proposal.changes.length, 0)
     const confirmed = window.confirm(`Descartar ${fileCount} proposta(s) de arquivo desta missão? O conteúdo staged será removido da memória do Parallax. Nenhum arquivo do projeto será alterado.`)
     if (!confirmed) return
+    const request = statusRequestVersion.current
+    const projectId = selectedProjectId
     setDiscardingProposals(true)
     setProposalNotice(null)
     setError(null)
     try {
       const receipt = await bridge.dz23Missions.discardProposals(selectedProjectId, missionStatus.mission_id, missionStatus.proposal_digest)
       if (!receipt.discarded || receipt.proposal_digest !== missionStatus.proposal_digest) throw new Error('O runtime não confirmou o descarte esperado.')
-      const refreshed = await bridge.dz23Missions.status(selectedProjectId, missionStatus.mission_id)
+      if (!isCurrentMissionResponse(request, statusRequestVersion.current, projectId, selectedProjectRef.current)) return
+      const refreshed = await bridge.dz23Missions.status(projectId, missionStatus.mission_id)
+      if (!isCurrentMissionResponse(request, statusRequestVersion.current, projectId, selectedProjectRef.current)) return
+      if (refreshed.project_id !== projectId || refreshed.mission_id !== missionStatus.mission_id) throw new Error('O estado retornado não corresponde à missão descartada.')
       setMissionStatus(refreshed)
       setProposalNotice(receipt.runtime_cleanup_confirmed
         ? `${receipt.files.length} proposta(s) descartada(s); arquivos do projeto não foram alterados.`
         : 'As propostas foram descartadas; a limpeza do processo local ainda não foi confirmada.')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível descartar as propostas.')
+      if (isCurrentMissionResponse(request, statusRequestVersion.current, projectId, selectedProjectRef.current)) setError(cause instanceof Error ? cause.message : 'Não foi possível descartar as propostas.')
     } finally {
       setDiscardingProposals(false)
     }
@@ -361,14 +369,16 @@ export function Dz23Missions() {
   const exportStagedProposals = useCallback(async () => {
     if (!bridge?.dz23Missions || !selectedProjectId || !missionStatus?.can_discard_staged_proposals
         || !missionStatus.staged_proposals.length) return
+    const request = statusRequestVersion.current
+    const projectId = selectedProjectId
     setExportingProposals(true)
     setProposalNotice(null)
     setError(null)
     try {
       const result = await bridge.dz23Missions.exportProposals(selectedProjectId, missionStatus.mission_id, missionStatus.proposal_digest)
-      setProposalNotice(proposalExportNotice(result))
+      if (isCurrentMissionResponse(request, statusRequestVersion.current, projectId, selectedProjectRef.current)) setProposalNotice(proposalExportNotice(result))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível exportar as propostas.')
+      if (isCurrentMissionResponse(request, statusRequestVersion.current, projectId, selectedProjectRef.current)) setError(cause instanceof Error ? cause.message : 'Não foi possível exportar as propostas.')
     } finally {
       setExportingProposals(false)
     }
