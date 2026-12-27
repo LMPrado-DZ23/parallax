@@ -144,7 +144,7 @@ describe('MCP stored result read through local sidecar',()=>{
       expect(stored.isError,JSON.stringify(stored.content)).not.toBe(true)
       expect(JSON.stringify(stored.content)).toContain('saved')
       expect((await host.call('results_status') as {items:unknown[]}).items).toHaveLength(1)
-      const invalid=await client.callTool({name:'provider_result_save',arguments:{...saveArgs.arguments,content:'é'.repeat(131073)}})
+      const invalid=await client.callTool({name:'provider_result_save',arguments:{...saveArgs.arguments,content:'Ã©'.repeat(131073)}})
       expect(invalid.isError).toBe(true)
 
     } finally {
