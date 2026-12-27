@@ -33,6 +33,9 @@
     }
   },
   "tools": [
+    { "name": "conversation_history_request", "description": "Request native desktop consent to read one conversation's visible messages." },
+    { "name": "conversation_history_read", "description": "Read visible message text for the conversation authorized by a capability." },
+    { "name": "conversation_history_revoke", "description": "Revoke one conversation history capability." },
     { "name": "list_models", "description": "Show the providers and models Parallax can use with your keys." },
     { "name": "ask_models", "description": "Send one prompt to several models at once and get every answer back." },
     { "name": "group_discussion", "description": "Have several models take turns discussing a topic." },

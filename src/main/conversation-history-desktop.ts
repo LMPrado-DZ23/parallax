@@ -11,10 +11,11 @@ export function createDesktopConversationHistoryConsent(
 ): ConversationHistoryConsent {
   return new ConversationHistoryConsent({
     readSession,
-    async confirm(disclosure) {
+    async confirm(disclosure, signal) {
       const window = getTrustedWindow()
-      if (!window || window.isDestroyed()) return false
+      if (!window || window.isDestroyed() || signal.aborted) return false
       const result = await dialog.showMessageBox(window, {
+        signal,
         type: 'question',
         title: 'Parallax — acesso ao histórico',
         message: disclosure.message,

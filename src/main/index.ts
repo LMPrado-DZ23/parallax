@@ -1,6 +1,7 @@
 import { open, realpath, stat, writeFile } from 'node:fs/promises'
 import { createDesktopConversationHistoryConsent } from './conversation-history-desktop'
-import { bindConversationHistoryNavigation, createScopedIndexedDbReader, rendererFileUrl } from './conversation-history-indexeddb'
+import { bindConversationHistoryNavigation } from './conversation-history-navigation'
+import { LiveConversationHistoryReader } from './conversation-history-live'
 import { discardParallaxMissionProposals, getParallaxMissionStatus, listParallaxMissions, verifyParallaxModel } from './dz23-mcp'
 import { startProviderGatewayForMissionTargets, startProviderGatewayForModel, type LocalProviderGateway } from './dz23-provider-gateway'
 import { runDz23McpModelVerification } from './dz23-mcp-model-verification'
@@ -277,7 +278,7 @@ function createOAuthConnections(): OAuthConnections {
 // IPC: only our own renderer may call these.
 // ---------------------------------------------------------------------------
 
-function isTrustedSender(event: IpcMainInvokeEvent): boolean {
+function isTrustedSender(event: Pick<IpcMainInvokeEvent, 'senderFrame'>): boolean {
   return isTrustedRendererUrl(event.senderFrame?.url ?? '', devServerUrl, join(__dirname, '../renderer/index.html'))
 }
 
@@ -2176,10 +2177,37 @@ function openClaudeTerminal(command: string): Promise<void> {
 // ---------------------------------------------------------------------------
 
 let mainWindow: BrowserWindow | null = null
+const liveConversationHistory = new LiveConversationHistoryReader((requestId, id) => {
+  if (!mainWindow || mainWindow.isDestroyed()) throw new Error('Desktop unavailable')
+  mainWindow.webContents.send('conversation-history:read-live', requestId, id)
+})
 const conversationHistory = createDesktopConversationHistoryConsent(
   () => mainWindow,
-  createScopedIndexedDbReader(() => mainWindow, devServerUrl || rendererFileUrl(join(__dirname, '../renderer/index.html'))),
+  id => liveConversationHistory.read(id),
 )
+
+// Only the trusted desktop main frame may respond or invalidate.
+ipcMain.on('conversation-history:state', (event, payload: unknown) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame || !isTrustedSender(event)) {
+    event.returnValue = false
+    return
+  }
+  try {
+    if (payload === null) {
+      conversationHistory.revokeAll()
+      liveConversationHistory.cancel()
+      event.returnValue = true
+    } else event.returnValue = false
+  } catch {
+    conversationHistory.revokeAll()
+    event.returnValue = false
+  }
+})
+ipcMain.on('conversation-history:response', (event, requestId: unknown, value: unknown) => {
+  if (mainWindow && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame && isTrustedSender(event)) {
+    liveConversationHistory.receive(requestId, value)
+  }
+})
 const dz23HealthCheckSession=createDz23HealthCheckSession(createDz23HealthCheckReceiptStore(join(app.getPath('userData'),'dz23-runtime','health-check-receipts')))
 const dz23McpDesktopTarget=createDz23McpDesktopTarget({
   getState:async targetId=>{
@@ -2286,7 +2314,7 @@ function createWindow() {
   })
   mainWindow = win
   // A reload or navigation invalidates grants and pending confirmations.
-  bindConversationHistoryNavigation(win.webContents, () => conversationHistory.revokeAll())
+  bindConversationHistoryNavigation(win.webContents, () => { conversationHistory.revokeAll(); liveConversationHistory.cancel() })
 
   win.once('ready-to-show', () => {
     const shouldStartHidden = launchedAtLogin && parallaxTray !== null
@@ -2327,6 +2355,7 @@ function createWindow() {
 
   win.on('closed', () => {
     conversationHistory.revokeAll()
+    liveConversationHistory.cancel()
     if (mainWindow === win) mainWindow = null
   })
 }
@@ -2392,9 +2421,9 @@ if (!app.requestSingleInstanceLock()) {
       dz23McpRuntimeBridge = await startDz23McpRuntimeBridge({
         dataDir:localDataDir(),
         history: {
-          requestAccess: async id => {
+          requestAccess: async (id, signal) => {
             showParallaxWindow()
-            return conversationHistory.requestAccess(id)
+            return conversationHistory.requestAccess(id, signal)
           },
           read: (token, id) => conversationHistory.read(token, id),
           revoke: token => conversationHistory.revoke(token),

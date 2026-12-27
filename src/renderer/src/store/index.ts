@@ -3,6 +3,7 @@ import { del as idbDel, get as idbGet, set as idbSet } from 'idb-keyval'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { createOrderedStorage } from './ordered-storage'
+import { conversationHistorySync, projectLiveConversation } from './conversation-history-sync'
 import type { ChatGPTAccount, CliAgentInfo } from '../../../shared/bridge'
 import { listSavedKeys, removeKey } from '../lib/keys'
 import { bridge, hasBackend, newId } from '../lib/platform'
@@ -458,12 +459,17 @@ export const useStore = create<AppState>()(
           participants.push(makeParticipant(state.providers, ref, participants))
         }
         const session = newSession(kind, participants)
+        if (Object.hasOwn(state.sessions, session.id)) conversationHistorySync.invalidate()
         set((s) => ({ sessions: { ...s.sessions, [session.id]: session } }))
         if (placement !== 'none') get().openSession(session.id, placement)
         return session.id
       },
 
   updateSession(id, patch) {
+        const prior = get().sessions[id]?.messages
+        const current = get().sessions[id]
+        if ((patch.title !== undefined && current && patch.title !== current.title) || (patch.id !== undefined && patch.id !== id) || (prior && patch.messages && (patch.messages.length < prior.length || prior.some((m, i) =>
+          patch.messages![i]?.id !== m.id || patch.messages![i]?.content !== m.content || patch.messages![i]?.role !== m.role)))) conversationHistorySync.invalidate()
         set((s) => (s.sessions[id] ? { sessions: { ...s.sessions, [id]: touch(s.sessions[id], patch) } } : {}))
       },
 
@@ -475,6 +481,7 @@ export const useStore = create<AppState>()(
       },
 
       deleteSession(id) {
+        conversationHistorySync.invalidate()
         set((s) => {
           const sessions = { ...s.sessions }
           delete sessions[id]
@@ -534,6 +541,7 @@ export const useStore = create<AppState>()(
           const messages = session.messages.map((m) =>
             m.id === messageId ? { ...m, ...(typeof patch === 'function' ? patch(m) : patch) } : m,
           )
+          if (messages.some((m, i) => m.content !== session.messages[i].content || m.role !== session.messages[i].role)) conversationHistorySync.invalidate()
           return { sessions: { ...s.sessions, [sessionId]: { ...session, messages } } }
         })
       },
@@ -551,6 +559,8 @@ export const useStore = create<AppState>()(
               reasoning: reasoning ? (m.reasoning ?? '') + reasoning : m.reasoning,
             }
           })
+          // Compare the transformed result, which may replace or remove text.
+          if (messages.some((m, i) => m.content !== session.messages[i].content)) conversationHistorySync.invalidate()
           return { sessions: { ...s.sessions, [sessionId]: { ...session, messages } } }
         })
       },
@@ -727,6 +737,7 @@ export const useStore = create<AppState>()(
       },
 
       importSessions(sessions, providers) {
+        conversationHistorySync.invalidate()
         let added = 0
         set((s) => {
           const next = { ...s.sessions }
@@ -744,6 +755,7 @@ export const useStore = create<AppState>()(
       },
 
       deleteAllSessions() {
+        conversationHistorySync.invalidate()
         set({ sessions: {}, panes: [], focusedPane: null, excludedTargets: {} })
         get().createSession({ kind: 'chat', placement: 'replace' })
       },
@@ -769,6 +781,11 @@ export const useStore = create<AppState>()(
     },
   ),
 )
+
+conversationHistorySync.register(id => {
+  const state = useStore.getState()
+  return state.hydrated && Object.hasOwn(state.sessions, id) ? projectLiveConversation(state.sessions[id]) : null
+})
 
 async function loadChatGPTAccounts(): Promise<Record<string, ChatGPTAccount>> {
   if (!bridge) return {}

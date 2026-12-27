@@ -4,7 +4,7 @@ export type ConversationHistoryDependencies = {
   /** Read one persisted session from the trusted desktop storage adapter. */
   readSession: (id: string) => Promise<unknown>
   /** Must show a native dialog in the trusted desktop window. */
-  confirm: (disclosure: { conversationId: string; message: string; detail: string }) => Promise<boolean>
+  confirm: (disclosure: { conversationId: string; message: string; detail: string }, signal: AbortSignal) => Promise<boolean>
 }
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -49,27 +49,38 @@ function projectSession(value: unknown, id: string) {
 export class ConversationHistoryConsent {
   private readonly grants = new Map<string, string>()
   private epoch = 0
+  private pending: AbortController | undefined
 
   constructor(private readonly deps: ConversationHistoryDependencies) {}
 
-  async requestAccess(value: unknown): Promise<{ status: 'cancelled' } | { status: 'granted'; capability: string }> {
+  async requestAccess(value: unknown, signal?: AbortSignal): Promise<{ status: 'cancelled' } | { status: 'granted'; capability: string }> {
     const id = conversationId(value)
-    const epoch = this.epoch
-    // Verify existence and bounds before asking. The session may change before a subsequent read.
-    const session = await this.deps.readSession(id)
-    projectSession(session, id)
-    const rawTitle = (session as Record<string, unknown>).title
-    const title = typeof rawTitle === 'string' ? rawTitle.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 120) : ''
-    if (epoch !== this.epoch) return { status: 'cancelled' }
-    const accepted = await this.deps.confirm({
-      conversationId: id,
-      message: 'Autorizar leitura do histórico desta conversa pelo MCP?',
-      detail: (title ? 'Título: ' + title + '\n' : '') + 'Conversa: ' + id + '\nO acesso inclui o texto visível das mensagens desta conversa, inclusive novas mensagens até a revogação ou encerramento do aplicativo.',
-    })
-    if (!accepted || epoch !== this.epoch) return { status: 'cancelled' }
-    const token = randomBytes(32).toString('hex')
-    this.grants.set(token, id)
-    return { status: 'granted', capability: token }
+    if (this.pending || signal?.aborted) return { status: 'cancelled' }
+    const controller = new AbortController()
+    this.pending = controller
+    const abort = () => controller.abort()
+    signal?.addEventListener('abort', abort, { once: true })
+    try {
+      const epoch = this.epoch
+      // Verify existence and bounds before asking. The session may change before a subsequent read.
+      const session = await this.deps.readSession(id)
+      projectSession(session, id)
+      const rawTitle = (session as Record<string, unknown>).title
+      const title = typeof rawTitle === 'string' ? rawTitle.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 120) : ''
+      if (epoch !== this.epoch || controller.signal.aborted) return { status: 'cancelled' }
+      const accepted = await this.deps.confirm({
+        conversationId: id,
+        message: 'Autorizar leitura do histórico desta conversa pelo MCP?',
+        detail: (title ? 'Título: ' + title + '\n' : '') + 'Conversa: ' + id + '\nO acesso inclui o texto visível das mensagens desta conversa, inclusive novas mensagens até a revogação ou encerramento do aplicativo.',
+      }, controller.signal)
+      if (!accepted || epoch !== this.epoch || controller.signal.aborted) return { status: 'cancelled' }
+      const token = randomBytes(32).toString('hex')
+      this.grants.set(token, id)
+      return { status: 'granted', capability: token }
+    } finally {
+      signal?.removeEventListener('abort', abort)
+      if (this.pending === controller) this.pending = undefined
+    }
   }
 
   async read(value: unknown, selectedId: unknown) {
@@ -89,6 +100,7 @@ export class ConversationHistoryConsent {
   /** Desktop-only action, also invalidates outstanding consent dialogs. */
   revokeAll(): void {
     this.epoch++
+    this.pending?.abort()
     this.grants.clear()
   }
 }

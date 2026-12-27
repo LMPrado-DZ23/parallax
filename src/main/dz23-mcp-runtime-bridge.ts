@@ -16,7 +16,7 @@ type RequestControl = {signal:AbortSignal}
 export interface Dz23McpRuntimeBridgeOptions {
   dataDir: string
   history?: {
-    requestAccess(id: string): Promise<{ status: 'cancelled' } | { status: 'granted'; capability: string }>
+    requestAccess(id: string, signal?: AbortSignal): Promise<{ status: 'cancelled' } | { status: 'granted'; capability: string }>
     read(capability: string, id: string): Promise<unknown>
     revoke(capability: string): boolean
   }
@@ -527,7 +527,7 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
         }
         control.signal.throwIfAborted()
         if (req.url === '/v1/history/request') {
-          const grant = await options.history.requestAccess(input.conversation_id as string)
+          const grant = await options.history.requestAccess(input.conversation_id as string, control.signal)
           if (control.signal.aborted) {
             if (grant.status === 'granted') options.history.revoke(grant.capability)
             return

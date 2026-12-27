@@ -20,6 +20,23 @@ async function grant(service: ConversationHistoryConsent, id = 'session-1') {
 }
 
 describe('conversation history desktop consent', () => {
+  it('allows only one pending dialog and cancels it on client disconnect', async () => {
+    const controller = new AbortController()
+    let started!: () => void
+    const ready = new Promise<void>(resolve => { started = resolve })
+    const confirm = vi.fn((_disclosure: unknown, signal: AbortSignal) => new Promise<boolean>(resolve => {
+      started()
+      signal.addEventListener('abort', () => resolve(false), { once: true })
+    }))
+    const service = new ConversationHistoryConsent({ readSession: async id => session(id), confirm })
+    const first = service.requestAccess('session-1', controller.signal)
+    await ready
+    expect(await service.requestAccess('session-2')).toEqual({ status: 'cancelled' })
+    controller.abort()
+    expect(await first).toEqual({ status: 'cancelled' })
+    expect(confirm).toHaveBeenCalledOnce()
+  })
+
   it('exports only visible messages for the explicitly approved session', async () => {
     const { service, confirm } = setup()
     const token = await grant(service)
