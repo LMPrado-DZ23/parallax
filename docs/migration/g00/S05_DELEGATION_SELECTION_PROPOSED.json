@@ -1,0 +1,299 @@
+{
+  "schema": "parallax.g00.proposed-delegation-selection/v1",
+  "source_commit": "57233db61b4317b9678e217c326d8f7db9fbdb5f",
+  "inputs_sha256": {
+    "docs/migration/specs/v4.1/PARALLAX_DZ23_MATRIZ_V4.1.csv": "e5f1e7e798cd74172d7e2b9739e0c100353150b6d591d1bdd68a0e5ca4ebc1aa",
+    "docs/migration/evidence/G00_ATOMIC_DECOMPOSITION_V32_SECTION05_DRAFT_2026-12-23.md": "a4164057bcdf0e35b61ff70aec644df6f31a1f575278030354e942fef18ac3c5",
+    "docs/migration/g00/S05_SETUP_LIFECYCLE_PROPOSED.json": "10a3edb1d52cac45c419caf8f53a6177f370fb3b5c79d672f6345119d48c25e6"
+  },
+  "source_evidence": {
+    "delegate": {
+      "path": "src/mcp.js",
+      "line": 169,
+      "anchor": "delegate: (args, ctx) => idempotent('delegate'",
+      "sha256": "a8ef3fa8e999fe9e69586f01a988624b881ae9e0fe5239a0683bef21a43e6421"
+    },
+    "dispatch": {
+      "path": "src/mcp.js",
+      "line": 177,
+      "anchor": "const answer = await billable(value => scoped.delegate(value), input, ctx)",
+      "sha256": "a8ef3fa8e999fe9e69586f01a988624b881ae9e0fe5239a0683bef21a43e6421"
+    },
+    "prepare": {
+      "path": "src/mcp.js",
+      "line": 143,
+      "anchor": "const prepare = async ({context, workspace, privacy = 'auto', lease_token, ...rest})",
+      "sha256": "a8ef3fa8e999fe9e69586f01a988624b881ae9e0fe5239a0683bef21a43e6421"
+    },
+    "deadline": {
+      "path": "src/mcp.js",
+      "line": 89,
+      "anchor": "async function withCallSignal(signal, deadlineMs, run)",
+      "sha256": "a8ef3fa8e999fe9e69586f01a988624b881ae9e0fe5239a0683bef21a43e6421"
+    },
+    "authorize": {
+      "path": "src/mcp.js",
+      "line": 121,
+      "anchor": "function authorize(ctx, policy)",
+      "sha256": "a8ef3fa8e999fe9e69586f01a988624b881ae9e0fe5239a0683bef21a43e6421"
+    },
+    "schema": {
+      "path": "src/tools.js",
+      "line": 223,
+      "anchor": "{name: 'delegate', title: 'Delegate advisory task'",
+      "sha256": "4efcab6862b009d8795182ab66e189f0ba75b278493272a2691b5363fd29df87"
+    },
+    "role": {
+      "path": "src/tools.js",
+      "line": 229,
+      "anchor": "enum: ROLES, default: 'worker', description: 'Specialist role instruction.'",
+      "sha256": "4efcab6862b009d8795182ab66e189f0ba75b278493272a2691b5363fd29df87"
+    },
+    "target": {
+      "path": "src/tools.js",
+      "line": 231,
+      "anchor": "default: 'auto', 'x-pattern-reason': 'must be auto or provider:model'",
+      "sha256": "4efcab6862b009d8795182ab66e189f0ba75b278493272a2691b5363fd29df87"
+    },
+    "policy": {
+      "path": "src/tools.js",
+      "line": 33,
+      "anchor": "delegate: {scopes: ['delegate:execute', 'memory:write']",
+      "sha256": "4efcab6862b009d8795182ab66e189f0ba75b278493272a2691b5363fd29df87"
+    },
+    "resume": {
+      "path": "src/mcp.js",
+      "line": 216,
+      "anchor": "mission_resume: ({job_id}) => missionResume",
+      "sha256": "a8ef3fa8e999fe9e69586f01a988624b881ae9e0fe5239a0683bef21a43e6421"
+    }
+  },
+  "matrix_rows": 132,
+  "subset_rows": 11,
+  "approved_links": 0,
+  "verified_rows": 0,
+  "canonical_denominator": null,
+  "rows": [
+    {
+      "provisional_id": "G00-PROP-S05-33",
+      "alias": "DRAFT-S05-33",
+      "outcome": "Natural language interpretation",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Pedido é convertido em tarefa explícita com alvo/papel/escopo inspecionáveis",
+      "draft_negative": "Ambiguidade ou alvo não autorizado não causa dispatch silencioso",
+      "required_evidence": "Trace parse→confirmação/política→dispatch",
+      "source_anchors": [
+        "delegate",
+        "dispatch"
+      ],
+      "residual": "Advisory dispatch exists; natural-language parsing and confirmation are unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-34",
+      "alias": "DRAFT-S05-34",
+      "outcome": "Explicit runtime selection",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Seleção é registrada e validada",
+      "draft_negative": "Alvo inexistente/incompatível é rejeitado",
+      "required_evidence": "Catálogo observado + validação negativa",
+      "source_anchors": [
+        "target",
+        "schema"
+      ],
+      "residual": "Target schema is evidence of validation syntax; runtime compatibility remains unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-35",
+      "alias": "DRAFT-S05-35",
+      "outcome": "Explicit role selection",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Papel integra tarefa/contrato",
+      "draft_negative": "Papel não suportado não é aceito como capacidade real",
+      "required_evidence": "Schema e dispatch trace",
+      "source_anchors": [
+        "role",
+        "schema"
+      ],
+      "residual": "Role enum exists; effective role delivery requires a dispatch trace.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-36",
+      "alias": "DRAFT-S05-36",
+      "outcome": "Task definition",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Tarefa chega ao alvo sem alterar seu conteúdo silenciosamente",
+      "draft_negative": "Conteúdo inválido/privilegiado não amplia autorização",
+      "required_evidence": "Registro de tarefa e policy decision",
+      "source_anchors": [
+        "schema",
+        "dispatch"
+      ],
+      "residual": "Delegation schema and dispatch exist; content preservation and policy rejection remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-37",
+      "alias": "DRAFT-S05-37",
+      "outcome": "Scope definition",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Escopo é vinculado ao dispatch",
+      "draft_negative": "Escrita fora do escopo é bloqueada",
+      "required_evidence": "Manifesto e tentativa negativa observada",
+      "source_anchors": [
+        "prepare",
+        "authorize",
+        "policy"
+      ],
+      "residual": "Workspace preparation and tool scopes exist; out-of-scope writes remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-38",
+      "alias": "DRAFT-S05-38",
+      "outcome": "Wait selection",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Cliente espera conforme contrato e deadline",
+      "draft_negative": "Timeout não é apresentado como resultado conclusivo do efeito",
+      "required_evidence": "Trace de espera/timeout e estado final",
+      "source_anchors": [
+        "deadline",
+        "dispatch"
+      ],
+      "residual": "Call cancellation exists; user-selected wait and uncertain effects remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-39",
+      "alias": "DRAFT-S05-39",
+      "outcome": "Background selection",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Retorna referência recuperável ao job",
+      "draft_negative": "Sem daemon/suporte não promete sobrevivência do host",
+      "required_evidence": "Fechar/reabrir host e consultar job",
+      "source_anchors": [
+        "resume",
+        "delegate"
+      ],
+      "residual": "Mission resume is a separate operation; host restart and recoverable job need proof.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-40",
+      "alias": "DRAFT-S05-40",
+      "outcome": "Fresh selection",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Cria contexto/tentativa fresh segundo contrato",
+      "draft_negative": "Não reutiliza estado de resume sem declarar",
+      "required_evidence": "IDs/checkpoint antes/depois",
+      "source_anchors": [
+        "delegate",
+        "prepare"
+      ],
+      "residual": "A delegate entry point does not establish a fresh context or checkpoint isolation.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-41",
+      "alias": "DRAFT-S05-41",
+      "outcome": "Resume selection",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Continua a partir do checkpoint suportado",
+      "draft_negative": "Não simula continuidade nativa nem repete efeitos incertos",
+      "required_evidence": "Trace de checkpoint/identidade e efeitos",
+      "source_anchors": [
+        "resume",
+        "policy"
+      ],
+      "residual": "Mission resume exists; native identity and uncertain effects remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-42",
+      "alias": "DRAFT-S05-42",
+      "outcome": "Deadline selection",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Prazo é associado à operação",
+      "draft_negative": "Expiração não implica automaticamente ausência de efeito",
+      "required_evidence": "Campo persistido e teste de expiração/efeito incerto",
+      "source_anchors": [
+        "deadline",
+        "dispatch"
+      ],
+      "residual": "Configured call deadline exists; per-operation persistence and uncertain effects remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-43",
+      "alias": "DRAFT-S05-43",
+      "outcome": "Policy selection",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Política é validada e vinculada ao dispatch",
+      "draft_negative": "Política ausente/inválida não amplia permissões",
+      "required_evidence": "Policy reference e teste de negação",
+      "source_anchors": [
+        "authorize",
+        "policy"
+      ],
+      "residual": "Tool authorization exists; user policy binding and invalid-policy rejection remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    }
+  ]
+}
