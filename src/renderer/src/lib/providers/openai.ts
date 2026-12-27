@@ -9,7 +9,7 @@ import { authForProvider } from './auth'
 import { ProviderError, type ChatRequest, type ChatResult, type ProviderAdapter, type StreamHandlers } from './types'
 
 function endpoint(provider: ProviderConfig, path: string): string {
-  if (!provider.baseUrl) throw new ProviderError(`Set a base URL for ${provider.name} in Settings â†’ Providers.`)
+  if (!provider.baseUrl) throw new ProviderError(`Set a base URL for ${provider.name} in Settings → Providers.`)
   return provider.baseUrl.replace(/\/+$/, '') + path
 }
 
@@ -27,9 +27,9 @@ function connectionError(provider: ProviderConfig, err: unknown): ProviderError 
   const reason = err instanceof Error ? err.message : String(err)
   const hint =
     runtime === 'web' && typeof window !== 'undefined'
-        ? ' O provedor pode nÃ£o aceitar requisiÃ§Ãµes de uma pÃ¡gina web; o aplicativo desktop nÃ£o tem essa limitaÃ§Ã£o.'
+        ? ' O provedor pode não aceitar requisições de uma página web; o aplicativo desktop não tem essa limitação.'
       : ''
-  return new ProviderError(`NÃ£o foi possÃ­vel alcanÃ§ar ${provider.baseUrl}: ${reason}.${hint}`)
+  return new ProviderError(`Não foi possível alcançar ${provider.baseUrl}: ${reason}.${hint}`)
 }
 
 export const openaiAdapter: ProviderAdapter = {
@@ -98,7 +98,7 @@ export const openaiAdapter: ProviderAdapter = {
       throw err
     }
     if (refusal) result.refusal = { explanation: refusal }
-    if (result.stopReason === 'length') result.notice = 'A resposta atingiu o limite de tokens de saÃ­da.'
+    if (result.stopReason === 'length') result.notice = 'A resposta atingiu o limite de tokens de saída.'
     if (result.stopReason === 'content_filter') result.notice = 'O provedor filtrou parte desta resposta.'
     return result
   },
