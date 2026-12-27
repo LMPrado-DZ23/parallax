@@ -140,12 +140,13 @@ export function missionLifecycleForDag(job, current, dagPatch, validateMissionQu
 }
 
 /** Recover only jobs whose durable queue record proves provider dispatch has not started. */
-export async function recoverQueuedMissions(deps, {jobs, ACTIVE, launch, validateMissionQueueSpec}) {
+export async function recoverQueuedMissions(deps, {jobs, launch, validateMissionQueueSpec}) {
   const memory = deps.memory;
   const result = {scanned: 0, started: 0, busy: 0, blocked: 0, expired: 0};
   for (const project_id of await memory.listProjects()) {
     for (const mission_id of await memory.listMissions(project_id)) {
-      if ([...jobs.values()].filter(job => ACTIVE.has(job.state)).length >= ((deps.router?.cfg?.maxMissionJobs) || 2)) return result;
+      // Admission is enforced under the memory store's lock by launch. The
+      // process-wide job registry can contain jobs belonging to other stores.
       const mission = await memory.getMission(project_id, mission_id);
       // Limited DAG recovery has its own lineage requirements. Suppress that
       // path only for an admitted DAG, allowing a swarm with injected nodes

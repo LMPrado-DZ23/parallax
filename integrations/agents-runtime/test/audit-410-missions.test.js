@@ -9,6 +9,8 @@ import {stack, tempDir, waitFor} from './helpers-410.js';
 import {JOB_TRANSITION_LIMIT, MISSION_QUEUE_SPEC_LIMIT_BYTES, missionLifecycleForDag, missionRecoverQueued, missionResume, missionScope, missionStart, missionStatus, startMissionQueueWorker} from '../src/mission-manager.js';
 import {planHash, validatePlan} from '../src/mission-dag.js';
 import {claimMissionFence, releaseMissionFence} from '../src/mission-fencing.js';
+import {recoverQueuedMissions} from '../src/mission-recovery.js';
+import {validateMissionQueueSpec} from '../src/mission-queue-spec.js';
 const execFileAsync = promisify(execFile);
 
 const statusOf = async (s, job) => (await s.tool('mission_status_job', {job_id: job}));
@@ -889,6 +891,22 @@ test('missing or mismatched loop state with a matching queue or JobState require
     const status = await restarted.tool('mission_status_job', {job_id: jobId, project_id: 'p', mission_id: item.mission});
     assert.deepEqual([status.status, status.effect_outcome, status.reconciliation_required], ['orphaned', 'unknown', true], item.mission);
   }
+});
+
+test('queue discovery is not suppressed by active jobs in other memory stores', async t => {
+  const s = await stack(t);
+  await s.memory.startMission('p', 'isolated-recovery', {goal: 'g'});
+  await s.memory.updateMission('p', 'isolated-recovery', {
+    job_state: {schema: 1, job_id: 'job-isolated-recovery', state: 'queued'},
+    job_queue: {schema: 1, job_id: 'job-isolated-recovery', state: 'queued', recoverable: true,
+      spec: {schema: 2, goal: 'g', roles: ['qa'], routing_strategy: 'first', max_iterations: 1}}
+  });
+  const unrelatedJobs = new Map([['other-1', {state: 'running'}], ['other-2', {state: 'queued'}]]);
+  const result = await recoverQueuedMissions({router: s.router, memory: s.memory}, {
+    jobs: unrelatedJobs, validateMissionQueueSpec, launch: () => assert.fail('invalid spec must not launch')
+  });
+  assert.deepEqual(result, {scanned: 1, started: 0, busy: 0, blocked: 1, expired: 0});
+  assert.equal((await s.memory.getMission('p', 'isolated-recovery')).job_queue.reason, 'mission_queue_spec_invalid');
 });
 
 test('startup queue recovery dispatches a durably admitted but unclaimed mission once', async t => {
