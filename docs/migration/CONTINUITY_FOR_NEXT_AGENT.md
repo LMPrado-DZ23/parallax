@@ -67,3 +67,17 @@ existentes e não inclua caches ou credenciais em commits.
 - A suíte desktop integral foi iniciada no SHA de código `f426b86`, log `dist/v41-desktop-tests-f426b86.log`; consultar o resultado do processo antes de promover qualquer requisito.
 - A coexistência de locks legados e novos permanece em investigação. O teste de caracterização local não é ainda um contrato de migração homologado.
 
+
+## Checkpoint local 6673880
+
+Branch codex/v41-parallax-integration. Sem push, publicação, deploy ou chamadas pagas.
+
+- Build de produção PASS antes dos últimos ajustes de backend e runtime.
+- Desktop no código 6673880: npm test -- --run --maxWorkers=4 --reporter=dot --exclude '**/cli-patch-sandbox-integration.test.ts': 133 arquivos, 1108 testes aprovados, 2 ignorados, exit 0. Log local dist/desktop-parallel-6673880.log.
+- O arquivo de integração Docker foi excluído apenas desta execução diagnóstica. Uma execução anterior atingiu 180 s em docker info. Homologação Docker NOT_VERIFIED. A execução integral anterior foi interrompida.
+- Runtime: regressão de jobs pendentes no encerramento, 4 testes focados PASS. Suite runtime anterior no SHA 5226e04: 1246 PASS, 19 ignorados; repetir gate sobre a revisão final.
+- MCP: janela de consentimento ampliada nas três rotas de início. Testes de transporte não comprovam execução externa.
+- Codex Desktop: diagnóstico e restauração de perfil legado integrados. Conexão funcional segue NOT_VERIFIED.
+- Atribuição de modelo em streaming: testes de autenticação Gemini preservados junto aos novos testes, 7 PASS.
+- G00 mantém propostas provisórias, 132 famílias e 151 candidatos sem denominador atômico aprovado. Progresso global e prazo NOT_VERIFIED. G11 bloqueado. Revisões DeepSeek e Qwen pendentes.
+- Próximo passo: revisar paridade funcional e evidência por requisito; executar gates finais sobre o mesmo SHA, incluindo Docker quando disponível.
