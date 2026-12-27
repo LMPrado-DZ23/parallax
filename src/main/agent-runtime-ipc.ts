@@ -115,6 +115,10 @@ export function registerAgentRuntimeMissionIpc(register: Register, deps: Depende
         status: 'owner_declined',
         ...(action === 'pause' ? { pause_requested: false } : {}),
       } }
+      const current = deps.getWorkspace()
+      if (deps.getHost() !== host || !current || current.projectId !== workspace.projectId || current.path !== workspace.path) {
+        throw new Error('O workspace ou runtime mudou durante a confirmacao. Nenhuma acao foi enviada.')
+      }
       const result = await host.executeTool(action === 'pause' ? 'mission_pause' : 'mission_cancel', { job_id: jobId }, deps.grantId)
       return callResult(result, 'Não foi possível controlar a execução.')
     }))

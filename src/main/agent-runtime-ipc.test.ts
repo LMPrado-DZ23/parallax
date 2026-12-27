@@ -39,6 +39,24 @@ describe('agent runtime mission IPC handlers', () => {
     expect(getMissionReadiness).not.toHaveBeenCalled()
   })
 
+  it('does not dispatch control after the workspace changes during consent', async () => {
+    const handlers = new Map<string, (...args: any[]) => unknown>()
+    const executeTool = vi.fn()
+    const host = {executeTool, listTools: () => []}
+    let workspace = {path: 'C:/first', displayName: 'First', projectId: 'project-first'}
+    registerAgentRuntimeMissionIpc((channel, handler) => handlers.set(channel, handler), {
+      getHost: () => host, getWorkspace: () => workspace, grantId: 'selected',
+      acquire: () => {}, release: () => {},
+      confirmMissionControl: async () => {
+        workspace = {path: 'C:/second', displayName: 'Second', projectId: 'project-second'}
+        return true
+      },
+      getMissionReadiness: () => ({ready: false, checks: []}),
+    })
+    await expect(handlers.get('agent-runtime:mission-control')!(null, 'cancel', 'job-123')).rejects.toThrow(/workspace ou runtime mudou/)
+    expect(executeTool).not.toHaveBeenCalled()
+  })
+
   it('binds calls to the selected project, validates identifiers, and keeps billable controls unavailable', async () => {
     const workspacePath = await tempRoot()
     const host = createAgentRuntimeHost({
