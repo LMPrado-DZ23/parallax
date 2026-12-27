@@ -195,7 +195,7 @@ export function createProviderBridgeHost(options: Options) {
       const timer = setTimeout(() => {
         pending.delete(id)
         reject(new Error('AI Bridge request timed out.'))
-      }, requestTimeoutMs)
+      }, method === 'review_synthesize' ? Math.max(requestTimeoutMs, 90_000) : requestTimeoutMs)
       pending.set(id, { resolve, reject, timer })
     })
     if (!processChild.stdin.write(line)) await once(processChild.stdin, 'drain')

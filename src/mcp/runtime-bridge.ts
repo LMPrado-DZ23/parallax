@@ -136,7 +136,8 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
     listAcpProfiles:() => request('acp/profiles'),
     providerInventory:() => request('providers/inventory'),
     synthesizeReviews(input,control) {
-      return request('reviews/synthesize',reviewSynthesisInput.parse(input),control?.signal)
+      // The local Python sidecar may be cold-starting on the first request.
+      return request('reviews/synthesize',reviewSynthesisInput.parse(input),control?.signal,120_000)
     },
     listDesktopTargets:() => request('providers/desktop-targets'),
     changeDesktopTarget(input,control) {

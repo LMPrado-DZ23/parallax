@@ -37,6 +37,19 @@ describe('Provider bridge host', () => {
     await Promise.all(hosts.splice(0).map(host => host.shutdown()))
   })
 
+  it('allows a cold local review synthesis beyond the ordinary request timeout', async () => {
+    const child=new FakePythonChild()
+    child.stdin.removeAllListeners('data')
+    const host=createProviderBridgeHost({userData:path.resolve('test-user-data'),integrationDir:path.resolve('integrations/provider-bridge'),
+      pythonExecutable:path.resolve('python.exe'),spawnProcess:vi.fn(()=>child) as never,requestTimeoutMs:10})
+    hosts.push(host)
+    const result=host.call('review_synthesize',[])
+    await new Promise(resolve=>setTimeout(resolve,40))
+    // Deliver the local reply after the ordinary timeout has elapsed.
+    child.stdout.write(JSON.stringify({id:1,ok:true,result:{ok:true}})+'\n')
+    await expect(result).resolves.toEqual({ok:true})
+  })
+
   it('sends explicit OAuth CLI refresh writeback consent and rejects invalid input locally', async () => {
     const child = new FakePythonChild()
     const requests: unknown[] = []
