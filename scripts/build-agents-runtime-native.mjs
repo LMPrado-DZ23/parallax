@@ -34,8 +34,8 @@ function commandAvailable(command) {
   return !result.error && result.status === 0
 }
 
-function run(command, args, env = process.env) {
-  const result = spawnSync(command, args, { cwd: root, env, stdio: 'inherit', windowsHide: true })
+export function runNativeBuildCommand(command, args, env = process.env, spawn = spawnSync) {
+  const result = spawn(command, args, { cwd: root, env, stdio: 'inherit', windowsHide: true })
   if (result.error) throw result.error
   if (result.status !== 0) process.exitCode = result.status ?? 1
   return result.status === 0
@@ -44,7 +44,7 @@ function run(command, args, env = process.env) {
 export function buildAndPackageWindowsAddon({ requested = process.env.PARALLAX_WINDOWS_RUST_TARGET,
   hasMsvc = commandAvailable('cl.exe') && commandAvailable('link.exe'),
   hasGnu = commandAvailable('x86_64-w64-mingw32-gcc.exe') } = {},
-  { platform = process.platform, execute = run, fileSystem = fs, log = console.log } = {}) {
+  { platform = process.platform, execute = runNativeBuildCommand, fileSystem = fs, log = console.log } = {}) {
   if (platform !== 'win32') throw new Error('The integrated native addon builder currently targets Windows only')
   const rustTarget = selectWindowsRustTarget({ requested, hasMsvc, hasGnu })
   log(`NATIVE_BUILD_TOOLCHAIN=${rustTarget}`)

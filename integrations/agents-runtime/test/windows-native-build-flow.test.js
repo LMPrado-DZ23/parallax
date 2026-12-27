@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import { buildAndPackageWindowsAddon } from '../../../scripts/build-agents-runtime-native.mjs'
+import { buildAndPackageWindowsAddon, runNativeBuildCommand } from '../../../scripts/build-agents-runtime-native.mjs'
 
 function fixture(outcomes = [true, true]) {
   const calls = [], files = [], logs = []
@@ -42,4 +42,18 @@ test('failed builds never package, failed packaging propagates, and non-Windows 
   const packaging = fixture([true, false])
   assert.equal(buildAndPackageWindowsAddon({ hasMsvc: true, hasGnu: false }, packaging.options), false)
   assert.throws(() => buildAndPackageWindowsAddon({ hasMsvc: true }, { ...packaging.options, platform: 'linux' }), /Windows only/)
+})
+
+test('native command propagates spawn errors and exit status without a shell', () => {
+  const saved = process.exitCode
+  try {
+    assert.throws(() => runNativeBuildCommand('cargo', [], {}, () => ({ error: new Error('spawn failed') })), /spawn failed/)
+    assert.equal(runNativeBuildCommand('cargo', [], {}, () => ({ status: 7 })), false)
+    assert.equal(process.exitCode, 7)
+    assert.equal(runNativeBuildCommand('cargo', [], {}, (_cmd, _args, options) => {
+      assert.equal(options.windowsHide, true)
+      assert.equal(options.shell, undefined)
+      return { status: 0 }
+    }), true)
+  } finally { process.exitCode = saved }
 })
