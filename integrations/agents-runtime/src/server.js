@@ -21,6 +21,7 @@ import {recoverConfirmedMemoryErasures} from './memory-erasure-recovery.js';
 import {startMissionQueueWorker} from './mission-manager.js';
 import {createAcpMissionExecutorFromEnvironment} from './acp-runtime-composition.js';
 import {createDockerAcpProfileVerifier} from './docker-acp-profile-verifier.js';
+import {createDesktopNativeSessionBinding} from './desktop-native-session-binding.js';
 
 const EX_CONFIG = 78;
 
@@ -68,10 +69,16 @@ export async function serve(argv = [], {acpExecutor, cliExecutor} = {}) {
     process.exit(EX_CONFIG);
   }
   let missionAcpExecutor = acpExecutor;
+  let desktopNativeBinding;
   if (hasAcpProfileEnvironment) {
     try {
+      const nativeBootstrapCapability = process.env.PARALLAX_NATIVE_BOOTSTRAP_CAPABILITY;
+      delete process.env.PARALLAX_NATIVE_BOOTSTRAP_CAPABILITY;
+      if (nativeBootstrapCapability !== undefined) {
+        desktopNativeBinding = createDesktopNativeSessionBinding(process.env.DZ23_ACP_PROJECT_ID, nativeBootstrapCapability);
+      }
       missionAcpExecutor = createAcpMissionExecutorFromEnvironment(process.env, cfg,
-        {verifyProfile: createDockerAcpProfileVerifier()});
+        {verifyProfile: createDockerAcpProfileVerifier(), ...(desktopNativeBinding ? {nativeSessionHost:desktopNativeBinding.nativeSessionHost} : {})});
     } catch (error) {
       logger.error('acp_profile_composition_invalid', {error_name: error?.name, code: error?.code});
       process.exit(EX_CONFIG);
@@ -130,7 +137,9 @@ export async function serve(argv = [], {acpExecutor, cliExecutor} = {}) {
     metrics.gauge('http_inflight', () => server.inflight());
     logger.info('server_started', {transport: 'http', host: cfg.host, port: server.address().port, version: SERVER_VERSION, protocol_versions: SUPPORTED_PROTOCOL_VERSIONS, auth_mode: cfg.authMode});
   } else {
-    stdio = startStdio({processMessage: createRpcProcessor(handler, {logger}), maxFrameBytes: cfg.maxStdioFrameBytes, maxInflight: cfg.stdioMaxInflight, logger});
+    const processRpc = createRpcProcessor(handler, {logger});
+    stdio = startStdio({processMessage: (message, ctx) => desktopNativeBinding?.intercept(message) ?? processRpc(message, ctx),
+      maxFrameBytes: cfg.maxStdioFrameBytes, maxInflight: cfg.stdioMaxInflight, logger});
     logger.info('server_started', {transport: 'stdio', version: SERVER_VERSION, protocol_versions: SUPPORTED_PROTOCOL_VERSIONS});
   }
   const missionQueueWorker = readOnly || proposalMaintenance || noQueueRecovery ? null : startMissionQueueWorker(missionDeps, {logger});

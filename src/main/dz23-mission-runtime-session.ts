@@ -6,6 +6,7 @@ import { isAbsolute, parse, resolve } from 'node:path'
 import { dz23RuntimeEnvironment, resolveDz23Node, type Dz23AcpMissionRuntimeConfig, type Dz23MissionBudget, type Dz23ProviderGatewayEnvironment } from './dz23-runtime'
 import { readParallaxMissionJobReceipts } from './dz23-mcp'
 import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
+import { createDesktopNativeSessionBinding } from './dz23-native-session-binding'
 import type { Dz23PersistedJobStatus } from '../shared/bridge'
 import type { Dz23MemoryErasurePreview, Dz23MemoryErasureReceipt } from './dz23-memory-erasure'
 
@@ -66,6 +67,8 @@ export class Dz23MissionRuntimeSession {
   private readonly intentStore: Dz23MissionIntentStore
   private readonly localMissionControlCapability = randomBytes(32).toString('hex')
   private localMissionControlMissionId?: string
+  private nativeBoundMissionId?: string
+  private readonly nativeBootstrapCapability = randomBytes(32).toString('hex')
 
   constructor(private readonly options: Dz23MissionRuntimeSessionOptions) {
     if (!ID.test(options.projectId) || !isAbsolute(options.stateDir) || resolve(options.stateDir) === parse(resolve(options.stateDir)).root) throw new TypeError('invalid bound project or state directory')
@@ -96,6 +99,7 @@ export class Dz23MissionRuntimeSession {
       if (typeof authorizeStart !== 'function' || authorizeStart(structuredClone(mission)) !== true) throw new Error('mission start is not authorized')
       this.localMissionControlMissionId = mission.mission_id
       await this.ensureStarted()
+      await this.bindNativeMissionSession()
       const intent = await this.intentStore.prepare(mission.mission_id!, idempotencyHash, originalKeyHash)
       if (intent.phase === 'admitted' && intent.job_id && intent.job_status) {
         this.jobs.set(intent.job_id, {project_id:this.options.projectId,mission_id:mission.mission_id!,
@@ -260,6 +264,7 @@ export class Dz23MissionRuntimeSession {
           intent.idempotency_key_sha256!==keyHash) throw new Error('Persisted mission recovery identity does not match')
       this.localMissionControlMissionId=mission.mission_id
       await this.ensureStarted()
+      await this.bindNativeMissionSession()
       const scope:Job={project_id:this.options.projectId,mission_id:mission.mission_id!,lease_token:'',status:'paused',ownedBySession:false}
       const before=await this.readJobStatus(jobId,scope)
       if (before.status!=='paused' || before.persisted!==true) throw new Error('Only a persisted paused job can be recovered')
@@ -510,11 +515,12 @@ export class Dz23MissionRuntimeSession {
     if (!this.starting) this.starting = (async () => {
       const runtime = await resolveDz23Node(this.env); if (!runtime) throw new Error('supported DZ23 Node runtime unavailable')
       const transport = new StdioClientTransport({command: runtime.executable, args: [resolve(this.runtimeRoot, 'src/index.js'), '--stdio',
-        ...(this.options.providerGateway ? ['--no-queue-recovery'] : [])], cwd: this.runtimeRoot,
-        env: dz23RuntimeEnvironment(this.env, resolve(this.options.stateDir), runtime.runAsElectron, this.options.providerGateway,
+          ...(this.options.providerGateway ? ['--no-queue-recovery'] : [])], cwd: this.runtimeRoot,
+        env: {...dz23RuntimeEnvironment(this.env, resolve(this.options.stateDir), runtime.runAsElectron, this.options.providerGateway,
           undefined, this.options.missionBudget, this.options.workspaceRoots, this.options.acpMission,
           this.localMissionControlMissionId ? {projectId:this.options.projectId,missionId:this.localMissionControlMissionId,
-            ownerCapability:this.localMissionControlCapability} : undefined), stderr: 'pipe'})
+            ownerCapability:this.localMissionControlCapability} : undefined),
+          ...(this.options.acpMission ? {PARALLAX_NATIVE_BOOTSTRAP_CAPABILITY:this.nativeBootstrapCapability} : {})}, stderr: 'pipe'})
       const client = new Client({name:'parallax-dz23-mission-session',version:'0.4.6'},{capabilities:{}})
       try {
         await withTimeout(client.connect(transport), this.timeoutMs, 'DZ23 runtime handshake timed out')
@@ -543,6 +549,24 @@ export class Dz23MissionRuntimeSession {
     })().finally(() => { this.starting = undefined })
     await this.starting
   }
+  private async bindNativeMissionSession(): Promise<void> {
+    if (!this.options.acpMission) return
+    const missionId = this.localMissionControlMissionId
+    if (!missionId || !this.client) throw new Error('Native mission scope is unavailable')
+    if (this.nativeBoundMissionId === missionId) return
+    if (this.nativeBoundMissionId) throw new Error('Native session is bound to a different mission')
+    const binding = createDesktopNativeSessionBinding(this.options.projectId, missionId)
+    const receipt = await withTimeout(this.client.callTool({
+      name: 'parallax_private_native_session_bind', arguments: {...binding, capability:this.nativeBootstrapCapability},
+    }), this.timeoutMs, 'DZ23 native session binding timed out')
+    const content = receipt.content
+    if (receipt.isError || !Array.isArray(content) || content.length !== 1 ||
+        content[0]?.type !== 'text' || content[0].text !== '{"version":1,"bound":true}') {
+      throw new Error('DZ23 native session binding was not confirmed')
+    }
+    this.nativeBoundMissionId = missionId
+  }
+
   private async call(name: string, args: Record<string, unknown>): Promise<unknown> {
     const response = await this.client!.callTool({name, arguments: args}, undefined, {timeout: this.timeoutMs})
     if (response.isError) {

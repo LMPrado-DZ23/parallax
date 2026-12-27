@@ -17,6 +17,27 @@ async function setup(projectId = 'session-test', options: Partial<Dz23MissionRun
 afterEach(async () => { for (const s of sessions.splice(0)) await s.close(); for (const d of dirs.splice(0)) await rm(d,{recursive:true,force:true}) })
 
 describe('Dz23MissionRuntimeSession', () => {
+  it('binds native ACP only after a mission scope exists, once per connection', async () => {
+    const projectId = `parallax-${'a'.repeat(32)}`
+    const session = await setup(projectId, {workspaceRoots:[resolve(tmpdir(), 'parallax-acp-workspace')],
+      acpMission:{projectId, profiles:[{id:'executor-v1'}, {id:'reviewer-v1'}],
+        taskProfiles:{execute:'executor-v1',review:'reviewer-v1'}}})
+    const internal = session as unknown as {localMissionControlMissionId?:string; nativeBoundMissionId?:string;
+      client: unknown; bindNativeMissionSession:()=>Promise<void>}
+    const callTool = vi.fn().mockResolvedValue({content:[{type:'text',text:'{"version":1,"bound":true}'}]})
+    internal.client = {callTool}
+    try {
+      await expect(internal.bindNativeMissionSession()).rejects.toThrow('Native mission scope')
+      internal.localMissionControlMissionId = 'mission-1'
+      await internal.bindNativeMissionSession()
+      await internal.bindNativeMissionSession()
+      expect(callTool).toHaveBeenCalledTimes(1)
+      expect(callTool).toHaveBeenCalledWith(expect.objectContaining({name:'parallax_private_native_session_bind',
+        arguments:expect.objectContaining({projectId,missionId:'mission-1'})}))
+      internal.localMissionControlMissionId = 'mission-2'
+      await expect(internal.bindNativeMissionSession()).rejects.toThrow('different mission')
+    } finally { internal.client = undefined }
+  })
   it.each(['cancel','pause','resume','close'] as const)('rejects invalid status receipts before %s can act', async action => {
     const session=await setup()
     const internal=session as unknown as {jobs:Map<string,{project_id:string;mission_id:string;lease_token:string;status:string;ownedBySession:boolean}>
@@ -132,6 +153,7 @@ describe('Dz23MissionRuntimeSession', () => {
       taskProfiles:{execute:`parallax-acp-${'1'.repeat(32)}`,review:`parallax-acp-${'2'.repeat(32)}`}}
     const session=await setup(projectId,{workspaceRoots:[workspace],acpMission})
     vi.spyOn(session as unknown as {ensureStarted:()=>Promise<void>},'ensureStarted').mockResolvedValue()
+    vi.spyOn(session as unknown as {bindNativeMissionSession:()=>Promise<void>},'bindNativeMissionSession').mockResolvedValue()
     const call=vi.spyOn(session as unknown as {call:(name:string,args:Record<string,unknown>)=>Promise<unknown>},'call')
       .mockImplementation(async name=>name==='mission_start'
         ? {project_id:projectId,mission_id:'offline-acp',job_id:`job-${'e'.repeat(36)}`,lease_token:'offline-acp-lease-token',status:'queued'}
