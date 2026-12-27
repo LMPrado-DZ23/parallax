@@ -1,5 +1,22 @@
 # Continuidade do Parallax V4.1
 
+## Execução CLI e ACP — checkpoint 7a3afb9
+
+`f240911` valida a estrutura e os caminhos dos diffs antes de concluir a tarefa.
+`a9fcd23` vincula cabeçalhos Git de criação e exclusão ao mesmo alvo.
+`7d20951` aguarda a limpeza da tarefa corrente, preservando a espera global
+no encerramento. `ec92f36` testa essa separação. `35015a6` limita leituras
+do registro de vínculos ACP a arquivos regulares de até 256 KiB. `7a3afb9`
+aceita a criação válida sem cabeçalho Git após validação do parser.
+
+EVIDENCE: testes CLI e parser | PASS 19/19 | exit 0.
+EVIDENCE: testes CLI agentes e executor antes do último ajuste | PASS 102, SKIPPED 1 | exit 0.
+EVIDENCE: testes de vínculos ACP | PASS 11, SKIPPED 1 no Windows | exit 0.
+EVIDENCE: `npm run typecheck` | PASS | exit 0.
+
+Os testes de CLI usam fixtures locais. Execução com contas reais e revisão
+independente dos provedores seguem pendentes. Nenhum push ou custo externo.
+
 ## Cadastro de projetos — 1508ce7
 
 Os commits `0582d36`, `59d4e45` e `1508ce7` restringem a inspeção Git à
