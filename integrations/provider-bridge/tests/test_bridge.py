@@ -178,11 +178,11 @@ def test_failed_target_setup_cannot_stop_proxy_claimed_by_concurrent_target(monk
     monkeypatch.setattr(bridge_module.proxy, "start", start_proxy)
     monkeypatch.setattr(bridge_module.proxy, "stop", lambda: running.update(value=False))
     monkeypatch.setattr(bridge_module.claude_code, "connect", fail_first_connect)
-    monkeypatch.setattr(bridge_module.codex_mod, "connect", lambda _port: second_configured.set())
+    monkeypatch.setattr(bridge_module.claude_desktop, "connect", lambda _port: second_configured.set())
 
     results = {}
     first = Thread(target=lambda: results.setdefault("first", Bridge().connect_target("claude_code")))
-    second = Thread(target=lambda: results.setdefault("second", Bridge().connect_target("codex")))
+    second = Thread(target=lambda: results.setdefault("second", Bridge().connect_target("claude_desktop")))
     first.start()
     assert first_started.wait(2)
     second.start()
@@ -263,7 +263,7 @@ def test_activate_bridge_blocks_when_selected_provider_fails_preflight(monkeypat
     from ai_bridge import bridge as bridge_module
     app = bridge_module.Bridge()
     monkeypatch.setattr(bridge_module, "_target_state", lambda _target: {
-        "id": "codex", "installed": True, "connected": False, "port": None
+        "id": "claude_desktop", "installed": True, "connected": False, "mode": "original", "port": None
     })
     monkeypatch.setattr(app, "_preflight_active_provider", lambda: {
         "ok": False, "error": "O provedor DeepSeek não passou no teste: HTTP 401"
@@ -271,7 +271,7 @@ def test_activate_bridge_blocks_when_selected_provider_fails_preflight(monkeypat
     monkeypatch.setattr(app, "connect_target", lambda _target: (_ for _ in ()).throw(AssertionError("must not change config")))
     monkeypatch.setattr(bridge_module.launchers, "launch_target", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not launch")))
 
-    result = app.activate_target("codex", "bridge")
+    result = app.activate_target("claude_desktop", "bridge")
 
     assert result["ok"] is False
     assert "HTTP 401" in result["error"]
@@ -282,18 +282,18 @@ def test_failed_restart_rolls_back_the_requested_mode(monkeypatch):
     app = bridge_module.Bridge()
     calls = []
     monkeypatch.setattr(bridge_module, "_target_state", lambda _target: {
-        "id": "codex", "installed": True, "connected": True, "port": 38771
+        "id": "claude_desktop", "installed": True, "connected": True, "mode": "bridge", "port": 38771
     })
     monkeypatch.setattr(bridge_module.launchers, "is_running", lambda _target: True)
     monkeypatch.setattr(app, "disconnect_target", lambda target: calls.append(("disconnect", target)) or {"ok": True})
     monkeypatch.setattr(app, "connect_target", lambda target: calls.append(("connect", target)) or {"ok": True, "port": 38771})
     monkeypatch.setattr(bridge_module.launchers, "launch_target", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("app did not restart")))
 
-    result = app.activate_target("codex", "original")
+    result = app.activate_target("claude_desktop", "original")
 
     assert result["ok"] is False
     assert "configuração anterior foi restaurada" in result["error"]
-    assert calls == [("disconnect", "codex"), ("connect", "codex")]
+    assert calls == [("disconnect", "claude_desktop"), ("connect", "claude_desktop")]
 
 
 def test_clicking_original_mode_again_restarts_stale_claude_window(monkeypatch):
