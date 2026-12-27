@@ -105,7 +105,9 @@ export async function inspectDz23Project(project: {project_id: string; name: str
     const comparisonProject = process.platform === 'win32' ? canonicalProject.toLowerCase() : canonicalProject
     if (!containsPath(comparisonRoot, comparisonProject)) throw new Error('Git returned a repository root outside the selected project')
     if (process.platform !== 'win32' && canonicalProject !== project.path) throw new Error('Selected project path changed during Git inspection')
-    const output = await git(['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'], project.path)
+    // Git status otherwise includes the entire repository even when the
+    // registered workspace is a nested directory.
+    const output = await git(['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--', '.'], project.path)
     repository = {status: 'git', root: repositoryRoot, ...parseGitStatus(output)}
   } catch (error) {
     repository = gitFailure(error)

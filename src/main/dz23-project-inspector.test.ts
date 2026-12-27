@@ -70,6 +70,18 @@ describe('DZ23 local project inspection', () => {
     expect(parseGitStatus(output)).toEqual({branch: 'main', head: sha, staged: 1, unstaged: 0, untracked: 1, conflicted: 0, changed: 2})
   })
 
+  it('counts changes only within a registered nested workspace', async () => {
+    const root = await project()
+    git(root, 'init', '--quiet', '--template=', '--initial-branch=main')
+    const nested = join(root, 'workspace')
+    await mkdir(nested)
+    await writeFile(join(root, 'outside.txt'), 'outside')
+    await writeFile(join(nested, 'inside.txt'), 'inside')
+    const result = await inspectDz23Project({project_id:'project-test',name:'Nested',path:nested})
+    expect(result.repository).toMatchObject({status:'git',root,untracked:1,changed:1})
+    expect(JSON.stringify(result)).not.toContain('outside.txt')
+  }, 120_000)
+
   it('rejects untrusted or non-canonical project paths before invoking Git', async () => {
     await expect(inspectDz23Project({project_id: 'project-test', name: 'bad', path: 'relative'})).rejects.toThrow('canonical registered project')
   })
