@@ -98,6 +98,21 @@ def test_build_context_only_is_explicit_and_v1_remains_default(tmp_path):
     assert context_exchange.validate(portable) == portable
 
 
+def test_build_preserves_file_selection_from_iterator(tmp_path, monkeypatch):
+    def selected_diff(workspace, files):
+        assert workspace == tmp_path
+        assert list(files) == ['src/one.py', 'src/two.py']
+        return '+selected change\n'
+
+    monkeypatch.setattr(context_exchange, 'working_diff', selected_diff)
+    monkeypatch.setattr(context_exchange, 'base_sha', lambda workspace: 'a' * 40)
+    files = (name for name in ('src/one.py', 'src/two.py'))
+    payload = context_exchange.build('Review', tmp_path, allowed_files=files, context_only=True)
+    assert payload['allowed_files'] == ['src/one.py', 'src/two.py']
+    assert payload['diff'] == '+selected change\n'
+    assert context_exchange.from_json(context_exchange.to_json(payload)) == payload
+
+
 def test_selected_new_file_is_included_without_unselected_files(tmp_path):
     subprocess.run(['git', '-C', str(tmp_path), 'init', '-q'], check=True)
     subprocess.run(['git', '-C', str(tmp_path), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',

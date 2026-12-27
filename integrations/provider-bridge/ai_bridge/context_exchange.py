@@ -199,6 +199,9 @@ def build(objective: str, workspace, *, decisions=(), pending=(), references=(),
     if not str(objective).strip():
         raise ValueError('objetivo vazio')
 
+    # A seleção também faz parte do contrato serializado. Materialize uma vez
+    # para que iteradores não sejam esgotados ao coletar o diff.
+    allowed_files = list(allowed_files)
     diff = working_diff(workspace, allowed_files) if include_diff else ''
     truncated = False
     if len(diff.encode('utf-8')) > MAX_DIFF_BYTES:
