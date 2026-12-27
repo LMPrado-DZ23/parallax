@@ -1,5 +1,13 @@
 # Continuidade do Parallax V4.1
 
+## Recibo de retomada — ce67232
+
+O desktop valida respostas de retomada e devolve somente identificadores e
+estado públicos. O token de lease permanece interno. O teste focado passou
+1/1 e `npm run typecheck` passou com exit 0. A suíte integral de sessão foi
+repetida após a alteração e passou 39/39, exit 0. A homologação integral do
+produto permanece pendente.
+
 ## Controle de pausa de missão — 938f347
 
 O desktop valida o estado recebido em `mission_pause` e projeta apenas
