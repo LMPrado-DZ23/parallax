@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { open, mkdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
+import { open, mkdir, readFile, realpath, rename, rm, rmdir, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, parse, resolve } from 'node:path'
 
 const REGISTRY_VERSION = 1
@@ -137,6 +137,24 @@ export class Dz23ProjectRegistry {
     }
   }
 
+  /** Serialize read-modify-write across desktop processes. Never remove a lock
+   * whose ownership cannot be established after a crash. */
+  private async withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
+    await mkdir(dirname(this.filePath), {recursive: true})
+    const lock = `${this.filePath}.lock`
+    const deadline = Date.now() + 5000
+    while (true) {
+      try { await mkdir(lock); break }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+        if (Date.now() >= deadline) throw new Error('Project registry is locked; inspect the lock before retrying')
+        await new Promise(resolveDelay => setTimeout(resolveDelay, 25))
+      }
+    }
+    try { return await operation() }
+    finally { await rmdir(lock) }
+  }
+
   private async identify(selectedPath: string): Promise<ProjectRecord> {
     if (typeof selectedPath !== 'string' || !isAbsolute(selectedPath) || selectedPath.includes('\0')) {
       throw new TypeError('selected project directory must be an absolute path')
@@ -179,7 +197,7 @@ export class Dz23ProjectRegistry {
 
   /** Called only after the owner chooses a directory in the trusted OS dialog. */
   async register(selectedPath: string): Promise<Dz23RegisteredProject> {
-    return this.exclusive(async () => {
+    return this.exclusive(() => this.withWriteLock(async () => {
       const project = await this.identify(selectedPath)
       const registry = await this.load()
       const existing = registry.projects.find((entry) => entry.canonical_path === project.canonical_path &&
@@ -189,7 +207,7 @@ export class Dz23ProjectRegistry {
       registry.projects = [...registry.projects, project]
       await this.save(registry)
       return {project_id: project.project_id, name: project.name, available: true}
-    })
+    }))
   }
 
   /** Resolve a renderer-supplied id only after proving it belongs to a registered, unchanged directory. */

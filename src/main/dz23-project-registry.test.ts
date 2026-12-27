@@ -12,6 +12,17 @@ async function fixture() {
 }
 
 describe('DZ23 local project registry', () => {
+  it('preserves registrations made by separate registry instances concurrently', async () => {
+    const temp = await fixture()
+    const projects = Array.from({length: 8}, (_, index) => join(temp.root, `Project ${index}`))
+    try {
+      await Promise.all(projects.map(path => mkdir(path)))
+      const registered = await Promise.all(projects.map(path => new Dz23ProjectRegistry(temp.file).register(path)))
+      const persisted = await new Dz23ProjectRegistry(temp.file).list()
+      expect(persisted.map(item => item.project_id).sort()).toEqual(registered.map(item => item.project_id).sort())
+    } finally { await temp.close() }
+  }, 120_000)
+
   it('continues resolving a valid legacy path-based ID without moving its existing state key', async () => {
     const temp = await fixture()
     const projectRoot = join(temp.root, 'Legacy Project')
