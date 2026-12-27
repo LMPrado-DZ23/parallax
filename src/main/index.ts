@@ -73,6 +73,7 @@ import { createSecretStream, sanitizeExternal } from './redact'
 import { isTrustedRendererUrl } from './trust'
 import { sealWith, unsealWith } from './seal'
 import { createAgentRuntimeHost } from './agent-runtime-host'
+import { captureRuntimeConsentScope } from './runtime-consent-scope'
 import { registerAgentRuntimeMissionIpc } from './agent-runtime-ipc'
 import { callAgentRuntimePanelTool, isAgentRuntimePanelTool, visibleAgentRuntimePanelTools } from './agent-runtime-panel-tools'
 import { createAgentRuntimeProvider, type AgentRuntimeBridgeProfile } from './agent-runtime-provider'
@@ -2880,6 +2881,7 @@ if (!app.requestSingleInstanceLock()) {
               const jobId=input.arguments.job_id
               const selected=agentRuntimeWorkspace
               if(typeof jobId!=='string'||!selected||!mainWindow||mainWindow.isDestroyed()) throw new Error('A selected project and trusted Parallax window are required to control a runtime job.')
+              const isCurrent=captureRuntimeConsentScope(()=>({host:agentRuntimeHost,workspace:agentRuntimeWorkspace,window:mainWindow}))
               const isPause=input.tool==='mission_pause'
               const isResume=input.tool==='mission_resume'
               const action=isPause?'pausa':isResume?'retomada':'cancelamento'
@@ -2887,6 +2889,7 @@ if (!app.requestSingleInstanceLock()) {
                 message:`Autorizar a ${action} desta tarefa?`,detail:`Projeto selecionado: ${selected.displayName}\nJob: ${jobId}${isPause?'\nA solicitação entra em vigor no ponto seguro do runtime.':isResume?'\nA retomada cria um novo job e pode iniciar várias chamadas faturáveis ao provedor. Esta integração não verificou um custo máximo finito para o job; os limites e reservas configurados no runtime continuam aplicáveis. A chamada fica vinculada somente ao projeto atualmente selecionado.':'\nChamadas já enviadas ao provedor podem continuar gerando custos.'}`,
                 buttons:['Manter tarefa sem alteração',isPause?'Pausar tarefa':isResume?'Retomar tarefa':'Cancelar tarefa'],defaultId:0,cancelId:0,noLink:true})
               control.signal.throwIfAborted()
+              if(!isCurrent()) throw new Error('The selected workspace or runtime changed during consent.')
               if(consent.response!==1) return isPause?{job_id:jobId,status:'owner_declined',pause_requested:false}:{job_id:jobId,status:'owner_declined'}
               if(isResume) {
                 const leaseToken=input.arguments.lease_token
