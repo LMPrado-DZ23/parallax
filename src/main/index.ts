@@ -2736,6 +2736,7 @@ if (!app.requestSingleInstanceLock()) {
               if(typeof preparedMissionId==='string'&&typeof preparedPatchSha256==='string') {
                 const approval=await approvePreparedCliPatch(cliPatchPreparations,{projectId:selected.projectId,workspacePath:selected.path,
                   missionId:preparedMissionId,patchSha256:preparedPatchSha256,patch},{
+                  signal:control.signal,
                   isWorkspaceCurrent:()=>agentRuntimeWorkspace?.projectId===approvedProjectId&&agentRuntimeWorkspace?.path===approvedWorkspacePath,
                   readCurrentHead:async workspacePath=> (await readCliPatchBaseSnapshot(workspacePath,patch)).head,
                   confirm:confirmOwner,

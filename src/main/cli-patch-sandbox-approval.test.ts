@@ -61,6 +61,20 @@ describe('approvePreparedCliPatch',()=>{
     expect(preparations.verify(binding)).toBeUndefined()
   })
 
+  it('does not dispatch if cancellation arrives during the post-consent snapshot',async()=>{
+    const preparations=setup()
+    const controller=new AbortController()
+    let snapshots=0
+    const issue=vi.fn()
+    await expect(approvePreparedCliPatch(preparations,binding,{
+      signal:controller.signal,isWorkspaceCurrent:()=>true,
+      readCurrentHead:async()=>{if(++snapshots===2) controller.abort();return 'b'.repeat(40)},
+      confirm:async()=>true,issue,
+    })).rejects.toThrow()
+    expect(issue).not.toHaveBeenCalled()
+    expect(preparations.verify(binding)).toBeDefined()
+  })
+
   it('reserves before the async consent dialog so a concurrent request cannot open a second dialog',async()=>{
     const preparations=setup()
     let enterConsent!:()=>void

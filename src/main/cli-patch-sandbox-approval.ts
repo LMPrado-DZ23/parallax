@@ -9,6 +9,7 @@ export interface PreparedCliPatchApprovalInput {
 }
 
 export interface PreparedCliPatchApprovalDependencies<T> {
+  signal?: AbortSignal
   isWorkspaceCurrent: () => boolean
   readCurrentHead: (workspacePath: string, patch: string) => Promise<string>
   confirm: () => Promise<boolean>
@@ -27,10 +28,12 @@ export async function approvePreparedCliPatch<T>(
   if(!reservation) throw new Error('The CLI patch preparation is already being approved; wait for that approval to finish.')
 
   const recheck=async (when:string) => {
+    dependencies.signal?.throwIfAborted()
     if(!dependencies.isWorkspaceCurrent()) throw new Error(`The selected project changed ${when} owner approval.`)
     if(!preparations.get(preparation)) throw new Error(`The CLI patch preparation expired ${when} owner approval; prepare the patch again.`)
     const currentHead=await dependencies.readCurrentHead(input.workspacePath,input.patch)
     if(!dependencies.isWorkspaceCurrent()) throw new Error(`The selected project changed ${when} owner approval.`)
+    dependencies.signal?.throwIfAborted()
     if(currentHead!==preparation.head) throw new Error(`The project HEAD changed ${when} owner approval; prepare the CLI patch again.`)
   }
 
@@ -39,6 +42,7 @@ export async function approvePreparedCliPatch<T>(
     await recheck('before')
     if(!await dependencies.confirm()) return {status:'owner_declined'}
     await recheck('during')
+    dependencies.signal?.throwIfAborted()
     if(!preparations.consumeReserved(preparation,reservation)) throw new Error('The CLI patch preparation expired or was consumed concurrently; prepare again.')
     // Dispatch failure is ambiguous: the runtime may have persisted approval before the transport failed.
     // Keep the preparation consumed so a retry cannot create a second authorization for the same consent.
