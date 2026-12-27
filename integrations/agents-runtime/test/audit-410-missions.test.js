@@ -19,29 +19,34 @@ async function exerciseMissionStartIdempotency(t, memoryStore) {
   const gate = new Promise(resolve => { release = resolve; });
   const s = await stack(t, {cfg: {delegateDeadlineMs: 60_000, memoryStore}, caller: async () => { await gate; return {content: 'done'}; }});
   const args = {project_id: 'p', mission_id: 'durable-idempotency', goal: 'do bounded work', roles: ['qa'], max_iterations: 1, idempotency_key: 'mission-key-0001'};
-  const first = await s.tool('mission_start', args);
-  await waitFor(() => s.calls.length > 0);
-  const dispatchedAfterFirstStart = s.calls.length;
-  const replay = await s.tool('mission_start', args);
-  assert.equal(replay.job_id, first.job_id, JSON.stringify({first, replay}));
-  assert.equal(replay.replayed, true);
-  const conflict = await s.tool('mission_start', {...args, goal: 'different work'});
-  assert.equal(conflict.error.code, 'idempotency_conflict');
-  const persisted = await s.memory.getMission('p', 'durable-idempotency');
-  assert.equal(persisted.job_state.idempotency.schema, 1);
-  assert.match(persisted.job_state.idempotency.key_sha256, /^[a-f0-9]{64}$/);
-  assert.equal(JSON.stringify(persisted).includes(args.idempotency_key), false, 'raw idempotency key is never persisted');
+  let first;
+  try {
+    first = await s.tool('mission_start', args);
+    await waitFor(() => s.calls.length > 0, {attempts: 1200, delay: 50});
+    const dispatchedAfterFirstStart = s.calls.length;
+    const replay = await s.tool('mission_start', args);
+    assert.equal(replay.job_id, first.job_id, JSON.stringify({first, replay}));
+    assert.equal(replay.replayed, true);
+    const conflict = await s.tool('mission_start', {...args, goal: 'different work'});
+    assert.equal(conflict.error.code, 'idempotency_conflict');
+    const persisted = await s.memory.getMission('p', 'durable-idempotency');
+    assert.equal(persisted.job_state.idempotency.schema, 1);
+    assert.match(persisted.job_state.idempotency.key_sha256, /^[a-f0-9]{64}$/);
+    assert.equal(JSON.stringify(persisted).includes(args.idempotency_key), false, 'raw idempotency key is never persisted');
 
   const memoryModule = new URL('../src/memory.js', import.meta.url).href;
   const sqliteMemoryModule = new URL('../src/sqlite-memory.js', import.meta.url).href;
   const managerModule = new URL('../src/mission-manager.js', import.meta.url).href;
   const childScript = `import path from 'node:path'; import {ProjectMemory} from ${JSON.stringify(memoryModule)}; import {SQLiteMemory} from ${JSON.stringify(sqliteMemoryModule)}; import {missionStart} from ${JSON.stringify(managerModule)}; const memory = process.argv[3] === 'sqlite-wal' ? new SQLiteMemory(path.join(process.argv[1],'memory.sqlite')) : new ProjectMemory(process.argv[1], {durableWrites:false}); const result = await missionStart({router:{cfg:{}},memory}, JSON.parse(process.argv[2])); process.stdout.write(JSON.stringify(result)); await memory.close?.();`;
-  const child = await execFileAsync(process.execPath, ['--input-type=module', '-e', childScript, s.stateDir, JSON.stringify(args), memoryStore], {timeout: 120_000});
-  const restartedReplay = JSON.parse(child.stdout);
-  assert.equal(restartedReplay.job_id, first.job_id);
-  assert.equal(restartedReplay.persisted, true);
-  assert.equal(s.calls.length, dispatchedAfterFirstStart, 'replays never add a second provider dispatch');
-  release();
+    const child = await execFileAsync(process.execPath, ['--input-type=module', '-e', childScript, s.stateDir, JSON.stringify(args), memoryStore], {timeout: 120_000});
+    const restartedReplay = JSON.parse(child.stdout);
+    assert.equal(restartedReplay.job_id, first.job_id);
+    assert.equal(restartedReplay.persisted, true);
+    assert.equal(s.calls.length, dispatchedAfterFirstStart, 'replays never add a second provider dispatch');
+  } finally {
+    // A failed assertion or restart probe must not leave the provider blocked.
+    release();
+  }
   await waitFor(async () => settled((await missionStatus(s.memory, {job_id: first.job_id})).status), {attempts: 3600, delay: 50});
 }
 
