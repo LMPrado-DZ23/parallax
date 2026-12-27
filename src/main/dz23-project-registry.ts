@@ -52,6 +52,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export class Dz23ProjectRegistry {
+  // Instances in the same desktop process share a queue per registry. The
+  // filesystem lock remains necessary for other desktop processes.
+  private static readonly writeQueues = new Map<string, Promise<void>>()
   private readonly filePath: string
   private queue: Promise<void> = Promise.resolve()
 
@@ -163,6 +166,19 @@ export class Dz23ProjectRegistry {
   /** Serialize read-modify-write across desktop processes. Never remove a lock
    * whose ownership cannot be established after a crash. */
   private async withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
+    const previous = Dz23ProjectRegistry.writeQueues.get(this.filePath) ?? Promise.resolve()
+    let release!: () => void
+    const current = new Promise<void>(resolveQueue => { release = resolveQueue })
+    Dz23ProjectRegistry.writeQueues.set(this.filePath, current)
+    await previous
+    try { return await this.withFilesystemWriteLock(operation) }
+    finally {
+      release()
+      if (Dz23ProjectRegistry.writeQueues.get(this.filePath) === current) Dz23ProjectRegistry.writeQueues.delete(this.filePath)
+    }
+  }
+
+  private async withFilesystemWriteLock<T>(operation: () => Promise<T>): Promise<T> {
     await mkdir(dirname(this.filePath), {recursive: true})
     const lock = `${this.filePath}.lock`
     const deadline = Date.now() + 5000
