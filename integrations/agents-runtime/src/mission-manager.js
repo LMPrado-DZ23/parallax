@@ -361,6 +361,14 @@ async function launchJob(deps, job) {
       Number.isFinite(remainingDeadlineMs) ? remainingDeadlineMs : Number.MAX_SAFE_INTEGER)));
   timer.unref?.();
   job.settled = execute(job, deps).catch(async error => {
+    // A rejected transition is a known atomic refusal. Preserve the persisted
+    // state and report failure locally without attempting another state write.
+    if (error?.code === 'invalid_job_transition') {
+      job.persistenceError = undefined;
+      job.state = 'failed';
+      job.reason = error.code;
+      return;
+    }
     // Do not overwrite an uncertain write with a second, invented outcome.
     if (job.persistenceError || job.fenceError) throw job.persistenceError || job.fenceError;
     job.state = ['cancelled', 'deadline_exceeded'].includes(error?.code) ? error.code : 'failed';
