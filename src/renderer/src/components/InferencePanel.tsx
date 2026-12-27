@@ -1,8 +1,9 @@
-import { ArrowUpRight, Cpu, KeyRound, PanelLeftOpen, PlugZap, RefreshCw } from 'lucide-react'
+import { ArrowUpRight, KeyRound, PanelLeftOpen, PlugZap, RefreshCw } from 'lucide-react'
 import { providerReady, useStore } from '../store'
 import { Button, cn } from './ui'
 import { ClaudeCodeDestination } from './ClaudeCodeDestination'
 import { ClaudeDesktopDestination } from './ClaudeDesktopDestination'
+import { CodexDestination } from './CodexDestination'
 
 function connectionMethod(provider: ReturnType<typeof useStore.getState>['providers'][number]): string {
   if (provider.oauth) return 'OAuth'
@@ -94,18 +95,7 @@ export function InferencePanel() {
           <div className="mt-4 grid gap-3 lg:grid-cols-3">
             <ClaudeCodeDestination />
             <ClaudeDesktopDestination />
-            {[
-              { name: 'Codex Desktop', detail: 'Aplicativo desktop · MCP/protocolo oficialmente suportado' },
-            ].map((destination) => (
-              <article key={destination.name} className="rounded-lg border border-line px-4 py-3">
-                <div className="flex items-center gap-2">
-                  <Cpu className="size-4 text-muted" aria-hidden="true" />
-                  <h3 className="text-sm font-medium">{destination.name}</h3>
-                  <span className="ml-auto rounded-full bg-hover px-2 py-1 text-[11px] text-muted">Não verificado</span>
-                </div>
-                <p className="mt-2 text-xs text-muted">{destination.detail}</p>
-              </article>
-            ))}
+            <CodexDestination />
           </div>
           <p className="mt-3 text-xs text-muted">Provedores por API/OAuth são rotas de inferência. CLIs são agentes executores/revisores via MCP/adaptador e não são tratadas como endpoints de modelo.</p>
         </section>
