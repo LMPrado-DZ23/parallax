@@ -45,3 +45,7 @@ Commits locais d40bf7b e 36b25a8 corrigem o limite de linhas do runtime, os test
 0812246 corrige a seleção de destinos em planos manuais. 0654ea9 conecta os controles Claude Code ao bridge existente. Typecheck passou. A autenticação real do cliente permanece não verificada.
 
 O gate do runtime foi iniciado em dist/runtime-gate-36b25a8.log. O gate anterior foi interrompido sem resumo final e não conta como PASS. Conferir o resultado do processo e repetir as verificações afetadas antes de homologar. O último push remoto foi 9a016a4, CI 52089347683 falhou. O GOAL vigente proíbe novos pushes, publicação e gastos.
+
+## Autorização de push da branch de trabalho
+
+O proprietário autorizou explicitamente enviar todos os commits de melhorias à branch `codex/v41-parallax-integration` do Parallax. O push de `7214c2c` foi confirmado no remoto e iniciou o CI [52186647254](https://github.com/LMPrado-DZ23/parallax/actions/runs/52186647254). Esta autorização atualiza a restrição anterior apenas para push dessa branch. Merge, release, deploy e gastos adicionais continuam sem autorização.
