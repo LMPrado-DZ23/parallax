@@ -421,7 +421,7 @@ export function createAcpDagExecutor({cfg, runtimeId, resolveWorkspace, budgetMs
         capabilities, ...(task.output_schema !== undefined ? {outputSchema:task.output_schema} : {}),
         ...(task.review_changes !== undefined ? {reviewChanges: task.review_changes} : {})
       }, {cfg, signal, resolveRuntime, verifyRuntime, startIsolatedProcess, createReader, createStagedFilesystem,
-        nativeSession:resolveNativeSession?.({job, task, runtimeId}),
+        nativeSession:resolveNativeSession?.({job, task:attemptId === task.attempt_id ? task : {...task, attempt:2, attempt_id:attemptId}, runtimeId}),
         claimDispatch:async () => {
           try { return await task.claimDispatch() === true; }
           catch (cause) { throw fail('acp_dispatch_reservation_failed', 'ACP dispatch reservation could not be persisted', {effects:'unknown', cause}); }

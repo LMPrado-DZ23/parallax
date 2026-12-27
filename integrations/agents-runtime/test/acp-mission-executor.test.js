@@ -648,6 +648,23 @@ function structuredFallbackFixture({networkDisabled = true, cleanup, dispatchLim
   return {run,primary,fallback,launches,events,dispatches:()=>dispatches};
 }
 
+test('native continuity receives the actual profile and attempt on escalation', async () => {
+  const primary = fixtureAgent({text:'invalid'}), fallback = fixtureAgent({text:'{"ok":true}'});
+  const observed = [];
+  const executor = createAcpDagExecutor({cfg:{}, runtimeId:'primary-v1', networkDisabled:true,
+    resolveWorkspace:()=>process.cwd(), routeDecisionSha256:'f'.repeat(64),
+    resolveRuntimeId:({task})=>task.attempt===2?'fallback-v1':'primary-v1',
+    resolveRuntime:async id=>({...depsProfile(),id}), verifyRuntime:async profile=>({...profile,verified:true}),
+    createReader:async()=>async()=>'', startIsolatedProcess:async({runtime})=>runtime.id==='primary-v1'?primary:fallback,
+    resolveNativeSession:context=>{observed.push([context.runtimeId,context.task.attempt,context.task.attempt_id]); return undefined;}});
+  let dispatches = 0;
+  await executor({job:{id:'job-1',project_id:'project-1',mission_id:'mission-1'}, task:{id:'task-1',attempt:1,
+    attempt_id:'attempt-1',role:'reviewer',prompt:'Return JSON',output_schema:{type:'object',properties:{ok:{type:'boolean'}},required:['ok']},
+    claimDispatch:async()=>{dispatches++;return true;},recordRouteAttempt:async()=>true}});
+  assert.deepEqual(observed,[['primary-v1',1,'attempt-1'],['fallback-v1',2,'attempt-1:fallback']]);
+  assert.equal(dispatches,3);
+});
+
 test('structured correction precedes a single verified no-effect fallback', async () => {
   const f=structuredFallbackFixture();
   const result=await f.run();
