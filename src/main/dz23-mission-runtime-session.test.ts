@@ -99,6 +99,29 @@ describe('Dz23MissionRuntimeSession', () => {
     } finally {internal.jobs.clear()}
   })
 
+  it('rejects malformed resume receipts and does not expose internal fields',async()=>{
+    const session=await setup()
+    const internal=session as unknown as {jobs:Map<string,{project_id:string;mission_id:string;lease_token:string;status:string;ownedBySession:boolean}>
+      ensureStarted:()=>Promise<void>;call:(name:string,args:Record<string,unknown>)=>Promise<unknown>}
+    const oldJob=`job-${'1'.repeat(36)}`,newJob=`job-${'2'.repeat(36)}`
+    const job={project_id:'session-test',mission_id:'mission-resume',lease_token:'private-token',status:'paused',ownedBySession:true}
+    internal.jobs.set(oldJob,job)
+    vi.spyOn(internal,'ensureStarted').mockResolvedValue()
+    const call=vi.spyOn(internal,'call')
+    const status={project_id:job.project_id,mission_id:job.mission_id,job_id:oldJob,status:'paused'}
+    const receipt={project_id:job.project_id,mission_id:job.mission_id,job_id:newJob,status:'queued',lease_token:'new-private-lease-token'}
+    try {
+      for(const invalid of [null,[],{...receipt,project_id:'other'},{...receipt,status:'invented'},{...receipt,job_id:oldJob}]) {
+        call.mockResolvedValueOnce(status).mockResolvedValueOnce(invalid)
+        await expect(session.resume(oldJob)).rejects.toThrow(/invalid or out-of-scope mission_resume receipt/)
+        expect(internal.jobs.size).toBe(1)
+      }
+      call.mockResolvedValueOnce(status).mockResolvedValueOnce({...receipt,extra:'internal'})
+      await expect(session.resume(oldJob)).resolves.toEqual({project_id:job.project_id,mission_id:job.mission_id,job_id:newJob,status:'queued'})
+      expect(internal.jobs.get(newJob)?.lease_token).toBe(receipt.lease_token)
+    } finally {internal.jobs.clear()}
+  })
+
   it('validates status again after a cancellation lease is lost',async()=>{
     const session=await setup()
     const internal=session as unknown as {jobs:Map<string,{project_id:string;mission_id:string;lease_token:string;status:string;ownedBySession:boolean}>

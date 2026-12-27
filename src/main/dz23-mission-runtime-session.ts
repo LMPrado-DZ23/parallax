@@ -247,8 +247,8 @@ export class Dz23MissionRuntimeSession {
       // Do not forward this session's internal fence token as an external lease token.
       // The runtime must create a fresh internal fence for durable queue recovery.
       const result = await this.call('mission_resume',{job_id:jobId}) as Record<string,unknown>
-      const validLease = typeof result.lease_token === 'string' && result.lease_token.length >= 16 && result.lease_token.length <= 512
-      if (result.project_id !== job.project_id || result.mission_id !== job.mission_id || typeof result.job_id !== 'string'
+      const validLease = result && typeof result.lease_token === 'string' && result.lease_token.length >= 16 && result.lease_token.length <= 512
+      if (!result || typeof result !== 'object' || Array.isArray(result) || result.project_id !== job.project_id || result.mission_id !== job.mission_id || typeof result.job_id !== 'string'
           || !/^job-[0-9a-f-]{36}$/i.test(result.job_id) || result.job_id === jobId || !validLease
           || typeof result.status !== 'string' || !JOB_STATUSES.has(result.status)) {
         throw new Error('DZ23 returned an invalid or out-of-scope mission_resume receipt')
@@ -256,7 +256,7 @@ export class Dz23MissionRuntimeSession {
       job.status = 'resumed'
       this.jobs.set(result.job_id,{project_id:job.project_id,mission_id:job.mission_id,lease_token:result.lease_token as string,
         status:result.status,ownedBySession:true})
-      return this.withoutLease(result) as {job_id:string;project_id:string;mission_id:string;status:string}
+      return {job_id:result.job_id,project_id:job.project_id,mission_id:job.mission_id,status:result.status}
     })
   }
 
