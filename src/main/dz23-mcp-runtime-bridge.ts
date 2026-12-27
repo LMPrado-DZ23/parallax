@@ -9,7 +9,8 @@ import { publicStoredResultList } from './provider-bridge-argument-policy'
 
 const MAX_REQUEST_BYTES = 64 * 1024
 const MAX_RUNTIME_INSPECT_BYTES = 1_100_000
-const MAX_RESPONSE_BYTES = 1024 * 1024
+// JSON escaping can expand a 256 KiB result to six bytes per character.
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 const MAX_IN_FLIGHT = 8
 const PROJECT_ID = /^parallax-[a-f0-9]{32}$/
 const MISSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/

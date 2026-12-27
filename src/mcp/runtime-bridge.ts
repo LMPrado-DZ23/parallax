@@ -7,7 +7,8 @@ import { reviewSynthesisInput, type ReviewSynthesisInput } from '../shared/revie
 const TOKEN = /^[a-f0-9]{64}$/
 const PROJECT_ID = /^parallax-[a-f0-9]{32}$/
 const MISSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/
-const MAX_RESPONSE_BYTES = 1_000_000
+// JSON escaping can expand a 256 KiB result to six bytes per character.
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 // Mission starts wait for an explicit desktop consent decision.
 const MISSION_CONSENT_TIMEOUT_MS = 300_000
 type RequestControl = {signal?:AbortSignal}

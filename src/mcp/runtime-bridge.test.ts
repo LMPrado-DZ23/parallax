@@ -70,12 +70,23 @@ describe('Parallax MCP runtime bridge client', () => {
     expect(()=>bridge.inspectAgentRuntimeTool?.({tool:'patch_validate_status',arguments:{project_id:'other',job_id:'../bad'}})).toThrow(/patch validation job request/i)
   })
 
+  it('accepts a maximally escaped bounded result response', async () => {
+    const root=await mkdtemp(join(tmpdir(),'parallax-mcp-client-'))
+    roots.push(root)
+    await writeFile(join(root,'dz23-mcp-runtime.json'),JSON.stringify({version:1,url:'http://127.0.0.1:43210',token:'a'.repeat(64)}))
+    const content='\u0001'.repeat(262144)
+    const fetchImpl:typeof fetch=async()=>new Response(JSON.stringify({status:'read',content}))
+    const bridge=createParallaxRuntimeBridge(root,fetchImpl)
+    await expect(bridge.readStoredResult!({request_id:'8ac2a930-9b4a-4e74-994b-300f376982eb',result_id:'a'.repeat(16)}))
+      .resolves.toMatchObject({status:'read',content})
+  })
+
   it('rejects oversized responses while reading the stream', async () => {
     const root = await mkdtemp(join(tmpdir(),'parallax-mcp-client-'))
     roots.push(root)
     await writeFile(join(root,'dz23-mcp-runtime.json'),JSON.stringify({version:1,url:'http://127.0.0.1:43210',token:'a'.repeat(64)}))
     const fetchImpl: typeof fetch = async () => new Response(new ReadableStream<Uint8Array>({
-      start(controller) { controller.enqueue(new Uint8Array(1_000_001)); controller.close() },
+      start(controller) { controller.enqueue(new Uint8Array(2 * 1024 * 1024 + 1)); controller.close() },
     }),{status:200})
     const bridge = createParallaxRuntimeBridge(root,fetchImpl)
     await expect(bridge.listProjects()).rejects.toThrow('oversized response')
