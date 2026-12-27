@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js'
+import { ErrorCode, McpError, ListResourcesRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { ParallaxRuntimeBridge } from './runtime-bridge'
 
@@ -46,5 +46,41 @@ export function registerDz23Resources(server: McpServer, runtime: ParallaxRuntim
       const result = await runtime.missionStatus({ project_id: match[1], mission_id: match[2] })
       return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(result) }] }
     } catch { return unavailable() }
+  })
+  // Enumerate one registered project's mission page per request. The SDK's template
+  // list callback does not receive the request cursor, so handle pagination here.
+  server.server.setRequestHandler(ListResourcesRequestSchema, async ({ params }) => {
+    let position = 0
+    let cursor: string | undefined
+    if (params?.cursor !== undefined) {
+      const match = /^(\d{1,4}):(\d{1,16}|-)$/.exec(params.cursor)
+      if (!match) throw new McpError(ErrorCode.InvalidParams, 'Invalid resource cursor')
+      position = Number(match[1])
+      cursor = match[2] === '-' ? undefined : match[2]
+    }
+    try {
+      const projects = z.object({ projects: z.array(z.object({ project_id: z.string().regex(projectId) })).max(1000) })
+        .parse(await runtime.listProjects()).projects.map(p => p.project_id).sort()
+      if (new Set(projects).size !== projects.length) return unavailable()
+      if (position > projects.length || (cursor !== undefined && position === projects.length)) {
+        throw new McpError(ErrorCode.InvalidParams, 'Invalid resource cursor')
+      }
+      const resources = params?.cursor === undefined ? [{ uri: 'parallax://projects', name: 'registered-projects', mimeType: 'application/json' }] : []
+      if (position === projects.length) return { resources }
+      const project = projects[position]
+      const page = z.object({
+        missions: z.array(z.object({ project_id: z.literal(project), mission_id: z.string().regex(missionId) })).max(50),
+        next_cursor: z.string().regex(/^\d{1,16}$/).optional(),
+      }).parse(await runtime.listMissions({ project_id: project, limit: 50, ...(cursor ? { cursor } : {}) }))
+      if (page.next_cursor !== undefined && page.next_cursor === cursor) return unavailable()
+      resources.push(...page.missions.map(m => ({ uri: `parallax://mission/${project}/${m.mission_id}`,
+        name: `${project}/${m.mission_id}`, mimeType: 'application/json' })))
+      const next = page.next_cursor !== undefined ? `${position}:${page.next_cursor}`
+        : position + 1 < projects.length ? `${position + 1}:-` : undefined
+      return { resources, ...(next ? { nextCursor: next } : {}) }
+    } catch (error) {
+      if (error instanceof McpError && error.code === ErrorCode.InvalidParams) throw error
+      return unavailable()
+    }
   })
 }
