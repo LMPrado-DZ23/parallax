@@ -1,5 +1,15 @@
 # Continuidade do Parallax V4.1
 
+## Cadastro de projetos — 1508ce7
+
+Os commits `0582d36`, `59d4e45` e `1508ce7` restringem a inspeção Git à
+subpasta registrada, serializam gravações entre instâncias e limitam a leitura
+do registro a arquivos regulares de até 2 MiB. A suíte do inspetor passou 6/6.
+A suíte do registro passou 8/9, com o teste de symlink ignorado no Windows.
+Uma execução anterior apresentou EPERM na disputa de mkdir; o código passou
+a aguardar esse erro transitório no Windows com prazo limitado. A recuperação
+de lock após crash exige inspeção manual para evitar remover lock de outro processo.
+
 ## Cancelamento OAuth — e2986f8
 
 O controlador exige confirmação `ok: true` do serviço antes de remover o
