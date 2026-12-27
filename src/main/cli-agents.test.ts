@@ -653,6 +653,26 @@ describe('detecção falha fechada', () => {
 })
 
 describe('execução de um turno', () => {
+  it('awaits only the requested turn cleanup while preserving the global shutdown wait', async () => {
+    const agents = new CliAgents([])
+    const internals = agents as unknown as {cleaning:Set<Promise<unknown>>; cleaningByTurn:Map<string,Promise<unknown>>}
+    let finishFirst!:()=>void, finishSecond!:()=>void
+    const first = new Promise<void>(resolve => { finishFirst = resolve })
+    const second = new Promise<void>(resolve => { finishSecond = resolve })
+    internals.cleaning.add(first); internals.cleaning.add(second)
+    void first.then(() => internals.cleaning.delete(first))
+    void second.then(() => internals.cleaning.delete(second))
+    internals.cleaningByTurn.set('first', first); internals.cleaningByTurn.set('second', second)
+    let allDone = false
+    const all = agents.whenClean().then(() => { allDone = true })
+    try {
+      const current = agents.whenClean('first')
+      finishFirst()
+      await current
+      expect(allDone).toBe(false)
+    } finally { finishSecond(); await all; internals.cleaning.clear(); internals.cleaningByTurn.clear() }
+    expect(allDone).toBe(true)
+  })
   // Answers --version/--help like a CLI that has every read-only flag, then runs `body` for a turn.
   const PROBE = `const a = process.argv.slice(2); if (a.includes('--version')) { console.log('9.9.9'); process.exit(0) } if (a.includes('--help')) { console.log(${JSON.stringify(
     CLI_DEFINITIONS.flatMap((d) => d.requiredHelp?.tokens ?? [])
