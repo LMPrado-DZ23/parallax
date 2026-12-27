@@ -9,11 +9,12 @@ import { authForProvider } from './auth'
 import { ProviderError, type ChatRequest, type ChatResult, type ProviderAdapter, type StreamHandlers } from './types'
 
 function endpoint(provider: ProviderConfig, path: string): string {
-  if (!provider.baseUrl) throw new ProviderError(`Set a base URL for ${provider.name} in Settings → Providers.`)
+  if (!provider.baseUrl) throw new ProviderError(`Set a base URL for ${provider.name} in Settings â†’ Providers.`)
   return provider.baseUrl.replace(/\/+$/, '') + path
 }
 
 interface StreamChunk {
+  model?: string
   choices?: Array<{
     delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null; refusal?: string | null }
     finish_reason?: string | null
@@ -26,9 +27,9 @@ function connectionError(provider: ProviderConfig, err: unknown): ProviderError 
   const reason = err instanceof Error ? err.message : String(err)
   const hint =
     runtime === 'web' && typeof window !== 'undefined'
-        ? ' O provedor pode não aceitar requisições de uma página web; o aplicativo desktop não tem essa limitação.'
+        ? ' O provedor pode nÃ£o aceitar requisiÃ§Ãµes de uma pÃ¡gina web; o aplicativo desktop nÃ£o tem essa limitaÃ§Ã£o.'
       : ''
-  return new ProviderError(`Não foi possível alcançar ${provider.baseUrl}: ${reason}.${hint}`)
+  return new ProviderError(`NÃ£o foi possÃ­vel alcanÃ§ar ${provider.baseUrl}: ${reason}.${hint}`)
 }
 
 export const openaiAdapter: ProviderAdapter = {
@@ -75,6 +76,9 @@ export const openaiAdapter: ProviderAdapter = {
         if (chunk.error) {
           throw new ProviderError(`${provider.name}: ${describeProviderError(chunk.error)}`)
         }
+        if (typeof chunk.model === 'string' && chunk.model && chunk.model !== model.id) {
+          result.servedBy = chunk.model
+        }
         const choice = chunk.choices?.[0]
         const delta = choice?.delta
         if (delta) {
@@ -94,7 +98,7 @@ export const openaiAdapter: ProviderAdapter = {
       throw err
     }
     if (refusal) result.refusal = { explanation: refusal }
-    if (result.stopReason === 'length') result.notice = 'A resposta atingiu o limite de tokens de saída.'
+    if (result.stopReason === 'length') result.notice = 'A resposta atingiu o limite de tokens de saÃ­da.'
     if (result.stopReason === 'content_filter') result.notice = 'O provedor filtrou parte desta resposta.'
     return result
   },

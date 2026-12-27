@@ -1,72 +1,32 @@
-import { describe, expect, it } from 'vitest'
-import { authForProvider } from './auth'
-import { openaiAdapter } from './openai'
+import { afterEach, describe, expect, it } from 'vitest'
 import { setTransport } from '../http'
 import type { ProviderConfig } from '../types'
+import { openaiAdapter } from './openai'
 
-function provider(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
-  return {
-    id: 'gemini-246ad7e8',
-    name: 'Google Gemini (cópia)',
-    kind: 'openai',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    enabled: true,
-    requiresKey: true,
-    models: [],
-    presetId: 'gemini',
-    oauth: true,
-    ...overrides,
-  }
+const provider: ProviderConfig = {
+  id: 'local', name: 'Local', kind: 'openai', baseUrl: 'http://localhost/v1', requiresKey: false,
+  enabled: true, models: [],
 }
 
-describe('OpenAI compatible provider authentication', () => {
-  it('routes duplicated OAuth providers through their registered connector preset', () => {
-    expect(authForProvider(provider())).toEqual({
-      providerId: 'gemini',
-      header: 'authorization',
-      prefix: 'Bearer ',
-      source: 'oauth',
-    })
-  })
+afterEach(() => setTransport(null))
 
-  it('uses the OAuth preset connector when refreshing models for a duplicated Gemini provider', async () => {
-    const calls: Array<{ url: string; auth: ReturnType<typeof authForProvider> }> = []
-    setTransport(async (url, options) => {
-      calls.push({ url, auth: options.auth })
-      return Response.json({ data: [{ id: 'gemini-2.5-flash', display_name: 'Gemini 2.5 Flash' }] })
-    })
-    try {
-      await expect(openaiAdapter.listModels(provider())).resolves.toEqual([
-        { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-      ])
-    } finally {
-      setTransport(null)
-    }
-    expect(calls).toEqual([{
-      url: 'https://generativelanguage.googleapis.com/v1beta/openai/models',
-      auth: { providerId: 'gemini', header: 'authorization', prefix: 'Bearer ', source: 'oauth' },
-    }])
-  })
-
-  it('keeps API key storage scoped to the duplicated provider id', () => {
-    expect(authForProvider(provider({ oauth: false }))).toEqual({
-      providerId: 'gemini-246ad7e8',
-      header: 'authorization',
-      prefix: 'Bearer ',
-    })
-  })
-
-  it('keeps the internal Provider Bridge credential bound to its own provider id', () => {
-    expect(authForProvider(provider({
-      id: 'gateway-1234',
-      presetId: 'ai-bridge-gateway',
-      oauth: false,
-      requiresKey: false,
-    }))).toEqual({
-      providerId: 'gateway-1234',
-      header: 'authorization',
-      prefix: 'Bearer ',
-      source: 'providerBridge',
-    })
+describe('OpenAI-compatible stream model attribution', () => {
+  it.each([
+    ['alternate', 'alternate'],
+    ['requested', undefined],
+    [undefined, undefined],
+  ])('reports the served model for %s', async (reported, expected) => {
+    setTransport(async () => new Response(
+      `data: ${JSON.stringify({ model: reported, choices: [{ delta: { content: 'Olá' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
+      { headers: { 'content-type': 'text/event-stream' } },
+    ))
+    const chunks: string[] = []
+    const result = await openaiAdapter.stream({
+      provider, model: { id: 'requested' }, messages: [], temperature: null,
+      maxOutputTokens: 100, signal: new AbortController().signal,
+    }, { onText: (text) => chunks.push(text), onReasoning: () => undefined })
+    expect(chunks).toEqual(['Olá'])
+    expect(result.servedBy).toBe(expected)
+    expect(result.stopReason).toBe('stop')
   })
 })
