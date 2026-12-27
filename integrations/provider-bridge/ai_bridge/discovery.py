@@ -8,7 +8,7 @@ ou quando o endpoint é local.
 from __future__ import annotations
 
 import logging
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 
@@ -105,6 +105,39 @@ def fetch_models(base_url: str, headers: dict, provider_name: str = '',
         if not models:
             last_error = 'nenhum modelo retornado'
             continue
+        # Claude's Models API is paginated with has_more/last_id and after_id.
+        # Only use this protocol for the Anthropic endpoint or an explicitly
+        # versioned Anthropic-compatible endpoint. Never follow response URLs.
+        anthropic = (urlsplit(base).hostname == 'api.anthropic.com' or
+                     any(key.lower() == 'anthropic-version' for key in headers))
+        if anthropic and isinstance(payload, dict):
+            seen_ids = {model['id'] for model in models}
+            cursors = set()
+            for _ in range(99):
+                if not payload.get('has_more'):
+                    break
+                cursor = payload.get('last_id')
+                if not isinstance(cursor, str) or not cursor or cursor in cursors:
+                    return {'ok': False, 'error': 'paginação de modelos inválida'}
+                cursors.add(cursor)
+                try:
+                    page = httpx.get(url + '?' + urlencode({'after_id': cursor}),
+                                     headers=request_headers, timeout=timeout, follow_redirects=False)
+                    if page.status_code != 200:
+                        return {'ok': False, 'error': f'HTTP {page.status_code} na paginação'}
+                    payload = page.json()
+                except httpx.HTTPError as exc:
+                    return {'ok': False, 'error': f'falha de conexão ({type(exc).__name__})'}
+                except ValueError:
+                    return {'ok': False, 'error': 'resposta de paginação não é JSON'}
+                if not isinstance(payload, dict) or not isinstance(payload.get('data'), list):
+                    return {'ok': False, 'error': 'paginação de modelos inválida'}
+                for model in _parse_models(payload):
+                    if model['id'] not in seen_ids:
+                        seen_ids.add(model['id'])
+                        models.append(model)
+            if payload.get('has_more'):
+                return {'ok': False, 'error': 'limite de páginas de modelos excedido'}
         for model in models:
             model['free'] = classify_free(provider_name, model['id'], base_url)
         models.sort(key=lambda m: m['id'].lower())
