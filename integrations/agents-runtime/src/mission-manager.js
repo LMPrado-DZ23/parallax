@@ -10,6 +10,7 @@ export {missionLifecycleForDag, JOB_TRANSITION_LIMIT} from './mission-recovery.j
 import {assertMissionFence, claimMissionFence, missionFenceForToken, releaseMissionFence, updateMissionFenced} from './mission-fencing.js';
 import {assertLease, claimMission} from './coordination.js';
 import {assertJobTransition, jobStateForLoopStatus} from './mission-job-state.js';
+import {assertPersistedJobTransition, isPersistedTransitionRejection, canHandleTransitionRejection} from './mission-transition-rejection.js';
 import {withMissionAdmission} from './mission-admission.js';
 import {authorizeMissionTaskRedrive, validateMissionTaskRedriveSpec, validateQueuedMissionTaskRedrive} from './mission-task-reconciliation.js';
 import {validatePreDispatchMissionTaskRedriveRecovery, prepareMissionTaskRedriveDag} from './mission-task-redrive-recovery.js';
@@ -55,8 +56,8 @@ const saveLoop = async (memory, job, fields, options = {}) => {
   try {
     return await saveLoopWrite(memory, job, fields, options);
   } catch (error) {
-    if (['mission_lease_lost', 'mission_lease_denied'].includes(error?.code)) job.fenceError = error;
-    else job.persistenceError = error;
+    if (['mission_lease_lost', 'mission_lease_denied'].includes(error?.code)) job.fenceError ||= error;
+    else if (!isPersistedTransitionRejection(error)) job.persistenceError ||= error;
     throw error;
   }
 };
@@ -111,11 +112,11 @@ const saveLoopWrite = async (memory, job, fields, {releaseFence = false} = {}) =
     // Validate against the state read inside the same atomic mutation. The in-process
     // snapshot above is useful for early rejection, but it cannot be the CAS authority.
     const persistedState = previous?.job_id === job.id ? previous.state : undefined;
-    assertJobTransition(persistedState, state);
+    assertPersistedJobTransition(persistedState, state);
     let archived = null;
     if (previous && previous.job_id !== job.id && !history.some(item => item.job_id === previous.job_id)) {
       if (previous.state === 'paused' && job.resumes_job_id === previous.job_id) {
-        assertJobTransition(previous.state, 'superseded');
+        assertPersistedJobTransition(previous.state, 'superseded');
         archived = {...previous, state: 'superseded', superseded_by: job.id, updated_at: updatedAt};
       } else if (['queued', 'running', 'paused'].includes(previous.state)) {
         throw new ToolError('mission_reconciliation_required', 'An earlier nonterminal mission job must be resumed or reconciled before starting another job', {job_id: previous.job_id, state: previous.state});
@@ -363,8 +364,7 @@ async function launchJob(deps, job) {
   job.settled = execute(job, deps).catch(async error => {
     // A rejected transition is a known atomic refusal. Preserve the persisted
     // state and report failure locally without attempting another state write.
-    if (error?.code === 'invalid_job_transition') {
-      job.persistenceError = undefined;
+    if (canHandleTransitionRejection(error, job)) {
       job.state = 'failed';
       job.reason = error.code;
       return;
