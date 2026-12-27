@@ -4,6 +4,7 @@ type ControlInput = { tool: OwnedMissionJobTool; jobId: string; leaseToken?: str
 type Dependencies = {
   signal: AbortSignal
   owner: OwnedMissionJob
+  isCurrent?: () => Promise<boolean>
   confirm?: (action: 'pause' | 'cancel') => Promise<boolean>
   pause: () => Promise<Record<string, unknown>>
   cancel: () => Promise<Record<string, unknown>>
@@ -33,6 +34,8 @@ export async function controlOwnedMissionJob(input: ControlInput, dependencies: 
   if (!allowed) return tool==='mission_pause'
     ? {job_id:jobId,status:'owner_declined',pause_requested:false}
     : {job_id:jobId,status:'owner_declined'}
+  if (dependencies.isCurrent && !await dependencies.isCurrent()) throw new Error('A missao selecionada mudou durante a confirmacao.')
+  signal.throwIfAborted()
   if (tool==='mission_pause') {
     const result=await dependencies.pause()
     return {job_id:jobId,status:typeof result.status==='string'?result.status:'unknown',pause_requested:result.pause_requested===true}

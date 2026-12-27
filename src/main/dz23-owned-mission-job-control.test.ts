@@ -30,6 +30,15 @@ describe('owner-confirmed app mission job control',()=>{
     expect(cancel).not.toHaveBeenCalled()
   })
 
+  it('does not dispatch after the selected mission changes during confirmation',async()=>{
+    const pause=vi.fn(async()=>({status:'running',pause_requested:true}))
+    await expect(controlOwnedMissionJob({tool:'mission_pause',jobId:'job-a'},{
+      owner,signal:new AbortController().signal,confirm:async()=>true,isCurrent:async()=>false,
+      pause,cancel:async()=>({}),resume:async()=>({}),
+    })).rejects.toThrow(/missao selecionada mudou/)
+    expect(pause).not.toHaveBeenCalled()
+  })
+
   it('keeps app-session lease private and returns only the resumed job handle',async()=>{
     const resume=vi.fn(async()=>({status:'resumed',project_id:owner.projectId,mission_id:owner.missionId,
       job_id:`job-${'3'.repeat(36)}`,job_status:'queued',lease_token:'hidden'}))

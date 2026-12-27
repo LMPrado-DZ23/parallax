@@ -2685,6 +2685,10 @@ if (!app.requestSingleInstanceLock()) {
             if (owned) {
               return controlOwnedMissionJob({tool:input.tool,jobId:jobId as string,...(typeof leaseToken==='string'?{leaseToken:leaseToken as string}:{})},{
                 owner:{projectId:owned.project.project_id,projectName:owned.project.name,missionId:owned.missionId},signal:control.signal,
+                isCurrent:async()=>{
+                  const current=await resolveSelectedDz23MissionJob(jobId as string)
+                  return current?.project.project_id===owned.project.project_id && current.missionId===owned.missionId
+                },
                 confirm:async action=>{
                   if (!mainWindow||mainWindow.isDestroyed()) throw new Error('A trusted Parallax window is required to control this mission job.')
                   const isPause=action==='pause'
