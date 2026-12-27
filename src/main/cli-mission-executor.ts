@@ -130,7 +130,7 @@ export function createCliMissionExecutor(cliAgents: Pick<CliAgents, 'stream' | '
       return { status: 'completed', content: output, provider: 'cli', model: task.cli_id }
     } finally {
       signal.removeEventListener('abort', onAbort)
-      await cliAgents.whenClean()
+      await cliAgents.whenClean(id)
     }
   }
 }

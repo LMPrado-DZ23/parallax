@@ -982,6 +982,7 @@ export class CliAgents {
   private readonly stops = new Map<string, () => void>()
   /** Cleanups still running after a stopped turn returned. */
   private readonly cleaning = new Set<Promise<unknown>>()
+  private readonly cleaningByTurn = new Map<string, Promise<unknown>>()
   /** Identity (paths, sizes, times) of the executable whose read-only flags were checked, per CLI. */
   private readonly verified = new Map<string, string>()
   private cache: { at: number; list: CliAgentInfo[] } | null = null
@@ -1308,7 +1309,11 @@ export class CliAgents {
       // A stopped turn does not make the user wait for the cleanup.
       const cleaning = cleanup().catch(() => undefined)
       this.cleaning.add(cleaning)
-      void cleaning.finally(() => this.cleaning.delete(cleaning))
+      this.cleaningByTurn.set(id, cleaning)
+      void cleaning.finally(() => {
+        this.cleaning.delete(cleaning)
+        if (this.cleaningByTurn.get(id) === cleaning) this.cleaningByTurn.delete(id)
+      })
       if (!interrupted) await cleaning
     }
   }
@@ -1537,8 +1542,12 @@ export class CliAgents {
     else child.once('exit', exited)
   }
 
-  /** Resolves when no cleanup is left running. */
-  async whenClean(): Promise<void> {
+  /** Wait for one turn's cleanup, or all turns during application shutdown. */
+  async whenClean(id?: string): Promise<void> {
+    if (id !== undefined) {
+      await this.cleaningByTurn.get(id)
+      return
+    }
     while (this.cleaning.size) await Promise.all(this.cleaning)
   }
 

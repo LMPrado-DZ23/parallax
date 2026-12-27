@@ -48,6 +48,7 @@ describe('createCliMissionExecutor', () => {
     expect(stream.mock.calls[0][1]).toBe('codex')
     expect(cancel).not.toHaveBeenCalled()
     expect(whenClean).toHaveBeenCalledOnce()
+    expect(whenClean).toHaveBeenCalledWith(stream.mock.calls[0][0])
   })
 
   it('runs a text-only patch author and requires a unified diff result', async () => {
