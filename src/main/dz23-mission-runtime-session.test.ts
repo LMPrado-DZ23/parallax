@@ -78,6 +78,27 @@ describe('Dz23MissionRuntimeSession', () => {
     } finally {internal.jobs.clear()}
   })
 
+  it('rejects invalid pause receipts and exposes only the documented fields',async()=>{
+    const session=await setup()
+    const internal=session as unknown as {jobs:Map<string,{project_id:string;mission_id:string;lease_token:string;status:string;ownedBySession:boolean}>
+      ensureStarted:()=>Promise<void>;call:(name:string,args:Record<string,unknown>)=>Promise<unknown>}
+    const job={project_id:'session-test',mission_id:'mission-pause',lease_token:'private-token',status:'running',ownedBySession:true}
+    internal.jobs.set('job-expected',job)
+    vi.spyOn(internal,'ensureStarted').mockResolvedValue()
+    const call=vi.spyOn(internal,'call')
+    const status={project_id:job.project_id,mission_id:job.mission_id,job_id:'job-expected',status:'running'}
+    try {
+      for (const receipt of [null,[],{job_id:'job-expected',status:'invented',pause_requested:true},
+        {job_id:'job-other',status:'running',pause_requested:true},{job_id:'job-expected',status:'running'}]) {
+        call.mockResolvedValueOnce(status).mockResolvedValueOnce(receipt)
+        await expect(session.pause('job-expected')).rejects.toThrow(/invalid mission_pause receipt/)
+        expect(job.status).toBe('running')
+      }
+      call.mockResolvedValueOnce(status).mockResolvedValueOnce({job_id:'job-expected',status:'running',pause_requested:true,lease_token:'private-token',extra:'internal'})
+      await expect(session.pause('job-expected')).resolves.toEqual({job_id:'job-expected',status:'running',pause_requested:true})
+    } finally {internal.jobs.clear()}
+  })
+
   it('validates status again after a cancellation lease is lost',async()=>{
     const session=await setup()
     const internal=session as unknown as {jobs:Map<string,{project_id:string;mission_id:string;lease_token:string;status:string;ownedBySession:boolean}>

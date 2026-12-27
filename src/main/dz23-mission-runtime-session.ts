@@ -224,11 +224,12 @@ export class Dz23MissionRuntimeSession {
       job.status = before.status
       if (!['queued','running'].includes(job.status)) return this.withoutLease(before)
       const result = await this.call('mission_pause',{job_id:jobId}) as Record<string,unknown>
-      if (result.job_id !== jobId || typeof result.status !== 'string' || typeof result.pause_requested !== 'boolean') {
+      if (!result || typeof result !== 'object' || Array.isArray(result) || result.job_id !== jobId
+          || typeof result.status !== 'string' || !JOB_STATUSES.has(result.status) || typeof result.pause_requested !== 'boolean') {
         throw new Error('DZ23 returned an invalid mission_pause receipt')
       }
       job.status = result.status
-      return this.withoutLease(result)
+      return {job_id:jobId, status:result.status, pause_requested:result.pause_requested}
     })
   }
 
