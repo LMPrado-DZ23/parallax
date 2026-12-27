@@ -194,8 +194,10 @@ export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissio
       task_type: node.task_type,
       target: adaptive ? 'auto' : targetFor(node),
     })) },
-    targets: structuredClone(strategy && strategy !== 'first'
-      ? policy.targets.filter(target => nodes.some(node => targetFor(node) === key(target))) : policy.targets), dailyLimitUsd: policy.dailyLimitUsd,
+    // Manual missions disclose and authorize only targets actually selected by
+    // the plan. Adaptive routing needs the full eligible pool at execution time.
+    targets: structuredClone(adaptive ? policy.targets
+      : policy.targets.filter(target => nodes.some(node => targetFor(node) === key(target)))), dailyLimitUsd: policy.dailyLimitUsd,
     ...(routingDisclosure ? { routingDisclosure } : {}),
     callLimitUsd: policy.callLimitUsd, maxCalls: policy.maxCalls, routingMode: adaptive ? 'adaptive' : 'manual',
   }
