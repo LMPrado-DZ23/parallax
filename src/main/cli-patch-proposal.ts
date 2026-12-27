@@ -66,8 +66,8 @@ function parseTargetPaths(lines: string[]): Array<{path: string; operation: CliP
     const oldPath = creating ? undefined : validatePath(oldRaw.replace(/^a\//, ''))
     const newPath = deleting ? undefined : validatePath(newRaw.replace(/^b\//, ''))
     if (oldPath && newPath && oldPath !== newPath) fail('rename or mismatched paths are unsupported')
-    if (gitHeader && ((oldPath && gitHeader[0] !== `a/${oldPath}`) || (newPath && gitHeader[1] !== `b/${newPath}`))) fail('git header paths do not match file headers')
     const path = oldPath ?? newPath!
+    if (gitHeader && (gitHeader[0] !== `a/${path}` || gitHeader[1] !== `b/${path}`)) fail('git header paths do not match file headers')
     if (seen.has(path)) fail('duplicate path')
     seen.add(path)
     targets.push({path, operation: creating ? 'create' : deleting ? 'delete' : 'update'})
@@ -139,8 +139,8 @@ export function parseCliUnifiedDiff(diff: string, baseFiles: ReadonlyMap<string,
     const oldPath = creating ? undefined : validatePath(oldPathRaw.replace(/^a\//, ''))
     const newPath = deleting ? undefined : validatePath(newPathRaw.replace(/^b\//, ''))
     if (oldPath && newPath && oldPath !== newPath) fail('rename or mismatched paths are unsupported')
-    if (gitHeader && ((oldPath && gitHeader[0] !== `a/${oldPath}`) || (newPath && gitHeader[1] !== `b/${newPath}`))) fail('git header paths do not match file headers')
     const path = oldPath ?? newPath!
+    if (gitHeader && (gitHeader[0] !== `a/${path}` || gitHeader[1] !== `b/${path}`)) fail('git header paths do not match file headers')
     if (seen.has(path)) fail('duplicate path')
     seen.add(path)
     if (result.length >= MAX_FILES) fail('too many files')

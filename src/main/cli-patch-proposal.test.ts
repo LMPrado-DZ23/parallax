@@ -19,6 +19,16 @@ describe('parseCliUnifiedDiff', () => {
   it('supports deletion', () => {
     expect(parseCliUnifiedDiff('--- a/x\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n', new Map([['x', 'gone\n']])).files[0]?.operation).toBe('delete')
   })
+  it('rejects inconsistent git headers for create and delete operations', () => {
+    const create = 'diff --git a/other b/x\n--- /dev/null\n+++ b/x\n@@ -0,0 +1 @@\n+new\n'
+    const remove = 'diff --git a/x b/other\n--- a/x\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\n'
+    for (const patch of [create, remove]) {
+      expect(() => listCliUnifiedDiffTargets(patch)).toThrow(/git header paths/)
+      expect(() => parseCliUnifiedDiff(patch, new Map([['x', 'old\n']]))).toThrow(/git header paths/)
+    }
+    expect(listCliUnifiedDiffTargets(create.replace('a/other', 'a/x'))).toEqual([{path:'x',operation:'create'}])
+    expect(listCliUnifiedDiffTargets(remove.replace('b/other', 'b/x'))).toEqual([{path:'x',operation:'delete'}])
+  })
   it('accepts ordinary git headers and CRLF file content while checking exact base text', () => {
     const patch = 'diff --git a/x b/x\nindex 1111111..2222222 100644\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n first\r\n--- marker\r\n+--- changed\r\n'
     expect(parseCliUnifiedDiff(patch, new Map([['x', 'first\r\n-- marker\r\n']])).files[0]?.proposedContent).toBe('first\r\n--- changed\r\n')
