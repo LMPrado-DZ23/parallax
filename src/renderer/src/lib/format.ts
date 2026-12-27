@@ -25,6 +25,7 @@ export function metricParts(metrics: MessageMetrics | undefined): string[] {
   if (metrics.outputTokens) parts.push(`${formatCount(metrics.outputTokens)} tokens`)
   const tps = tokensPerSecond(metrics)
   if (tps) parts.push(`${Math.round(tps)} tok/s`)
+  if (metrics.servedBy?.trim()) parts.push(`Identificador informado pelo provedor: ${metrics.servedBy}`)
   return parts
 }
 
