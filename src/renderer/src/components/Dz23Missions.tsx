@@ -5,6 +5,7 @@ import type { FormEvent } from 'react'
 import type { Dz23MissionList, Dz23MissionStatus, Dz23PendingMissionStart, Dz23MissionStartReconciliation, Dz23Project, Dz23ProjectInspection, Dz23WorkspaceSearchResult, Dz23ProviderMissionTargetRequest, Dz23AcpProfileDto, Dz23AcpRoutingMetadataDto, Dz23AcpRoutingMetadataInput, Dz23MemoryErasurePreview, Dz23MemoryErasureResult } from '../../../shared/bridge'
 import Dz23AcpRoutingSettings from './Dz23AcpRoutingSettings'
 import { AcpSelectionReadiness } from './AcpSelectionReadiness'
+import { MissionJobReceipts } from './MissionJobReceipts'
 import { bridge, hasBackend } from '../lib/platform'
 import { proposalExportNotice } from '../lib/proposal-export-notice'
 import { formatRecordedCost } from '../lib/mission-display'
@@ -1229,6 +1230,7 @@ export function Dz23Missions() {
                     </Button>
                   </div>}
                   <p className="mt-1 text-muted">Critérios: {missionStatus.counts.acceptance_criteria} · concluídas: {missionStatus.counts.completed_tasks} · ativas: {missionStatus.counts.active_tasks} · bloqueadas: {missionStatus.counts.blocked_tasks}</p>
+                  <MissionJobReceipts receipts={missionStatus.job_receipts} truncated={missionStatus.job_receipts_truncated} />
                   <div className="mt-3 grid gap-2 sm:grid-cols-2">
                     <div className="rounded-md bg-surface p-2">
                       <p className="font-medium text-fg">Uso registrado</p>
