@@ -321,6 +321,10 @@ test('runtime shutdown reports unconfirmed executor cleanup instead of claiming 
 });
 
 test('runtime shutdown reports terminal-state persistence failure as unconfirmed', async t => {
+  // A failed write deliberately retains the job in the runtime registry.
+  // Isolate this runtime so that later shutdown tests do not inherit that failure.
+  const {missionStart: startIsolated, missionShutdown: shutdownIsolated} =
+    await import('../src/mission-manager.js?test=terminal-persistence-failure');
   const s = await stack(t);
   let executorStarted;
   const startedGate = new Promise(resolve => { executorStarted = resolve; });
@@ -330,14 +334,15 @@ test('runtime shutdown reports terminal-state persistence failure as unconfirmed
     if (next.job_state?.state === 'cancelled') throw new Error('synthetic terminal write failure');
     return next;
   }, options);
-  const started = await missionStart({router: s.router, memory: s.memory, acpExecutor: async ({signal}) => {
+  const started = await startIsolated({router: s.router, memory: s.memory, acpExecutor: async ({signal}) => {
     executorStarted();
     await new Promise(resolve => signal.addEventListener('abort', resolve, {once: true}));
     throw signal.reason;
   }}, {project_id: 'manager-acp', mission_id: 'runtime-shutdown-persist-fail', goal: 'Persistence failure', plan: plan('acp')});
   await startedGate;
-  const result = await missionShutdown({graceMs: 1_000});
+  const result = await shutdownIsolated({graceMs: 1_000});
   assert.deepEqual(result, {settled: false, pending: [started.job_id]});
+  assert.deepEqual(await shutdownIsolated({graceMs: 1_000}), {settled: false, pending: [started.job_id]});
 });
 
 test('queue worker stop is bounded while a recovery scan is blocked', async t => {
