@@ -36,8 +36,18 @@ export interface ClaudeDesktopApi {
   activateDesktopTarget(id: 'claude_desktop', mode: 'bridge' | 'original'): Promise<{ ok: boolean; canceled?: boolean; error?: string; message?: string }>
 }
 
+async function readTarget(api: ClaudeDesktopApi): Promise<ClaudeDesktopTarget | undefined> {
+  try { return findClaudeDesktopTarget(await api.desktopTargets()) } catch { return undefined }
+}
+
+function isExternalTransition(before?: ClaudeDesktopTarget, after?: ClaudeDesktopTarget): boolean {
+  return before?.mode === 'bridge' && before.connected === true &&
+    after?.mode === 'external' && after.connected === false
+}
+
 /** Always re-read after a write, including rejected acknowledgements. Never replay it. */
 export async function changeClaudeDesktop(api: ClaudeDesktopApi, action: 'connect' | 'disconnect') {
+  const before = action === 'disconnect' ? await readTarget(api) : undefined
   let outcome: 'accepted' | 'cancelled' | 'uncertain' = 'uncertain'
   try {
     const result = await (action === 'connect' ? api.connectDesktopTarget('claude_desktop') : api.disconnectDesktopTarget('claude_desktop'))
@@ -47,13 +57,15 @@ export async function changeClaudeDesktop(api: ClaudeDesktopApi, action: 'connec
   let target: ClaudeDesktopTarget | undefined
   try { target = findClaudeDesktopTarget(await api.desktopTargets()) } catch { /* State remains unknown. */ }
   const matches = !!target && target.connected === (action === 'connect') &&
-    (target.mode === undefined || target.mode === (action === 'connect' ? 'bridge' : 'original'))
+    target.mode === (action === 'connect' ? 'bridge' : 'original')
   return { target, outcome: outcome === 'cancelled' ? 'cancelled' as const :
+    outcome === 'accepted' && action === 'disconnect' && isExternalTransition(before, target) ? 'external-observed' as const :
     outcome === 'accepted' && matches ? 'confirmed' as const : 'uncertain' as const }
 }
 
 /** Activation can change the profile and restart the client. Reconcile without replaying it. */
 export async function activateClaudeDesktop(api: ClaudeDesktopApi, mode: 'bridge' | 'original') {
+  const before = mode === 'original' ? await readTarget(api) : undefined
   let accepted = false
   let cancelled = false
   let error: string | undefined
@@ -66,5 +78,7 @@ export async function activateClaudeDesktop(api: ClaudeDesktopApi, mode: 'bridge
   let target: ClaudeDesktopTarget | undefined
   try { target = findClaudeDesktopTarget(await api.desktopTargets()) } catch { /* State remains unknown. */ }
   const matches = !!target && target.mode === mode && target.connected === (mode === 'bridge')
-  return { target, error, outcome: cancelled ? 'cancelled' as const : accepted && matches ? 'confirmed' as const : 'uncertain' as const }
+  return { target, error, outcome: cancelled ? 'cancelled' as const :
+    accepted && mode === 'original' && isExternalTransition(before, target) ? 'external-observed' as const :
+    accepted && matches ? 'confirmed' as const : 'uncertain' as const }
 }

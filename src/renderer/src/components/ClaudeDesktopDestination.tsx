@@ -32,7 +32,7 @@ export function ClaudeDesktopDestination() {
     setNotice('')
     const result = await changeClaudeDesktop(api, action)
     setTarget(result.outcome === 'uncertain' ? undefined : result.target)
-    setNotice(result.outcome === 'cancelled' ? 'Operação cancelada.' : result.outcome === 'uncertain'
+    setNotice(result.outcome === 'external-observed' ? 'Gateway externo detectado após desconectar. Confira o perfil no Claude Desktop.' : result.outcome === 'cancelled' ? 'Operação cancelada.' : result.outcome === 'uncertain'
       ? 'Resultado não confirmado. Atualize o estado antes de tentar novamente.' : 'Estado atualizado.')
     setLoading(false)
     operation.current = false
@@ -45,7 +45,7 @@ export function ClaudeDesktopDestination() {
     setNotice('')
     const result = await activateClaudeDesktop(api, mode)
     setTarget(result.outcome === 'uncertain' ? undefined : result.target)
-    setNotice(result.outcome === 'cancelled' ? 'Operação cancelada.' : result.outcome === 'uncertain'
+    setNotice(result.outcome === 'external-observed' ? 'Gateway externo detectado após a troca. Confira o perfil e a primeira chamada no Claude Desktop.' : result.outcome === 'cancelled' ? 'Operação cancelada.' : result.outcome === 'uncertain'
       ? `${result.error || 'Resultado não confirmado.'} Atualize o estado antes de tentar novamente.`
       : 'Modo configurado. Confirme a primeira chamada no aplicativo de destino.')
     setLoading(false)
@@ -65,7 +65,7 @@ export function ClaudeDesktopDestination() {
           : <Button size="sm" variant="secondary" disabled={loading || !api || target?.installed !== true} onClick={() => void change('connect')}>Conectar</Button>}
         <Button size="sm" variant="ghost" disabled={!api || loading} onClick={() => { setNotice(''); setRevision((n) => n + 1) }}>Atualizar estado</Button>
         <Button size="sm" variant="secondary" disabled={!api || loading || target?.installed !== true} onClick={() => void activate('bridge')}>Ativar gateway e abrir</Button>
-        <Button size="sm" variant="secondary" disabled={!api || loading || target?.installed !== true} onClick={() => void activate('original')}>Modo original e abrir</Button>
+        <Button size="sm" variant="secondary" disabled={!api || loading || target?.installed !== true} onClick={() => void activate('original')}>Restaurar perfil anterior e abrir</Button>
       </div>
       <p className="mt-2 text-xs text-muted">A alteração do perfil exige confirmação no diálogo do Parallax.</p>
     </article>

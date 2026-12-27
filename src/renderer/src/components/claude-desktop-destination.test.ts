@@ -25,7 +25,7 @@ describe('destino Claude Desktop', () => {
 
   it('confirma conexão apenas após leitura do estado', async () => {
     const api = makeApi()
-    vi.mocked(api.desktopTargets).mockResolvedValue([{ ...target, connected: true }])
+    vi.mocked(api.desktopTargets).mockResolvedValue([{ ...target, connected: true, mode: 'bridge' }])
     expect((await changeClaudeDesktop(api, 'connect')).outcome).toBe('confirmed')
     expect(api.connectDesktopTarget).toHaveBeenCalledExactlyOnceWith('claude_desktop')
     expect(api.desktopTargets).toHaveBeenCalledOnce()
@@ -85,5 +85,36 @@ describe('destino Claude Desktop', () => {
     vi.mocked(api.activateDesktopTarget).mockResolvedValue({ ok: false, error: 'Falha no provedor' })
     vi.mocked(api.desktopTargets).mockRejectedValue(new Error('offline'))
     expect(await activateClaudeDesktop(api, 'bridge')).toEqual({ target: undefined, error: 'Falha no provedor', outcome: 'uncertain' })
+  })
+
+  it.each(['disconnect', 'activate'] as const)('informa gateway externo observado após %s sem afirmar restauração exata', async (action) => {
+    const api = makeApi()
+    vi.mocked(api.desktopTargets)
+      .mockResolvedValueOnce([{ ...target, connected: true, mode: 'bridge' }])
+      .mockResolvedValueOnce([{ ...target, mode: 'external' }])
+    const result = action === 'disconnect' ? await changeClaudeDesktop(api, 'disconnect') : await activateClaudeDesktop(api, 'original')
+    expect(result.outcome).toBe('external-observed')
+    expect(api.desktopTargets).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['missing-before', 'already-external', 'missing-mode', 'lost-ack', 'failed-read'] as const)(
+    'não confirma restauração externa sem evidência suficiente: %s', async (scenario) => {
+      const api = makeApi()
+      const before = scenario === 'missing-before' ? [] : [{ ...target, connected: scenario !== 'already-external', mode: scenario === 'already-external' ? 'external' : 'bridge' }]
+      vi.mocked(api.desktopTargets).mockResolvedValueOnce(before)
+      if (scenario === 'failed-read') vi.mocked(api.desktopTargets).mockRejectedValueOnce(new Error('offline'))
+      else vi.mocked(api.desktopTargets).mockResolvedValueOnce([{ ...target, ...(scenario === 'missing-mode' ? {} : { mode: 'external' }) }])
+      if (scenario === 'lost-ack') vi.mocked(api.disconnectDesktopTarget).mockRejectedValueOnce(new Error('ack lost'))
+      expect((await changeClaudeDesktop(api, 'disconnect')).outcome).toBe('uncertain')
+      expect(api.disconnectDesktopTarget).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('exige modo explícito para confirmar conexão ou desconexão', async () => {
+    const api = makeApi()
+    vi.mocked(api.desktopTargets).mockResolvedValue([{ ...target, connected: true }])
+    expect((await changeClaudeDesktop(api, 'connect')).outcome).toBe('uncertain')
+    vi.mocked(api.desktopTargets).mockResolvedValue([target])
+    expect((await changeClaudeDesktop(api, 'disconnect')).outcome).toBe('uncertain')
   })
 })
