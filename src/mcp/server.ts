@@ -1,4 +1,4 @@
-import { jobSnapshotV1 } from './job-snapshot-v1'
+import { jobSnapshotV1, snapshotV1Schema } from './job-snapshot-v1'
 import { registerDz23Prompts } from './dz23-prompts'
 import { registerDz23Resources } from './dz23-resources'
 // The Parallax MCP server: lets Claude, Codex and other MCP hosts ask several
@@ -955,7 +955,8 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     'job_snapshot_v1',
     {
       title: 'Read job snapshot',
-      description: 'Read bounded metadata for an existing Parallax ask or discussion job without waiting, collecting answers or cancelling work. Requires an explicit job ID.',
+      description: 'Read bounded metadata for an existing job. While live, total_items counts instantiated turns and next_offset may be null. Poll again and re-read earlier offsets for changes. Check outcome for terminal success.',
+      outputSchema: snapshotV1Schema,
       inputSchema: {
         job_id: z.string().uuid(),
         offset: z.number().int().min(0).max(100000).default(0),
