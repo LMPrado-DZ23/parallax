@@ -18,9 +18,13 @@ async function project(root) {
 
 test('4.0.0 contract: delegate returns the full answer unless the caller asks for less', async t => {
   const long = 'x'.repeat(20000);
-  const s = await stack(t, {caller: async () => ({content: long})});
-  assert.equal((await s.tool('delegate', {project_id: 'p', mission_id: 'm', prompt: 'go'})).content.length, 20000);
+  // The contract concerns response length, not the test helper's short deadline.
+  const s = await stack(t, {cfg: {delegateDeadlineMs: 600_000}, caller: async () => ({content: long})});
+  const full = await s.tool('delegate', {project_id: 'p', mission_id: 'm', prompt: 'go'});
+  assert.equal(full.error, undefined, JSON.stringify(full.error));
+  assert.equal(full.content, long);
   const brief = await s.tool('delegate', {project_id: 'p', mission_id: 'm', prompt: 'go', detail: 'brief'});
+  assert.equal(brief.error, undefined, JSON.stringify(brief.error));
   assert.equal(brief.content.length, 2000);
   assert.equal(brief.truncated, true);
 });
