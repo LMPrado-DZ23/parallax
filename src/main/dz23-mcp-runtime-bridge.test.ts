@@ -8,6 +8,23 @@ import { startDz23McpRuntimeBridge } from './dz23-mcp-runtime-bridge'
 const active: Array<{close():Promise<void>;descriptorPath:string;root:string}> = []
 const projectId = `parallax-${'a'.repeat(32)}`
 
+describe('local review synthesis route', () => {
+  it('requires authentication and validates opinions before calling the sidecar', async () => {
+    const calls:unknown[]=[]
+    const {descriptor}=await fixture({synthesizeReviews:async input=>{
+      calls.push(input)
+      return {ok:true,result:{decision:'divergent',auto_merge:false}}
+    }})
+    const url=descriptor.url+'/v1/reviews/synthesize'
+    const opinions=[{reviewer:'executor',verdict:'approve'},{reviewer:'auditor',verdict:'reject'}]
+    expect((await http(url,undefined,{opinions})).status).toBe(401)
+    expect((await http(url,descriptor.token,{opinions:[{reviewer:'a',verdict:'unknown'}]})).status).toBe(400)
+    expect(calls).toHaveLength(0)
+    expect(await http(url,descriptor.token,{opinions})).toMatchObject({status:200,body:{ok:true,result:{decision:'divergent',auto_merge:false}}})
+    expect(calls).toEqual([{opinions}])
+  })
+})
+
 function http(url: string, token?: string, body?: unknown) {
   return new Promise<{status:number;body:Record<string,unknown>}>((resolve,reject)=>{
     const target=new URL(url)
