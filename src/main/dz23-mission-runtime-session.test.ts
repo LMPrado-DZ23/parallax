@@ -17,6 +17,25 @@ async function setup(projectId = 'session-test', options: Partial<Dz23MissionRun
 afterEach(async () => { for (const s of sessions.splice(0)) await s.close(); for (const d of dirs.splice(0)) await rm(d,{recursive:true,force:true}) })
 
 describe('Dz23MissionRuntimeSession', () => {
+  it('binds an actual stdio runtime after maintenance has already started it', async () => {
+    const projectId = `parallax-${'b'.repeat(32)}`
+    // The real runtime validates the complete profile catalog during startup.
+    // Binding alone does not resolve or execute these Docker profiles.
+    const profile = {version:'1', executableSha256:'a'.repeat(64), dockerSha256:'b'.repeat(64),
+      command:resolve(process.execPath), args:[], env:{}, isolation:{filesystem:'read_only',network:'restricted'},
+      verified:true, image:`sha256:${'c'.repeat(64)}`, executable:'/agent', agentWorkspace:'/workspace',
+      dockerEndpoint:process.platform === 'win32' ? 'npipe:////./pipe/docker_engine' : 'unix:///var/run/docker.sock'}
+    const session = await setup(projectId, {timeoutMs:60_000, env:{...process.env, PARALLAX_DZ23_NODE:process.execPath},
+      workspaceRoots:[resolve(tmpdir(), 'parallax-acp-workspace')],
+      acpMission:{projectId, profiles:[{...profile,id:'executor-v1'}, {...profile,id:'reviewer-v1'}],
+        taskProfiles:{execute:'executor-v1',review:'reviewer-v1'}}})
+    const internal = session as unknown as {localMissionControlMissionId?:string; ensureStarted:()=>Promise<void>;
+      bindNativeMissionSession:()=>Promise<void>}
+    await internal.ensureStarted()
+    internal.localMissionControlMissionId = 'mission-stdio'
+    await internal.bindNativeMissionSession()
+    await internal.bindNativeMissionSession()
+  }, 150_000)
   it('binds native ACP only after a mission scope exists, once per connection', async () => {
     const projectId = `parallax-${'a'.repeat(32)}`
     const session = await setup(projectId, {workspaceRoots:[resolve(tmpdir(), 'parallax-acp-workspace')],
