@@ -1,5 +1,18 @@
 # Continuidade do Parallax V4.1
 
+## Controle de pausa de missão — 938f347
+
+O desktop valida o estado recebido em `mission_pause` e projeta apenas
+`job_id`, `status` e `pause_requested`. Respostas malformadas são rejeitadas
+antes de alterar o estado local. A regressão cobre recibos nulos, estado
+desconhecido, job divergente e campo ausente, além da remoção de campos extras.
+
+EVIDENCE: `npx vitest run src/main/dz23-mission-runtime-session.test.ts --reporter=dot` | PASS 38/38 | exit 0.
+EVIDENCE: `npm run typecheck` | PASS | exit 0.
+
+Esta verificação é local e não altera a contagem de requisitos V4.1.
+G00 e a homologação global permanecem pendentes. Sem push ou custo externo.
+
 ## Atualização do gate de runtime
 
 O gate registrou falhas nos testes de recuperação de exclusão e leitura
