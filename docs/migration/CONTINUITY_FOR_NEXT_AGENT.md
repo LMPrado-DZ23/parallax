@@ -1,5 +1,11 @@
 # Parallax — continuidade entre agentes
 
+## Checkpoint local 32030d1
+
+O histórico de conversa agora pode ser solicitado por MCP mediante consentimento nativo por conversa. O leitor limita a projeção a texto e papel, com revogação por navegação, encerramento e menu de privacidade. O teste Chromium usa perfil temporário e exige `PARALLAX_TEST_ELECTRON=1`. O ensaio real Docker exige `PARALLAX_TEST_DOCKER=1` e imagem local preparada. A ausência desses ensaios na suíte padrão não constitui homologação.
+
+Typecheck, lint (com avisos) e build passaram localmente. O ensaio focado MCP/Docker passou 23 testes e ignorou um teste Docker. A regressão desktop integral para 32030d1 está em `dist/desktop-regression-32030d1.log`. O gate de runtime iniciado em 51edad7 está em `dist/runtime-gate-51edad7.log`. Conferir códigos de saída antes de promover evidências. A revisão DeepSeek/Qwen e a reconciliação atômica seguem pendentes. Não houve push.
+
 ## Destino e estado
 Repositório: https://github.com/LMPrado-DZ23/parallax
 Branch de trabalho: codex/v41-parallax-integration
