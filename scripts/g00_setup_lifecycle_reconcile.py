@@ -26,7 +26,7 @@ ANCHORS = {
 SCOPE = (
     ("26", "Reversible configuration", ("snippets", "backup"), "Snippet generation leaves hosts untouched; restoration is unproved."),
     ("27", "Preserve existing configuration", ("env", "linux_env", "upgrade"), "Existing .env is preserved by setup; host merges remain manual."),
-    ("28", "Installer idempotence", ("write", "tests"), "Snippet regeneration is tested in source; repeated host installation is unproved."),
+    ("28", "Installer idempotence", ("write", "tests"), "The source test checks snippet generation once; repeated host installation is unproved."),
     ("29", "Host upgrade", ("upgrade", "backup"), "Upgrade instructions require manual replacement; migration and recovery are unproved."),
     ("30", "Scoped uninstall", ("snippets", "upgrade"), "Host removal is documented for Claude Code upgrades; scoped uninstall is unproved."),
     ("31", "Rollback", ("backup", "snippets"), "Backup guidance does not prove restoration or failure recovery."),
@@ -45,7 +45,8 @@ def input_sha(data):
 def git_object(source, kind, name):
     if source is None:
         raise ValueError("G00_DZ23_SOURCE must identify a local checkout")
-    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0"}
+    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1",
+           "GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0"}
     try:
         result = subprocess.run(["git", "--no-optional-locks", "-C", str(source), "cat-file", kind, name],
                                 capture_output=True, env=env)

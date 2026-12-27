@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -69,6 +70,22 @@ class ContractTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("G00_DZ23_SOURCE", result.stderr)
+
+    def test_pinned_blob_ignores_git_replace_refs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {k: v for k, v in os.environ.items()
+                   if not k.startswith("GIT_")}
+
+            def git(*args, data=None):
+                return subprocess.run(["git", "-C", directory, *args], input=data,
+                                      capture_output=True, env=env, check=True).stdout
+
+            git("init", "--quiet")
+            original = git("hash-object", "-w", "--stdin", data=b"original").decode().strip()
+            replacement = git("hash-object", "-w", "--stdin", data=b"replacement").decode().strip()
+            git("update-ref", f"refs/replace/{original}", replacement)
+            self.assertEqual(git("cat-file", "blob", original), b"replacement")
+            self.assertEqual(git_object(Path(directory), "blob", original), b"original")
 
 
 class SourceTests(unittest.TestCase):
