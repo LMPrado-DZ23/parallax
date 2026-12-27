@@ -1,5 +1,13 @@
 # Parallax — continuidade entre agentes
 
+## Checkpoint local 3c5b844
+
+Gate runtime `npm run test:gate` em `3c5b844`: exit 0, 1269 aprovados, 19 ignorados, cobertura de linhas 90,47%, branches 82,81%, funções 89,21%. Log local `dist/runtime-gate-3c5b844.log`. A correção final do teste de identidade aceita sondagem indisponível e compara identidades quando ambas são verificadas. O produto continua retornando null quando não há prova.
+
+Desktop em `e7306c0`: exit 0, 1204 aprovados e 5 ignorados. Os commits posteriores alteraram o script de build nativo e testes. Build e typecheck passaram em e83a9dd. O teste Electron com IPC de histórico de produção passou 1/1. Docker real e provedores reais continuam sem homologação. O bundle `../parallax-handoff-final-local.bundle` foi verificado em 3c5b844, SHA-256 `548D082DE92BF8485C4744A11B71645B336F6F54439326DDC198F50FC2B4F3DD`.
+
+O progresso funcional permanece NOT_VERIFIED. São 132 famílias, sem denominador atômico aprovado. DeepSeek e Qwen continuam pendentes em REV-01. G11 não está aprovado. Próximas ações incluem reconciliação funcional da matriz, revisão independente exigida e evidências de integração real por perfil. Sem push, publicação ou chamadas pagas.
+
 ## Checkpoint local e7306c0
 
 Os commits 32030d1–e7306c0 integram histórico MCP com consentimento nativo e leitura do estado vivo. Auditorias independentes encontraram problemas de exclusão/importação, persistência atrasada, cancelamento e streaming. As correções incluem revogação antes de alterações destrutivas, cancelamento de diálogo e teste Electron com preload e handlers reais. Testes focados de histórico passaram 26/26 antes das últimas correções, e 8/8 nas correções. O teste Electron do IPC passou 1/1. Typecheck e build passaram em e83a9dd. O teste MCP após ajuste de timeout passou 22/22 em e7306c0.
