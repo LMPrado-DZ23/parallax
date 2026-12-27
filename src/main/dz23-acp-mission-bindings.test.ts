@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rmdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rmdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -13,6 +13,25 @@ async function store() {
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 describe('Dz23AcpMissionBindings', () => {
+  it('preserves oversized binding stores without reading unbounded content', async () => {
+    const {file,bindings}=await store()
+    await mkdir(join(file,'..'),{recursive:true})
+    const content=' '.repeat(256*1024+1)
+    await writeFile(file,content)
+    await expect(bindings.get('project-a','mission-a')).rejects.toThrow(/bounded regular file/)
+    expect(await readFile(file,'utf8')).toBe(content)
+  })
+
+  it.skipIf(process.platform==='win32')('rejects symlinked binding stores',async()=>{
+    const {root,file,bindings}=await store()
+    await mkdir(join(file,'..'),{recursive:true})
+    const target=join(root,'other.json')
+    await writeFile(target,'{"version":3,"bindings":[]}')
+    await symlink(target,file)
+    await expect(bindings.get('project-a','mission-a')).rejects.toThrow(/bounded regular file/)
+    expect(await readFile(target,'utf8')).toBe('{"version":3,"bindings":[]}')
+  })
+
   it('waits for an external binding lock before reading', async () => {
     const {file,bindings}=await store()
     await mkdir(join(file,'..'),{recursive:true})

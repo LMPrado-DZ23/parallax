@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
 const MAX_BINDINGS = 512
@@ -87,7 +88,27 @@ export class Dz23AcpMissionBindings {
 
   private async load(): Promise<Dz23AcpMissionBinding[]> {
     let bytes: Buffer
-    try { bytes = await readFile(this.filePath) }
+    try {
+      const entry = await lstat(this.filePath)
+      if (!entry.isFile() || entry.isSymbolicLink() || entry.size > MAX_BYTES) {
+        throw new Error('ACP mission binding store is not a bounded regular file; preserved without overwrite')
+      }
+      const handle = await open(this.filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+      try {
+        const info = await handle.stat()
+        if (!info.isFile() || info.dev !== entry.dev || info.ino !== entry.ino || info.size > MAX_BYTES) {
+          throw new Error('ACP mission binding store changed while opening; preserved without overwrite')
+        }
+        const buffer = Buffer.alloc(MAX_BYTES + 1)
+        let length = 0
+        while (length < buffer.length) {
+          const {bytesRead} = await handle.read(buffer, length, buffer.length - length, length)
+          if (!bytesRead) break
+          length += bytesRead
+        }
+        bytes = buffer.subarray(0, length)
+      } finally { await handle.close() }
+    }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
       throw error
