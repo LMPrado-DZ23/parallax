@@ -25,6 +25,32 @@ describe('local review synthesis route', () => {
   })
 })
 
+describe('stored result read route',()=>{
+  it('rejects invalid requests and returns only the requested result after confirmation',async()=>{
+    const calls:unknown[]=[]
+    const requestId='8ac2a930-9b4a-4e74-994b-300f376982eb'
+    const resultId='a'.repeat(16)
+    const {descriptor}=await fixture({readStoredResult:async input=>{
+      calls.push(input)
+      return {...input,status:'read',content:'local result'}
+    }})
+    const url=descriptor.url+'/v1/providers/results-read'
+    expect((await http(url,undefined,{request_id:requestId,result_id:resultId})).status).toBe(401)
+    expect((await http(url,descriptor.token,{request_id:requestId,result_id:'../other'})).status).toBe(400)
+    expect(calls).toHaveLength(0)
+    expect(await http(url,descriptor.token,{request_id:requestId,result_id:resultId})).toMatchObject({status:200,
+      body:{request_id:requestId,result_id:resultId,status:'read',content:'local result'}})
+    expect(calls).toEqual([{request_id:requestId,result_id:resultId}])
+  })
+  it('does not disclose content on cancellation or mismatched receipts',async()=>{
+    const requestId='8ac2a930-9b4a-4e74-994b-300f376982eb'
+    const resultId='b'.repeat(16)
+    const {descriptor}=await fixture({readStoredResult:async input=>({...input,status:'cancelled',content:'private'})})
+    expect((await http(descriptor.url+'/v1/providers/results-read',descriptor.token,{request_id:requestId,result_id:resultId})).body)
+      .toEqual({request_id:requestId,status:'cancelled'})
+  })
+})
+
 function http(url: string, token?: string, body?: unknown) {
   return new Promise<{status:number;body:Record<string,unknown>}>((resolve,reject)=>{
     const target=new URL(url)

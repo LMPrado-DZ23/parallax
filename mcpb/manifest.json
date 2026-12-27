@@ -82,6 +82,7 @@
     { "name": "provider_gateway_status", "description": "Read aggregate local gateway running state, request/error counts, average latency and uptime without per-provider/model names, ports, prompts, logs or credentials; sends no provider request." },
     { "name": "provider_routing_policy_get", "description": "Read local AI Bridge fallback settings without sending a provider request." },
     { "name": "provider_routing_policy_set", "description": "Request a local fallback policy change after native owner confirmation." },
+    { "name": "provider_result_read", "description": "Request native confirmation to read one locally stored result." },
     { "name": "provider_results_policy_get", "description": "Read local results storage policy without exposing stored content." },
     { "name": "provider_results_policy_set", "description": "Request a local results storage policy change after native owner confirmation." },
     { "name": "desktop_targets", "description": "Read installation/profile and gateway connection state for Claude Code, Claude Desktop and Codex Desktop. Does not change client configuration or expose paths, ports or credentials." },

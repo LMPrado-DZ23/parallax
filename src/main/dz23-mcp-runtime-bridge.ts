@@ -30,6 +30,7 @@ export interface Dz23McpRuntimeBridgeOptions {
   listDesktopTargets(): Promise<unknown>
   changeDesktopTarget(input:{request_id:string;target_id:'claude_code'|'claude_desktop'|'codex';action:'connect'|'disconnect'},control:RequestControl):Promise<unknown>
   resultsPolicy?():Promise<unknown>
+  readStoredResult?(input:{request_id:string;result_id:string},control:RequestControl):Promise<unknown>
   setResultsPolicy?(input:{request_id:string;enabled:boolean},control:RequestControl):Promise<unknown>
   routingStatus?():Promise<unknown>
   setRoutingPolicy?(input:{request_id:string;allow_fallback:boolean;max_attempts:number},control:RequestControl):Promise<unknown>
@@ -553,6 +554,21 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
       if (req.method === 'GET' && req.url === '/v1/providers/results-policy') {
         if (!options.resultsPolicy) return send(res,503,{error:'operation_unavailable'})
         return send(res,200,publicResultsPolicy(await options.resultsPolicy()))
+      }
+      if (req.method === 'POST' && req.url === '/v1/providers/results-read') {
+        if (!options.readStoredResult) return send(res,503,{error:'operation_unavailable'})
+        const input=await readJson(req,1024)
+        if (!input || Object.keys(input).some(key=>!['request_id','result_id'].includes(key))
+            || typeof input.request_id!=='string' || !REQUEST_ID.test(input.request_id)
+            || typeof input.result_id!=='string' || !/^[a-f0-9]{16}$/.test(input.result_id)) return send(res,400,{error:'invalid_request'})
+        const value=await options.readStoredResult({request_id:input.request_id,result_id:input.result_id},control)
+        if (!value || typeof value!=='object' || Array.isArray(value)) return send(res,502,{error:'invalid_response'})
+        const receipt=value as Record<string,unknown>
+        if (receipt.request_id!==input.request_id) return send(res,502,{error:'invalid_response'})
+        if (receipt.status==='cancelled') return send(res,200,{request_id:input.request_id,status:'cancelled'})
+        if (receipt.status!=='read' || receipt.result_id!==input.result_id || typeof receipt.content!=='string'
+            || Buffer.byteLength(receipt.content,'utf8')>262144) return send(res,502,{error:'invalid_response'})
+        return send(res,200,{request_id:input.request_id,status:'read',result_id:input.result_id,content:receipt.content})
       }
       if (req.method === 'GET' && req.url === '/v1/providers/routing-policy') {
         if (!options.routingStatus) return send(res,503,{error:'operation_unavailable'})

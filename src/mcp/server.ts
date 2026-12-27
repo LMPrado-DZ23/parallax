@@ -277,6 +277,12 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     description:'Reads local storage settings only. Does not return stored results or paths.',
     inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false},
   },async()=>runtimeBridge.resultsPolicy?readRuntime(()=>runtimeBridge.resultsPolicy!()):text('Results policy unavailable.',true))
+  server.registerTool('provider_result_read',{title:'Request access to a stored provider result',
+    description:'Requests native owner confirmation before returning one locally stored result to the MCP client. Does not enable storage or export a file.',
+    inputSchema:{result_id:z.string().regex(/^[a-f0-9]{16}$/)},annotations:{readOnlyHint:true,openWorldHint:false},
+  },async(input,extra)=>runtimeBridge.readStoredResult
+    ?readRuntime(()=>runtimeBridge.readStoredResult!({...input,request_id:randomUUID()},{signal:extra.signal}),extra.signal)
+    :text('Stored result access unavailable.',true))
   server.registerTool('provider_results_policy_set',{title:'Request AI Bridge result storage policy change',
     description:'Requests native owner confirmation to enable or disable local result storage. Each result still requires separate consent.',
     inputSchema:{request_id:z.string().uuid(),enabled:z.boolean()},

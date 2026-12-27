@@ -2443,6 +2443,19 @@ if (!app.requestSingleInstanceLock()) {
         listDesktopTargets:() => ensureProviderBridgeHost().desktopTargets(),
         changeDesktopTarget:(input,control)=>dz23McpDesktopTarget.execute(input,{signal:control.signal}),
         resultsPolicy:() => ensureProviderBridgeHost().call('results_status'),
+        readStoredResult:async (input,control) => {
+          control.signal.throwIfAborted()
+          showParallaxWindow()
+          if (!mainWindow || mainWindow.isDestroyed()) throw new Error('A trusted Parallax window is required')
+          const choice=await dialog.showMessageBox(mainWindow,{type:'question',title:'Consultar resultado local via MCP',
+            message:`Permitir leitura do resultado ${input.result_id} pelo cliente MCP?`,
+            detail:'O conteúdo armazenado será entregue ao cliente conectado.',buttons:['Cancelar','Permitir leitura'],defaultId:0,cancelId:0,noLink:true})
+          control.signal.throwIfAborted()
+          if (choice.response!==1) return {request_id:input.request_id,status:'cancelled'}
+          const result=await ensureProviderBridgeHost().call('results_read',input.result_id) as {ok?:boolean;result?:{id?:string;content?:string}}
+          if (!result?.ok || result.result?.id!==input.result_id || typeof result.result.content!=='string') throw new Error('Stored result unavailable')
+          return {request_id:input.request_id,status:'read',result_id:input.result_id,content:result.result.content}
+        },
         setResultsPolicy:async (input,control) => {
           control.signal.throwIfAborted()
           showParallaxWindow()

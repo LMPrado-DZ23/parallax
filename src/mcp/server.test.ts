@@ -79,6 +79,18 @@ afterAll(async () => {
 })
 
 describe('Parallax MCP server', () => {
+  it('requests one stored result through the consented desktop route',async()=>{
+    const calls:unknown[]=[]
+    const {client}=await connect({runtimeBridge:{readStoredResult:async (input:unknown)=>{
+      calls.push(input);return {status:'read',content:'local result'}
+    }} as unknown as import('./runtime-bridge').ParallaxRuntimeBridge})
+    const result=await call(client,'provider_result_read',{result_id:'a'.repeat(16)})
+    expect(result.isError).toBe(false)
+    expect(result.text).toContain('local result')
+    expect(calls).toEqual([{request_id:expect.any(String),result_id:'a'.repeat(16)}])
+    expect((await call(client,'provider_result_read',{result_id:'../other'})).isError).toBe(true)
+    expect(calls).toHaveLength(1)
+  })
   it('synthesizes supplied reviews locally and rejects invalid opinions', async () => {
     const received:unknown[] = []
     const {client}=await connect({runtimeBridge:{synthesizeReviews:async (input:unknown)=>{
@@ -149,7 +161,7 @@ describe('Parallax MCP server', () => {
           : {operation:String(input.arguments.operation??'status'),output:' M src/file.ts'},
     }})
     const { tools } = await client.listTools()
-    expect(tools.map((t) => t.name).sort()).toEqual(['account_status', 'acp_profiles', 'ask_models', 'budget_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'budget_system_reservations_list', 'cli_inventory', 'cli_mission_patch_audit_start', 'cli_mission_patch_read', 'cli_mission_patch_start', 'cli_mission_review_start', 'configure_keys', 'consensus', 'context_handoff_create', 'context_handoff_inspect', 'conversation_history_read', 'conversation_history_request', 'conversation_history_revoke', 'cost_estimate', 'delegate', 'desktop_target_action', 'desktop_targets', 'discover_models', 'get_results', 'git_readonly', 'group_discussion', 'handoff_export', 'health_check', 'job_snapshot_v1', 'list_models', 'list_projects', 'memory_checkpoint', 'memory_erase_confirm', 'memory_erase_preview', 'mission_cancel', 'mission_claim', 'mission_list', 'mission_pause', 'mission_release', 'mission_resume', 'mission_staged_proposal_read', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'mission_start_acp', 'mission_start_analyze', 'mission_start_original', 'mission_start_provider', 'mission_status', 'mission_status_job', 'mission_task_dlq_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_open', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_redrive', 'patch_validate', 'patch_validate_approve', 'patch_validate_cancel', 'patch_validate_status', 'playbook_get', 'project_init', 'project_inspect', 'provider_catalog', 'provider_gateway_status', 'provider_inventory', 'provider_oauth_begin', 'provider_oauth_cancel', 'provider_results_policy_get', 'provider_results_policy_set', 'provider_routing_policy_get', 'provider_routing_policy_set', 'review_synthesize', 'routing_explain', 'runtime_mission_list', 'swarm_run', 'verify_model', 'workspace_read', 'workspace_search'])
+    expect(tools.map((t) => t.name).sort()).toEqual(['account_status', 'acp_profiles', 'ask_models', 'budget_reservations_list', 'budget_system_reconcile', 'budget_system_reconcile_decide', 'budget_system_reservations_list', 'cli_inventory', 'cli_mission_patch_audit_start', 'cli_mission_patch_read', 'cli_mission_patch_start', 'cli_mission_review_start', 'configure_keys', 'consensus', 'context_handoff_create', 'context_handoff_inspect', 'conversation_history_read', 'conversation_history_request', 'conversation_history_revoke', 'cost_estimate', 'delegate', 'desktop_target_action', 'desktop_targets', 'discover_models', 'get_results', 'git_readonly', 'group_discussion', 'handoff_export', 'health_check', 'job_snapshot_v1', 'list_models', 'list_projects', 'memory_checkpoint', 'memory_erase_confirm', 'memory_erase_preview', 'mission_cancel', 'mission_claim', 'mission_list', 'mission_pause', 'mission_release', 'mission_resume', 'mission_staged_proposal_read', 'mission_staged_proposals', 'mission_staged_proposals_discard', 'mission_start_acp', 'mission_start_analyze', 'mission_start_original', 'mission_start_provider', 'mission_status', 'mission_status_job', 'mission_task_dlq_redrive', 'mission_task_dlq_redrive_preview', 'mission_task_reconciliation_decide', 'mission_task_reconciliation_open', 'mission_task_reconciliation_preview', 'mission_task_reconciliation_redrive', 'patch_validate', 'patch_validate_approve', 'patch_validate_cancel', 'patch_validate_status', 'playbook_get', 'project_init', 'project_inspect', 'provider_catalog', 'provider_gateway_status', 'provider_inventory', 'provider_oauth_begin', 'provider_oauth_cancel', 'provider_result_read', 'provider_results_policy_get', 'provider_results_policy_set', 'provider_routing_policy_get', 'provider_routing_policy_set', 'review_synthesize', 'routing_explain', 'runtime_mission_list', 'swarm_run', 'verify_model', 'workspace_read', 'workspace_search'])
     const delegateTool=tools.find(t=>t.name==='delegate')!
     expect(delegateTool.inputSchema.required).toContain('prompt')
     type Dz23Tool={name:string;inputSchema:{properties?:Record<string,unknown>;required?:string[]}}
