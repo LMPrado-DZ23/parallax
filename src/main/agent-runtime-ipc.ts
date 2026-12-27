@@ -109,6 +109,8 @@ export function registerAgentRuntimeMissionIpc(register: Register, deps: Depende
     'Selecione um workspace antes de controlar uma execução.', async (host, workspace) => {
       if (action !== 'pause' && action !== 'cancel') throw new Error('Ação de missão não autorizada.')
       if (typeof jobId !== 'string' || !/^job-[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(jobId)) throw new Error('ID de execução inválido.')
+      const approvedProjectId = workspace.projectId
+      const approvedPath = workspace.path
       const confirmed = await deps.confirmMissionControl(action, workspace, jobId)
       if (!confirmed) return { ok: true, value: {
         job_id: jobId,
@@ -116,7 +118,7 @@ export function registerAgentRuntimeMissionIpc(register: Register, deps: Depende
         ...(action === 'pause' ? { pause_requested: false } : {}),
       } }
       const current = deps.getWorkspace()
-      if (deps.getHost() !== host || !current || current.projectId !== workspace.projectId || current.path !== workspace.path) {
+      if (deps.getHost() !== host || !current || current.projectId !== approvedProjectId || current.path !== approvedPath) {
         throw new Error('O workspace ou runtime mudou durante a confirmacao. Nenhuma acao foi enviada.')
       }
       const result = await host.executeTool(action === 'pause' ? 'mission_pause' : 'mission_cancel', { job_id: jobId }, deps.grantId)

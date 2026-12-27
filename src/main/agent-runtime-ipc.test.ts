@@ -57,6 +57,27 @@ describe('agent runtime mission IPC handlers', () => {
     expect(executeTool).not.toHaveBeenCalled()
   })
 
+  it('rejects a mutated workspace or replaced host after confirmation', async () => {
+    for (const change of ['workspace', 'host'] as const) {
+      const handlers = new Map<string, (...args: any[]) => unknown>()
+      const executeTool = vi.fn()
+      let host = {executeTool, listTools: () => []}
+      const workspace = {path: 'C:/first', displayName: 'First', projectId: 'project-first'}
+      registerAgentRuntimeMissionIpc((channel, handler) => handlers.set(channel, handler), {
+        getHost: () => host, getWorkspace: () => workspace, grantId: 'selected',
+        acquire: () => {}, release: () => {},
+        confirmMissionControl: async () => {
+          if (change === 'workspace') workspace.path = 'C:/second'
+          else host = {executeTool, listTools: () => []}
+          return true
+        },
+        getMissionReadiness: () => ({ready: false, checks: []}),
+      })
+      await expect(handlers.get('agent-runtime:mission-control')!(null, 'pause', 'job-123')).rejects.toThrow(/workspace ou runtime mudou/)
+      expect(executeTool).not.toHaveBeenCalled()
+    }
+  })
+
   it('binds calls to the selected project, validates identifiers, and keeps billable controls unavailable', async () => {
     const workspacePath = await tempRoot()
     const host = createAgentRuntimeHost({
