@@ -10,6 +10,7 @@ import { BridgeOAuthStatus } from './BridgeOAuthStatus'
 import { resolveBridgeResultView, type BridgeResultView } from './bridge-result-view'
 import { BridgeTaskResultForm } from './BridgeTaskResultForm'
 import { BridgeMetricsBreakdown } from './BridgeMetricsBreakdown'
+import { needsReplacementCredential } from './bridge-provider-edit'
 
 type BridgeProvider = {
   name: string
@@ -77,6 +78,7 @@ export function ProviderBridgePanel() {
   const [showForm, setShowForm] = useState(false)
   const [name, setName] = useState('')
   const [editingName, setEditingName] = useState<string | null>(null)
+  const [originalUrl, setOriginalUrl] = useState('')
   const [editingAuth, setEditingAuth] = useState('api_key')
   const [oauthSource, setOauthSource] = useState('')
   const [protocol, setProtocol] = useState('chat')
@@ -90,6 +92,12 @@ export function ProviderBridgePanel() {
   const visibleModels = filterBridgeModels(discoveredModels, modelSearch, onlyFreeModels)
   const [discoveryMessage, setDiscoveryMessage] = useState('')
   const [connectionMessage, setConnectionMessage] = useState('')
+  const clearProbeResults = () => {
+    setDiscoveredModels([])
+    setSelectedModels([])
+    setDiscoveryMessage('')
+    setConnectionMessage('')
+  }
   const [gatewayUrl, setGatewayUrl] = useState('')
   const [oauthPending, setOauthPending] = useState<string[]>([])
   const [desktopTargets, setDesktopTargets] = useState<DesktopTarget[]>([])
@@ -259,6 +267,10 @@ export function ProviderBridgePanel() {
 
   const addProvider = async (event: FormEvent) => {
     event.preventDefault()
+    if (editingName && needsReplacementCredential(editingAuth, originalUrl, baseUrl, apiKey)) {
+      setError('A origem do endpoint mudou. Informe uma nova credencial para esta origem antes de salvar.')
+      return
+    }
     if (!editingName && editingAuth === 'oauth' && !hasVisibleBridgeCatalogSelection(oauthCatalog, catalogSearch, oauthSource)) {
       setError('Selecione uma fonte OAuth visível no catálogo antes de salvar.')
       return
@@ -293,6 +305,7 @@ export function ProviderBridgePanel() {
       const detail = await call<ProviderDetail>('provider_detail', provider.name)
       if (!detail.ok) throw new Error(detail.error || 'Não foi possível abrir os detalhes do perfil.')
       setEditingName(detail.name)
+      setOriginalUrl(detail.base_url)
       setEditingAuth(detail.auth?.kind || 'api_key')
       setName(detail.name)
       setBaseUrl(detail.base_url)
@@ -313,6 +326,7 @@ export function ProviderBridgePanel() {
   const cancelProviderForm = () => {
     setShowForm(false)
     setEditingName(null)
+    setOriginalUrl('')
     setName('')
     setBaseUrl('')
     setApiKey('')
@@ -867,8 +881,10 @@ export function ProviderBridgePanel() {
         </div>
       ) : (
         <form onSubmit={(event) => void addProvider(event)} className="space-y-3 rounded-xl border border-line p-4">
+          <fieldset disabled={busy} className="space-y-3">
           <h3 className="font-medium">{editingName ? `Editar perfil: ${editingName}` : 'Novo endpoint compatível'}</h3>
-          {editingName && <p className="text-xs text-muted">O método de autenticação é preservado. A credencial nunca é mostrada; deixe o campo secreto vazio para mantê-la.</p>}
+          {editingName && <p className="text-xs text-muted">O método de autenticação é preservado. A credencial nunca é mostrada. Deixe o campo secreto vazio para mantê-la na mesma origem.</p>}
+          {editingName && needsReplacementCredential(editingAuth, originalUrl, baseUrl, apiKey) && <p role="status" className="text-xs text-muted">Informe uma nova credencial para salvar o endpoint nesta origem.</p>}
           {!editingName && <label className="block space-y-1 text-sm">Autenticação<select value={editingAuth} onChange={(event) => { const nextAuth = event.target.value; const firstOAuth = catalog.find((entry) => entry.kind === 'oauth' && entry.source); setEditingAuth(nextAuth); setApiKey(''); if (nextAuth === 'oauth' && firstOAuth) { setOauthSource(firstOAuth.source ?? ''); setName(firstOAuth.label); setBaseUrl(firstOAuth.base_url ?? ''); setProtocol(firstOAuth.protocol ?? 'chat'); setModels(firstOAuth.models ?? '') } setDiscoveredModels([]); setDiscoveryMessage(''); setConnectionMessage('') }} className={inputClass}><option value="api_key">Chave de API</option><option value="cookie">Cookie de sessão</option><option value="oauth">Sessão OAuth da CLI</option></select></label>}
           {!editingName && editingAuth === 'oauth' && <>
             <label className="block space-y-1 text-sm">Buscar fonte no catálogo<input type="search" value={catalogSearch} onChange={(event) => { const query = event.target.value; setCatalogSearch(query); if (!hasVisibleBridgeCatalogSelection(oauthCatalog, query, oauthSource)) setOauthSource('') }} placeholder="Nome, descrição ou fonte" autoComplete="off" className={inputClass} /></label>
@@ -877,8 +893,8 @@ export function ProviderBridgePanel() {
             <p className="text-xs text-muted">A sessão local só será lida depois de salvar o perfil e autorizar essa fonte. Para fontes que exigem URL ou modelos específicos, preencha os campos abaixo. Nenhuma credencial OAuth é copiada para o Parallax durante a criação.</p>
           </>}
           <label className="block space-y-1 text-sm">Nome<input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} className={inputClass} /></label>
-          <label className="block space-y-1 text-sm">URL base<input required type="url" maxLength={2048} placeholder="https://api.example.com/v1" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} className={inputClass} /></label>
-          {(editingAuth === 'api_key' || editingAuth === 'cookie') && <label className="block space-y-1 text-sm">{editingAuth === 'cookie' ? 'Cookie de sessão' : 'Chave de API'}<input required={!editingName} type="password" autoComplete="new-password" maxLength={editingAuth === 'cookie' ? 32768 : 16384} placeholder={editingName ? 'Credencial salva · em branco mantém' : ''} value={apiKey} onChange={(e) => setApiKey(e.target.value)} className={inputClass} /></label>}
+          <label className="block space-y-1 text-sm">URL base<input required type="url" maxLength={2048} placeholder="https://api.example.com/v1" value={baseUrl} onChange={(e) => { setBaseUrl(e.target.value); clearProbeResults() }} className={inputClass} /></label>
+          {(editingAuth === 'api_key' || editingAuth === 'cookie') && <label className="block space-y-1 text-sm">{editingAuth === 'cookie' ? 'Cookie de sessão' : 'Chave de API'}<input required={!editingName} type="password" autoComplete="new-password" maxLength={editingAuth === 'cookie' ? 32768 : 16384} placeholder={editingName ? 'Credencial salva · em branco mantém' : ''} value={apiKey} onChange={(e) => { setApiKey(e.target.value); clearProbeResults() }} className={inputClass} /></label>}
           {editingAuth === 'cookie' && <div className="space-y-1"><Button type="button" variant="secondary" disabled={busy || runtime !== 'desktop'} onClick={() => void openCookieEditor()}>Instalar Cookie Editor</Button><p className="text-xs text-muted">Use somente em endpoints compatíveis. O cookie fica no keyring do sistema e não é gravado no arquivo de configuração.</p></div>}
           <label className="block space-y-1 text-sm">Protocolo<select value={protocol} onChange={(event) => setProtocol(event.target.value)} className={inputClass}><option value="chat">OpenAI Chat Completions</option><option value="responses">OpenAI Responses</option><option value="anthropic">Anthropic Messages</option></select></label>
           <div className="space-y-2">
@@ -922,6 +938,7 @@ export function ProviderBridgePanel() {
             </div>
           )}
           <div className="flex gap-2"><Button type="submit" disabled={busy}>Salvar perfil local</Button><Button variant="secondary" type="button" disabled={busy} onClick={cancelProviderForm}>Cancelar</Button></div>
+          </fieldset>
         </form>
       )}
 
