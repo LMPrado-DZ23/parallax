@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { del as idbDel, get as idbGet, set as idbSet } from 'idb-keyval'
 import { create } from 'zustand'
-import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
+import { createOrderedStorage } from './ordered-storage'
 import type { ChatGPTAccount, CliAgentInfo } from '../../../shared/bridge'
 import { listSavedKeys, removeKey } from '../lib/keys'
 import { bridge, hasBackend, newId } from '../lib/platform'
@@ -268,41 +269,24 @@ function touch(session: Session, patch: Partial<Session>): Session {
 // Persistence: IndexedDB, written at most twice a second while streaming.
 // ---------------------------------------------------------------------------
 
-let pending: { name: string; value: StorageValue<PersistedState> } | null = null
-let timer: ReturnType<typeof setTimeout> | null = null
-
 function hasIndexedDb(): boolean {
   return typeof indexedDB !== 'undefined'
 }
 
-export function flushPersist() {
-  if (timer) {
-    clearTimeout(timer)
-    timer = null
-  }
-  if (!pending) return
-  const { name, value } = pending
-  pending = null
-  if (!hasIndexedDb()) return
-  Promise.resolve()
-    .then(() => idbSet(name, value))
-    .catch((err: unknown) => console.error('Não foi possível salvar os dados do Parallax', err))
-}
+const { storage, flush } = createOrderedStorage<PersistedState>({
+  get: async (name) => hasIndexedDb() ? idbGet(name) : undefined,
+  set: async (name, value) => { if (hasIndexedDb()) await idbSet(name, value) },
+  del: async (name) => { if (hasIndexedDb()) await idbDel(name) },
+}, 500, (error) => console.error('Não foi possível salvar os dados do Parallax', error))
 
-const storage: PersistStorage<PersistedState> = {
-  getItem: async (name) => hasIndexedDb() ? (await idbGet<StorageValue<PersistedState>>(name)) ?? null : null,
-  setItem: (name, value) => {
-    if (!hasIndexedDb()) return
-    pending = { name, value }
-    if (!timer) timer = setTimeout(flushPersist, 500)
-  },
-  removeItem: (name) => hasIndexedDb() ? idbDel(name) : Promise.resolve(),
+export function flushPersist(): Promise<void> {
+  return flush()
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', flushPersist)
+  window.addEventListener('beforeunload', () => { void flushPersist().catch(() => {}) })
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushPersist()
+    if (document.visibilityState === 'hidden') void flushPersist().catch(() => {})
   })
 }
 

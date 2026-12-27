@@ -39,7 +39,7 @@ function end(sessionId: string, controller: AbortController) {
     controllers.delete(sessionId)
     store().setRunning(sessionId, false)
   }
-  flushPersist()
+  void flushPersist().catch(() => {})
 }
 
 export function stop(sessionId: string) {
