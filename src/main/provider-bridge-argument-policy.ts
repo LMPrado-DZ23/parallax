@@ -16,6 +16,23 @@ export function validateProviderBridgeResultSaveArgs(args:unknown):ProviderBridg
 
 export type ResultSaveWindow={isDestroyed():boolean;webContents:unknown}
 
+export async function saveConsentedProviderResult<TWindow extends ResultSaveWindow>(
+  requestId:string,args:unknown,signal:AbortSignal,deps:{getTrustedWindow:()=>TWindow|null;
+    confirm:(window:TWindow,jobId:string)=>Promise<boolean>;save:(...args:ProviderBridgeResultSaveArgs)=>Promise<unknown>},
+) {
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId)) throw new Error('Solicitação inválida.')
+  const values=validateProviderBridgeResultSaveArgs(args)
+  signal.throwIfAborted()
+  const window=deps.getTrustedWindow()
+  if (!window || window.isDestroyed()) throw new Error('Janela não autorizada.')
+  if (await deps.confirm(window,values[0])!==true) return {request_id:requestId,status:'cancelled'}
+  signal.throwIfAborted()
+  if (deps.getTrustedWindow()!==window || window.isDestroyed()) throw new Error('Janela não autorizada.')
+  const response=await deps.save(...values) as {ok?:boolean;result?:{id?:string}}|null
+  if (response?.ok!==true || typeof response.result?.id!=='string' || !/^[a-f0-9]{16}$/.test(response.result.id)) throw new Error('Gravação não confirmada.')
+  return {request_id:requestId,status:'saved',result_id:response.result.id}
+}
+
 export async function deleteConsentedProviderResult<TWindow extends ResultSaveWindow>(
   input:{request_id:string;result_id:string},signal:AbortSignal,deps:{getTrustedWindow:()=>TWindow|null;
     confirm:(window:TWindow,id:string)=>Promise<boolean>;deleteResult:(id:string)=>Promise<unknown>},

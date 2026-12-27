@@ -65,6 +65,12 @@ describe('MCP stored result read through local sidecar',()=>{
       listMissions:unused,missionStatus:unused,startAcpMission:unused,pauseMission:unused,resumeMission:unused,cancelMission:unused,
       listStoredResults:async input=>!consent ? {request_id:input.request_id,status:'cancelled'}
         : {request_id:input.request_id,status:'listed',...publicStoredResultList(await host.call('results_status'))},
+      saveStoredResult:async input=>{
+        if (!consent) return {request_id:input.request_id,status:'cancelled'}
+        const result=await host.call('results_save',input.job_id,input.agent,input.content) as {ok:boolean;result?:{id:string}}
+        if (!result.ok || !result.result) throw new Error('Save failed')
+        return {request_id:input.request_id,status:'saved',result_id:result.result.id}
+      },
       deleteStoredResult:async input=>{
         if (!consent) return {request_id:input.request_id,status:'cancelled'}
         const result=await host.call('results_delete',input.result_id) as {ok:boolean}
@@ -115,6 +121,18 @@ describe('MCP stored result read through local sidecar',()=>{
       expect(JSON.stringify(deleted.content)).toContain('deleted')
       const after=await host.call('results_status') as {items:unknown[]}
       expect(after.items).toHaveLength(0)
+      const saveArgs={name:'provider_result_save',arguments:{job_id:'fixture-job',agent:'fixture-agent',content:'New local result'}}
+      consent=false
+      expect(JSON.stringify((await client.callTool(saveArgs)).content)).toContain('cancelled')
+      expect((await host.call('results_status') as {items:unknown[]}).items).toHaveLength(0)
+      consent=true
+      const stored=await client.callTool(saveArgs)
+      expect(stored.isError,JSON.stringify(stored.content)).not.toBe(true)
+      expect(JSON.stringify(stored.content)).toContain('saved')
+      expect((await host.call('results_status') as {items:unknown[]}).items).toHaveLength(1)
+      const invalid=await client.callTool({name:'provider_result_save',arguments:{...saveArgs.arguments,content:'é'.repeat(131073)}})
+      expect(invalid.isError).toBe(true)
+
     } finally {
       await client.close(); await parallax.close(); await runtime.close(); await host.shutdown()
       await rm(root,{recursive:true,force:true})

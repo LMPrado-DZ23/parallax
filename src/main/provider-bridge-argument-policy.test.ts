@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest'
-import {runProviderBridgeResultSaveIpc,validateProviderBridgeArgumentLimit,validateProviderBridgeResultSaveArgs,readConsentedProviderResult,publicStoredResultList,deleteConsentedProviderResult} from './provider-bridge-argument-policy'
+import {runProviderBridgeResultSaveIpc,validateProviderBridgeArgumentLimit,validateProviderBridgeResultSaveArgs,readConsentedProviderResult,publicStoredResultList,deleteConsentedProviderResult,saveConsentedProviderResult} from './provider-bridge-argument-policy'
 
 it('deletes one result only after confirmation for the same trusted window',async()=>{
   const input={request_id:'8ac2a930-9b4a-4e74-994b-300f376982eb',result_id:'a'.repeat(16)}
@@ -107,4 +107,21 @@ describe('provider bridge argument policy',()=>{
     await expect(runProviderBridgeResultSaveIpc(sender,['job','agent','text'],{...deps,getTrustedWindow:()=>++reads===1?window:{...window}})).rejects.toThrow('Janela não autorizada')
     expect(deps.save).not.toHaveBeenCalled()
   })
+})
+
+
+it('saves only after consent for the same trusted window and checks the receipt',async()=>{
+  const id='8ac2a930-9b4a-4e74-994b-300f376982eb'
+  const window={isDestroyed:()=>false,webContents:{}}
+  const save=vi.fn(async()=>({ok:true,result:{id:'a'.repeat(16)}}))
+  const signal=new AbortController()
+  const args=['job','agent','content']
+  await expect(saveConsentedProviderResult(id,args,signal.signal,{getTrustedWindow:()=>window,confirm:async()=>false,save})).resolves.toMatchObject({status:'cancelled'})
+  await expect(saveConsentedProviderResult(id,args,signal.signal,{getTrustedWindow:()=>({...window}),confirm:async()=>true,save})).rejects.toThrow('autorizada')
+  await expect(saveConsentedProviderResult(id,args,signal.signal,{getTrustedWindow:()=>window,confirm:async()=>{signal.abort();return true},save})).rejects.toThrow()
+  expect(save).not.toHaveBeenCalled()
+  await expect(saveConsentedProviderResult(id,args,new AbortController().signal,{getTrustedWindow:()=>window,confirm:async()=>true,save})).resolves.toEqual({request_id:id,status:'saved',result_id:'a'.repeat(16)})
+  expect(save).toHaveBeenCalledExactlyOnceWith(...args)
+  save.mockResolvedValueOnce({ok:false,result:{id:'invalid'}})
+  await expect(saveConsentedProviderResult(id,args,new AbortController().signal,{getTrustedWindow:()=>window,confirm:async()=>true,save})).rejects.toThrow('confirmada')
 })

@@ -1,3 +1,4 @@
+import { providerResultSaveFields, providerResultSaveInput } from '../shared/provider-result-save'
 import { jobSnapshotV1, snapshotV1Schema } from './job-snapshot-v1'
 import { registerDz23Prompts } from './dz23-prompts'
 import { registerDz23Resources } from './dz23-resources'
@@ -295,6 +296,15 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
   },async(input,extra)=>runtimeBridge.readStoredResult
     ?readRuntime(()=>runtimeBridge.readStoredResult!({...input,request_id:randomUUID()},{signal:extra.signal}),extra.signal)
     :text('Stored result access unavailable.',true))
+  server.registerTool('provider_result_save',{title:'Request local result storage',
+    description:'Requests native owner confirmation to save a bounded result locally. Storage must already be enabled.',
+    inputSchema:providerResultSaveFields.shape,annotations:{readOnlyHint:false,openWorldHint:false,destructiveHint:false},
+  },async(input,extra)=>{
+    if (!runtimeBridge.saveStoredResult) return text('Stored result saving unavailable.',true)
+    const parsed=providerResultSaveInput.safeParse({...input,request_id:randomUUID()})
+    if (!parsed.success) return text('Invalid result or content exceeds 256 KiB.',true)
+    return readRuntime(()=>runtimeBridge.saveStoredResult!(parsed.data,{signal:extra.signal}),extra.signal)
+  })
   server.registerTool('provider_results_policy_set',{title:'Request AI Bridge result storage policy change',
     description:'Requests native owner confirmation to enable or disable local result storage. Each result still requires separate consent.',
     inputSchema:{request_id:z.string().uuid(),enabled:z.boolean()},

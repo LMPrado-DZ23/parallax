@@ -1,3 +1,4 @@
+import { providerResultSaveInput, type ProviderResultSaveInput } from '../shared/provider-result-save'
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { MISSION_TASK_TYPES, type MissionTaskType } from '../shared/mission-task-types'
@@ -39,6 +40,7 @@ export interface ParallaxRuntimeBridge {
   resultsPolicy?():Promise<unknown>
   listStoredResults?(input:{request_id:string},control?:RequestControl):Promise<unknown>
   readStoredResult?(input:{request_id:string;result_id:string},control?:RequestControl):Promise<unknown>
+  saveStoredResult?(input:ProviderResultSaveInput,control?:RequestControl):Promise<unknown>
   deleteStoredResult?(input:{request_id:string;result_id:string},control?:RequestControl):Promise<unknown>
   setResultsPolicy?(input:{request_id:string;enabled:boolean},control?:RequestControl):Promise<unknown>
   routingStatus?():Promise<unknown>
@@ -157,6 +159,10 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
       if (!input || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
           || !/^[a-f0-9]{16}$/.test(input.result_id)) throw new TypeError('Invalid stored result request')
       return request('providers/results-read',input,control?.signal,300_000)
+    },
+    saveStoredResult(input,control) {
+      const parsed=providerResultSaveInput.parse(input)
+      return request('providers/results-save',parsed,control?.signal,300_000)
     },
     deleteStoredResult(input,control) {
       if (!input || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)

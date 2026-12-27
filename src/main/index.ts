@@ -82,7 +82,7 @@ import { createProviderRuntimeMutation } from './provider-runtime-mutation'
 // @ts-expect-error cliDiscoverySummary is exported by the bundled runtime entry.
 import { cliDiscoverySummary } from './agent-runtime-entry.js'
 import { createProviderBridgeHost, type DesktopTargetId, type ProviderBridgeMethod } from './provider-bridge-host'
-import { validateProviderBridgeArgumentLimit, runProviderBridgeResultSaveIpc, readConsentedProviderResult, publicStoredResultList, deleteConsentedProviderResult } from './provider-bridge-argument-policy'
+import { validateProviderBridgeArgumentLimit, runProviderBridgeResultSaveIpc, readConsentedProviderResult, publicStoredResultList, deleteConsentedProviderResult, saveConsentedProviderResult } from './provider-bridge-argument-policy'
 import { validateProviderAuthorizeUrl } from './provider-oauth-url'
 import { Dz23ProjectRegistry } from './dz23-project-registry'
 import { initializeAuthorizedProject } from './dz23-project-initialization'
@@ -2443,6 +2443,16 @@ if (!app.requestSingleInstanceLock()) {
         listDesktopTargets:() => ensureProviderBridgeHost().desktopTargets(),
         changeDesktopTarget:(input,control)=>dz23McpDesktopTarget.execute(input,{signal:control.signal}),
         resultsPolicy:() => ensureProviderBridgeHost().call('results_status'),
+        saveStoredResult:async (input,control) => {
+          showParallaxWindow()
+          return saveConsentedProviderResult(input.request_id,[input.job_id,input.agent,input.content],control.signal,{
+            getTrustedWindow:()=>mainWindow,
+            confirm:async (window,id)=>(await dialog.showMessageBox(window,{type:'question',title:'Guardar resultado local via MCP',
+              message:`Guardar resultado da tarefa ${id}?`,detail:'O conteúdo será armazenado localmente conforme a política de resultados.',
+              buttons:['Cancelar','Guardar resultado'],defaultId:0,cancelId:0,noLink:true})).response===1,
+            save:(...values)=>ensureProviderBridgeHost().call('results_save',...values),
+          })
+        },
         deleteStoredResult:async (input,control) => {
           showParallaxWindow()
           return deleteConsentedProviderResult(input,control.signal,{getTrustedWindow:()=>mainWindow,
