@@ -308,6 +308,13 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
   },async (input,extra)=>readRuntime(()=>runtimeBridge.cancelProviderOAuth(input,{signal:extra.signal})))
 
   const projectScope={project_id:z.string().regex(/^parallax-[a-f0-9]{32}$/)}
+  server.registerTool('project_inspect', {title:'Inspect authorized project Git state',
+    description:'Returns structured Git branch, commit and change counts for the workspace selected in Parallax desktop. Read-only. Local paths are omitted.',
+    inputSchema:projectScope, annotations:{readOnlyHint:true,openWorldHint:false},
+  },async ({project_id})=>readRuntime(async ()=>{
+    if (!runtimeBridge.inspectProject) throw new Error('The Parallax desktop project inspection bridge is unavailable.')
+    return runtimeBridge.inspectProject(project_id)
+  }))
   server.registerTool('workspace_read', {title:'Read an authorized project file',
     description:'Reads a bounded file or directory in a project registered and explicitly selected in Parallax desktop. Protected paths are denied. Returns project-relative paths only.',
     inputSchema:{...projectScope,path:z.string().max(4096).optional()},annotations:{readOnlyHint:true,openWorldHint:false},

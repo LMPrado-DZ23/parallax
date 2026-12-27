@@ -2516,6 +2516,14 @@ if (!app.requestSingleInstanceLock()) {
             return result
           } finally { agentRuntimeBusy=false }
         },
+        inspectProject:async projectId => {
+          const project=await dz23ProjectRegistry.resolve(projectId)
+          const selected=agentRuntimeWorkspace
+          if (!selected || await realpath(selected.path)!==await realpath(project.path)) {
+            throw new Error('Selecione o workspace na janela Parallax antes de autorizar a leitura via MCP.')
+          }
+          return inspectDz23Project(project)
+        },
         inspectWorkspace:async input => {
           const project=await dz23ProjectRegistry.resolve(input.project_id)
           const selected=agentRuntimeWorkspace

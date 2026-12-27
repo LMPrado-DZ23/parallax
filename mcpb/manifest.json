@@ -42,6 +42,7 @@
     { "name": "consensus", "description": "Request independent DZ23 subagent reviews. Requires native Parallax owner consent; unknown or above US$0.10 estimated cost is blocked." },
     { "name": "swarm_run", "description": "Run a parallel team of DZ23 specialist subagents. Requires native Parallax owner consent; unknown or above US$0.10 estimated cost is blocked." },
     { "name": "list_projects", "description": "List projects registered in the Parallax desktop app without exposing filesystem paths." },
+    { "name": "project_inspect", "description": "Inspect structured Git state for the workspace selected in Parallax desktop. Read-only; local paths are omitted." },
     { "name": "project_init", "description": "Initialize DZ23 memory for a registered project after Parallax verifies that it is selected in the desktop workspace. It does not clone or read the repository." },
     { "name": "cli_inventory", "description": "Discover known local CLI binaries; discovery does not imply task execution support." },
     { "name": "acp_profiles", "description": "List opaque IDs and versions for registered local ACP profiles." },
