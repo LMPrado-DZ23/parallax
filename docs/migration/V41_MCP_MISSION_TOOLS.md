@@ -9,6 +9,9 @@ execução de tarefa.
 
 | Ferramenta | Entrada | Efeito |
 | --- | --- | --- |
+| `conversation_history_request` | `conversation_id` | Solicita consentimento nativo para leitura do texto visível desta conversa, incluindo novas mensagens. Retorna uma capacidade temporária após aprovação. |
+| `conversation_history_read` | `conversation_id`, `capability` | Lê apenas os papéis e textos da conversa autorizada. Não inclui prompts de sistema, anexos, raciocínio ou configuração de provedores. |
+| `conversation_history_revoke` | `capability` | Revoga a autorização individual. O menu Privacidade do desktop revoga todas as autorizações de histórico. |
 | `cli_inventory` | Sem argumentos | Lista CLIs conhecidas e resultado de detecção local sem lançar os executáveis. Detecção não significa capacidade de executar tarefas. |
 | `list_projects` | Sem argumentos | Lista IDs, nomes e disponibilidade de projetos registrados no app; não retorna caminhos locais. |
 | `acp_profiles` | Sem argumentos | Lista IDs opacos e versões de perfis ACP; não retorna caminhos de executáveis, imagens ou credenciais. |
