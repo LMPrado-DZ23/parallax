@@ -120,9 +120,6 @@ export function createCliMissionExecutor(cliAgents: Pick<CliAgents, 'stream' | '
       if (signal.aborted) throw Object.assign(new Error('CLI reviewer was cancelled'), { code: 'cli_cancelled' })
       if (failure) throw failure
       if (!done || !output.trim()) throw Object.assign(new Error('CLI returned no completed mission result'), { code: 'cli_invalid_result' })
-      if (task.role === 'worker' && !/^\s*(?:diff --git |--- a\/)/m.test(output)) {
-        throw Object.assign(new Error('CLI patch executor did not return a unified diff'), { code: 'cli_invalid_patch' })
-      }
       if (task.role === 'worker') {
         try { listCliUnifiedDiffTargets(output) }
         catch { throw Object.assign(new Error('CLI patch executor returned a malformed or unsafe diff'), { code: 'cli_invalid_patch' }) }

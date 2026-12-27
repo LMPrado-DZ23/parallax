@@ -102,6 +102,15 @@ describe('createCliMissionExecutor', () => {
     }
   })
 
+  it('accepts a valid unified diff that creates a new file without git metadata', async () => {
+    const patch = '--- /dev/null\n+++ b/src/new.ts\n@@ -0,0 +1 @@\n+export const value = 1\n'
+    const run = createCliMissionExecutor({stream:async (_id:string,_cliId:string,_turn:CliAgentTurn,emit:(event:CliAgentEvent)=>void)=>{
+      emit({type:'delta',text:patch}); emit({type:'done'})
+    },cancel:vi.fn(),whenClean:async()=>undefined} as never)
+    await expect(run({...input,task:{...input.task,role:'worker'},signal:new AbortController().signal}))
+      .resolves.toMatchObject({status:'completed',content:patch})
+  })
+
   it('rejects executor roles, malformed CLI IDs, and oversized task input before launching', async () => {
     const stream = vi.fn()
     const run = createCliMissionExecutor({ stream, cancel: vi.fn(), whenClean: vi.fn() } as never)
