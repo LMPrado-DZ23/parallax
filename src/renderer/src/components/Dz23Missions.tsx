@@ -17,6 +17,7 @@ import type { ProviderMissionPlanNode } from '../lib/provider-mission-plan'
 import { formatProposalDiff, proposalDiff } from '../lib/proposal-diff'
 import { useStore } from '../store'
 import { Button } from './ui'
+import { UnavailableProjectNotice } from './UnavailableProjectNotice'
 
 type Mission = {
   project_id: string
@@ -1191,9 +1192,7 @@ export function Dz23Missions() {
           <p className="font-medium text-fg">Nenhuma pasta autorizada</p>
           <p className="mt-1 text-sm text-muted">Adicione uma pasta para vincular as missões futuras desse projeto.</p>
         </div>}
-        {projects.some((project) => !project.available) && !selectedProject?.available && <div role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
-          Uma pasta registrada foi movida, removida ou substituída. Selecione-a novamente para confirmar sua identidade e recuperar o acesso ao vínculo local.
-        </div>}
+        <UnavailableProjectNotice projects={projects} />
         {loading && selectedProject && !result && <p role="status" className="py-8 text-center text-sm text-muted">Carregando missões de {selectedProject.name}…</p>}
         {!loading && !error && result && missions.length === 0 && (
           <div className="rounded-xl border border-line bg-surface p-8 text-center">
