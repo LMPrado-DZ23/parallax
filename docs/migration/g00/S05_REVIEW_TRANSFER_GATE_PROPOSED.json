@@ -1,0 +1,261 @@
+{
+  "schema": "parallax.g00.proposed-review-transfer-gate/v1",
+  "source_commit": "57233db61b4317b9678e217c326d8f7db9fbdb5f",
+  "inputs_sha256": {
+    "docs/migration/specs/v4.1/PARALLAX_DZ23_MATRIZ_V4.1.csv": "e5f1e7e798cd74172d7e2b9739e0c100353150b6d591d1bdd68a0e5ca4ebc1aa",
+    "docs/migration/evidence/G00_ATOMIC_DECOMPOSITION_V32_SECTION05_DRAFT_2026-12-23.md": "a4164057bcdf0e35b61ff70aec644df6f31a1f575278030354e942fef18ac3c5",
+    "docs/migration/g00/S05_DELEGATION_SELECTION_PROPOSED.json": "3d27f9c49c8ed1a3453ca510ca010bbbf2c5d092ee8da8a2134630855213b2a4"
+  },
+  "source_evidence": {
+    "consensus": {
+      "path": "src/mcp.js",
+      "line": 188,
+      "anchor": "consensus: (args, ctx) => idempotent('consensus'",
+      "sha256": "a8ef3fa8e999fe9e69586f01a988624b881ae9e0fe5239a0683bef21a43e6421"
+    },
+    "review_dispatch": {
+      "path": "src/orchestration.js",
+      "line": 62,
+      "anchor": "export async function runConsensus(",
+      "sha256": "58dfac43300935c6be2e6af3379c166b0c9a99df1070c170a48c50dde9bbd3d4"
+    },
+    "synthesis": {
+      "path": "src/consensus.js",
+      "line": 100,
+      "anchor": "export function heuristicSynthesis(",
+      "sha256": "b2567d2bc27619f0672979223d5c95056971b079e3d92a370f3df556882c3200"
+    },
+    "checkpoint": {
+      "path": "src/mcp.js",
+      "line": 165,
+      "anchor": "memory_checkpoint: async ({project_id, mission_id, merge, lease_token, ...fields})",
+      "sha256": "a8ef3fa8e999fe9e69586f01a988624b881ae9e0fe5239a0683bef21a43e6421"
+    },
+    "resume": {
+      "path": "src/mcp.js",
+      "line": 216,
+      "anchor": "mission_resume: ({job_id}) => missionResume",
+      "sha256": "a8ef3fa8e999fe9e69586f01a988624b881ae9e0fe5239a0683bef21a43e6421"
+    },
+    "budget": {
+      "path": "src/budget.js",
+      "line": 49,
+      "anchor": "export class BudgetLedger",
+      "sha256": "bdf4a0a56153b1ea3b905d8174d37d3b9f676fe21da485583482863d0cd4a2c1"
+    },
+    "cost_policy": {
+      "path": "src/budget.js",
+      "line": 54,
+      "anchor": "policy: provided.policy || (costLimits ? 'deny_unknown_cost' : 'allow_unknown_cost')",
+      "sha256": "bdf4a0a56153b1ea3b905d8174d37d3b9f676fe21da485583482863d0cd4a2c1"
+    },
+    "usage": {
+      "path": "src/budget.js",
+      "line": 178,
+      "anchor": "await this.memory.recordUsage(details.project_id, details.mission_id, record)",
+      "sha256": "bdf4a0a56153b1ea3b905d8174d37d3b9f676fe21da485583482863d0cd4a2c1"
+    },
+    "review_tool": {
+      "path": "src/tools.js",
+      "line": 237,
+      "anchor": "{name: 'consensus', title: 'Consensus review'",
+      "sha256": "4efcab6862b009d8795182ab66e189f0ba75b278493272a2691b5363fd29df87"
+    },
+    "checkpoint_tool": {
+      "path": "src/tools.js",
+      "line": 206,
+      "anchor": "{name: 'memory_checkpoint', title: 'Memory checkpoint'",
+      "sha256": "4efcab6862b009d8795182ab66e189f0ba75b278493272a2691b5363fd29df87"
+    }
+  },
+  "matrix_rows": 132,
+  "subset_rows": 9,
+  "approved_links": 0,
+  "verified_rows": 0,
+  "canonical_denominator": null,
+  "rows": [
+    {
+      "provisional_id": "G00-PROP-S05-44",
+      "alias": "DRAFT-S05-44",
+      "outcome": "Read-only review by default",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Review começa read-only",
+      "draft_negative": "Escrita por caminho direto/plugin é negada",
+      "required_evidence": "Teste de todos os caminhos de escrita e árvore antes/depois",
+      "source_anchors": [
+        "consensus",
+        "review_dispatch",
+        "review_tool"
+      ],
+      "residual": "Advisory review exists; read-only enforcement across direct and plugin write paths is unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-45",
+      "alias": "DRAFT-S05-45",
+      "outcome": "Focused adversarial review",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Achados referem foco e base SHA",
+      "draft_negative": "Base ausente ou mutação do workspace não é apresentada como revisão válida",
+      "required_evidence": "Base SHA, foco, resultado e diff da árvore",
+      "source_anchors": [
+        "review_dispatch",
+        "synthesis"
+      ],
+      "residual": "Reviewer dispatch and lexical synthesis exist; focus and base SHA binding and unchanged workspace are unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-46",
+      "alias": "DRAFT-S05-46",
+      "outcome": "Propose rescue patch",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Patch proposto é mínimo segundo critério declarado",
+      "draft_negative": "Patch não aprovado/fora de escopo não integra",
+      "required_evidence": "Diff, aprovação, escopo, validações e rollback",
+      "source_anchors": [
+        "review_dispatch",
+        "checkpoint"
+      ],
+      "residual": "Review and checkpoint entry points do not establish a minimal approved patch, validation or rollback.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-47",
+      "alias": "DRAFT-S05-47",
+      "outcome": "Transfer checkpoint",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Checkpoint é transferido e identificável",
+      "draft_negative": "Não declarar sessão nativa transferida quando só contexto portátil foi movido",
+      "required_evidence": "Hash/ID/checkpoint e estado destino",
+      "source_anchors": [
+        "checkpoint",
+        "checkpoint_tool",
+        "resume"
+      ],
+      "residual": "Checkpoint storage and resume exist; destination identity, hash and portable versus native session state remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-48",
+      "alias": "DRAFT-S05-48",
+      "outcome": "Optional review gate",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Gate pode ser ligado/desligado sob política",
+      "draft_negative": "Não executar gate implícito quando desligado",
+      "required_evidence": "Configuração efetiva e trace de dispatch",
+      "source_anchors": [
+        "consensus",
+        "review_tool"
+      ],
+      "residual": "Explicit consensus exists; policy-controlled gate enablement and dispatch trace remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-49",
+      "alias": "DRAFT-S05-49",
+      "outcome": "Review gate disabled by default",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Estado inicial é disabled",
+      "draft_negative": "Não habilitar por default via fallback silencioso",
+      "required_evidence": "Teste de defaults em instalação nova e upgrade",
+      "source_anchors": [
+        "review_tool",
+        "consensus"
+      ],
+      "residual": "Review tool registration does not establish gate defaults on fresh install or upgrade.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-50",
+      "alias": "DRAFT-S05-50",
+      "outcome": "Bound review cycles",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Contagem não excede limite configurado",
+      "draft_negative": "Limite atingido impede novo ciclo sem nova autorização",
+      "required_evidence": "Contador e tentativa acima do limite",
+      "source_anchors": [
+        "review_dispatch",
+        "consensus"
+      ],
+      "residual": "Reviewer dispatch does not establish a gate cycle counter or rejection after the configured limit.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-51",
+      "alias": "DRAFT-S05-51",
+      "outcome": "Bound review gate budget",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Gasto/consumo conhecido ou unknown é contabilizado conforme política",
+      "draft_negative": "Excesso ou custo unknown onde bloqueante impede próxima chamada",
+      "required_evidence": "Ledger antes/depois e teste de limite/custo unknown",
+      "source_anchors": [
+        "budget",
+        "cost_policy",
+        "usage"
+      ],
+      "residual": "General budget accounting exists; gate-specific admission and unknown-cost handling remain unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-52",
+      "alias": "DRAFT-S05-52",
+      "outcome": "Terminate review gate",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Gate termina e registra decisão/estado final",
+      "draft_negative": "Não manter ciclo infinito nem ocultar limite atingido",
+      "required_evidence": "Teste bounded com relógio/contador e estado terminal observado",
+      "source_anchors": [
+        "review_dispatch",
+        "resume"
+      ],
+      "residual": "Review dispatch and mission resume do not establish bounded gate termination or recorded terminal decisions.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    }
+  ]
+}
