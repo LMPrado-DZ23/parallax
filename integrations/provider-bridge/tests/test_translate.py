@@ -90,6 +90,35 @@ class TestToOpenaiRequest:
         result = to_openai_request(req, 'm')
         assert result['tool_choice'] == {'type': 'function', 'function': {'name': 'calc'}}
 
+    def test_tool_choice_none(self):
+        result = to_openai_request({
+            'tools': [{'name': 'calc'}],
+            'tool_choice': {'type': 'none'},
+        }, 'm')
+        assert result['tool_choice'] == 'none'
+        assert 'parallel_tool_calls' not in result
+
+    @pytest.mark.parametrize(('choice', 'expected'), [
+        ({'type': 'auto'}, 'auto'),
+        ({'type': 'any'}, 'required'),
+        ({'type': 'tool', 'name': 'calc'}, {'type': 'function', 'function': {'name': 'calc'}}),
+    ])
+    def test_disable_parallel_tool_use(self, choice, expected):
+        result = to_openai_request({
+            'tools': [{'name': 'calc'}],
+            'tool_choice': {**choice, 'disable_parallel_tool_use': True},
+        }, 'm')
+        assert result['tool_choice'] == expected
+        assert result['parallel_tool_calls'] is False
+
+    @pytest.mark.parametrize('disabled', [False, None])
+    def test_parallel_tool_default_preserved(self, disabled):
+        result = to_openai_request({
+            'tools': [{'name': 'calc'}],
+            'tool_choice': {'type': 'auto', 'disable_parallel_tool_use': disabled},
+        }, 'm')
+        assert 'parallel_tool_calls' not in result
+
     def test_assistant_text_block(self):
         req = {
             'messages': [

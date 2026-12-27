@@ -50,6 +50,10 @@ def to_openai_request(req: dict, model: str) -> dict:
                 oai['tool_choice'] = 'required'
             elif ttype == 'tool':
                 oai['tool_choice'] = {'type': 'function', 'function': {'name': tc['name']}}
+            elif ttype == 'none':
+                oai['tool_choice'] = 'none'
+            if ttype in ('auto', 'any', 'tool') and tc.get('disable_parallel_tool_use') is True:
+                oai['parallel_tool_calls'] = False
 
     return oai
 
