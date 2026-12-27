@@ -7,6 +7,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { describe, expect, it } from 'vitest'
 import { startDz23McpRuntimeBridge } from '../main/dz23-mcp-runtime-bridge'
 import { createProviderBridgeHost } from '../main/provider-bridge-host'
+import { publicStoredResultList } from '../main/provider-bridge-argument-policy'
 import { createParallaxServer } from './server'
 
 function availablePython(): string | null {
@@ -62,6 +63,8 @@ describe('MCP stored result read through local sidecar',()=>{
       listAcpProfiles:unused,providerInventory:unused,listDesktopTargets:unused,changeDesktopTarget:unused,
       providerCatalog:unused,providerGatewayStatus:unused,beginProviderOAuth:unused,cancelProviderOAuth:unused,
       listMissions:unused,missionStatus:unused,startAcpMission:unused,pauseMission:unused,resumeMission:unused,cancelMission:unused,
+      listStoredResults:async input=>!consent ? {request_id:input.request_id,status:'cancelled'}
+        : {request_id:input.request_id,status:'listed',...publicStoredResultList(await host.call('results_status'))},
       readStoredResult:async input=>{
         if (!consent) return {request_id:input.request_id,status:'cancelled'}
         reads++
@@ -79,11 +82,18 @@ describe('MCP stored result read through local sidecar',()=>{
       await parallax.server.connect(serverSide)
       await client.connect(clientSide)
       const args={name:'provider_result_read',arguments:{result_id:saved.result.id}}
+      const deniedList=await client.callTool({name:'provider_results_list',arguments:{}})
+      expect(JSON.stringify(deniedList.content)).toContain('cancelled')
+      expect(JSON.stringify(deniedList.content)).not.toContain(saved.result.id)
       const cancelled=await client.callTool(args)
       expect(JSON.stringify(cancelled.content)).toContain('cancelled')
       expect(JSON.stringify(cancelled.content)).not.toContain('Local integration result')
       expect(reads).toBe(0)
       consent=true
+      const listed=await client.callTool({name:'provider_results_list',arguments:{}})
+      expect(listed.isError).not.toBe(true)
+      expect(JSON.stringify(listed.content)).toContain(saved.result.id)
+      expect(JSON.stringify(listed.content)).not.toContain('Local integration result')
       const result=await client.callTool(args)
       expect(result.isError,JSON.stringify(result.content)).not.toBe(true)
       expect(JSON.stringify(result.content)).toContain('Local integration result')
