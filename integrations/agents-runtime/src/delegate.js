@@ -95,7 +95,7 @@ export async function delegate(router, {project_id = 'default', mission_id = cry
       'known_failures', 'checkpoint', 'recent_events', 'recent_outputs']} : {};
     let context;
     let complexityRoute = null;
-    if (target === 'auto' && router.cfg.adaptiveRouting !== false && (router.cfg.policy || 'free-first') === 'free-first' && Object.keys(router.cfg.inferenceCapabilities || {}).length) {
+    if (target === 'auto' && router.cfg.adaptiveRouting !== false && (router.cfg.policy || 'free-first') === 'free-first') {
       const complexity = classifyComplexity(complexitySignals);
       context = await router.contextFor(project_id, mission_id, contextOptions);
       // Include role instructions and mission context in the cost ceiling. Reserve

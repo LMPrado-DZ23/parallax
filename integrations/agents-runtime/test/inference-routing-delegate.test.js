@@ -12,6 +12,16 @@ const registry = {
 };
 const signals = {steps: 1, toolCalls: 0, filesTouched: 1, constraints: 0, dependencies: 0, ambiguity: 0, priorFailures: 0, highRiskSignals: []};
 
+test('adaptive routing without declared capabilities never dispatches', async () => {
+  const s=await setup({inferenceCapabilities:{}});
+  try {
+    await assert.rejects(s.router.delegate({mission_id:'no-capabilities',prompt:'work',task_type:'code'}),{code:'no_providers'});
+    assert.equal(s.called(),null);
+    const event=(await s.router.memory.recentEvents('default','no-capabilities')).find(item=>item.type==='delegation_route_unavailable');
+    assert.equal(event?.payload.eligible_targets,0);
+  } finally { await fs.rm(s.root,{recursive:true,force:true}); }
+});
+
 test('specialist roles route to candidates with the matching declared task capability', async () => {
   for (const [role, type] of [['architect','design'], ['security','security'], ['qa','testing'], ['devops','ops']]) {
     const s = await setup({inferenceCapabilities: {'local:m': {[type]: [1,2,3,4]}}});
