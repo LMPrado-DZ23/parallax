@@ -19,6 +19,17 @@ function controller(overrides:Partial<Parameters<typeof createDz23McpProviderOAu
 }
 
 describe('MCP provider OAuth consent controller',()=>{
+  it('preserves cancellation ownership when the sidecar does not confirm cancellation',async()=>{
+    let confirmed=false
+    const {value,pendingByProvider}=controller({cancelOAuth:async()=>confirmed?{ok:true}:{ok:false}})
+    await value.begin({request_id:request,provider_name:'OpenAI'})
+    await expect(value.cancel({request_id:request,provider_name:'OpenAI'})).rejects.toThrow(/not confirmed/)
+    expect(pendingByProvider.get('OpenAI')).toBe('opaque-state')
+    confirmed=true
+    await expect(value.cancel({request_id:request,provider_name:'OpenAI'})).resolves.toMatchObject({status:'cancelled'})
+    expect(pendingByProvider.has('OpenAI')).toBe(false)
+  })
+
   it('rejects a different provider reusing an in-flight request id for begin or cancel',async()=>{
     let entered!:()=>void
     let approve!:(value:boolean)=>void

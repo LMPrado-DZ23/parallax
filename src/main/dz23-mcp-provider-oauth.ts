@@ -169,7 +169,11 @@ export function createDz23McpProviderOAuth(options:Dz23McpProviderOAuthOptions) 
           return result
         }
         throwIfAborted(signal)
-        await options.cancelOAuth(state)
+        const cancellation=await options.cancelOAuth(state)
+        if (!cancellation || typeof cancellation!=='object' || Array.isArray(cancellation)
+            || (cancellation as Record<string,unknown>).ok!==true) {
+          throw new Error('OAuth cancellation was not confirmed by the sidecar; retry or inspect the connection')
+        }
         if (options.pendingByProvider.get(input.provider_name)===state) options.pendingByProvider.delete(input.provider_name)
         record.active=false
         const result:OAuthResult={status:'cancelled',provider_name:input.provider_name,request_id:input.request_id}
