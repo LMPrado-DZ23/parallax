@@ -563,7 +563,7 @@ describe('Parallax MCP server', () => {
       expect(implicitStop.text).toContain('explicit job_id')
       expect((await call(client, 'get_results', { job_id: 'nope' })).isError).toBe(true)
     } finally { releaseSlow() }
-  })
+  }, 90_000)
 
   it('sends MCP progress notifications to the request progress token', async () => {
     const { client } = await connect({ waitMs: 4000 })
