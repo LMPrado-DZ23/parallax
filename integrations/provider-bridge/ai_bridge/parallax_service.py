@@ -71,7 +71,8 @@ def _state() -> dict[str, Any]:
 
 def _validate_provider_endpoint(base_url: str, api_key: str) -> tuple[str, str]:
     base_url, api_key = base_url.strip(), api_key.strip()
-    if not base_url or len(base_url) > 2048 or len(api_key) > 16_384:
+    if (not base_url or len(base_url) > 2048 or len(api_key) > 16_384
+            or '\\' in base_url or any(ord(char) < 33 or ord(char) == 127 for char in base_url)):
         raise ValueError('provider URL or API key exceeds the supported size')
     try:
         parsed = urlparse(base_url)
@@ -82,6 +83,16 @@ def _validate_provider_endpoint(base_url: str, api_key: str) -> tuple[str, str]:
             or parsed.username or parsed.password or parsed.fragment):
         raise ValueError('provider base URL must be HTTP(S) without embedded credentials or fragments')
     return base_url, api_key
+
+
+def _provider_origin(url: str) -> tuple[str, str, int] | None:
+    """Return the HTTP origin used to bind saved provider credentials."""
+    if not url:
+        return None
+    _validate_provider_endpoint(url, '')
+    parsed = urlparse(url)
+    port = parsed.port if parsed.port is not None else (443 if parsed.scheme == 'https' else 80)
+    return parsed.scheme.lower(), parsed.hostname.lower(), port
 
 
 def dispatch(method: str, args: list[Any]) -> Any:
@@ -349,6 +360,26 @@ def dispatch(method: str, args: list[Any]) -> Any:
         api_key = data['api_key'].strip() or previous_key
         cookie = data.get('cookie', '').strip() or previous_cookie
         env_key = data.get('env_key', existing.get('env_key', '')).strip()
+        if _provider_origin(existing.get('base_url', '')) != _provider_origin(base_url):
+            # Blank fields retain saved credentials. Never send those credentials
+            # to a different origin, including through a renamed profile.
+            if auth_kind == 'oauth':
+                raise ValueError('OAuth provider origin cannot be changed; create a new profile.')
+            if auth_kind == 'cookie' and (not data.get('cookie', '').strip()
+                                          or data['cookie'].strip() == previous_cookie):
+                raise ValueError('Changing provider origin requires a new session cookie.')
+            if auth_kind == 'api_key':
+                replacement = data['api_key'].strip()
+                new_env = data.get('env_key', '').strip()
+                old_env = str(existing.get('env_key') or '').strip()
+                if replacement:
+                    if replacement == previous_key:
+                        raise ValueError('Changing provider origin requires a new API key.')
+                    # Do not retain an environment fallback bound to the old origin.
+                    if env_key == old_env:
+                        env_key = ''
+                elif previous_key or not new_env or new_env == old_env:
+                    raise ValueError('Changing provider origin requires a new API key or a new environment credential reference.')
         if auth_kind == 'api_key' and not api_key and not env_key:
             raise ValueError('API key is unavailable; enter a replacement key to save this profile')
         if auth_kind == 'cookie' and not cookie:

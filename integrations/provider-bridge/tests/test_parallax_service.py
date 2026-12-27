@@ -21,6 +21,11 @@ def isolated_config(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, '_KEYRING_SERVICE', 'parallax-test-only')
 
 
+@pytest.fixture
+def offline_provider_sync(monkeypatch):
+    monkeypatch.setattr(bridge_mod.Bridge, '_sync_connected_targets', lambda self: None)
+
+
 def test_state_and_catalog_use_local_config_without_returning_credentials():
     result = service.dispatch('state', [])
     assert result == {
@@ -364,13 +369,13 @@ def test_update_provider_edits_profile_without_returning_or_replacing_saved_secr
     cfg.add_provider('LocalTest', 'https://old.example.test/v1', 'original-secret', [{'id': 'old', 'label': 'Old'}])
 
     result = service.dispatch('update_provider', ['LocalTest', {
-        'base_url': 'https://new.example.test/v1', 'api_key': '',
+        'base_url': 'https://old.example.test/v2', 'api_key': '',
         'models_raw': 'new-model|New model', 'protocol': 'responses',
     }])
 
     assert result == {'ok': True, 'name': 'LocalTest'}
     assert stored == {'LocalTest': 'original-secret'}
-    assert cfg.get_provider('LocalTest')['base_url'] == 'https://new.example.test/v1'
+    assert cfg.get_provider('LocalTest')['base_url'] == 'https://old.example.test/v2'
     assert cfg.get_provider('LocalTest')['models'] == [{'id': 'new-model', 'label': 'New model'}]
     assert cfg.get_provider('LocalTest')['protocol'] == 'responses'
     assert 'original-secret' not in str(service.dispatch('provider_detail', ['LocalTest']))
@@ -437,6 +442,80 @@ def test_update_provider_preserves_cookie_auth_and_stored_cookie(monkeypatch):
     assert cfg.get_cookie('CookieProfile') == 'stored-session-cookie'
 
 
+@pytest.mark.usefixtures('offline_provider_sync')
+@pytest.mark.parametrize('kind', ['api_key', 'cookie'])
+@pytest.mark.parametrize('url', [
+    'https://other.example.test/v1', 'http://old.example.test/v1',
+    'https://old.example.test:8443/v1',
+])
+def test_update_provider_rejects_saved_credential_on_new_origin(kind, url):
+    auth = {'kind': kind} if kind == 'cookie' else None
+    cfg.add_provider('Profile', 'https://old.example.test/v1',
+                     'saved-key' if kind == 'api_key' else '', [{'id': 'm', 'label': 'm'}],
+                     auth=auth, cookie='saved-cookie' if kind == 'cookie' else None)
+    before = cfg.load()
+    for replacement in ('', 'saved-key' if kind == 'api_key' else 'saved-cookie'):
+        with pytest.raises(ValueError, match='new (API key|session cookie)'):
+            service.dispatch('update_provider', ['Profile', {
+                'name': 'Renamed', 'base_url': url, 'api_key': replacement if kind == 'api_key' else '',
+                'cookie': replacement if kind == 'cookie' else '', 'models_raw': 'm', 'protocol': 'chat',
+            }])
+        assert cfg.load() == before
+    assert cfg.get_api_key('Profile') == ('saved-key' if kind == 'api_key' else '')
+    assert cfg.get_cookie('Profile') == ('saved-cookie' if kind == 'cookie' else '')
+    assert not cfg.get_api_key('Renamed') and not cfg.get_cookie('Renamed')
+
+
+@pytest.mark.usefixtures('offline_provider_sync')
+@pytest.mark.parametrize('kind', ['api_key', 'cookie'])
+def test_update_provider_accepts_explicit_new_credential_on_new_origin(kind):
+    cfg.add_provider('Profile', 'https://old.example.test/v1',
+                     'old-key' if kind == 'api_key' else '', [{'id': 'm', 'label': 'm'}],
+                     auth={'kind': kind} if kind == 'cookie' else None,
+                     cookie='old-cookie' if kind == 'cookie' else None)
+    result = service.dispatch('update_provider', ['Profile', {
+        'base_url': 'https://new.example.test/v1', 'api_key': 'new-key' if kind == 'api_key' else '',
+        'cookie': 'new-cookie' if kind == 'cookie' else '', 'models_raw': 'm', 'protocol': 'chat',
+    }])
+    assert result['ok']
+    assert cfg.get_provider('Profile')['base_url'] == 'https://new.example.test/v1'
+    assert (cfg.get_api_key('Profile') if kind == 'api_key' else cfg.get_cookie('Profile')) == (
+        'new-key' if kind == 'api_key' else 'new-cookie')
+
+
+@pytest.mark.usefixtures('offline_provider_sync')
+def test_update_provider_normalizes_origin_and_rejects_oauth_rebinding():
+    cfg.add_provider('OAuth', 'https://old.example.test/v1', '', [{'id': 'm', 'label': 'm'}],
+                     auth={'kind': 'oauth', 'source': 'codex'})
+    data = {'base_url': 'https://OLD.example.test:443/v2', 'api_key': '', 'models_raw': 'm', 'protocol': 'chat'}
+    assert service.dispatch('update_provider', ['OAuth', data])['ok']
+    with pytest.raises(ValueError, match='OAuth provider origin'):
+        service.dispatch('update_provider', ['OAuth', {**data, 'base_url': 'https://other.example.test'}])
+    assert cfg.get_provider('OAuth')['base_url'] == data['base_url']
+
+
+@pytest.mark.usefixtures('offline_provider_sync')
+def test_update_provider_requires_new_environment_reference_for_new_origin():
+    cfg.add_provider('Env', 'https://old.example.test/v1', '', [{'id': 'm', 'label': 'm'}], env_key='OLD_KEY')
+    data = {'base_url': 'https://new.example.test/v1', 'api_key': '', 'models_raw': 'm', 'protocol': 'chat'}
+    with pytest.raises(ValueError, match='new API key or a new environment'):
+        service.dispatch('update_provider', ['Env', data])
+    assert cfg.get_provider('Env')['base_url'] == 'https://old.example.test/v1'
+    assert service.dispatch('update_provider', ['Env', {**data, 'env_key': 'NEW_KEY'}])['ok']
+    assert cfg.get_provider('Env')['env_key'] == 'NEW_KEY'
+
+
+@pytest.mark.usefixtures('offline_provider_sync')
+def test_update_provider_drops_old_environment_fallback_when_replacing_key():
+    cfg.add_provider('Mixed', 'https://old.example.test/v1', 'old-key', [{'id': 'm', 'label': 'm'}],
+                     env_key='OLD_KEY')
+    assert service.dispatch('update_provider', ['Mixed', {
+        'base_url': 'https://new.example.test/v1', 'api_key': 'new-key', 'models_raw': 'm', 'protocol': 'chat',
+    }])['ok']
+    assert 'env_key' not in cfg.get_provider('Mixed')
+    assert cfg.get_api_key('Mixed') == 'new-key'
+
+
 def test_update_provider_renames_profile_and_moves_key_without_exposing_it(monkeypatch):
     stored = {}
     monkeypatch.setattr(cfg, '_set_key', lambda name, value: stored.__setitem__(name, value))
@@ -446,7 +525,7 @@ def test_update_provider_renames_profile_and_moves_key_without_exposing_it(monke
     cfg.set_active_model('OldName/model')
 
     result = service.dispatch('update_provider', ['OldName', {
-        'name': 'NewName', 'base_url': 'https://new.example.test/v1', 'api_key': '',
+        'name': 'NewName', 'base_url': 'https://old.example.test/v2', 'api_key': '',
         'models_raw': 'model|Model', 'protocol': 'chat',
     }])
 
@@ -473,7 +552,7 @@ def test_update_provider_rename_rolls_back_when_destination_keyring_fails(monkey
 
     with pytest.raises(RuntimeError, match='keyring'):
         service.dispatch('update_provider', ['OldName', {
-            'name': 'NewName', 'base_url': 'https://new.example.test/v1', 'api_key': '',
+            'name': 'NewName', 'base_url': 'https://old.example.test/v2', 'api_key': '',
             'models_raw': 'model|Model', 'protocol': 'chat',
         }])
 
