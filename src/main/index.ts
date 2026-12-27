@@ -2436,6 +2436,10 @@ if (!app.requestSingleInstanceLock()) {
         listCliInventory:async () => cliDiscoverySummary(process.env, cliAgents.cachedSnapshot()),
         listAcpProfiles:() => dz23AcpProfileCatalog.list(),
         providerInventory:() => ensureProviderBridgeHost().call('state'),
+        synthesizeReviews:async (input,control) => {
+          control.signal.throwIfAborted()
+          return ensureProviderBridgeHost().call('review_synthesize',input.opinions)
+        },
         listDesktopTargets:() => ensureProviderBridgeHost().desktopTargets(),
         changeDesktopTarget:(input,control)=>dz23McpDesktopTarget.execute(input,{signal:control.signal}),
         resultsPolicy:() => ensureProviderBridgeHost().call('results_status'),

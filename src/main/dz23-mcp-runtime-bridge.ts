@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path'
 import { sanitizeExternal } from '../shared/redact'
+import { reviewSynthesisInput, type ReviewSynthesisInput } from '../shared/review-synthesis'
 
 const MAX_REQUEST_BYTES = 64 * 1024
 const MAX_RUNTIME_INSPECT_BYTES = 1_100_000
@@ -25,6 +26,7 @@ export interface Dz23McpRuntimeBridgeOptions {
   listCliInventory(): Promise<unknown>
   listAcpProfiles(): Promise<unknown>
   providerInventory(): Promise<unknown>
+  synthesizeReviews?(input:ReviewSynthesisInput,control:RequestControl):Promise<unknown>
   listDesktopTargets(): Promise<unknown>
   changeDesktopTarget(input:{request_id:string;target_id:'claude_code'|'claude_desktop'|'codex';action:'connect'|'disconnect'},control:RequestControl):Promise<unknown>
   resultsPolicy?():Promise<unknown>
@@ -560,6 +562,13 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
       if (req.method === 'GET' && req.url === '/v1/providers/desktop-targets') return send(res,200,publicDesktopTargets(await options.listDesktopTargets()))
       if (req.method === 'GET' && req.url === '/v1/providers/catalog') return send(res,200,publicProviderCatalog(await options.providerCatalog()))
       if (req.method === 'GET' && req.url === '/v1/providers/gateway-status') return send(res,200,publicProviderGatewayStatus(await options.providerGatewayStatus()))
+      if (req.method === 'POST' && req.url === '/v1/reviews/synthesize') {
+        if (!options.synthesizeReviews) return send(res,503,{error:'operation_unavailable'})
+        const parsed = reviewSynthesisInput.safeParse(await readJson(req))
+        if (!parsed.success) return send(res,400,{error:'invalid_request'})
+        const result = await options.synthesizeReviews(parsed.data,control)
+        return send(res,200,result)
+      }
       if (req.method !== 'POST' || !['/v1/projects/initialize','/v1/missions/list','/v1/missions/status','/v1/missions/start-provider','/v1/missions/start-original','/v1/missions/start-acp','/v1/missions/pause','/v1/missions/resume','/v1/missions/cancel','/v1/project/inspect','/v1/workspace/inspect','/v1/runtime/inspect','/v1/runtime/execute-consented','/v1/providers/routing-policy','/v1/providers/results-policy','/v1/providers/oauth/begin','/v1/providers/oauth/cancel','/v1/providers/desktop-target-action','/v1/providers/verify-model','/v1/providers/health-check'].includes(req.url ?? '')) return send(res,404,{error:'not_found'})
       const input = await readJson(req,req.url==='/v1/runtime/inspect'||req.url==='/v1/runtime/execute-consented'?MAX_RUNTIME_INSPECT_BYTES:MAX_REQUEST_BYTES)
       if (!input) return send(res,400,{error:'invalid_request'})

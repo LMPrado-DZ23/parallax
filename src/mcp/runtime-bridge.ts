@@ -1,6 +1,7 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { MISSION_TASK_TYPES, type MissionTaskType } from '../shared/mission-task-types'
+import { reviewSynthesisInput, type ReviewSynthesisInput } from '../shared/review-synthesis'
 
 const TOKEN = /^[a-f0-9]{64}$/
 const PROJECT_ID = /^parallax-[a-f0-9]{32}$/
@@ -32,6 +33,7 @@ export interface ParallaxRuntimeBridge {
   inspectProject?(projectId:string): Promise<unknown>
   inspectWorkspace?(input: {project_id:string; tool:'workspace_read'|'workspace_search'|'git_readonly'; arguments:Record<string,unknown>}): Promise<unknown>
   providerInventory(): Promise<unknown>
+  synthesizeReviews?(input:ReviewSynthesisInput,control?:RequestControl):Promise<unknown>
   listDesktopTargets(): Promise<unknown>
   changeDesktopTarget(input:{request_id:string;target_id:'claude_code'|'claude_desktop'|'codex';action:'connect'|'disconnect'},control?:RequestControl):Promise<unknown>
   resultsPolicy?():Promise<unknown>
@@ -133,6 +135,9 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
     listCliInventory:() => request('agents/cli-inventory'),
     listAcpProfiles:() => request('acp/profiles'),
     providerInventory:() => request('providers/inventory'),
+    synthesizeReviews(input,control) {
+      return request('reviews/synthesize',reviewSynthesisInput.parse(input),control?.signal)
+    },
     listDesktopTargets:() => request('providers/desktop-targets'),
     changeDesktopTarget(input,control) {
       if (!input||!/^([a-f0-9]{8})-([a-f0-9]{4})-([1-8][a-f0-9]{3})-([89ab][a-f0-9]{3})-([a-f0-9]{12})$/i.test(input.request_id)

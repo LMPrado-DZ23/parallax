@@ -16,6 +16,7 @@ import { AskJob, GroupJob, JobStore, type AnyJob, type GroupMember } from './job
 import { startKeyPage, type KeyPage } from './keypage'
 import { envValue, Registry, type ProviderState, type ResolvedModel } from './providers'
 import { createParallaxRuntimeBridge, type ParallaxRuntimeBridge } from './runtime-bridge'
+import { reviewSynthesisInput } from '../shared/review-synthesis'
 import { originalMissionDispatchPolicySchema } from '../shared/original-mission-policy'
 import { analyzeOriginalMissionStart, originalMissionStartSchema } from './mission-start-analysis'
 
@@ -259,6 +260,14 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     description:'Lists opaque IDs and versions of locally verified ACP profiles. It does not expose executable paths, image references or credentials.',
     inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false},
   },async () => readRuntime(() => runtimeBridge.listAcpProfiles()))
+
+  server.registerTool('review_synthesize', {
+    title:'Synthesize supplied independent reviews',
+    description:'Locally combines supplied structured opinions and preserves disagreements and findings. Reviewer identity and file lines are not independently verified. No model is called and no merge is performed.',
+    inputSchema:reviewSynthesisInput.shape, annotations:{readOnlyHint:true,openWorldHint:false},
+  },async (input,extra)=>runtimeBridge.synthesizeReviews
+    ?readRuntime(()=>runtimeBridge.synthesizeReviews!(input,{signal:extra.signal}),extra.signal)
+    :text('Review synthesis unavailable.',true))
 
   server.registerTool('provider_inventory', {title:'Inspect local inference providers',
     description:'Lists AI Bridge provider names, supported protocol, model catalog and whether API, cookie or OAuth credentials are configured. This is local metadata only and never returns credentials, OAuth accounts or provider URLs.',
