@@ -6,6 +6,8 @@ const TOKEN = /^[a-f0-9]{64}$/
 const PROJECT_ID = /^parallax-[a-f0-9]{32}$/
 const MISSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/
 const MAX_RESPONSE_BYTES = 1_000_000
+// Mission starts wait for an explicit desktop consent decision.
+const MISSION_CONSENT_TIMEOUT_MS = 300_000
 type RequestControl = {signal?:AbortSignal}
 
 export interface ParallaxRuntimeBridge {
@@ -278,12 +280,12 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
     startOriginalMission(input,control) {
       if (!input || !input.request || typeof input.request!=='object' || Array.isArray(input.request)
           || !input.policy || typeof input.policy!=='object' || Array.isArray(input.policy)) throw new TypeError('invalid original mission request')
-      return request('missions/start-original',input,control?.signal)
+      return request('missions/start-original',input,control?.signal,MISSION_CONSENT_TIMEOUT_MS)
     },
     startProviderMission(input,control) {
       if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
           || !input.request || typeof input.request!=='object' || Array.isArray(input.request)) throw new TypeError('invalid Parallax provider mission request')
-      return request('missions/start-provider',input,control?.signal)
+      return request('missions/start-provider',input,control?.signal,MISSION_CONSENT_TIMEOUT_MS)
     },
     startAcpMission(input,control) {
       const routingMode=input.routing_mode ?? 'manual'
@@ -302,7 +304,7 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
           || (!manualValid&&!adaptiveValid)
           || (input.acceptance_criteria!==undefined && (!Array.isArray(input.acceptance_criteria)||input.acceptance_criteria.length>10
             || input.acceptance_criteria.some(item=>typeof item!=='string'||!item.trim()||item.length>2000)))) throw new TypeError('invalid Parallax ACP mission request')
-      return request('missions/start-acp',input,control?.signal)
+      return request('missions/start-acp',input,control?.signal,MISSION_CONSENT_TIMEOUT_MS)
     },
   }
 }
