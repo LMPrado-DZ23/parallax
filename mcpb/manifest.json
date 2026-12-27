@@ -83,6 +83,7 @@
     { "name": "provider_routing_policy_get", "description": "Read local AI Bridge fallback settings without sending a provider request." },
     { "name": "provider_routing_policy_set", "description": "Request a local fallback policy change after native owner confirmation." },
     { "name": "provider_result_delete", "description": "Request native confirmation to permanently delete one stored result." },
+    { "name": "provider_result_export", "description": "Request native confirmation to return re-redacted local result content to the MCP client." },
     { "name": "provider_result_read", "description": "Request native confirmation to read one locally stored result." },
     { "name": "provider_result_save", "description": "Request native confirmation to save a bounded result locally when storage is enabled." },
     { "name": "provider_results_list", "description": "Request native confirmation to list local result metadata." },

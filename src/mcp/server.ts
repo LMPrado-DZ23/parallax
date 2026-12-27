@@ -290,6 +290,12 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
   },async(input,extra)=>runtimeBridge.deleteStoredResult
     ?readRuntime(()=>runtimeBridge.deleteStoredResult!({...input,request_id:randomUUID()},{signal:extra.signal}),extra.signal)
     :text('Stored result deletion unavailable.',true))
+  server.registerTool('provider_result_export',{title:'Request redacted local result export',
+    description:'Requests native confirmation before returning re-redacted content to the MCP client. Does not write a file.',
+    inputSchema:{result_id:z.string().regex(/^[a-f0-9]{16}$/)},annotations:{readOnlyHint:true,openWorldHint:false},
+  },async(input,extra)=>runtimeBridge.exportStoredResult
+    ?readRuntime(()=>runtimeBridge.exportStoredResult!({...input,request_id:randomUUID()},{signal:extra.signal}),extra.signal)
+    :text('Stored result export unavailable.',true))
   server.registerTool('provider_result_read',{title:'Request access to a stored provider result',
     description:'Requests native owner confirmation before returning one locally stored result to the MCP client. Does not enable storage or export a file.',
     inputSchema:{result_id:z.string().regex(/^[a-f0-9]{16}$/)},annotations:{readOnlyHint:true,openWorldHint:false},

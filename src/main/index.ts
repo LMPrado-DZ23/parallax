@@ -82,7 +82,7 @@ import { createProviderRuntimeMutation } from './provider-runtime-mutation'
 // @ts-expect-error cliDiscoverySummary is exported by the bundled runtime entry.
 import { cliDiscoverySummary } from './agent-runtime-entry.js'
 import { createProviderBridgeHost, type DesktopTargetId, type ProviderBridgeMethod } from './provider-bridge-host'
-import { validateProviderBridgeArgumentLimit, runProviderBridgeResultSaveIpc, readConsentedProviderResult, publicStoredResultList, deleteConsentedProviderResult, saveConsentedProviderResult } from './provider-bridge-argument-policy'
+import { validateProviderBridgeArgumentLimit, runProviderBridgeResultSaveIpc, readConsentedProviderResult, publicStoredResultList, deleteConsentedProviderResult, saveConsentedProviderResult, exportConsentedProviderResult } from './provider-bridge-argument-policy'
 import { validateProviderAuthorizeUrl } from './provider-oauth-url'
 import { Dz23ProjectRegistry } from './dz23-project-registry'
 import { initializeAuthorizedProject } from './dz23-project-initialization'
@@ -2476,6 +2476,16 @@ if (!app.requestSingleInstanceLock()) {
           const result=publicStoredResultList(await ensureProviderBridgeHost().call('results_status'))
           control.signal.throwIfAborted()
           return {request_id:input.request_id,status:'listed',...result}
+        },
+        exportStoredResult:async (input,control) => {
+          showParallaxWindow()
+          return exportConsentedProviderResult(input,control.signal,{
+            getTrustedWindow:()=>mainWindow,
+            confirm:async (window,id)=>(await dialog.showMessageBox(window,{type:'warning',title:'Exportar resultado via MCP',
+              message:`Enviar resultado local ${id} ao cliente MCP?`,detail:'O conteúdo será redigido novamente antes do envio.',
+              buttons:['Cancelar','Enviar conteúdo'],defaultId:0,cancelId:0,noLink:true})).response===1,
+            exportResult:id=>ensureProviderBridgeHost().call('results_export',id),
+          })
         },
         readStoredResult:async (input,control) => {
           control.signal.throwIfAborted()

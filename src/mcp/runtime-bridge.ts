@@ -39,6 +39,7 @@ export interface ParallaxRuntimeBridge {
   changeDesktopTarget(input:{request_id:string;target_id:'claude_code'|'claude_desktop'|'codex';action:'connect'|'disconnect'},control?:RequestControl):Promise<unknown>
   resultsPolicy?():Promise<unknown>
   listStoredResults?(input:{request_id:string},control?:RequestControl):Promise<unknown>
+  exportStoredResult?(input:{request_id:string;result_id:string},control?:RequestControl):Promise<unknown>
   readStoredResult?(input:{request_id:string;result_id:string},control?:RequestControl):Promise<unknown>
   saveStoredResult?(input:ProviderResultSaveInput,control?:RequestControl):Promise<unknown>
   deleteStoredResult?(input:{request_id:string;result_id:string},control?:RequestControl):Promise<unknown>
@@ -154,6 +155,11 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
     listStoredResults(input,control) {
       if (!input || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)) throw new TypeError('Invalid result list request')
       return request('providers/results-list',input,control?.signal,300_000)
+    },
+    exportStoredResult(input,control) {
+      if (!input || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
+          || !/^[a-f0-9]{16}$/.test(input.result_id)) throw new TypeError('Invalid stored result export')
+      return request('providers/results-export',input,control?.signal,300_000)
     },
     readStoredResult(input,control) {
       if (!input || !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)

@@ -77,6 +77,12 @@ describe('MCP stored result read through local sidecar',()=>{
         if (!result.ok) throw new Error('Deletion failed')
         return {...input,status:'deleted'}
       },
+      exportStoredResult:async input=>{
+        if (!consent) return {request_id:input.request_id,status:'cancelled'}
+        const response=await host.call('results_export',input.result_id) as {ok:boolean;result?:{id:string;content:string}}
+        if (!response.ok || response.result?.id!==input.result_id) throw new Error('Export unavailable')
+        return {request_id:input.request_id,status:'exported',result_id:input.result_id,content:response.result.content}
+      },
       readStoredResult:async input=>{
         if (!consent) return {request_id:input.request_id,status:'cancelled'}
         reads++
@@ -110,6 +116,14 @@ describe('MCP stored result read through local sidecar',()=>{
       expect(result.isError,JSON.stringify(result.content)).not.toBe(true)
       expect(JSON.stringify(result.content)).toContain('Local integration result')
       expect(reads).toBe(1)
+      const exportArgs={name:'provider_result_export',arguments:{result_id:saved.result.id}}
+      consent=false
+      expect(JSON.stringify((await client.callTool(exportArgs)).content)).toContain('cancelled')
+      consent=true
+      const exported=await client.callTool(exportArgs)
+      expect(exported.isError,JSON.stringify(exported.content)).not.toBe(true)
+      expect(JSON.stringify(exported.content)).toContain('Local integration result')
+
       consent=false
       const deleteArgs={name:'provider_result_delete',arguments:{result_id:saved.result.id}}
       const cancelledDelete=await client.callTool(deleteArgs)

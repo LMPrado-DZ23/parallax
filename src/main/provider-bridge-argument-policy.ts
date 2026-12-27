@@ -90,6 +90,19 @@ export async function readConsentedProviderResult<TWindow extends ResultSaveWind
   return {request_id:input.request_id,status:'read',result_id:input.result_id,content:response.result.content}
 }
 
+/** Export returns redacted content to the requesting MCP client, without writing a file. */
+export async function exportConsentedProviderResult<TWindow extends ResultSaveWindow>(
+  input:{request_id:string;result_id:string},signal:AbortSignal,deps:{
+    getTrustedWindow:()=>TWindow|null
+    confirm:(window:TWindow,id:string)=>Promise<boolean>
+    exportResult:(id:string)=>Promise<unknown>
+  },
+) {
+  const receipt=await readConsentedProviderResult(input,signal,{getTrustedWindow:deps.getTrustedWindow,
+    confirm:deps.confirm,read:deps.exportResult})
+  return receipt.status==='read'?{...receipt,status:'exported'}:receipt
+}
+
 /** Bind validation and native consent to the exact request before dispatch. */
 export async function runProviderBridgeResultSaveIpc<TWindow extends ResultSaveWindow>(
   sender:unknown,args:unknown,deps:{
