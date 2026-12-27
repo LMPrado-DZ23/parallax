@@ -29,4 +29,16 @@ describe('destino Codex Desktop', () => {
     expect(codexInferenceProviders(providers)).toEqual([providers[1], providers[2]])
     expect(codexInferenceProviders([])).toEqual([])
   })
+
+  it('busca por nome ou tipo sem incluir outros destinos', () => {
+    const providers = [
+      { ...provider('openai'), name: 'Equipe Principal' },
+      provider('chatgpt'),
+      { ...provider('demo'), name: 'Equipe de teste' },
+    ]
+    expect(codexInferenceProviders(providers, '  EQUIPE  ')).toEqual([providers[0]])
+    expect(codexInferenceProviders(providers, 'ChatGPT')).toEqual([providers[1]])
+    expect(codexInferenceProviders(providers, 'inexistente')).toEqual([])
+    expect(codexInferenceProviders(providers, '   ')).toEqual(providers.slice(0, 2))
+  })
 })

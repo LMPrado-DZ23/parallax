@@ -1,8 +1,11 @@
 import type { ProviderConfig } from './types'
 
 /** Codex Desktop has no renderer bridge contract yet. ChatGPT providers are inference routes only. */
-export function codexInferenceProviders(providers: ProviderConfig[]): ProviderConfig[] {
-  return providers.filter((provider) => provider.kind === 'chatgpt' || provider.kind === 'openai')
+export function codexInferenceProviders(providers: ProviderConfig[], query = ''): ProviderConfig[] {
+  const search = query.trim().toLocaleLowerCase()
+  return providers.filter((provider) =>
+    (provider.kind === 'chatgpt' || provider.kind === 'openai') &&
+    (!search || provider.name.toLocaleLowerCase().includes(search) || provider.kind.includes(search)))
 }
 
 export type CodexTarget = { configured: boolean; diagnostic: string }

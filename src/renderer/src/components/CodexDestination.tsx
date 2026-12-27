@@ -8,6 +8,7 @@ export function CodexDestination() {
   const providers = useStore((s) => s.providers)
   const openSettings = useStore((s) => s.openSettings)
   const [showDetails, setShowDetails] = useState(false)
+  const [providerQuery, setProviderQuery] = useState('')
   const api = runtime === 'desktop' ? bridge?.providerBridge : undefined
   const [target, setTarget] = useState<CodexTarget>()
   const [loading, setLoading] = useState(false)
@@ -34,6 +35,7 @@ export function CodexDestination() {
     setLoading(false)
   }
   const inferenceProviders = codexInferenceProviders(providers)
+  const visibleProviders = codexInferenceProviders(providers, providerQuery)
 
   return (
     <section className="rounded-xl border border-line bg-surface p-4" aria-label="Destino Codex Desktop">
@@ -53,9 +55,19 @@ export function CodexDestination() {
       {notice && <p className="mt-2 text-xs text-muted" role="status">{notice}</p>}
       {showDetails && (
         <div className="mt-3 space-y-2 text-xs text-muted">
-          <p>O estado de instalaÃ§Ã£o e login do Codex Desktop ainda nÃ£o pode ser consultado por esta versÃ£o.</p>
-          <p>Os provedores OpenAI e ChatGPT abaixo sÃ£o rotas de inferÃªncia independentes do aplicativo desktop.</p>
-          {inferenceProviders.map((provider) => (
+          <p>O estado de instalação e login do Codex Desktop ainda não pode ser consultado por esta versão.</p>
+          <p>Os provedores OpenAI e ChatGPT abaixo são rotas de inferência independentes do aplicativo desktop.</p>
+          {inferenceProviders.length > 0 && (
+            <label className="block space-y-1">
+              <span>Buscar provedor de inferência</span>
+              <input type="search" value={providerQuery} onChange={event => setProviderQuery(event.target.value)}
+                className="w-full rounded border border-line bg-bg px-2 py-1.5 text-fg" placeholder="Nome ou tipo" />
+            </label>
+          )}
+          {inferenceProviders.length > 0 && visibleProviders.length === 0 && (
+            <p role="status">Nenhum provedor corresponde à busca.</p>
+          )}
+          {visibleProviders.map((provider) => (
             <Button key={provider.id} size="sm" variant="secondary" onClick={() => openSettings('providers', provider.id)}>
               Configurar {provider.name}
             </Button>
