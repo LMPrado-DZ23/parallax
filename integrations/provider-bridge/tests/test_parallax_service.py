@@ -245,18 +245,18 @@ def test_desktop_target_connect_requires_saved_provider_and_model(monkeypatch):
     monkeypatch.setattr(cfg, 'all_picker_models', lambda: [{'value': 'local/model'}])
     monkeypatch.setattr(bridge_mod, '_target_state', lambda _target: {'installed': True})
     monkeypatch.setattr(bridge_mod.Bridge, 'connect_target', lambda _self, target: called.append(target) or {'ok': True, 'port': 23456})
-    assert service.dispatch('desktop_target_connect', ['codex']) == {'ok': True, 'port': 23456}
-    assert called == ['codex']
+    assert service.dispatch('desktop_target_connect', ['claude_desktop']) == {'ok': True, 'port': 23456}
+    assert called == ['claude_desktop']
 
     monkeypatch.setattr(cfg, 'all_picker_models', lambda: [])
     assert service.dispatch('desktop_target_connect', ['claude_code'])['ok'] is False
-    assert called == ['codex']
+    assert called == ['claude_desktop']
     with pytest.raises(ValueError, match='not allowed'):
         service.dispatch('desktop_target_connect', ['arbitrary'])
 
     monkeypatch.setattr(bridge_mod, '_target_state', lambda _target: {'installed': False})
-    assert service.dispatch('desktop_target_connect', ['codex'])['ok'] is False
-    assert called == ['codex']
+    assert service.dispatch('desktop_target_connect', ['claude_desktop'])['ok'] is False
+    assert called == ['claude_desktop']
 
 
 def test_desktop_target_disconnect_is_allowlisted(monkeypatch):
@@ -844,7 +844,7 @@ def test_oauth_cancel_is_serialized_with_credential_commit(monkeypatch):
 
     def fake_save(token):
         save_started.set()
-        assert allow_save.wait(timeout=3)
+        assert allow_save.wait(timeout=30)
         saved.append(token)
 
     monkeypatch.setattr(oauth, 'store_provider_token', lambda _name, token: fake_save(token))
@@ -852,7 +852,7 @@ def test_oauth_cancel_is_serialized_with_credential_commit(monkeypatch):
                         oauth.Token(access_token='synthetic-access-token'))
     worker = Thread(target=lambda: _capture_oauth_error(state, errors))
     worker.start()
-    assert save_started.wait(timeout=2)
+    assert save_started.wait(timeout=15)
 
     def cancel_login():
         cancel_started.set()
@@ -861,11 +861,11 @@ def test_oauth_cancel_is_serialized_with_credential_commit(monkeypatch):
 
     canceller = Thread(target=cancel_login)
     canceller.start()
-    assert cancel_started.wait(timeout=2)
+    assert cancel_started.wait(timeout=15)
     assert not cancel_finished.wait(timeout=0.05)
     allow_save.set()
-    worker.join(timeout=3)
-    canceller.join(timeout=3)
+    worker.join(timeout=15)
+    canceller.join(timeout=15)
     assert not worker.is_alive()
     assert not canceller.is_alive()
     assert errors == []

@@ -329,7 +329,9 @@ def _target_state(target_id: str, installation_states=None) -> dict:
         s = codex_mod.state((installation_states or {}).get(target_id)) if installation_states is not None else codex_mod.state()
         meta = _TARGETS_META[2]
         installed = (installation_states or {}).get(target_id, s.installed)
-        return {**meta, 'installed': installed, 'profile_found': s.profile_found, 'connected': s.connected, 'port': s.port}
+        return {**meta, 'installed': installed, 'profile_found': s.profile_found,
+                'configured': s.connected, 'connected': False, 'port': s.port,
+                'diagnostic': codex_mod.DESKTOP_CONTRACT_DIAGNOSTIC}
     return {}
 
 
@@ -636,8 +638,6 @@ class Bridge:
                     restart_required_targets.append('Claude Code')
                 if claude_desktop.is_connected():
                     restart_required_targets.append('Claude Desktop')
-                if codex_mod.is_connected():
-                    restart_required_targets.append('Codex Desktop')
                 return {'ok': True, 'restart_required_targets': restart_required_targets}
             except Exception as e:
                 return {'ok': False, 'error': str(e)}
@@ -674,8 +674,6 @@ class Bridge:
             claude_code.connect(port, models)
         if claude_desktop.is_connected():
             claude_desktop.connect(port)
-        if codex_mod.is_connected():
-            codex_mod.update_models()
 
     def _disconnect_all(self):
         if claude_code.is_connected():
@@ -867,6 +865,8 @@ class Bridge:
     def connect_target(self, target_id: str) -> dict:
         if target_id not in {'claude_code', 'claude_desktop', 'codex'}:
             return {'ok': False, 'error': f'Target desconhecido: {target_id}'}
+        if target_id == 'codex':
+            return {'ok': False, 'error': codex_mod.DESKTOP_CONTRACT_DIAGNOSTIC}
         with self._lock:
             proxy_was_running = proxy.is_running()
             proxy_started_here = False
@@ -924,6 +924,8 @@ class Bridge:
         try:
             if mode not in ('bridge', 'original'):
                 return {'ok': False, 'error': 'Modo desconhecido.'}
+            if target_id == 'codex' and mode == 'bridge':
+                return {'ok': False, 'error': codex_mod.DESKTOP_CONTRACT_DIAGNOSTIC}
             current = _target_state(target_id)
             if not current:
                 return {'ok': False, 'error': f'Target desconhecido: {target_id}'}
@@ -932,6 +934,8 @@ class Bridge:
 
             if target_id == 'claude_desktop':
                 already_in_mode = current.get('mode', 'original') == mode
+            elif target_id == 'codex':
+                already_in_mode = not current.get('configured', False)
             else:
                 already_in_mode = bool(current.get('connected')) == (mode == 'bridge')
 

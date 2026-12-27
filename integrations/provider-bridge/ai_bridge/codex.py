@@ -19,6 +19,11 @@ _BRIDGE_PROVIDER = "ai_bridge"
 _STATE_FILE = CODEX_DIR / ".ai-bridge-state.json"
 _AUTO_INSTALL_CHECK = object()
 
+DESKTOP_CONTRACT_DIAGNOSTIC = (
+    "O contrato do Codex Desktop para provedores externos e catálogo de modelos "
+    "não foi comprovado localmente. A configuração do CLI não confirma suporte no Desktop."
+)
+
 
 @dataclass
 class CodexState:

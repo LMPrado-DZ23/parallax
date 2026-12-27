@@ -23,7 +23,7 @@ DESKTOP_TARGET_IDS = frozenset({'claude_code', 'claude_desktop', 'codex'})
 def _desktop_targets() -> list[dict[str, Any]]:
     from . import bridge
 
-    visible = ('id', 'name', 'desc', 'icon', 'protocol', 'installed', 'profile_found', 'connected', 'port', 'mode', 'restart_required')
+    visible = ('id', 'name', 'desc', 'icon', 'protocol', 'installed', 'profile_found', 'connected', 'port', 'mode', 'restart_required', 'configured', 'diagnostic')
     result = []
     installation_states = bridge.launchers.desktop_app_installation_states()
     for meta in bridge._TARGETS_META:
@@ -195,6 +195,9 @@ def dispatch(method: str, args: list[Any]) -> Any:
     if method == 'desktop_target_connect':
         if len(args) != 1 or not isinstance(args[0], str) or args[0] not in DESKTOP_TARGET_IDS:
             raise ValueError('desktop target is not allowed')
+        if args[0] == 'codex':
+            from . import codex
+            return {'ok': False, 'error': codex.DESKTOP_CONTRACT_DIAGNOSTIC}
         if not cfg.get_providers() or not cfg.all_picker_models():
             return {'ok': False, 'error': 'Adicione ao menos um provedor e um modelo antes de conectar um aplicativo.'}
         from . import bridge
@@ -210,7 +213,8 @@ def dispatch(method: str, args: list[Any]) -> Any:
         if len(args) != 1 or not isinstance(args[0], str) or args[0] not in DESKTOP_TARGET_IDS:
             raise ValueError('desktop target is not allowed')
         from . import bridge
-        if bridge._target_state(args[0]).get('connected') is not True:
+        state = bridge._target_state(args[0])
+        if state.get('connected') is not True and not (args[0] == 'codex' and state.get('configured') is True):
             return {'ok': False, 'error': 'O aplicativo não está conectado ao gateway local.'}
         from .bridge import Bridge
         result = Bridge().disconnect_target(args[0])
