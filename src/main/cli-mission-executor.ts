@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { CliAgentEvent, CliAgentTurn } from '../shared/bridge'
 import { CLI_DEFINITIONS, type CliAgents } from './cli-agents'
+import { listCliUnifiedDiffTargets } from './cli-patch-proposal'
 
 const CLI_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/i
 const MAX_RESULT_CHARS = 64_000
@@ -121,6 +122,10 @@ export function createCliMissionExecutor(cliAgents: Pick<CliAgents, 'stream' | '
       if (!done || !output.trim()) throw Object.assign(new Error('CLI returned no completed mission result'), { code: 'cli_invalid_result' })
       if (task.role === 'worker' && !/^\s*(?:diff --git |--- a\/)/m.test(output)) {
         throw Object.assign(new Error('CLI patch executor did not return a unified diff'), { code: 'cli_invalid_patch' })
+      }
+      if (task.role === 'worker') {
+        try { listCliUnifiedDiffTargets(output) }
+        catch { throw Object.assign(new Error('CLI patch executor returned a malformed or unsafe diff'), { code: 'cli_invalid_patch' }) }
       }
       return { status: 'completed', content: output, provider: 'cli', model: task.cli_id }
     } finally {

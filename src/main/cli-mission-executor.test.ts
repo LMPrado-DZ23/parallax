@@ -88,6 +88,19 @@ describe('createCliMissionExecutor', () => {
     expect(cancel).toHaveBeenCalledOnce()
   })
 
+  it('rejects unsafe or incomplete worker diffs before reporting completion', async () => {
+    for (const patch of [
+      'diff --git a/../outside b/../outside\n--- a/../outside\n+++ b/../outside\n@@ -1 +1 @@\n-old\n+new\n',
+      '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n',
+    ]) {
+      const run = createCliMissionExecutor({stream:async (_id:string,_cliId:string,_turn:CliAgentTurn,emit:(event:CliAgentEvent)=>void)=>{
+        emit({type:'delta',text:patch}); emit({type:'done'})
+      },cancel:vi.fn(),whenClean:async()=>undefined} as never)
+      await expect(run({...input,task:{...input.task,role:'worker'},signal:new AbortController().signal}))
+        .rejects.toMatchObject({code:'cli_invalid_patch'})
+    }
+  })
+
   it('rejects executor roles, malformed CLI IDs, and oversized task input before launching', async () => {
     const stream = vi.fn()
     const run = createCliMissionExecutor({ stream, cancel: vi.fn(), whenClean: vi.fn() } as never)
