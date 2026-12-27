@@ -492,9 +492,8 @@ def results_read(result_id):
         return jsonify({'error': {'type': exc.reason, 'message': 'Não foi possível ler o resultado.'}}), 409
 
 
-@app.route('/v1/models')
-def models():
-    """List all configured models in OpenAI format."""
+def _model_records():
+    """Project configured models to public OpenAI metadata only."""
     data = []
     for p in cfg.get_providers():
         for m in p.get('models', []):
@@ -506,7 +505,24 @@ def models():
                 'owned_by': p['name'],
                 'display_name': f"{label} · {p['name']}",
             })
-    return jsonify({'object': 'list', 'data': data})
+    return data
+
+
+@app.route('/v1/models')
+def models():
+    """List all configured models in OpenAI format."""
+    return jsonify({'object': 'list', 'data': _model_records()})
+
+
+@app.route('/v1/models/<path:model_id>', methods=['GET'])
+def retrieve_model(model_id):
+    """Retrieve an exact catalog ID, including provider and nested model names."""
+    record = next((item for item in _model_records() if item['id'] == model_id), None)
+    if record is None:
+        return jsonify({'error': {'message': 'Model not found',
+                                 'type': 'invalid_request_error',
+                                 'code': 'model_not_found'}}), 404
+    return jsonify(record)
 
 
 @app.route('/v1/codex-models')
