@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { codexDestinationState, codexInferenceProviders } from './codexDestination'
+import { describe, expect, it, vi } from 'vitest'
+import { findCodexTarget, restoreCodexDesktop, codexInferenceProviders } from './codexDestination'
 import type { ProviderConfig } from './types'
 
 const provider = (kind: ProviderConfig['kind']): ProviderConfig => ({
@@ -7,8 +7,21 @@ const provider = (kind: ProviderConfig['kind']): ProviderConfig => ({
 })
 
 describe('destino Codex Desktop', () => {
-  it('não declara conexão sem ponte desktop', () => {
-    expect(codexDestinationState()).toEqual({ label: 'Integração desktop indisponível', canConnect: false })
+  const target = { id: 'codex', connected: false, configured: true, diagnostic: 'unverified' }
+  it('rejects ambiguous or connected desktop states', () => {
+    expect(findCodexTarget([target])).toEqual({ configured: true, diagnostic: target.diagnostic })
+    expect(findCodexTarget([target, target])).toBeUndefined()
+    expect(findCodexTarget([{ ...target, connected: true }])).toBeUndefined()
+    expect(findCodexTarget([])).toBeUndefined()
+  })
+
+  it('confirms restoration only after reading state', async () => {
+    const api = { disconnectDesktopTarget: vi.fn().mockResolvedValue({ ok: true }),
+      desktopTargets: vi.fn().mockResolvedValue([{ ...target, configured: false }]) }
+    expect((await restoreCodexDesktop(api)).outcome).toBe('confirmed')
+    expect(api.disconnectDesktopTarget).toHaveBeenCalledExactlyOnceWith('codex')
+    api.disconnectDesktopTarget.mockRejectedValue(new Error('ack lost'))
+    expect((await restoreCodexDesktop(api)).outcome).toBe('uncertain')
   })
 
   it('separa rotas de inferência de outros provedores', () => {
