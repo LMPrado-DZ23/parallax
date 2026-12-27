@@ -36,6 +36,7 @@
     { "name": "list_models", "description": "Show the providers and models Parallax can use with your keys." },
     { "name": "ask_models", "description": "Send one prompt to several models at once and get every answer back." },
     { "name": "group_discussion", "description": "Have several models take turns discussing a topic." },
+    { "name": "job_snapshot_v1", "description": "Read bounded metadata for an existing Parallax job without collecting or stopping it." },
     { "name": "get_results", "description": "Collect answers from a job that was still running." },
     { "name": "configure_keys", "description": "Open a page in your browser to add or remove API keys." },
     { "name": "delegate", "description": "Delegate one task to a DZ23 subagent through the adaptive router. Requires native Parallax owner consent; unknown or above US$0.10 estimated cost is blocked." },
