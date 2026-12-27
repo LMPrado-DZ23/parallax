@@ -6,6 +6,7 @@ import type { Dz23MissionList, Dz23MissionStatus, Dz23PendingMissionStart, Dz23M
 import Dz23AcpRoutingSettings from './Dz23AcpRoutingSettings'
 import { AcpSelectionReadiness } from './AcpSelectionReadiness'
 import { bridge, hasBackend } from '../lib/platform'
+import { proposalExportNotice } from '../lib/proposal-export-notice'
 import { formatRecordedCost } from '../lib/mission-display'
 import { resolveMissionJobReceipt, shouldPollMission } from '../lib/mission-job-state'
 import { buildProviderMissionPlan } from '../lib/provider-mission-plan'
@@ -364,7 +365,7 @@ export function Dz23Missions() {
     setError(null)
     try {
       const result = await bridge.dz23Missions.exportProposals(selectedProjectId, missionStatus.mission_id, missionStatus.proposal_digest)
-      if (result.status === 'saved') setProposalNotice(`Pacote de revisão salvo em ${result.path}. Nenhuma proposta foi aplicada.`)
+      setProposalNotice(proposalExportNotice(result))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível exportar as propostas.')
     } finally {
