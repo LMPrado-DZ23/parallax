@@ -186,9 +186,13 @@ export class Dz23MissionRuntimeSession {
       const before = await this.readJobStatus(jobId, job)
       job.status = before.status
       if (TERMINAL.has(job.status)) return this.withoutLease(before)
+      // Pausing releases the runtime's internal fence. Its start token is
+      // therefore stale. Use the separately authorized, mission-bound local
+      // control route, which acquires a fresh fence before persisting.
+      const localControl = !job.ownedBySession || job.status === 'paused'
       let result: Record<string, unknown>
       try {
-        result = job.ownedBySession
+        result = !localControl
           ? await this.call('mission_cancel', {job_id: jobId, ...(job.lease_token ? {lease_token: job.lease_token} : {})}) as Record<string, unknown>
           : await this.call('mission_cancel_local', {project_id:job.project_id,mission_id:job.mission_id,owner_capability:this.localMissionControlCapability}) as Record<string, unknown>
       } catch (error) {
@@ -204,7 +208,7 @@ export class Dz23MissionRuntimeSession {
           || typeof result.status !== 'string' || !JOB_STATUSES.has(result.status)) {
         throw new Error('DZ23 returned an invalid mission_cancel receipt; reconcile the job before retrying')
       }
-      if (!job.ownedBySession) this.checkScope(result, job)
+      if (localControl) this.checkScope(result, job)
       job.status = result.status
       return {job_id:jobId, status:result.status}
     })

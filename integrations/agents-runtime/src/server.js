@@ -2,6 +2,7 @@ import {config} from './config.js';
 import {createMemoryStore} from './memory-store-factory.js';
 import {Router} from './core.js';
 import {createMcpHandler} from './mcp.js';
+import {validateLocalMissionControl} from './mission-local-control.js';
 import {missionShutdown} from './mission-manager.js';
 import {createRpcProcessor} from './rpc.js';
 import {startHttp, httpSecurityProblem, unauthenticatedHttpProblem} from './http.js';
@@ -33,6 +34,15 @@ export async function serve(argv = [], {acpExecutor, cliExecutor} = {}) {
   const noQueueRecovery = argv.includes('--no-queue-recovery');
   if (noQueueRecovery && argv.includes('--http')) throw new TypeError('queue recovery override is available only over stdio');
   const proposalMaintenance = argv.includes('--proposal-maintenance');
+  const controlKeys = ['DZ23_PARALLAX_CONTROL_PROJECT_ID', 'DZ23_PARALLAX_CONTROL_MISSION_ID', 'DZ23_PARALLAX_CONTROL_CAPABILITY'];
+  const hasLocalControl = controlKeys.some(key => process.env[key] !== undefined);
+  if (hasLocalControl && (argv.includes('--http') || readOnly || proposalMaintenance)) {
+    throw new TypeError('Parallax local mission control requires a writable stdio session');
+  }
+  const localMissionControl = hasLocalControl ? validateLocalMissionControl({
+    projectId: process.env[controlKeys[0]], missionId: process.env[controlKeys[1]], ownerCapability: process.env[controlKeys[2]],
+  }) : undefined;
+  for (const key of controlKeys) delete process.env[key];
   if (readOnly && proposalMaintenance) throw new TypeError('read-only and proposal maintenance modes cannot be combined');
   if (readOnly && argv.includes('--http')) throw new TypeError('read-only mode is available only over stdio');
   if (proposalMaintenance && argv.includes('--http')) throw new TypeError('proposal maintenance mode is available only over stdio');
@@ -112,7 +122,7 @@ export async function serve(argv = [], {acpExecutor, cliExecutor} = {}) {
     process.exit(EX_CONFIG);
   }
   const missionDeps = {router, memory, ...(missionAcpExecutor ? {acpExecutor: missionAcpExecutor} : {}), ...(cliExecutor ? {cliExecutor} : {})};
-  const handler = createMcpHandler(router, memory, {logger, metrics, readOnly,
+  const handler = createMcpHandler(router, memory, {logger, metrics, readOnly, ...(localMissionControl ? {localMissionControl} : {}),
     ...(proposalMaintenance ? {toolAllowlist: new Set(['mission_staged_proposals', 'mission_staged_proposals_discard'])} : {}),
     ...(missionAcpExecutor ? {acpExecutor: missionAcpExecutor} : {}), ...(cliExecutor ? {cliExecutor} : {})});
   let server = null;
