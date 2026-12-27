@@ -36,7 +36,7 @@ describe('MCP review synthesis through desktop and local sidecar',()=>{
       const result=await client.callTool({name:'review_synthesize',arguments:{opinions:[
         {reviewer:'implementation',verdict:'approve'},{reviewer:'audit',verdict:'reject'},
       ]}})
-      expect(result.isError).not.toBe(true)
+      expect(result.isError, JSON.stringify(result.content)).not.toBe(true)
       const content=result.content as Array<{type:string;text?:string}>
       const body=JSON.parse(content[0].text!) as {ok:boolean;result:unknown}
       expect(body).toMatchObject({ok:true,result:{decision:'divergent',auto_merge:false}})

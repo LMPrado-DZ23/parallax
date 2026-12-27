@@ -29,7 +29,7 @@ it('accepts the real local mission_cancel receipt without exposing the lease', a
       await new Promise(resolvePoll => setTimeout(resolvePoll, 100))
       paused = await session.status(started.job_id)
     }
-    expect(paused.status).toBe('paused')
+    expect(paused.status, JSON.stringify(paused)).toBe('paused')
     const receipt = await session.cancel(started.job_id)
     expect(receipt).toEqual({ job_id: started.job_id, status: 'cancelled' })
     expect(receipt).not.toHaveProperty('lease_token')
