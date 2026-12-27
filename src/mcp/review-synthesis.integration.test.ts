@@ -49,3 +49,48 @@ describe('MCP review synthesis through desktop and local sidecar',()=>{
     }
   },120_000)
 })
+
+describe('MCP stored result read through local sidecar',()=>{
+  const python=availablePython()
+  it.skipIf(!python)('returns only the requested result after simulated owner consent',async()=>{
+    const root=await mkdtemp(path.join(os.tmpdir(),'parallax-result-e2e-'))
+    const host=createProviderBridgeHost({userData:root,integrationDir:path.resolve('integrations/provider-bridge'),pythonExecutable:python!,requestTimeoutMs:90_000})
+    const unused=async()=>{throw new Error('Unexpected runtime operation')}
+    let consent=false
+    let reads=0
+    const runtime=await startDz23McpRuntimeBridge({dataDir:root,listProjects:unused,listCliInventory:unused,
+      listAcpProfiles:unused,providerInventory:unused,listDesktopTargets:unused,changeDesktopTarget:unused,
+      providerCatalog:unused,providerGatewayStatus:unused,beginProviderOAuth:unused,cancelProviderOAuth:unused,
+      listMissions:unused,missionStatus:unused,startAcpMission:unused,pauseMission:unused,resumeMission:unused,cancelMission:unused,
+      readStoredResult:async input=>{
+        if (!consent) return {request_id:input.request_id,status:'cancelled'}
+        reads++
+        const response=await host.call('results_read',input.result_id) as {ok:boolean;result?:{id:string;content:string}}
+        if (!response.ok || response.result?.id!==input.result_id) throw new Error('Result unavailable')
+        return {request_id:input.request_id,status:'read',result_id:input.result_id,content:response.result.content}
+      }})
+    const parallax=createParallaxServer({dataDir:root,env:{}})
+    const client=new Client({name:'result-read-integration',version:'1.0.0'})
+    try {
+      await host.call('results_set_enabled',true)
+      const saved=await host.call('results_save','fixture-job','fixture-agent','Local integration result') as {ok:boolean;result:{id:string}}
+      expect(saved.ok).toBe(true)
+      const [clientSide,serverSide]=InMemoryTransport.createLinkedPair()
+      await parallax.server.connect(serverSide)
+      await client.connect(clientSide)
+      const args={name:'provider_result_read',arguments:{result_id:saved.result.id}}
+      const cancelled=await client.callTool(args)
+      expect(JSON.stringify(cancelled.content)).toContain('cancelled')
+      expect(JSON.stringify(cancelled.content)).not.toContain('Local integration result')
+      expect(reads).toBe(0)
+      consent=true
+      const result=await client.callTool(args)
+      expect(result.isError,JSON.stringify(result.content)).not.toBe(true)
+      expect(JSON.stringify(result.content)).toContain('Local integration result')
+      expect(reads).toBe(1)
+    } finally {
+      await client.close(); await parallax.close(); await runtime.close(); await host.shutdown()
+      await rm(root,{recursive:true,force:true})
+    }
+  },240_000)
+})
