@@ -1,5 +1,11 @@
 # Parallax — continuidade entre agentes
 
+## Checkpoint local e7306c0
+
+Os commits 32030d1–e7306c0 integram histórico MCP com consentimento nativo e leitura do estado vivo. Auditorias independentes encontraram problemas de exclusão/importação, persistência atrasada, cancelamento e streaming. As correções incluem revogação antes de alterações destrutivas, cancelamento de diálogo e teste Electron com preload e handlers reais. Testes focados de histórico passaram 26/26 antes das últimas correções, e 8/8 nas correções. O teste Electron do IPC passou 1/1. Typecheck e build passaram em e83a9dd. O teste MCP após ajuste de timeout passou 22/22 em e7306c0.
+
+A regressão desktop de a283514 terminou com 1203 aprovados, 4 ignorados e 1 timeout. O ajuste de timeout está em e7306c0 e a regressão integral desse commit roda em dist/desktop-regression-e7306c0.log. O runtime integral iniciado em 51edad7 continua em dist/runtime-gate-51edad7.log. Verificar exit code e cobertura quando terminar. Nenhum desses testes comprova homologação integral. O bundle local parallax-handoff-e7306c0.bundle foi verificado. Sem push ou custo adicional.
+
 ## Checkpoint local 32030d1
 
 O histórico de conversa agora pode ser solicitado por MCP mediante consentimento nativo por conversa. O leitor limita a projeção a texto e papel, com revogação por navegação, encerramento e menu de privacidade. O teste Chromium usa perfil temporário e exige `PARALLAX_TEST_ELECTRON=1`. O ensaio real Docker exige `PARALLAX_TEST_DOCKER=1` e imagem local preparada. A ausência desses ensaios na suíte padrão não constitui homologação.
