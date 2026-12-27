@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { originalMissionStartSchema } from '../mcp/mission-start-analysis'
 import { validateDz23ProviderMissionStart, type Dz23ProviderMissionStartRequest, type MissionRoutingDisclosure } from './dz23-mission-consent'
 // @ts-expect-error The embedded runtime exports its JavaScript routing implementation.
 import { planRouting } from '../../integrations/agents-runtime/src/routing.js'
@@ -18,17 +19,10 @@ const node = z.object({
 
 // Deliberately closed subset of the original contract. Unsupported fields fail
 // validation before any consent, credential access or runtime startup.
-const original = z.object({
-  idempotency_key: z.string().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/).optional(),
+const original = originalMissionStartSchema.extend({
   project_id: id,
   mission_id: id,
-  goal: z.string().min(1).max(8000).regex(/\S/),
   acceptance_criteria: z.array(z.string().min(1).max(2000).regex(/\S/)).max(32).optional(),
-  roles: z.array(role.exclude(['worker'])).max(7).optional(),
-  routing_strategy: z.enum(['first', 'round_robin', 'provider_diversity', 'model_diversity', 'cost_optimized', 'latency_optimized']).optional(),
-  max_iterations: z.number().int().min(1).max(20).optional(),
-  plan: z.object({ nodes: z.array(node).min(2).max(30) }).strict().optional(),
-  resume_plan: z.boolean().optional(),
 }).strict()
 
 /** Explicit caller policy, validated and disclosed before any provider dispatch. */
@@ -44,6 +38,11 @@ export type OriginalMissionProviderPolicy = Pick<Dz23ProviderMissionStartRequest
 
 export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissionProviderPolicy): Dz23ProviderMissionStartRequest {
   const request = original.parse(input)
+  if (request.lease_token !== undefined) throw new Error('Original external lease semantics are unsupported by provider missions')
+  if (request.plan && request.plan.nodes.length < 2) throw new Error('Original provider mission requires at least two nodes')
+  // The provider route cannot execute local ACP or CLI nodes. Parse each node
+  // against the provider subset before applying defaults or dispatching.
+  const providerNodes = request.plan?.nodes.map(value => node.parse(value))
   if (request.project_id !== policy.projectId) {
     throw new Error('Original mission project or independent targets are not authorized')
   }
@@ -59,7 +58,7 @@ export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissio
     throw new Error('Original swarm options require an explicit DAG')
   }
   if (request.plan) {
-    const declared = new Set(request.plan.nodes.map(node => node.role).filter(value => value !== 'worker'))
+    const declared = new Set(providerNodes!.map(node => node.role).filter(value => value !== 'worker'))
     if (request.roles !== undefined && (!request.roles.length || new Set(request.roles).size !== request.roles.length ||
         request.roles.length !== declared.size || request.roles.some(value => !declared.has(value)))) {
       throw new Error('Original roles must match the distinct non-worker DAG roles')
@@ -68,7 +67,7 @@ export function adaptOriginalMissionStart(input: unknown, policy: OriginalMissio
       throw new Error('Original max_iterations must equal the DAG node count')
     }
   }
-  const nodes: z.infer<typeof node>[] = request.plan?.nodes ?? [
+  const nodes: z.infer<typeof node>[] = providerNodes ?? [
     { id: 'work', role: 'worker' as const, prompt: `Execute the mission goal:\n${request.goal}` },
     { id: 'review', role: 'reviewer' as const, prompt: `Independently review the worker's result against the mission goal and acceptance criteria.\n${request.goal}`, depends_on: ['work'] },
   ]
