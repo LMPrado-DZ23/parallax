@@ -6,6 +6,20 @@ import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
 
 const roots:string[]=[]
 afterEach(async()=>{ await Promise.all(roots.splice(0).map(root=>rm(root,{recursive:true,force:true}))) })
+it('resumes a recovered receipt regardless of hexadecimal casing',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'parallax-lineage-')); roots.push(root)
+  const open=()=>new Dz23MissionIntentStore(root,'parallax-0123456789abcdef0123456789abcdef')
+  const hash='a'.repeat(64), job='job-abcdef01-2345-4678-9abc-def012345678'
+  const alias=job.toUpperCase()
+  await open().prepare('lineage',hash)
+  await open().admit('lineage',hash,job,'failed')
+  await open().beginResume('lineage',hash,alias)
+  await open().finishResume('lineage',hash,alias,null)
+  expect(await open().get('lineage')).toMatchObject({job_id:job,job_status:'failed'})
+  await open().beginResume('lineage',hash,job)
+  await open().finishResume('lineage',hash,alias,{job_id:`job-${'2'.repeat(36)}`,job_status:'queued'})
+  expect(await open().get('lineage')).toMatchObject({root_job_id:job,previous_job_id:job,resume_generation:1})
+})
 it('persists successive receipt lineage and rejects stale or duplicate transitions',async()=>{
   const root=await mkdtemp(join(tmpdir(),'parallax-lineage-')); roots.push(root)
   const project='parallax-0123456789abcdef0123456789abcdef'

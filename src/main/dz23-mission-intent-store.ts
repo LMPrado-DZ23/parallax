@@ -174,7 +174,7 @@ export class Dz23MissionIntentStore {
       const file = await this.read()
       const index = file.operations.findIndex(item => item.mission_id === missionId && item.idempotency_key_sha256 === keyHash)
       const prior = file.operations[index]
-      if (!prior || prior.phase !== 'admitted' || prior.job_id !== jobId || prior.resume_pending || (prior.resume_generation ?? 0) >= 100) {
+      if (!prior || prior.phase !== 'admitted' || prior.job_id?.toLowerCase() !== jobId.toLowerCase() || prior.resume_pending || (prior.resume_generation ?? 0) >= 100) {
         throw new Error('mission resume is unresolved or its receipt changed; reconciliation required')
       }
       const operations = [...file.operations]
@@ -190,7 +190,7 @@ export class Dz23MissionIntentStore {
       const file = await this.read()
       const index = file.operations.findIndex(item => item.mission_id === missionId && item.idempotency_key_sha256 === keyHash)
       const prior = file.operations[index]
-      if (!prior || prior.phase !== 'admitted' || prior.job_id !== oldJobId || !prior.resume_pending) {
+      if (!prior || prior.phase !== 'admitted' || prior.job_id?.toLowerCase() !== oldJobId.toLowerCase() || !prior.resume_pending) {
         throw new Error('mission resume receipt changed; reconciliation required')
       }
       if (receipt && (!JOB_ID.test(receipt.job_id) || [oldJobId,prior.root_job_id,prior.previous_job_id]
@@ -201,7 +201,7 @@ export class Dz23MissionIntentStore {
       const {resume_pending: _pending, ...rest} = prior
       const operations = [...file.operations]
       operations[index] = {...rest, ...(receipt ? {job_id:receipt.job_id, job_status:receipt.job_status,
-        root_job_id:prior.root_job_id ?? oldJobId, previous_job_id:oldJobId, resume_generation:(prior.resume_generation ?? 0)+1} : {}),
+        root_job_id:prior.root_job_id ?? prior.job_id, previous_job_id:prior.job_id, resume_generation:(prior.resume_generation ?? 0)+1} : {}),
         updated_at:new Date().toISOString()}
       await this.write({...file, operations})
     })
