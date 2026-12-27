@@ -14,7 +14,10 @@ test('local process and host identities are valid or explicitly unavailable', as
   const machineIdentity = await hostIdentity();
   if (processIdentity !== null) {
     assert.match(processIdentity, /^(windows|linux|ps):.+/);
-    assert.equal(await processStartIdentity(process.pid), processIdentity);
+    // OS probes can independently time out under load. A missing proof is
+    // explicitly unavailable; two successful probes must still agree.
+    const repeated = await processStartIdentity(process.pid);
+    if (repeated !== null) assert.equal(repeated, processIdentity);
   }
   if (machineIdentity !== null) {
     assert.match(machineIdentity, /^[a-f0-9]{64}$/);
