@@ -30,3 +30,21 @@ describe('OpenAI-compatible stream model attribution', () => {
     expect(result.stopReason).toBe('stop')
   })
 })
+
+describe('OpenAI-compatible multi-event attribution', () => {
+  it.each([
+    [['alternate', 'requested'], undefined],
+    [['alternate', undefined], 'alternate'],
+    [[undefined, 'alternate'], 'alternate'],
+  ])('uses the last reported model in %s', async (models, expected) => {
+    const events = models.map(model => 'data: ' + JSON.stringify({ model }) + '\n\n').join('')
+    setTransport(async () => new Response(events + 'data: [DONE]\n\n', {
+      headers: { 'content-type': 'text/event-stream' },
+    }))
+    const result = await openaiAdapter.stream({
+      provider, model: { id: 'requested' }, messages: [], temperature: null,
+      maxOutputTokens: 100, signal: new AbortController().signal,
+    }, { onText: () => undefined, onReasoning: () => undefined })
+    expect(result.servedBy).toBe(expected)
+  })
+})

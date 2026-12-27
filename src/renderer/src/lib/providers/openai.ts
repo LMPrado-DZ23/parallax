@@ -76,8 +76,10 @@ export const openaiAdapter: ProviderAdapter = {
         if (chunk.error) {
           throw new ProviderError(`${provider.name}: ${describeProviderError(chunk.error)}`)
         }
-        if (typeof chunk.model === 'string' && chunk.model && chunk.model !== model.id) {
-          result.servedBy = chunk.model
+        // The provider may report a different model in a later event.
+        // Missing metadata leaves the last reported identifier unchanged.
+        if (typeof chunk.model === 'string' && chunk.model) {
+          result.servedBy = chunk.model === model.id ? undefined : chunk.model
         }
         const choice = chunk.choices?.[0]
         const delta = choice?.delta
