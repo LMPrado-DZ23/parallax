@@ -4,7 +4,7 @@ import { bridge, runtime } from '../../lib/platform'
 import { useStore } from '../../store'
 import { Button, SettingRow, inputClass } from '../ui'
 import type { ProviderBridgeMethod } from '../../../../shared/bridge'
-import { applyBridgeRefresh, createBridgeRefreshGeneration, refreshBridgeOnLoginReturn } from './bridge-refresh'
+import { applyBridgeRefresh, createBridgeRefreshGeneration, isVerifiedTargetSnapshot, refreshBridgeOnLoginReturn } from './bridge-refresh'
 import { filterBridgeModels, selectVisibleBridgeModels } from './bridge-model-filter'
 import { BridgeOAuthStatus } from './BridgeOAuthStatus'
 import { resolveBridgeResultView, type BridgeResultView } from './bridge-result-view'
@@ -93,6 +93,7 @@ export function ProviderBridgePanel() {
   const [gatewayUrl, setGatewayUrl] = useState('')
   const [oauthPending, setOauthPending] = useState<string[]>([])
   const [desktopTargets, setDesktopTargets] = useState<DesktopTarget[]>([])
+  const [targetsVerified, setTargetsVerified] = useState(false)
   const [proxyCredentials, setProxyCredentials] = useState<ProxyCredential[]>([])
   const [clientName, setClientName] = useState('')
   const [clientSecret, setClientSecret] = useState('')
@@ -124,6 +125,7 @@ export function ProviderBridgePanel() {
 
   const refresh = async () => {
     const generation = refreshGeneration.start()
+    setTargetsVerified(false)
     setBusy(true)
     setError('')
     try {
@@ -138,6 +140,7 @@ export function ProviderBridgePanel() {
       applyBridgeRefresh(stateResult,setState)
       applyBridgeRefresh(catalogResult,value=>setCatalog(value.catalog))
       applyBridgeRefresh(targetsResult,value=>setDesktopTargets((value??[]) as DesktopTarget[]))
+      setTargetsVerified(runtime === 'desktop' && isVerifiedTargetSnapshot(targetsResult))
       applyBridgeRefresh(settingsResult,setDesktopSettings)
       const failures=results.filter(result=>result.status==='rejected')
       if(failures.length) setError(`Não foi possível atualizar ${failures.length} seção(ões) do gateway. Os dados disponíveis foram preservados.`)
@@ -528,6 +531,7 @@ export function ProviderBridgePanel() {
   }
 
   const setDesktopTargetConnection = async (target: DesktopTarget, connect: boolean) => {
+    if (!targetsVerified) return
     setBusy(true)
     setError('')
     try {
@@ -548,6 +552,7 @@ export function ProviderBridgePanel() {
   }
 
   const activateDesktopTarget = async (target: DesktopTarget, mode: 'bridge' | 'original') => {
+    if (!targetsVerified) return
     setBusy(true)
     setError('')
     try {
@@ -836,14 +841,15 @@ export function ProviderBridgePanel() {
                   {target.restart_required && <p className="mt-1 text-xs text-muted">Reinicie o aplicativo para carregar a configuração atual.</p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="secondary" disabled={busy || runtime !== 'desktop' || target.installed !== true || !state.models.length} onClick={() => void activateDesktopTarget(target, 'bridge')}>Ativar gateway e abrir</Button>
-                  <Button variant="secondary" disabled={busy || runtime !== 'desktop' || target.installed !== true} onClick={() => void activateDesktopTarget(target, 'original')}>Modo original e abrir</Button>
+                  <Button variant="secondary" disabled={busy || !targetsVerified || runtime !== 'desktop' || target.installed !== true || !state.models.length} onClick={() => void activateDesktopTarget(target, 'bridge')}>Ativar gateway e abrir</Button>
+                  <Button variant="secondary" disabled={busy || !targetsVerified || runtime !== 'desktop' || target.installed !== true} onClick={() => void activateDesktopTarget(target, 'original')}>Modo original e abrir</Button>
                   {target.connected
-                    ? <Button variant="secondary" disabled={busy || runtime !== 'desktop'} onClick={() => void setDesktopTargetConnection(target, false)}>Desconectar e restaurar</Button>
-                    : <Button variant="secondary" disabled={busy || runtime !== 'desktop' || !target.installed || !state.models.length} onClick={() => void setDesktopTargetConnection(target, true)}>Conectar</Button>}
+                    ? <Button variant="secondary" disabled={busy || !targetsVerified || runtime !== 'desktop'} onClick={() => void setDesktopTargetConnection(target, false)}>Desconectar e restaurar</Button>
+                    : <Button variant="secondary" disabled={busy || !targetsVerified || runtime !== 'desktop' || !target.installed || !state.models.length} onClick={() => void setDesktopTargetConnection(target, true)}>Conectar</Button>}
                 </div>
               </article>
             ))}
+            {!targetsVerified && <p role="status" className="text-xs text-muted">Estado dos destinos não verificado. Atualize o gateway para habilitar as ações.</p>}
             {!desktopTargets.length && <p className="text-xs text-muted">Nenhum destino disponível para consulta.</p>}
           </div>
         </>

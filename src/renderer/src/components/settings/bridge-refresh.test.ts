@@ -1,7 +1,13 @@
 import {describe,expect,it,vi} from 'vitest'
-import {applyBridgeRefresh,createBridgeRefreshGeneration,refreshBridgeOnLoginReturn} from './bridge-refresh'
+import {applyBridgeRefresh,createBridgeRefreshGeneration,isVerifiedTargetSnapshot,refreshBridgeOnLoginReturn} from './bridge-refresh'
 
 describe('partial gateway refresh',()=>{
+  it('only permits destination actions after a successful list response',()=>{
+    expect(isVerifiedTargetSnapshot({status:'rejected',reason:new Error('offline')})).toBe(false)
+    expect(isVerifiedTargetSnapshot({status:'fulfilled',value:null})).toBe(false)
+    expect(isVerifiedTargetSnapshot({status:'fulfilled',value:[{id:'codex'}]})).toBe(true)
+    expect(isVerifiedTargetSnapshot({status:'fulfilled',value:[]})).toBe(true)
+  })
   it('refreshes on return from browser only while login is pending',()=>{
     const target = new EventTarget(), refresh = vi.fn()
     expect(refreshBridgeOnLoginReturn(target, false, refresh)).toBeUndefined()

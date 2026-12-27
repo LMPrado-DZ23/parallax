@@ -5,6 +5,11 @@ export function applyBridgeRefresh<T>(result:PromiseSettledResult<T>, update:(va
   return true
 }
 
+/** Cached destination data may be displayed after failure, but cannot authorize actions. */
+export function isVerifiedTargetSnapshot(result: PromiseSettledResult<unknown>): boolean {
+  return result.status === 'fulfilled' && Array.isArray(result.value)
+}
+
 /** Only the newest refresh may update the UI, including its busy and error states. */
 export function createBridgeRefreshGeneration() {
   let current=0
