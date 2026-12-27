@@ -1,0 +1,208 @@
+{
+  "schema": "parallax.g00.proposed-setup-lifecycle/v1",
+  "source_commit": "57233db61b4317b9678e217c326d8f7db9fbdb5f",
+  "inputs_sha256": {
+    "docs/migration/specs/v4.1/PARALLAX_DZ23_MATRIZ_V4.1.csv": "e5f1e7e798cd74172d7e2b9739e0c100353150b6d591d1bdd68a0e5ca4ebc1aa",
+    "docs/migration/evidence/G00_ATOMIC_DECOMPOSITION_V32_SECTION05_DRAFT_2026-12-23.md": "a4164057bcdf0e35b61ff70aec644df6f31a1f575278030354e942fef18ac3c5",
+    "docs/migration/g00/S05_SETUP_DOCTOR_AGENTS_PROPOSED.json": "20a453822abbbd94f1d368bf5a9188ae73c7f10bfb3ff6b932ac33c1edfad44c",
+    "docs/migration/g00/S05_CHANNELS_PROPOSED.json": "b1e62ccafdd3e740cd61391984e5ad05abe9543262709a0c99ed672c77bd5c79"
+  },
+  "source_evidence": {
+    "snippets": {
+      "path": "scripts/install-harness.mjs",
+      "line": 51,
+      "anchor": "Generated reviewable snippets only.",
+      "sha256": "9ef85eab3f6c18902e0311a14251abc38766a7dceee1e24136a7dc3142c543df"
+    },
+    "write": {
+      "path": "scripts/install-harness.mjs",
+      "line": 18,
+      "anchor": "fs.writeFileSync(p,s,{mode:0o600})",
+      "sha256": "9ef85eab3f6c18902e0311a14251abc38766a7dceee1e24136a7dc3142c543df"
+    },
+    "env": {
+      "path": "scripts/install-windows.ps1",
+      "line": 8,
+      "anchor": "if (-not (Test-Path (Join-Path $Root '.env')))",
+      "sha256": "f492c46ad362412bc0151da8d8e7b4d30e1e55b646baaf17278b39cdd59a3494"
+    },
+    "linux_env": {
+      "path": "scripts/install-local.sh",
+      "line": 8,
+      "anchor": "if [ ! -f \"$ROOT/.env\" ]",
+      "sha256": "a968a43879a7c1b741663bae51531a5402a6cd43362d35d2d43d383eedae671e"
+    },
+    "upgrade": {
+      "path": "docs/INSTALL_ANY_HARNESS.md",
+      "line": 35,
+      "anchor": "Ao atualizar ou trocar de",
+      "sha256": "d723c9925cd2b8d0d0b49cb8d0ab94e085b2d953bc860a796029217f0fd2bcb3"
+    },
+    "tests": {
+      "path": "test/installation.test.js",
+      "line": 74,
+      "anchor": "harness snippets are regenerated for the actual installation path",
+      "sha256": "0e12f2c4de52bcdfc55d871ae3a3696ec3b3c2532534d4565d41f80359091e8d"
+    },
+    "backup": {
+      "path": "docs/OPERATIONS.md",
+      "line": 199,
+      "anchor": "Backup completo",
+      "sha256": "e698e61380a5786f11f3333bb6438b676dff57c91b843e7d2b6a2cfd9c553569"
+    },
+    "host_docs": {
+      "path": "docs/INSTALL_ANY_HARNESS.md",
+      "line": 66,
+      "anchor": "## Outros clientes MCP (stdio)",
+      "sha256": "d723c9925cd2b8d0d0b49cb8d0ab94e085b2d953bc860a796029217f0fd2bcb3"
+    }
+  },
+  "matrix_rows": 132,
+  "subset_rows": 7,
+  "approved_links": 0,
+  "verified_rows": 0,
+  "canonical_denominator": null,
+  "rows": [
+    {
+      "provisional_id": "G00-PROP-S05-26",
+      "alias": "DRAFT-S05-26",
+      "outcome": "Reversible configuration",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Alteração pode ser revertida",
+      "draft_negative": "Falha não deixa configuração parcialmente alterada sem recuperação",
+      "required_evidence": "Snapshot/diff e rollback testado",
+      "source_anchors": [
+        "snippets",
+        "backup"
+      ],
+      "residual": "Snippet generation leaves hosts untouched; restoration is unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-27",
+      "alias": "DRAFT-S05-27",
+      "outcome": "Preserve existing configuration",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Configuração preexistente é mantida ou migração é explícita",
+      "draft_negative": "Não sobrescrever silenciosamente",
+      "required_evidence": "Teste de fixture realista antes/depois",
+      "source_anchors": [
+        "env",
+        "linux_env",
+        "upgrade"
+      ],
+      "residual": "Existing .env is preserved by setup; host merges remain manual.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-28",
+      "alias": "DRAFT-S05-28",
+      "outcome": "Installer idempotence",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Repetição não duplica nem corrompe configuração",
+      "draft_negative": "Segunda execução não altera indevidamente estado equivalente",
+      "required_evidence": "Duas ou mais execuções e comparação de estado",
+      "source_anchors": [
+        "write",
+        "tests"
+      ],
+      "residual": "Snippet regeneration is tested in source; repeated host installation is unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-29",
+      "alias": "DRAFT-S05-29",
+      "outcome": "Host upgrade",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Atualização migra configuração/documentação suportada",
+      "draft_negative": "Falha mantém estado recuperável e não destrói configuração",
+      "required_evidence": "Upgrade/downgrade controlado por host",
+      "source_anchors": [
+        "upgrade",
+        "backup"
+      ],
+      "residual": "Upgrade instructions require manual replacement; migration and recovery are unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-30",
+      "alias": "DRAFT-S05-30",
+      "outcome": "Scoped uninstall",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Componentes do produto são removidos conforme escopo",
+      "draft_negative": "Dados/configuração fora do escopo não são apagados",
+      "required_evidence": "Manifesto antes/depois e teste de preservação",
+      "source_anchors": [
+        "snippets",
+        "upgrade"
+      ],
+      "residual": "Host removal is documented for Claude Code upgrades; scoped uninstall is unproved.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-31",
+      "alias": "DRAFT-S05-31",
+      "outcome": "Rollback",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Estado anterior recuperável é restaurado",
+      "draft_negative": "Rollback não alega sucesso se restauração divergir",
+      "required_evidence": "Hashes/estado antes-depois e falha injetada",
+      "source_anchors": [
+        "backup",
+        "snippets"
+      ],
+      "residual": "Backup guidance does not prove restoration or failure recovery.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    },
+    {
+      "provisional_id": "G00-PROP-S05-32",
+      "alias": "DRAFT-S05-32",
+      "outcome": "Host documentation",
+      "related_v41_parents": [
+        "G09"
+      ],
+      "relation": "RELATED_NOT_EQUIVALENT",
+      "draft_positive": "Instruções correspondem ao comportamento e versão",
+      "draft_negative": "Host sem suporte não recebe instrução que prometa funcionamento",
+      "required_evidence": "Revisão por host contra teste e versão",
+      "source_anchors": [
+        "host_docs",
+        "upgrade"
+      ],
+      "residual": "Host guidance exists; version-specific host verification remains pending.",
+      "acceptance": "NOT_VERIFIED",
+      "review": "PENDING_REVIEW",
+      "canonical_id": null
+    }
+  ]
+}
