@@ -9,6 +9,22 @@ const missionId = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/
 const projectUri = /^parallax:\/\/project\/(parallax-[a-f0-9]{32})$/
 const missionUri = /^parallax:\/\/mission\/(parallax-[a-f0-9]{32})\/([A-Za-z0-9][A-Za-z0-9._-]{0,119})$/
 
+// The desktop bridge already limits these responses. Recheck identity at the MCP
+// boundary so a mismatched runtime response cannot be returned under another URI.
+const missionSummary = z.object({
+  project_id: z.string().regex(projectId), mission_id: z.string().regex(missionId),
+  status: z.string().max(80), goal: z.string().max(2000), next_action: z.string().max(2000),
+  updated_at: z.string().max(64).optional(),
+}).strip()
+const missionDetail = missionSummary.extend({
+  sequence: z.number().int().optional(),
+  job_receipts: z.array(z.unknown()).max(33), job_receipts_truncated: z.boolean(),
+  proposal_digest: z.string().nullable(), staged_proposals: z.array(z.unknown()).max(30),
+  can_discard_staged_proposals: z.boolean().optional(),
+  counts: z.record(z.string(), z.unknown()), usage: z.record(z.string(), z.unknown()).nullable(),
+  active_reservations: z.record(z.string(), z.unknown()), provider_quota: z.unknown().optional(),
+})
+
 function unavailable(): never {
   throw new McpError(ErrorCode.InternalError, 'Parallax desktop runtime unavailable')
 }
@@ -33,7 +49,9 @@ export function registerDz23Resources(server: McpServer, runtime: ParallaxRuntim
     const match = projectUri.exec(uri.href)
     if (!match) throw new McpError(ErrorCode.InvalidParams, 'Invalid project resource URI')
     try {
-      const result = await runtime.listMissions({ project_id: match[1], limit: 50 })
+      const result = z.object({ missions: z.array(missionSummary).max(50), total: z.number().int().nonnegative(),
+        next_cursor: z.string().regex(/^\d{1,16}$/).optional() }).parse(await runtime.listMissions({ project_id: match[1], limit: 50 }))
+      if (result.missions.some(m => m.project_id !== match[1])) return unavailable()
       return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(result) }] }
     } catch { return unavailable() }
   })
@@ -43,7 +61,8 @@ export function registerDz23Resources(server: McpServer, runtime: ParallaxRuntim
     const match = missionUri.exec(uri.href)
     if (!match || !missionId.test(match[2])) throw new McpError(ErrorCode.InvalidParams, 'Invalid mission resource URI')
     try {
-      const result = await runtime.missionStatus({ project_id: match[1], mission_id: match[2] })
+      const result = missionDetail.parse(await runtime.missionStatus({ project_id: match[1], mission_id: match[2] }))
+      if (result.project_id !== match[1] || result.mission_id !== match[2]) return unavailable()
       return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(result) }] }
     } catch { return unavailable() }
   })

@@ -10,9 +10,10 @@ const project = 'parallax-' + 'a'.repeat(32)
 async function connect() {
   const runtime = {
     listProjects: vi.fn(async () => ({ projects: [{ project_id: project, path: 'private' }] })),
-    listMissions: vi.fn(async (): Promise<{ missions: { project_id: string; mission_id: string }[]; next_cursor?: string }> =>
-      ({ missions: [{ project_id: project, mission_id: 'mission-1' }] })),
-    missionStatus: vi.fn(async () => ({ status: 'paused' })),
+    listMissions: vi.fn(async (): Promise<{ missions: unknown[]; total?: number; next_cursor?: string }> =>
+      ({ missions: [{ project_id: project, mission_id: 'mission-1', status: 'paused', goal: '', next_action: '' }], total: 1 })),
+    missionStatus: vi.fn(async () => ({ project_id: project, mission_id: 'mission-1', status: 'paused', goal: '', next_action: '',
+      job_receipts: [], job_receipts_truncated: false, proposal_digest: null, staged_proposals: [], counts: {}, usage: {}, active_reservations: {} })),
   }
   const server = new McpServer({ name: 'test', version: '1.0.0' })
   registerDz23Resources(server, runtime as unknown as ParallaxRuntimeBridge)
@@ -77,6 +78,23 @@ describe('public DZ23 resources', () => {
       expect(runtime.listMissions).not.toHaveBeenCalled()
       runtime.listMissions.mockResolvedValueOnce({ missions: [{ project_id: 'other', mission_id: 'bad' }] })
       await expect(client.listResources()).rejects.toThrow('Parallax desktop runtime unavailable')
+    } finally { await close() }
+  })
+
+  it('rejects mismatched resource identities and strips unexpected fields', async () => {
+    const { client, runtime, close } = await connect()
+    try {
+      const detail = await runtime.missionStatus()
+      runtime.missionStatus.mockResolvedValueOnce({ ...detail, mission_id: 'other' })
+      await expect(client.readResource({ uri: `parallax://mission/${project}/mission-1` })).rejects.toThrow('Parallax desktop runtime unavailable')
+      runtime.missionStatus.mockResolvedValueOnce({ ...detail, ...{ private_debug: 'secret' } })
+      const result = await client.readResource({ uri: `parallax://mission/${project}/mission-1` })
+      expect(JSON.stringify(result)).not.toContain('secret')
+      runtime.missionStatus.mockResolvedValueOnce({ ...detail, usage: null })
+      const nullable = await client.readResource({ uri: `parallax://mission/${project}/mission-1` })
+      expect(JSON.parse((nullable.contents[0] as { text: string }).text).usage).toBeNull()
+      runtime.listMissions.mockResolvedValueOnce({ missions: [{ project_id: 'parallax-' + 'b'.repeat(32), mission_id: 'other', status: 'paused', goal: '', next_action: '' }], total: 1 })
+      await expect(client.readResource({ uri: `parallax://project/${project}` })).rejects.toThrow('Parallax desktop runtime unavailable')
     } finally { await close() }
   })
 })
