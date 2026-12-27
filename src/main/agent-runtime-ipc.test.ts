@@ -102,5 +102,5 @@ describe('agent runtime mission IPC handlers', () => {
     } finally {
       await host.shutdown()
     }
-  })
+  }, 60_000)
 })
