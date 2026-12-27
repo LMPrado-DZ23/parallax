@@ -598,6 +598,11 @@ def dispatch(method: str, args: list[Any]) -> Any:
             cfg.save(data)
         bridge._sync_connected_targets()
         return {'ok': True, 'count': len(models)}
+    if method == 'diagnose_gemini':
+        from .gemini_diagnostics import diagnose_gemini
+        if len(args) != 4 or not all(isinstance(value, str) and len(value) <= 2048 for value in args):
+            raise ValueError('diagnose_gemini requires URL, auth kind, source and protocol')
+        return diagnose_gemini(*args)
     if method == 'test_provider':
         if (len(args) not in {2, 4} or not all(isinstance(value, str) for value in args[:2])
                 or (len(args) == 4 and (not isinstance(args[2], str) or args[2] not in {'api_key', 'cookie'}
