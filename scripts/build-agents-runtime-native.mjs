@@ -43,26 +43,27 @@ function run(command, args, env = process.env) {
 
 export function buildAndPackageWindowsAddon({ requested = process.env.PARALLAX_WINDOWS_RUST_TARGET,
   hasMsvc = commandAvailable('cl.exe') && commandAvailable('link.exe'),
-  hasGnu = commandAvailable('x86_64-w64-mingw32-gcc.exe') } = {}) {
-  if (process.platform !== 'win32') throw new Error('The integrated native addon builder currently targets Windows only')
+  hasGnu = commandAvailable('x86_64-w64-mingw32-gcc.exe') } = {},
+  { platform = process.platform, execute = run, fileSystem = fs, log = console.log } = {}) {
+  if (platform !== 'win32') throw new Error('The integrated native addon builder currently targets Windows only')
   const rustTarget = selectWindowsRustTarget({ requested, hasMsvc, hasGnu })
-  console.log(`NATIVE_BUILD_TOOLCHAIN=${rustTarget}`)
+  log(`NATIVE_BUILD_TOOLCHAIN=${rustTarget}`)
   let cargoEnv = process.env
   if (rustTarget === GNU_TARGET) {
     const key = createHash('sha256').update(root).digest('hex').slice(0, 12)
     const targetDir = path.join(os.tmpdir(), `parallax-cargo-${key}`)
     cargoEnv = {...process.env, CARGO_TARGET_DIR: targetDir}
-    console.log('NATIVE_BUILD_TARGET_DIR=short-temporary-path')
+    log('NATIVE_BUILD_TARGET_DIR=short-temporary-path')
   }
-  if (!run('cargo', ['build', '--release', '--locked', '--manifest-path', cargoManifest, '--target', rustTarget], cargoEnv)) return false
+  if (!execute('cargo', ['build', '--release', '--locked', '--manifest-path', cargoManifest, '--target', rustTarget], cargoEnv)) return false
   if (rustTarget === GNU_TARGET) {
     const filename = 'dz23_workspace_napi.dll'
     const source = path.join(cargoEnv.CARGO_TARGET_DIR, rustTarget, 'release', filename)
     const destination = path.join(root, 'integrations/agents-runtime/native/workspace-napi/target', rustTarget, 'release', filename)
-    fs.mkdirSync(path.dirname(destination), {recursive: true})
-    fs.copyFileSync(source, destination)
+    fileSystem.mkdirSync(path.dirname(destination), {recursive: true})
+    fileSystem.copyFileSync(source, destination)
   }
-  return run(process.execPath, [packager, '--target', 'win32-x64', '--rust-target', rustTarget, '--replace-existing'])
+  return execute(process.execPath, [packager, '--target', 'win32-x64', '--rust-target', rustTarget, '--replace-existing'])
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
