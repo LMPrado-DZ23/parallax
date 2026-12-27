@@ -14,15 +14,17 @@ export function createMissionLocalOperations({jobs, activeStates, terminalStates
     const timeout = new Promise(resolve => {
       timer = setTimeout(() => resolve(false), Math.max(0, graceMs));
     });
+    const pendingJobs = new Set(active.map(job => job.id));
     const allSettled = Promise.allSettled(active.map(async job => {
       const launched = await job.launchReady;
       if (job.persistenceError) throw job.persistenceError;
       if (launched.started && job.settled) await job.settled;
       if (job.persistenceError) throw job.persistenceError;
+      pendingJobs.delete(job.id);
     })).then(results => results.every(result => result.status === 'fulfilled'));
     const settled = await Promise.race([allSettled, timeout]);
     clearTimeout(timer);
-    const pending = settled ? [] : active.map(job => job.id);
+    const pending = [...pendingJobs];
     return {settled, pending};
   }
 
