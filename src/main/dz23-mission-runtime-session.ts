@@ -198,9 +198,15 @@ export class Dz23MissionRuntimeSession {
         if (!TERMINAL.has(job.status)) throw error
         return this.withoutLease(after)
       }
-      this.checkScope(result, job)
-      job.status = String(result.status ?? 'cancelling')
-      return this.withoutLease(result)
+      // Live cancellation returns a job handle and status. The local-control
+      // route additionally binds its receipt to the project and mission.
+      if (!result || typeof result !== 'object' || Array.isArray(result) || result.job_id !== jobId
+          || typeof result.status !== 'string' || !JOB_STATUSES.has(result.status)) {
+        throw new Error('DZ23 returned an invalid mission_cancel receipt; reconcile the job before retrying')
+      }
+      if (!job.ownedBySession) this.checkScope(result, job)
+      job.status = result.status
+      return {job_id:jobId, status:result.status}
     })
   }
 
