@@ -16,6 +16,29 @@ export function validateProviderBridgeResultSaveArgs(args:unknown):ProviderBridg
 
 export type ResultSaveWindow={isDestroyed():boolean;webContents:unknown}
 
+/** Confirm access to exactly one stored result and recheck the window after the dialog. */
+export async function readConsentedProviderResult<TWindow extends ResultSaveWindow>(
+  input:{request_id:string;result_id:string}, signal:AbortSignal, deps:{
+    getTrustedWindow:()=>TWindow|null
+    confirm:(window:TWindow,resultId:string)=>Promise<boolean>
+    read:(id:string)=>Promise<unknown>
+  },
+) {
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.request_id)
+      || !/^[a-f0-9]{16}$/.test(input.result_id)) throw new Error('Resultado inválido.')
+  signal.throwIfAborted()
+  const window=deps.getTrustedWindow()
+  if (!window || window.isDestroyed()) throw new Error('Janela não autorizada.')
+  if (await deps.confirm(window,input.result_id)!==true) return {request_id:input.request_id,status:'cancelled'}
+  signal.throwIfAborted()
+  if (deps.getTrustedWindow()!==window || window.isDestroyed()) throw new Error('Janela não autorizada.')
+  const response=await deps.read(input.result_id) as {ok?:boolean;result?:{id?:string;content?:string}}|null
+  signal.throwIfAborted()
+  if (!response?.ok || response.result?.id!==input.result_id || typeof response.result.content!=='string'
+      || Buffer.byteLength(response.result.content,'utf8')>262144) throw new Error('Stored result unavailable')
+  return {request_id:input.request_id,status:'read',result_id:input.result_id,content:response.result.content}
+}
+
 /** Bind validation and native consent to the exact request before dispatch. */
 export async function runProviderBridgeResultSaveIpc<TWindow extends ResultSaveWindow>(
   sender:unknown,args:unknown,deps:{

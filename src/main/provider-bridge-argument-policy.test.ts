@@ -1,5 +1,28 @@
 import {describe,expect,it,vi} from 'vitest'
-import {runProviderBridgeResultSaveIpc,validateProviderBridgeArgumentLimit,validateProviderBridgeResultSaveArgs} from './provider-bridge-argument-policy'
+import {runProviderBridgeResultSaveIpc,validateProviderBridgeArgumentLimit,validateProviderBridgeResultSaveArgs,readConsentedProviderResult} from './provider-bridge-argument-policy'
+
+describe('consented provider result access',()=>{
+  const input={request_id:'8ac2a930-9b4a-4e74-994b-300f376982eb',result_id:'a'.repeat(16)}
+  it('reads only after confirmation and validates the returned ID',async()=>{
+    const window={isDestroyed:()=>false,webContents:{}}
+    const read=vi.fn(async()=>({ok:true,result:{id:input.result_id,content:'local'}}))
+    const deps={getTrustedWindow:()=>window,confirm:async()=>true,read}
+    await expect(readConsentedProviderResult(input,new AbortController().signal,deps)).resolves.toMatchObject({status:'read',content:'local'})
+    expect(read).toHaveBeenCalledWith(input.result_id)
+    read.mockResolvedValueOnce({ok:true,result:{id:'b'.repeat(16),content:'other'}})
+    await expect(readConsentedProviderResult(input,new AbortController().signal,deps)).rejects.toThrow('unavailable')
+  })
+  it('does not read after cancellation, abort or window replacement',async()=>{
+    const window={isDestroyed:()=>false,webContents:{}}
+    const read=vi.fn()
+    const signal=new AbortController()
+    await expect(readConsentedProviderResult(input,signal.signal,{getTrustedWindow:()=>window,confirm:async()=>false,read}))
+      .resolves.toMatchObject({status:'cancelled'})
+    await expect(readConsentedProviderResult(input,signal.signal,{getTrustedWindow:()=>({...window}),confirm:async()=>true,read})).rejects.toThrow('autorizada')
+    await expect(readConsentedProviderResult(input,signal.signal,{getTrustedWindow:()=>window,confirm:async()=>{signal.abort();return true},read})).rejects.toThrow()
+    expect(read).not.toHaveBeenCalled()
+  })
+})
 
 describe('provider bridge argument policy',()=>{
   it('allows the result payload and retains the other envelope limits',()=>{

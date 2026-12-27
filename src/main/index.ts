@@ -82,7 +82,7 @@ import { createProviderRuntimeMutation } from './provider-runtime-mutation'
 // @ts-expect-error cliDiscoverySummary is exported by the bundled runtime entry.
 import { cliDiscoverySummary } from './agent-runtime-entry.js'
 import { createProviderBridgeHost, type DesktopTargetId, type ProviderBridgeMethod } from './provider-bridge-host'
-import { validateProviderBridgeArgumentLimit, runProviderBridgeResultSaveIpc } from './provider-bridge-argument-policy'
+import { validateProviderBridgeArgumentLimit, runProviderBridgeResultSaveIpc, readConsentedProviderResult } from './provider-bridge-argument-policy'
 import { validateProviderAuthorizeUrl } from './provider-oauth-url'
 import { Dz23ProjectRegistry } from './dz23-project-registry'
 import { initializeAuthorizedProject } from './dz23-project-initialization'
@@ -2446,15 +2446,13 @@ if (!app.requestSingleInstanceLock()) {
         readStoredResult:async (input,control) => {
           control.signal.throwIfAborted()
           showParallaxWindow()
-          if (!mainWindow || mainWindow.isDestroyed()) throw new Error('A trusted Parallax window is required')
-          const choice=await dialog.showMessageBox(mainWindow,{type:'question',title:'Consultar resultado local via MCP',
-            message:`Permitir leitura do resultado ${input.result_id} pelo cliente MCP?`,
-            detail:'O conteúdo armazenado será entregue ao cliente conectado.',buttons:['Cancelar','Permitir leitura'],defaultId:0,cancelId:0,noLink:true})
-          control.signal.throwIfAborted()
-          if (choice.response!==1) return {request_id:input.request_id,status:'cancelled'}
-          const result=await ensureProviderBridgeHost().call('results_read',input.result_id) as {ok?:boolean;result?:{id?:string;content?:string}}
-          if (!result?.ok || result.result?.id!==input.result_id || typeof result.result.content!=='string') throw new Error('Stored result unavailable')
-          return {request_id:input.request_id,status:'read',result_id:input.result_id,content:result.result.content}
+          return readConsentedProviderResult(input,control.signal,{
+            getTrustedWindow:()=>mainWindow,
+            confirm:async (window,id)=>(await dialog.showMessageBox(window,{type:'question',title:'Consultar resultado local via MCP',
+              message:`Permitir leitura do resultado ${id} pelo cliente MCP?`,
+              detail:'O conteúdo armazenado será entregue ao cliente conectado.',buttons:['Cancelar','Permitir leitura'],defaultId:0,cancelId:0,noLink:true})).response===1,
+            read:id=>ensureProviderBridgeHost().call('results_read',id),
+          })
         },
         setResultsPolicy:async (input,control) => {
           control.signal.throwIfAborted()
