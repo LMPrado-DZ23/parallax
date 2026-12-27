@@ -337,6 +337,13 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     annotations:{readOnlyHint:true,openWorldHint:false},
   }, async ({project_id,limit,cursor}) => readRuntime(() => runtimeBridge.listMissions({project_id,limit:limit??50,...(cursor?{cursor}:{})})))
 
+  server.registerTool('runtime_mission_list', {
+    title:'List selected runtime missions',
+    description:'Reads bounded mission summaries from the currently selected DZ23 runtime workspace. Unlike mission_list, this uses the selected runtime project and does not accept a project ID.',
+    inputSchema:{limit:z.number().int().min(1).max(200).optional(),cursor:z.string().regex(/^[0-9]{1,16}$/).optional()},
+    annotations:{readOnlyHint:true,idempotentHint:true,openWorldHint:false},
+  },async (input,extra)=>inspectAgentRuntimeTool({tool:'mission_list',arguments:input},{signal:extra.signal}))
+
   server.registerTool('mission_status', {
     title:'Read mission status',
     description:'Reads a bounded mission status, usage and proposal file metadata for a mission under its registered project. Staged file contents are omitted.',

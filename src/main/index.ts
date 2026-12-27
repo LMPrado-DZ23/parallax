@@ -2846,7 +2846,8 @@ if (!app.requestSingleInstanceLock()) {
               control.signal.throwIfAborted()
               if(consent.response!==1) return {status:'owner_declined',decision:input.tool}
             }
-            const argumentsForRuntime=input.tool==='mission_claim'||input.tool==='mission_release'||input.tool==='budget_reservations_list'
+            if(input.tool==='mission_list'&&!agentRuntimeWorkspace) throw new Error('Select an authorized runtime workspace before listing missions.')
+            const argumentsForRuntime=input.tool==='mission_list'||input.tool==='mission_claim'||input.tool==='mission_release'||input.tool==='budget_reservations_list'
               ? {...input.arguments,project_id:agentRuntimeWorkspace?.projectId}
               : input.tool==='mission_task_reconciliation_preview'||input.tool==='mission_task_reconciliation_open'||input.tool==='mission_task_reconciliation_decide'||input.tool==='mission_task_dlq_redrive_preview'||input.tool==='memory_erase_preview'||input.tool==='memory_checkpoint'
                 ? {...input.arguments,project_id:agentRuntimeWorkspace?.projectId}

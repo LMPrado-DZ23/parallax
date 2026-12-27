@@ -496,3 +496,18 @@ describe('Parallax desktop runtime MCP bridge',()=>{
     }
   })
 })
+
+it('validates runtime mission list pagination and rejects project overrides', async () => {
+  const calls: unknown[] = []
+  const {descriptor} = await fixture({inspectAgentRuntimeTool: async input => {
+    calls.push(input)
+    return {missions: [], total: 0}
+  }})
+  const url = `${descriptor.url}/v1/runtime/inspect`
+  for (const args of [{limit: 0}, {limit: 201}, {cursor: 'bad'}, {project_id: 'other'}]) {
+    expect((await http(url, descriptor.token, {tool: 'mission_list', arguments: args})).status).toBe(400)
+  }
+  const input = {tool: 'mission_list', arguments: {limit: 10, cursor: '0'}}
+  expect((await http(url, descriptor.token, input)).body).toEqual({value: {missions: [], total: 0}})
+  expect(calls).toEqual([input])
+})

@@ -49,6 +49,7 @@
     { "name": "acp_profiles", "description": "List opaque IDs and versions for registered local ACP profiles." },
     { "name": "account_status", "description": "Inspect local AI CLI login/configuration states. Refresh may run CLI status commands; it does not make model calls or expose credentials." },
     { "name": "discover_models", "description": "Read configured provider model catalogs. May contact provider /models endpoints unless cache_only is true; does not run inference." },
+    { "name": "runtime_mission_list", "description": "List bounded mission summaries from the selected runtime workspace." },
     { "name": "mission_list", "description": "List bounded mission summaries for a registered project." },
     { "name": "mission_status", "description": "Read mission status and staged proposal metadata without staged file contents." },
     { "name": "mission_status_job", "description": "Read the local DZ23 asynchronous job status and recovery projection without dispatching work." },
