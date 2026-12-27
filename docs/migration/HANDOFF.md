@@ -143,3 +143,8 @@ Ao retomar, verificar git status, branch e SHA, ler instruções locais, specs e
 
 ## Limitações
 Resultados locais anteriores incluem suíte Python com 479 aprovados e 2 ignorados. Testes direcionados de MCP e consentimento passaram em verificações posteriores. A suíte completa TypeScript deve ser repetida para este checkpoint. CI remoto deve ser consultado após o push. Arquivos temporários e caches locais foram excluídos do checkpoint.
+## Síntese local de pareceres pelo MCP — 6eacb26
+
+O MCP expõe `review_synthesize` para opiniões fornecidas pelo cliente. A ponte local valida o formato e chama o serviço Python existente. A síntese não chama modelos, não executa merge e não verifica identidade dos revisores ou linhas de arquivos. O limite HTTP de entrada é 64 KiB.
+
+Evidência local em 2488a0f e 6eacb26: `npm run typecheck` PASS, `npm test -- src/mcp/server.test.ts src/mcp/runtime-bridge.test.ts` PASS 40/40, teste focado do sidecar Python real PASS 1/1. O teste MCP usa uma ponte controlada; o teste do sidecar é separado. Falta homologação integrada no aplicativo e revisão independente. Sem push ou chamadas pagas. A matriz canônica permanece sem denominador atômico aprovado, portanto percentual e prazo globais continuam NOT_VERIFIED.
