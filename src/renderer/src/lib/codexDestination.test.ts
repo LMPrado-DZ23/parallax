@@ -9,10 +9,17 @@ const provider = (kind: ProviderConfig['kind']): ProviderConfig => ({
 describe('destino Codex Desktop', () => {
   const target = { id: 'codex', connected: false, configured: true, diagnostic: 'unverified' }
   it('rejects ambiguous or connected desktop states', () => {
-    expect(findCodexTarget([target])).toEqual({ configured: true, diagnostic: target.diagnostic })
+    expect(findCodexTarget([target])).toEqual({ configured: true, diagnostic: target.diagnostic, installed: undefined, profileFound: undefined })
     expect(findCodexTarget([target, target])).toBeUndefined()
     expect(findCodexTarget([{ ...target, connected: true }])).toBeUndefined()
     expect(findCodexTarget([])).toBeUndefined()
+  })
+
+  it('preserves detected installation and profile status without inferring a connection', () => {
+    expect(findCodexTarget([{ ...target, installed: false, profile_found: true }])).toEqual({
+      configured: true, diagnostic: 'unverified', installed: false, profileFound: true,
+    })
+    expect(findCodexTarget([{ ...target, installed: 'yes', profile_found: null }])?.installed).toBeUndefined()
   })
 
   it('confirms restoration only after reading state', async () => {
@@ -24,7 +31,17 @@ describe('destino Codex Desktop', () => {
     expect((await restoreCodexDesktop(api)).outcome).toBe('uncertain')
   })
 
-  it('separa rotas de inferência de outros provedores', () => {
+  it('treats cancellation with changed or unreadable state as uncertain', async () => {
+    const api = { disconnectDesktopTarget: vi.fn().mockResolvedValue({ ok: false, canceled: true }),
+      desktopTargets: vi.fn().mockResolvedValue([target]) }
+    expect((await restoreCodexDesktop(api)).outcome).toBe('cancelled')
+    api.desktopTargets.mockResolvedValue([{ ...target, configured: false }])
+    expect((await restoreCodexDesktop(api)).outcome).toBe('uncertain')
+    api.desktopTargets.mockRejectedValue(new Error('offline'))
+    expect((await restoreCodexDesktop(api)).outcome).toBe('uncertain')
+  })
+
+  it('separa rotas de inferÃªncia de outros provedores', () => {
     const providers = [provider('claude-code'), provider('chatgpt'), provider('openai'), provider('demo')]
     expect(codexInferenceProviders(providers)).toEqual([providers[1], providers[2]])
     expect(codexInferenceProviders([])).toEqual([])
