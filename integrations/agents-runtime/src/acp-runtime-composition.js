@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {createDockerAcpDagExecutor} from './docker-acp-process.js';
 import {createAcpProfileRegistry} from './acp-profile-registry.js';
+import {createAcpNativeSessionResolver} from './acp-native-session-resolver.js';
 
 const PROJECT_ID = /^parallax-[a-f0-9]{32}$/;
 const TASK_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -13,7 +14,7 @@ const PROFILE_ID = /^[a-z0-9](?:[a-z0-9._-]{0,62})$/;
  */
 export function createTrustedDockerAcpMissionExecutor({cfg, projectId, profiles, taskProfiles, routeDecisionSha256, verifyProfile,
   createReader, createStagedFilesystem, createEgressNetwork, startAcpProcess, resolveContext, remove,
-  hostPlatform, timeoutMs, budgetMs, deadlineMs, resolveNativeSession, now} = {}) {
+  hostPlatform, timeoutMs, budgetMs, deadlineMs, resolveNativeSession, nativeSessionHost, now} = {}) {
   if (!cfg || !PROJECT_ID.test(projectId ?? '') || !Array.isArray(cfg.workspaceRoots)
       || cfg.workspaceRoots.length !== 1 || typeof cfg.workspaceRoots[0] !== 'string'
       || !path.isAbsolute(cfg.workspaceRoots[0]) || path.resolve(cfg.workspaceRoots[0]) !== cfg.workspaceRoots[0]) {
@@ -21,6 +22,16 @@ export function createTrustedDockerAcpMissionExecutor({cfg, projectId, profiles,
   }
   if (resolveNativeSession !== undefined && typeof resolveNativeSession !== 'function') {
     throw new TypeError('Native session resolution must be supplied by the trusted host');
+  }
+  // Host callbacks are an in-process capability. Never construct them from environment
+  // declarations, mission arguments, or provider credentials.
+  if (nativeSessionHost !== undefined) {
+    if (!nativeSessionHost || typeof nativeSessionHost !== 'object' || resolveNativeSession !== undefined) {
+      throw new TypeError('Supply exactly one trusted native session binding');
+    }
+    resolveNativeSession = createAcpNativeSessionResolver({projectId,
+      getHostBinding:nativeSessionHost.getHostBinding, vault:nativeSessionHost.vault,
+      ttlMs:nativeSessionHost.ttlMs});
   }
   const scopedNativeSession = resolveNativeSession && (context => {
     if (context?.job?.project_id !== projectId) throw Object.assign(new Error('Native session project scope denied'), {code:'acp_project_scope_denied'});
