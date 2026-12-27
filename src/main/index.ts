@@ -82,7 +82,7 @@ import { createProviderRuntimeMutation } from './provider-runtime-mutation'
 // @ts-expect-error cliDiscoverySummary is exported by the bundled runtime entry.
 import { cliDiscoverySummary } from './agent-runtime-entry.js'
 import { createProviderBridgeHost, type DesktopTargetId, type ProviderBridgeMethod } from './provider-bridge-host'
-import { validateProviderBridgeArgumentLimit, runProviderBridgeResultSaveIpc, readConsentedProviderResult } from './provider-bridge-argument-policy'
+import { validateProviderBridgeArgumentLimit, runProviderBridgeResultSaveIpc, readConsentedProviderResult, publicStoredResultList } from './provider-bridge-argument-policy'
 import { validateProviderAuthorizeUrl } from './provider-oauth-url'
 import { Dz23ProjectRegistry } from './dz23-project-registry'
 import { initializeAuthorizedProject } from './dz23-project-initialization'
@@ -2443,6 +2443,22 @@ if (!app.requestSingleInstanceLock()) {
         listDesktopTargets:() => ensureProviderBridgeHost().desktopTargets(),
         changeDesktopTarget:(input,control)=>dz23McpDesktopTarget.execute(input,{signal:control.signal}),
         resultsPolicy:() => ensureProviderBridgeHost().call('results_status'),
+        listStoredResults:async (input,control) => {
+          control.signal.throwIfAborted()
+          showParallaxWindow()
+          const window=mainWindow
+          if (!window || window.isDestroyed()) throw new Error('A trusted Parallax window is required')
+          const choice=await dialog.showMessageBox(window,{type:'question',title:'Listar resultados locais via MCP',
+            message:'Permitir que o cliente MCP consulte os metadados dos resultados locais?',
+            detail:'A lista inclui identificadores, agentes e tamanhos. O conteúdo exige autorização separada.',
+            buttons:['Cancelar','Permitir listagem'],defaultId:0,cancelId:0,noLink:true})
+          control.signal.throwIfAborted()
+          if (choice.response!==1) return {request_id:input.request_id,status:'cancelled'}
+          if (mainWindow!==window || window.isDestroyed()) throw new Error('A trusted Parallax window is required')
+          const result=publicStoredResultList(await ensureProviderBridgeHost().call('results_status'))
+          control.signal.throwIfAborted()
+          return {request_id:input.request_id,status:'listed',...result}
+        },
         readStoredResult:async (input,control) => {
           control.signal.throwIfAborted()
           showParallaxWindow()

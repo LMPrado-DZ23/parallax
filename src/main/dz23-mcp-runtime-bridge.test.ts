@@ -26,6 +26,16 @@ describe('local review synthesis route', () => {
 })
 
 describe('stored result read route',()=>{
+  it('lists only approved metadata and rejects extra input',async()=>{
+    const requestId='8ac2a930-9b4a-4e74-994b-300f376982eb'
+    const {descriptor}=await fixture({listStoredResults:async input=>({...input,status:'listed',enabled:true,
+      items:[{id:'a'.repeat(16),job_id:'job',agent:'agent',bytes:5,created_at:123,content:'private'}]})})
+    const url=descriptor.url+'/v1/providers/results-list'
+    expect((await http(url,descriptor.token,{request_id:requestId,extra:true})).status).toBe(400)
+    const response=await http(url,descriptor.token,{request_id:requestId})
+    expect(response.body).toEqual({request_id:requestId,status:'listed',enabled:true,truncated:false,
+      items:[{id:'a'.repeat(16),job_id:'job',agent:'agent',bytes:5,created_at:123}]})
+  })
   it('rejects invalid requests and returns only the requested result after confirmation',async()=>{
     const calls:unknown[]=[]
     const requestId='8ac2a930-9b4a-4e74-994b-300f376982eb'

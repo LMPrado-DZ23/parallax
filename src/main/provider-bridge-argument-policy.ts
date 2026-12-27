@@ -16,6 +16,23 @@ export function validateProviderBridgeResultSaveArgs(args:unknown):ProviderBridg
 
 export type ResultSaveWindow={isDestroyed():boolean;webContents:unknown}
 
+/** Project only bounded result metadata; never disclose stored content or paths. */
+export function publicStoredResultList(value:unknown) {
+  if (!value || typeof value!=='object' || Array.isArray(value)) throw new Error('Invalid result list')
+  const result=value as Record<string,unknown>
+  if (result.ok!==true || typeof result.enabled!=='boolean' || !Array.isArray(result.items)
+      || result.items.length>10000) throw new Error('Invalid result list')
+  const items=result.items.slice(0,100).map(raw=>{
+    if (!raw || typeof raw!=='object' || Array.isArray(raw)) throw new Error('Invalid result metadata')
+    const item=raw as Record<string,unknown>
+    if (typeof item.id!=='string' || !/^[a-f0-9]{16}$/.test(item.id) || typeof item.job_id!=='string' || item.job_id.length>120
+        || typeof item.agent!=='string' || item.agent.length>60 || !Number.isSafeInteger(item.bytes) || Number(item.bytes)<0
+        || typeof item.created_at!=='number' || !Number.isFinite(item.created_at)) throw new Error('Invalid result metadata')
+    return {id:item.id,job_id:item.job_id,agent:item.agent,bytes:item.bytes,created_at:item.created_at}
+  })
+  return {enabled:result.enabled,items,truncated:result.truncated===true || result.items.length>items.length}
+}
+
 /** Confirm access to exactly one stored result and recheck the window after the dialog. */
 export async function readConsentedProviderResult<TWindow extends ResultSaveWindow>(
   input:{request_id:string;result_id:string}, signal:AbortSignal, deps:{

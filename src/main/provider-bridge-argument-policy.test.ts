@@ -1,5 +1,14 @@
 import {describe,expect,it,vi} from 'vitest'
-import {runProviderBridgeResultSaveIpc,validateProviderBridgeArgumentLimit,validateProviderBridgeResultSaveArgs,readConsentedProviderResult} from './provider-bridge-argument-policy'
+import {runProviderBridgeResultSaveIpc,validateProviderBridgeArgumentLimit,validateProviderBridgeResultSaveArgs,readConsentedProviderResult,publicStoredResultList} from './provider-bridge-argument-policy'
+
+it('projects bounded result metadata without content or paths',()=>{
+  const item={id:'a'.repeat(16),job_id:'job',agent:'agent',bytes:5,created_at:123,content:'private'}
+  const result=publicStoredResultList({ok:true,enabled:true,db:'private path',items:Array(101).fill(item)})
+  expect(result.items).toHaveLength(100)
+  expect(result.truncated).toBe(true)
+  expect(result.items[0]).toEqual({id:item.id,job_id:'job',agent:'agent',bytes:5,created_at:123})
+  expect(()=>publicStoredResultList({ok:true,enabled:true,items:[{...item,id:'invalid'}]})).toThrow()
+})
 
 describe('consented provider result access',()=>{
   const input={request_id:'8ac2a930-9b4a-4e74-994b-300f376982eb',result_id:'a'.repeat(16)}
