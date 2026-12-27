@@ -22,6 +22,14 @@ beforeEach(() => {
 })
 
 describe('live history store integration', () => {
+  it('does not revoke grants during additive streaming', () => {
+    useStore.setState({ hydrated: true })
+    hooks.reader?.('one')
+    useStore.getState().appendToMessage('one', 'm', ' more', '')
+    expect(hooks.invalidate).not.toHaveBeenCalled()
+    expect(hooks.reader?.('one')).toMatchObject({ messages: [{ content: 'original more' }] })
+  })
+
   it('refuses reads before hydration and reads current state after hydration, including deletion', () => {
     expect(hooks.reader?.('one')).toBeNull()
     useStore.setState({ hydrated: true })

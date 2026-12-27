@@ -559,8 +559,8 @@ export const useStore = create<AppState>()(
               reasoning: reasoning ? (m.reasoning ?? '') + reasoning : m.reasoning,
             }
           })
-          // Compare the transformed result, which may replace or remove text.
-          if (messages.some((m, i) => m.content !== session.messages[i].content)) conversationHistorySync.invalidate()
+          // Streaming may append text. Revoke if a transform removes or replaces existing text.
+          if (messages.some((m, i) => !m.content.startsWith(session.messages[i].content))) conversationHistorySync.invalidate()
           return { sessions: { ...s.sessions, [sessionId]: { ...session, messages } } }
         })
       },

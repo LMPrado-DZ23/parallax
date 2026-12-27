@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 
 export type ConversationHistoryDependencies = {
-  /** Read one persisted session from the trusted desktop storage adapter. */
+  /** Read the current visible session from the trusted desktop renderer. */
   readSession: (id: string) => Promise<unknown>
   /** Must show a native dialog in the trusted desktop window. */
   confirm: (disclosure: { conversationId: string; message: string; detail: string }, signal: AbortSignal) => Promise<boolean>

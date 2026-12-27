@@ -26,14 +26,14 @@ export class ConversationHistoryState {
   private project(raw: Record<string, unknown>): HistorySession | undefined {
     if (typeof raw.id !== 'string' || !Array.isArray(raw.messages) || raw.messages.length > 500) return undefined
     const messages: Array<{ role: 'user' | 'assistant'; content: string }> = []
-    let bytes = 0
     for (const item of raw.messages) {
       if (!item || (item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') return undefined
-      bytes += Buffer.byteLength(item.content, 'utf8')
-      if (bytes > 256 * 1024) return undefined
+      if (Buffer.byteLength(item.content, 'utf8') > 256 * 1024) return undefined
       messages.push({ role: item.role, content: item.content })
     }
-    return { id: raw.id, messages, ...(typeof raw.title === 'string' ? { title: raw.title.slice(0, 120) } : {}) }
+    const result = { id: raw.id, messages, ...(typeof raw.title === 'string' ? { title: raw.title.slice(0, 120) } : {}) }
+    if (Buffer.byteLength(JSON.stringify({ conversation_id: raw.id, messages }), 'utf8') > 256 * 1024) return undefined
+    return result
   }
 
   read(id: string): unknown {

@@ -31,6 +31,17 @@ describe('live conversation history', () => {
     reader.receive(send.mock.calls[2][0], { id: 'one', messages: [] })
   })
 
+  it('enforces the serialized UTF-8 limit including JSON escaping', async () => {
+    const send = vi.fn()
+    const reader = new LiveConversationHistoryReader(send)
+    for (const content of ['a'.repeat(262144), '\n'.repeat(140000), 'é'.repeat(140000)]) {
+      const pending = reader.read('one')
+      const rejected = expect(pending).rejects.toThrow('unavailable')
+      reader.receive(send.mock.calls.at(-1)![0], { id: 'one', messages: [{ role: 'user', content }] })
+      await rejected
+    }
+  })
+
   it('cannot disclose an in-flight read or issue a grant after mutation revocation', async () => {
     const send = vi.fn()
     const reader = new LiveConversationHistoryReader(send)

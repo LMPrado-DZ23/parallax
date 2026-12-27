@@ -2,6 +2,7 @@ import { open, realpath, stat, writeFile } from 'node:fs/promises'
 import { createDesktopConversationHistoryConsent } from './conversation-history-desktop'
 import { bindConversationHistoryNavigation } from './conversation-history-navigation'
 import { LiveConversationHistoryReader } from './conversation-history-live'
+import { bindConversationHistoryIpc } from './conversation-history-ipc'
 import { discardParallaxMissionProposals, getParallaxMissionStatus, listParallaxMissions, verifyParallaxModel } from './dz23-mcp'
 import { startProviderGatewayForMissionTargets, startProviderGatewayForModel, type LocalProviderGateway } from './dz23-provider-gateway'
 import { runDz23McpModelVerification } from './dz23-mcp-model-verification'
@@ -2186,27 +2187,11 @@ const conversationHistory = createDesktopConversationHistoryConsent(
   id => liveConversationHistory.read(id),
 )
 
-// Only the trusted desktop main frame may respond or invalidate.
-ipcMain.on('conversation-history:state', (event, payload: unknown) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame || !isTrustedSender(event)) {
-    event.returnValue = false
-    return
-  }
-  try {
-    if (payload === null) {
-      conversationHistory.revokeAll()
-      liveConversationHistory.cancel()
-      event.returnValue = true
-    } else event.returnValue = false
-  } catch {
-    conversationHistory.revokeAll()
-    event.returnValue = false
-  }
-})
-ipcMain.on('conversation-history:response', (event, requestId: unknown, value: unknown) => {
-  if (mainWindow && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame && isTrustedSender(event)) {
-    liveConversationHistory.receive(requestId, value)
-  }
+bindConversationHistoryIpc(ipcMain, {
+  window: () => mainWindow,
+  trusted: isTrustedSender,
+  revoke: () => conversationHistory.revokeAll(),
+  reader: liveConversationHistory,
 })
 const dz23HealthCheckSession=createDz23HealthCheckSession(createDz23HealthCheckReceiptStore(join(app.getPath('userData'),'dz23-runtime','health-check-receipts')))
 const dz23McpDesktopTarget=createDz23McpDesktopTarget({
