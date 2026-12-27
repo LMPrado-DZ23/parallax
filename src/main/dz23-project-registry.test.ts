@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
 import { dz23ProjectStateDir } from './dz23-mcp'
@@ -12,6 +12,27 @@ async function fixture() {
 }
 
 describe('DZ23 local project registry', () => {
+  it('preserves oversized registry files without attempting to replace them', async () => {
+    const temp = await fixture()
+    const content = ' '.repeat(2 * 1024 * 1024 + 1)
+    try {
+      await writeFile(temp.file, content)
+      await expect(new Dz23ProjectRegistry(temp.file).list()).rejects.toThrow(/bounded regular file/)
+      expect(await readFile(temp.file, 'utf8')).toBe(content)
+    } finally { await temp.close() }
+  })
+
+  it.skipIf(process.platform === 'win32')('rejects a symlinked registry without reading its target', async () => {
+    const temp = await fixture()
+    try {
+      const target = join(temp.root, 'other.json')
+      await writeFile(target, '{"version":1,"projects":[]}')
+      await symlink(target, temp.file)
+      await expect(new Dz23ProjectRegistry(temp.file).list()).rejects.toThrow(/bounded regular file/)
+      expect(await readFile(target, 'utf8')).toBe('{"version":1,"projects":[]}')
+    } finally { await temp.close() }
+  })
+
   it('preserves registrations made by separate registry instances concurrently', async () => {
     const temp = await fixture()
     const projects = Array.from({length: 8}, (_, index) => join(temp.root, `Project ${index}`))

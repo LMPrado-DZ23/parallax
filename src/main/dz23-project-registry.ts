@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { open, mkdir, readFile, realpath, rename, rm, rmdir, stat } from 'node:fs/promises'
+import { lstat, open, mkdir, realpath, rename, rm, rmdir, stat } from 'node:fs/promises'
+import { constants } from 'node:fs'
 import { basename, dirname, isAbsolute, parse, resolve } from 'node:path'
 
 const REGISTRY_VERSION = 1
 const MAX_PROJECTS = 256
+const MAX_REGISTRY_BYTES = 2 * 1024 * 1024
 const PROJECT_ID = /^parallax-[a-f0-9]{32}$/
 
 export type Dz23ProjectUnavailableReason = 'directory_missing' | 'directory_changed' | 'directory_invalid'
@@ -75,7 +77,26 @@ export class Dz23ProjectRegistry {
   private async load(): Promise<RegistryFile> {
     let text: string
     try {
-      text = await readFile(this.filePath, 'utf8')
+      const entry = await lstat(this.filePath)
+      if (!entry.isFile() || entry.isSymbolicLink() || entry.size > MAX_REGISTRY_BYTES) {
+        throw new Error('DZ23 project registry is not a bounded regular file; it was preserved')
+      }
+      const handle = await open(this.filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+      try {
+        const info = await handle.stat()
+        if (!info.isFile() || info.dev !== entry.dev || info.ino !== entry.ino || info.size > MAX_REGISTRY_BYTES) {
+          throw new Error('DZ23 project registry changed while opening; it was preserved')
+        }
+        const buffer = Buffer.alloc(MAX_REGISTRY_BYTES + 1)
+        let length = 0
+        while (length < buffer.length) {
+          const {bytesRead} = await handle.read(buffer, length, buffer.length - length, length)
+          if (!bytesRead) break
+          length += bytesRead
+        }
+        if (length > MAX_REGISTRY_BYTES) throw new Error('DZ23 project registry exceeds its safe file limit')
+        text = buffer.toString('utf8', 0, length)
+      } finally { await handle.close() }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { version: REGISTRY_VERSION, projects: [] }
       throw error
@@ -117,11 +138,13 @@ export class Dz23ProjectRegistry {
   }
 
   private async save(registry: RegistryFile): Promise<void> {
+    const serialized = `${JSON.stringify(registry, null, 2)}\n`
+    if (Buffer.byteLength(serialized, 'utf8') > MAX_REGISTRY_BYTES) throw new Error('DZ23 project registry exceeds its safe file limit')
     await mkdir(dirname(this.filePath), { recursive: true })
     const tempPath = `${this.filePath}.tmp-${process.pid}-${randomUUID()}`
     const handle = await open(tempPath, 'wx', 0o600)
     try {
-      await handle.writeFile(`${JSON.stringify(registry, null, 2)}\n`, 'utf8')
+      await handle.writeFile(serialized, 'utf8')
       await handle.sync()
     } catch (error) {
       await handle.close().catch(() => undefined)
@@ -146,7 +169,10 @@ export class Dz23ProjectRegistry {
     while (true) {
       try { await mkdir(lock); break }
       catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+        const code = (error as NodeJS.ErrnoException).code
+        // Windows may return EPERM for an existing directory during a race.
+        if (code !== 'EEXIST' && !(process.platform === 'win32' && code === 'EPERM'
+            && await lstat(lock).then(entry => entry.isDirectory(), () => true))) throw error
         if (Date.now() >= deadline) throw new Error('Project registry is locked; inspect the lock before retrying')
         await new Promise(resolveDelay => setTimeout(resolveDelay, 25))
       }
