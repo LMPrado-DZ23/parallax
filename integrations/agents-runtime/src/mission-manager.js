@@ -4,7 +4,7 @@ import {ToolError} from './errors.js';
 import {validatePlan, planHash, fullPlanHash, runDag, initialDagState, dagSummary} from './mission-dag.js';
 import {missionQueueSpec, validateMissionQueueSpec, MISSION_QUEUE_SPEC_LIMIT_BYTES} from './mission-queue-spec.js';
 export {MISSION_QUEUE_SPEC_LIMIT_BYTES} from './mission-queue-spec.js';
-import {createMissionLocalOperations} from './mission-local-operations.js';
+import {createMissionLocalOperations, pruneFinishedMissionJobs} from './mission-local-operations.js';
 import {missionLifecycleForDag, recoverQueuedMissions, JOB_TRANSITION_LIMIT} from './mission-recovery.js';
 export {missionLifecycleForDag, JOB_TRANSITION_LIMIT} from './mission-recovery.js';
 import {assertMissionFence, claimMissionFence, missionFenceForToken, releaseMissionFence, updateMissionFenced} from './mission-fencing.js';
@@ -38,12 +38,39 @@ function get(id) {
   return job;
 }
 
-function prune() {
-  const finished = [...jobs.values()].filter(job => TERMINAL.has(job.state));
-  for (const job of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED_JOBS))) jobs.delete(job.id);
+// Lifecycle work can outlive the business state, including final writes and fence release.
+function trackJobWork(job, promise) {
+  job.inFlight ||= new Set();
+  job.inFlight.add(promise);
+  promise.then(() => job.inFlight.delete(promise), () => job.inFlight.delete(promise));
+  return promise;
 }
 
-const saveLoop = async (memory, job, fields, {releaseFence = false} = {}) => {
+function prune() {
+  pruneFinishedMissionJobs(jobs, TERMINAL, MAX_FINISHED_JOBS);
+}
+
+// Record failures at the persistence boundary, independently of cancellation.
+const saveLoop = async (memory, job, fields, options = {}) => {
+  try {
+    return await saveLoopWrite(memory, job, fields, options);
+  } catch (error) {
+    if (['mission_lease_lost', 'mission_lease_denied'].includes(error?.code)) job.fenceError = error;
+    else job.persistenceError = error;
+    throw error;
+  }
+};
+
+async function releaseJobFence(memory, job) {
+  try {
+    await releaseMissionFence(memory, job.project_id, job.mission_id, job.fence?.token || job.fenceToken);
+  } catch (error) {
+    job.fenceError = error;
+    throw error;
+  }
+}
+
+const saveLoopWrite = async (memory, job, fields, {releaseFence = false} = {}) => {
   const updatedAt = now();
   const loop = {job_id: job.id, iteration: job.iteration, max_iterations: job.max_iterations, strategy: job.routing_strategy,
     ...(job.providerCallLimit !== undefined ? {provider_call_limit: job.providerCallLimit, provider_calls_used: job.providerCallCount} : {}),
@@ -237,7 +264,13 @@ async function executePlan(job, {router, memory, acpExecutor, cliExecutor}) {
   await finishWithEvidence(job, memory);
 }
 
-async function launch(deps, job) {
+function launch(deps, job) {
+  // Resumed jobs are copied from their predecessor; never share its work set.
+  job.inFlight = new Set();
+  return trackJobWork(job, launchJob(deps, job));
+}
+
+async function launchJob(deps, job) {
   if (shuttingDown) throw new ToolError('runtime_shutting_down', 'The runtime is stopping and does not accept new mission jobs');
   const cfg = deps.router?.cfg || {};
   job.deadline_at ||= new Date(Date.now() + (cfg.missionDeadlineMs || cfg.delegateDeadlineMs || 3_600_000)).toISOString();
@@ -299,11 +332,14 @@ async function launch(deps, job) {
         status: job.state, max_iterations: job.max_iterations, lease_token: job.fenceToken};
     }
   } catch (error) {
-    if (job.controller.signal.aborted && job.fenceToken && job.persistedJobState) job.persistenceError = error;
-    jobs.delete(job.id);
-    if (job.fenceToken && !job.externalFence && !job.persistenceError) await releaseMissionFence(deps.memory, job.project_id, job.mission_id, job.fenceToken).catch(() => undefined);
-    markLaunchReady({started: false, error});
-    throw error;
+    let failure = error;
+    if (job.fence && !job.externalFence && !job.persistenceError && !job.fenceError) {
+      try { await releaseJobFence(deps.memory, job); }
+      catch (fenceError) { failure = new AggregateError([error, fenceError], 'Mission launch and fence release failed'); }
+    }
+    if (!job.persistenceError && !job.fenceError) jobs.delete(job.id);
+    markLaunchReady({started: false, error: failure});
+    throw failure;
   }
   job.pendingRenewals ||= new Set();
   const leaseTimer = setInterval(() => {
@@ -314,7 +350,7 @@ async function launch(deps, job) {
     const pending = renew.then(fence => {
       job.fenceToken = fence.token || job.fenceToken;
       job.fence = {epoch: fence.epoch, token: job.fenceToken};
-    }).catch(error => { job.leaseLost = true; job.controller.abort(error); });
+    }).catch(error => { job.leaseLost = true; job.fenceError = error; job.controller.abort(error); });
     job.pendingRenewals.add(pending);
     pending.then(() => job.pendingRenewals.delete(pending));
   }, Math.max(10_000, Math.floor(Math.min(3_600_000, Math.max(300_000, cfg.missionDeadlineMs || cfg.delegateDeadlineMs || 3_600_000)) / 3)));
@@ -325,23 +361,21 @@ async function launch(deps, job) {
       Number.isFinite(remainingDeadlineMs) ? remainingDeadlineMs : Number.MAX_SAFE_INTEGER)));
   timer.unref?.();
   job.settled = execute(job, deps).catch(async error => {
+    // Do not overwrite an uncertain write with a second, invented outcome.
+    if (job.persistenceError || job.fenceError) throw job.persistenceError || job.fenceError;
     job.state = ['cancelled', 'deadline_exceeded'].includes(error?.code) ? error.code : 'failed';
     job.reason = error instanceof ToolError ? error.code : 'internal_error';
     const uncertainNodes = uncertainDagNodes(job.dag);
     if (uncertainNodes.length) job.failed_nodes = uncertainNodes;
-    try {
-      await saveLoop(deps.memory, job, {status: job.state, reason: job.reason, finished_at: now(),
-        ...(job.dag ? {dag: dagSummary(job.dag)} : {}), ...(job.failed_nodes ? {failed_nodes: job.failed_nodes} : {})});
-    } catch (persistError) {
-      job.persistenceError = persistError;
-      throw persistError;
-    }
+    await saveLoop(deps.memory, job, {status: job.state, reason: job.reason, finished_at: now(),
+      ...(job.dag ? {dag: dagSummary(job.dag)} : {}), ...(job.failed_nodes ? {failed_nodes: job.failed_nodes} : {})});
   }).finally(async () => {
     clearTimeout(timer);
     clearInterval(leaseTimer);
     await Promise.allSettled([...job.pendingRenewals]);
-    if (!job.externalFence && !job.persistenceError) await releaseMissionFence(deps.memory, job.project_id, job.mission_id, job.fenceToken).catch(() => undefined);
+    if (!job.externalFence && !job.persistenceError && !job.fenceError) await releaseJobFence(deps.memory, job);
   });
+  trackJobWork(job, job.settled);
   markLaunchReady({started: true});
   return {job_id: job.id, project_id: job.project_id, mission_id: job.mission_id, status: job.state, max_iterations: job.max_iterations, lease_token: job.fenceToken};
 }
@@ -453,11 +487,20 @@ export function missionPause(id) {
   return {job_id: id, status: job.state, pause_requested: job.pauseRequested};
 }
 
-export async function missionCancel(memory, id, {fence_token, external_fence = false, withLeaseGuard} = {}) {
+export async function missionCancel(memory, id, options = {}) {
+  const job = get(id);
+  if (shuttingDown && job.state === 'paused') {
+    throw new ToolError('runtime_shutting_down', 'The runtime is stopping and cannot start a paused-job write');
+  }
+  return trackJobWork(job, cancelJob(memory, id, options));
+}
+
+async function cancelJob(memory, id, {fence_token, external_fence = false, withLeaseGuard} = {}) {
   const job = get(id);
   if (ACTIVE.has(job.state)) job.controller.abort(new DOMException('Cancelled', 'AbortError'));
   else if (job.state === 'paused') {
     job.state = 'cancelling';
+    let acquiredFence = false;
     try {
       await job.settled;
       const commit = async () => {
@@ -479,6 +522,7 @@ export async function missionCancel(memory, id, {fence_token, external_fence = f
           const renewed = await claimMissionFence(memory, job.project_id, job.mission_id, job.fenceToken,
             new Date(Date.now() + 60_000).toISOString());
           job.fence = {epoch: renewed.epoch, token: job.fenceToken};
+          acquiredFence = true;
         }
         await saveLoop(memory, job, {status: 'cancelled', reason: 'cancelled', finished_at: now()}, {releaseFence: Boolean(job.fence)});
       };
@@ -487,8 +531,11 @@ export async function missionCancel(memory, id, {fence_token, external_fence = f
         await withLeaseGuard(commit);
       } else await commit();
     } catch (error) {
-      if (!job.externalFence && job.fence) await releaseMissionFence(memory, job.project_id, job.mission_id, job.fence.token).catch(() => undefined);
       job.state = 'paused';
+      if (acquiredFence && !job.persistenceError && !job.fenceError) {
+        try { await releaseJobFence(memory, job); }
+        catch (fenceError) { throw new AggregateError([error, fenceError], 'Mission cancellation and fence release failed'); }
+      }
       throw error;
     }
     job.state = 'cancelled';
@@ -497,7 +544,12 @@ export async function missionCancel(memory, id, {fence_token, external_fence = f
   return {job_id: id, status: ACTIVE.has(job.state) ? 'cancelling' : job.state};
 }
 
-export async function missionResume(deps, id, {fence_token, external_fence = false} = {}) {
+export async function missionResume(deps, id, options = {}) {
+  const job = get(id);
+  return trackJobWork(job, resumeJob(deps, id, options));
+}
+
+async function resumeJob(deps, id, {fence_token, external_fence = false} = {}) {
   const old = get(id);
   if (old.state !== 'paused') throw new ToolError('job_not_paused', 'Mission job is not paused');
   if (!old.nodes && old.providerCallLimit !== undefined) {
