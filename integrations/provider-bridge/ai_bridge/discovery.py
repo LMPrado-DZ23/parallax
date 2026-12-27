@@ -40,17 +40,22 @@ def _parse_models(payload) -> list[dict]:
     elif isinstance(payload, list):
         items = payload
     models = []
+    seen = set()
     for item in items:
         if isinstance(item, str):
-            models.append({'id': item, 'label': item})
+            model_id, label = item, item
+        elif isinstance(item, dict):
+            model_id = item.get('id') or item.get('name') or item.get('model')
+            label = item.get('display_name') or item.get('displayName') or item.get('name') or model_id
+        else:
             continue
-        if not isinstance(item, dict):
+        if not model_id or not isinstance(model_id, str) or not model_id.strip():
             continue
-        model_id = item.get('id') or item.get('name') or item.get('model')
-        if not model_id:
+        # IDs are case-sensitive and may contain provider namespace separators.
+        if model_id in seen:
             continue
-        label = item.get('display_name') or item.get('displayName') or item.get('name') or model_id
-        models.append({'id': str(model_id), 'label': str(label)})
+        seen.add(model_id)
+        models.append({'id': model_id, 'label': str(label)})
     return models
 
 
