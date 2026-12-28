@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { SharedAbortableFlights } from './shared-abortable-flight'
+import { BoundAbortableFlights, SharedAbortableFlights } from './shared-abortable-flight'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -85,5 +85,27 @@ describe('SharedAbortableFlights', () => {
     const flights = new SharedAbortableFlights<string>()
     await expect(flights.run('same', async () => { throw new Error('failed') })).rejects.toThrow('failed')
     await expect(flights.run('same', async () => 'retried')).resolves.toBe('retried')
+  })
+})
+
+describe('BoundAbortableFlights',()=>{
+  it('shares identical requests and rejects conflicting payloads',async()=>{
+    const flights=new BoundAbortableFlights<string>()
+    const gate=deferred<string>()
+    const start=vi.fn(()=>gate.promise)
+    const first=flights.run('project:mission','digest-a',start)
+    const second=flights.run('project:mission','digest-a',start)
+    await expect(flights.run('project:mission','digest-b',start)).rejects.toThrow('idempotency conflict')
+    expect(start).toHaveBeenCalledOnce()
+    gate.resolve('receipt')
+    await expect(Promise.all([first,second])).resolves.toEqual(['receipt','receipt'])
+    await expect(flights.run('project:mission','digest-b',async()=> 'next')).resolves.toBe('next')
+  })
+  it('does not reserve an already cancelled request',async()=>{
+    const flights=new BoundAbortableFlights<string>()
+    const controller=new AbortController()
+    controller.abort()
+    await expect(flights.run('key','a',async()=> 'bad',controller.signal)).rejects.toMatchObject({name:'AbortError'})
+    await expect(flights.run('key','b',async()=> 'ok')).resolves.toBe('ok')
   })
 })

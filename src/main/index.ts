@@ -9,7 +9,7 @@ import { runDz23McpModelVerification } from './dz23-mcp-model-verification'
 import { createDz23HealthCheckSession } from './dz23-mcp-health-check'
 import { createDz23HealthCheckReceiptStore } from './dz23-mcp-health-check-receipts'
 import { deriveDz23McpProviderMissionId, runDz23ProviderMissionAfterConsent, validateDz23ProviderMissionStart } from './dz23-mission-consent'
-import { SharedAbortableFlights } from './shared-abortable-flight'
+import { SharedAbortableFlights, BoundAbortableFlights } from './shared-abortable-flight'
 import { runProviderBridgeOAuthModeIpc, runProviderBridgeCliWritebackIpc, type ProviderBridgeOAuthCredentialMode } from './provider-bridge-oauth-consent'
 import { Dz23MissionRuntimeSession, missionStartIntentHash, stableJson } from './dz23-mission-runtime-session'
 import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
@@ -138,6 +138,7 @@ const dz23ProviderMissions = new Map<string, { projectId: string; session: Dz23M
 const dz23ProviderMissionStarts = new SharedAbortableFlights<Awaited<ReturnType<typeof performDz23ProviderMissionRequest>>>()
 const dz23AcpMissions = new Map<string, {projectId:string; session:Dz23MissionRuntimeSession; jobId:string}>()
 const dz23AcpMissionStarts = new Map<string, Promise<Awaited<ReturnType<typeof performDz23AcpMission>>>>()
+const originalAcpFlights = new BoundAbortableFlights<Awaited<ReturnType<typeof performDz23AcpMission>>>()
 let dz23AcpProfileMutationQueue: Promise<void> = Promise.resolve()
 function withDz23AcpProfileMutation<T>(operation: () => Promise<T>): Promise<T> {
   const next = dz23AcpProfileMutationQueue.then(operation)
@@ -703,14 +704,13 @@ async function startOriginalMissionFromMcp(input: unknown, policy: unknown, sign
       ? {executorProfileId:selected.executorProfileId,reviewerProfileId:selected.reviewerProfileId}
       : {candidateProfileIds:selected.candidateProfileIds})},async (request,missionId,originalKey)=>{
       signal?.throwIfAborted()
-      if (dz23AcpMissionStarts.has(missionId) || dz23AcpMissions.has(missionId)) {
-        throw new Error('ACP mission is already active; inspect its status before retrying')
-      }
       const binding=createHash('sha256').update(stableJson([input,selected])).digest('hex')
       const keyHash=originalKey ? createHash('sha256').update(originalKey).digest('hex') : undefined
-      const operation=performDz23AcpMission(request,missionId,signal,{binding,keyHash}).finally(()=>dz23AcpMissionStarts.delete(missionId))
-      dz23AcpMissionStarts.set(missionId,operation)
-      return operation
+      const flightKey=stableJson([projectId,missionId])
+      return originalAcpFlights.run(flightKey,binding,async flightSignal=>{
+        if (dz23AcpMissionStarts.has(missionId)) throw new Error('ACP mission start already in progress')
+        return performDz23AcpMission(request,missionId,flightSignal,{binding,keyHash})
+      },signal)
     })
   }
   return originalMissionStart(input,policy,signal)

@@ -57,3 +57,21 @@ export class SharedAbortableFlights<T> {
     })
   }
 }
+
+
+/** Coalesce only identical requests for the same identity. */
+export class BoundAbortableFlights<T> {
+  private readonly flights=new SharedAbortableFlights<T>()
+  private readonly bindings=new Map<string,string>()
+
+  run(key:string,binding:string,start:(signal:AbortSignal)=>Promise<T>,signal?:AbortSignal):Promise<T> {
+    if (!key || !binding) return Promise.reject(new TypeError('flight identity and binding are required'))
+    if (signal?.aborted) return Promise.reject(abortError())
+    const previous=this.bindings.get(key)
+    if (previous && previous!==binding) return Promise.reject(new Error('mission idempotency conflict'))
+    this.bindings.set(key,binding)
+    return this.flights.run(key,start,signal,()=>{
+      if(this.bindings.get(key)===binding) this.bindings.delete(key)
+    })
+  }
+}
