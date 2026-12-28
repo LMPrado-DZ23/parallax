@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path'
 import { sanitizeExternal } from '../shared/redact'
-import { reviewSynthesisInput, type ReviewSynthesisInput } from '../shared/review-synthesis'
+import { reviewAnalysisInput, type ReviewAnalysisInput, reviewSynthesisInput, type ReviewSynthesisInput } from '../shared/review-synthesis'
 import { providerResultSaveInput, type ProviderResultSaveInput } from '../shared/provider-result-save'
 import { publicStoredResultList } from './provider-bridge-argument-policy'
 
@@ -29,6 +29,7 @@ export interface Dz23McpRuntimeBridgeOptions {
   listCliInventory(): Promise<unknown>
   listAcpProfiles(): Promise<unknown>
   providerInventory(): Promise<unknown>
+  analyzeFindings?(input:ReviewAnalysisInput,control:RequestControl):Promise<unknown>
   synthesizeReviews?(input:ReviewSynthesisInput,control:RequestControl):Promise<unknown>
   listDesktopTargets(): Promise<unknown>
   changeDesktopTarget(input:{request_id:string;target_id:'claude_code'|'claude_desktop'|'codex';action:'connect'|'disconnect'},control:RequestControl):Promise<unknown>
@@ -637,6 +638,12 @@ export async function startDz23McpRuntimeBridge(options: Dz23McpRuntimeBridgeOpt
       if (req.method === 'GET' && req.url === '/v1/providers/desktop-targets') return send(res,200,publicDesktopTargets(await options.listDesktopTargets()))
       if (req.method === 'GET' && req.url === '/v1/providers/catalog') return send(res,200,publicProviderCatalog(await options.providerCatalog()))
       if (req.method === 'GET' && req.url === '/v1/providers/gateway-status') return send(res,200,publicProviderGatewayStatus(await options.providerGatewayStatus()))
+      if (req.method === 'POST' && req.url === '/v1/reviews/analyze') {
+        if (!options.analyzeFindings) return send(res,503,{error:'operation_unavailable'})
+        const parsed = reviewAnalysisInput.safeParse(await readJson(req))
+        if (!parsed.success) return send(res,400,{error:'invalid_request'})
+        return send(res,200,await options.analyzeFindings(parsed.data,control))
+      }
       if (req.method === 'POST' && req.url === '/v1/reviews/synthesize') {
         if (!options.synthesizeReviews) return send(res,503,{error:'operation_unavailable'})
         const parsed = reviewSynthesisInput.safeParse(await readJson(req))

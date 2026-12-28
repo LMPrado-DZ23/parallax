@@ -2,7 +2,7 @@ import { providerResultSaveInput, type ProviderResultSaveInput } from '../shared
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { MISSION_TASK_TYPES, type MissionTaskType } from '../shared/mission-task-types'
-import { reviewSynthesisInput, type ReviewSynthesisInput } from '../shared/review-synthesis'
+import { reviewAnalysisInput, type ReviewAnalysisInput, reviewSynthesisInput, type ReviewSynthesisInput } from '../shared/review-synthesis'
 
 const TOKEN = /^[a-f0-9]{64}$/
 const PROJECT_ID = /^parallax-[a-f0-9]{32}$/
@@ -35,6 +35,7 @@ export interface ParallaxRuntimeBridge {
   inspectProject?(projectId:string): Promise<unknown>
   inspectWorkspace?(input: {project_id:string; tool:'workspace_read'|'workspace_search'|'git_readonly'; arguments:Record<string,unknown>}): Promise<unknown>
   providerInventory(): Promise<unknown>
+  analyzeFindings?(input:ReviewAnalysisInput,control?:RequestControl):Promise<unknown>
   synthesizeReviews?(input:ReviewSynthesisInput,control?:RequestControl):Promise<unknown>
   listDesktopTargets(): Promise<unknown>
   changeDesktopTarget(input:{request_id:string;target_id:'claude_code'|'claude_desktop'|'codex';action:'connect'|'disconnect'},control?:RequestControl):Promise<unknown>
@@ -142,6 +143,9 @@ export function createParallaxRuntimeBridge(dataDir: string, fetchImpl: typeof f
     listCliInventory:() => request('agents/cli-inventory'),
     listAcpProfiles:() => request('acp/profiles'),
     providerInventory:() => request('providers/inventory'),
+    analyzeFindings(input,control) {
+      return request('reviews/analyze',reviewAnalysisInput.parse(input),control?.signal,120_000)
+    },
     synthesizeReviews(input,control) {
       // The local Python sidecar may be cold-starting on the first request.
       return request('reviews/synthesize',reviewSynthesisInput.parse(input),control?.signal,120_000)

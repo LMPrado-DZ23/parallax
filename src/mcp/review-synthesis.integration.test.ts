@@ -27,6 +27,7 @@ describe('MCP review synthesis through desktop and local sidecar',()=>{
       listAcpProfiles:unused,providerInventory:unused,listDesktopTargets:unused,changeDesktopTarget:unused,
       providerCatalog:unused,providerGatewayStatus:unused,beginProviderOAuth:unused,cancelProviderOAuth:unused,
       listMissions:unused,missionStatus:unused,startAcpMission:unused,pauseMission:unused,resumeMission:unused,cancelMission:unused,
+      analyzeFindings:input=>host.call('review_analyze',input.findings),
       synthesizeReviews:input=>host.call('review_synthesize',input.opinions)})
     const parallax=createParallaxServer({dataDir:root,env:{}})
     const client=new Client({name:'review-integration-test',version:'1.0.0'})
@@ -41,6 +42,13 @@ describe('MCP review synthesis through desktop and local sidecar',()=>{
       const content=result.content as Array<{type:string;text?:string}>
       const body=JSON.parse(content[0].text!) as {ok:boolean;result:unknown}
       expect(body).toMatchObject({ok:true,result:{decision:'divergent',auto_merge:false}})
+      const finding={severity:'high',file:'src/example.ts',line:12,evidence:'Observed issue'}
+      const analysis=await client.callTool({name:'review_analyze',arguments:{findings:[finding,finding]}})
+      expect(analysis.isError,JSON.stringify(analysis.content)).not.toBe(true)
+      const analyzed=JSON.parse((analysis.content as Array<{text:string}>)[0].text)
+      expect(analyzed).toMatchObject({ok:true,result:{total:1,findings:[{line_status:'unchecked'}]}})
+      const invalid=await client.callTool({name:'review_analyze',arguments:{findings:[]}})
+      expect(invalid.isError).toBe(true)
     } finally {
       await client.close()
       await parallax.close()

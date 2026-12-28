@@ -2446,6 +2446,10 @@ if (!app.requestSingleInstanceLock()) {
         listCliInventory:async () => cliDiscoverySummary(process.env, cliAgents.cachedSnapshot()),
         listAcpProfiles:() => dz23AcpProfileCatalog.list(),
         providerInventory:() => ensureProviderBridgeHost().call('state'),
+        analyzeFindings:async (input,control) => {
+          control.signal.throwIfAborted()
+          return ensureProviderBridgeHost().call('review_analyze',input.findings)
+        },
         synthesizeReviews:async (input,control) => {
           control.signal.throwIfAborted()
           return ensureProviderBridgeHost().call('review_synthesize',input.opinions)

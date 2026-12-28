@@ -17,7 +17,7 @@ import { AskJob, GroupJob, JobStore, type AnyJob, type GroupMember } from './job
 import { startKeyPage, type KeyPage } from './keypage'
 import { envValue, Registry, type ProviderState, type ResolvedModel } from './providers'
 import { createParallaxRuntimeBridge, type ParallaxRuntimeBridge } from './runtime-bridge'
-import { reviewSynthesisInput } from '../shared/review-synthesis'
+import { reviewAnalysisInput, reviewSynthesisInput } from '../shared/review-synthesis'
 import { originalMissionDispatchPolicySchema } from '../shared/original-mission-policy'
 import { analyzeOriginalMissionStart, originalMissionStartSchema } from './mission-start-analysis'
 
@@ -261,6 +261,14 @@ export function createParallaxServer(options: ParallaxServerOptions = {}): Paral
     description:'Lists opaque IDs and versions of locally verified ACP profiles. It does not expose executable paths, image references or credentials.',
     inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false},
   },async () => readRuntime(() => runtimeBridge.listAcpProfiles()))
+
+  server.registerTool('review_analyze', {
+    title:'Analyze supplied review findings',
+    description:'Locally deduplicates and summarizes supplied findings. File lines remain unchecked. No model is called.',
+    inputSchema:reviewAnalysisInput.shape, annotations:{readOnlyHint:true,openWorldHint:false},
+  },async (input,extra)=>runtimeBridge.analyzeFindings
+    ?readRuntime(()=>runtimeBridge.analyzeFindings!(input,{signal:extra.signal}),extra.signal)
+    :text('Review analysis unavailable.',true))
 
   server.registerTool('review_synthesize', {
     title:'Synthesize supplied independent reviews',

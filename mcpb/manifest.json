@@ -61,6 +61,7 @@
     { "name": "handoff_export", "description": "Export one local DZ23 mission handoff as Markdown without changing mission state." },
     { "name": "playbook_get", "description": "List or render a local DZ23 agent playbook as untrusted text data; no tools are executed." },
     { "name": "cost_estimate", "description": "Estimate local DZ23 agent call count, tokens and configured cost without provider requests." },
+    { "name": "review_analyze", "description": "Analyze supplied findings locally without inference or file-line verification." },
     { "name": "review_synthesize", "description": "Synthesize supplied structured reviews locally without inference or automatic merge." },
     { "name": "routing_explain", "description": "Explain local DZ23 routing eligibility and dry-run complexity selection without provider requests." },
     { "name": "cli_mission_patch_read", "description": "Read a bounded CLI patch proposal without applying it." },
