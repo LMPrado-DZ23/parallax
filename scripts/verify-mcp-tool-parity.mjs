@@ -92,14 +92,26 @@ async function publicCatalog() {
 
 export async function inspectParity(sourceRoot, includePublic = true) {
   const destRoot = path.join(root, 'integrations', 'agents-runtime')
-  const [source, dest, sourceConstants, destConstants, sourcePolicy, destPolicy] = await Promise.all([
-    loadModule(path.join(sourceRoot, 'src/mcp.js')), loadModule(path.join(destRoot, 'src/mcp.js')),
-    loadModule(path.join(sourceRoot, 'src/constants.js')), loadModule(path.join(destRoot, 'src/constants.js')),
-    loadModule(path.join(sourceRoot, 'src/tools.js')), loadModule(path.join(destRoot, 'src/tools.js')),
+  // The committed inventory is a snapshot of the pinned source commit.
+  // An explicit source checkout additionally permits live comparison.
+  const snapshot = JSON.parse(await readFile(path.join(root, 'docs/migration/sources/dz23-mcp-contract-57233db.json'), 'utf8'))
+  if (snapshot.schema !== 'parallax.source-mcp-inventory/v1' || snapshot.commit !== '57233db61b4317b9678e217c326d8f7db9fbdb5f') throw new Error('Invalid frozen source inventory')
+  const [dest, destConstants, destPolicy] = await Promise.all([
+    loadModule(path.join(destRoot, 'src/mcp.js')), loadModule(path.join(destRoot, 'src/constants.js')), loadModule(path.join(destRoot, 'src/tools.js')),
   ])
-  if (!object(sourcePolicy.TOOL_POLICIES) || !object(destPolicy.TOOL_POLICIES)) throw new Error('Tool policy inventory unavailable')
-  const original = source.toolDefinitions(), integrated = dest.toolDefinitions()
-  const runtime = compareTools(original, integrated, sourcePolicy.TOOL_POLICIES, destPolicy.TOOL_POLICIES)
+  let original = snapshot.tools, policies = snapshot.policies, protocols = snapshot.protocols
+  const sourceHashes = {...snapshot.files}
+  if (sourceRoot) {
+    const [source, constants, policy] = await Promise.all(['src/mcp.js','src/constants.js','src/tools.js'].map(file => loadModule(path.join(sourceRoot, file))))
+    original = source.toolDefinitions(); policies = policy.TOOL_POLICIES; protocols = constants.SUPPORTED_PROTOCOL_VERSIONS
+    for (const file of Object.keys(sourceHashes)) {
+      if (sha(await readFile(path.join(sourceRoot, file))) !== sourceHashes[file]) throw new Error('Source differs from frozen inventory: ' + file)
+    }
+    if (JSON.stringify(canonical(original)) !== JSON.stringify(canonical(snapshot.tools)) || JSON.stringify(canonical(policies)) !== JSON.stringify(canonical(snapshot.policies)) || JSON.stringify(protocols) !== JSON.stringify(snapshot.protocols)) throw new Error('Source contract differs from frozen inventory')
+  }
+  if (!object(policies) || !object(destPolicy.TOOL_POLICIES)) throw new Error('Tool policy inventory unavailable')
+  const integrated = dest.toolDefinitions()
+  const runtime = compareTools(original, integrated, policies, destPolicy.TOOL_POLICIES)
   let publicMcp = null
   if (includePublic) {
     const publicTools = await publicCatalog()
@@ -108,20 +120,20 @@ export async function inspectParity(sourceRoot, includePublic = true) {
   }
   const files = ['src/mcp.js', 'src/tools.js', 'src/constants.js']
   const hashes = {}
-  for (const file of files) hashes[file] = { source: sha(await readFile(path.join(sourceRoot, file))), destination: sha(await readFile(path.join(destRoot, file))) }
+  for (const file of files) hashes[file] = { source: sourceHashes[file], destination: sha(await readFile(path.join(destRoot, file))) }
   const supportingHashes = {
     destinationToolPolicy: sha(await readFile(path.join(destRoot, 'src/tool-policy.js'))),
     publicServer: sha(await readFile(path.join(root, 'src/mcp/server.ts'))),
   }
   return { schema: 'dz23.d01-u16.mcp-inventory/v1', homologation: false,
     scope: 'In-process tool definitions and public MCP tools/list; behavior and client continuity unverified',
-    protocols: { source: sourceConstants.SUPPORTED_PROTOCOL_VERSIONS, destination: destConstants.SUPPORTED_PROTOCOL_VERSIONS },
+    protocols: { source: protocols, destination: destConstants.SUPPORTED_PROTOCOL_VERSIONS },
     hashes, supportingHashes, runtime, publicMcp }
 }
 
 async function main() {
   const args = process.argv.slice(2)
-  let source = path.resolve(root, '..', 'dz23-source-v41'), includePublic = true, strict = false
+  let source, includePublic = true, strict = false
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--source' && args[i + 1]) source = path.resolve(args[++i])
     else if (args[i] === '--runtime-only') includePublic = false

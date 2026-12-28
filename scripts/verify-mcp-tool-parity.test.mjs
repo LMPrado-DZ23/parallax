@@ -26,7 +26,7 @@ test('rejects duplicate names and does not claim public policy enforcement', () 
 })
 
 test('loads actual source, integrated runtime and public in-memory MCP catalogs', { timeout: 180000 }, async () => {
-  const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dz23-source-v41')
+  const source = process.env.PARALLAX_DZ23_SOURCE ? path.resolve(process.env.PARALLAX_DZ23_SOURCE) : undefined
   const report = await inspectParity(source)
   assert.equal(report.homologation, false)
   assert.ok(report.runtime.sourceCount > 0 && report.publicMcp.destinationCount > 0)
