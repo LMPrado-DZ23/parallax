@@ -11,7 +11,7 @@ import { createDz23HealthCheckReceiptStore } from './dz23-mcp-health-check-recei
 import { deriveDz23McpProviderMissionId, runDz23ProviderMissionAfterConsent, validateDz23ProviderMissionStart } from './dz23-mission-consent'
 import { SharedAbortableFlights } from './shared-abortable-flight'
 import { runProviderBridgeOAuthModeIpc, runProviderBridgeCliWritebackIpc, type ProviderBridgeOAuthCredentialMode } from './provider-bridge-oauth-consent'
-import { Dz23MissionRuntimeSession } from './dz23-mission-runtime-session'
+import { Dz23MissionRuntimeSession, missionStartIntentHash, stableJson } from './dz23-mission-runtime-session'
 import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
 import { createOriginalMissionStart } from './dz23-original-mission-route'
 import { nativeSwarmConsent, type ValidatedNativeSwarm } from './dz23-native-swarm-consent'
@@ -292,12 +292,24 @@ function handle(channel: string, fn: (event: IpcMainInvokeEvent, ...args: never[
 }
 
 /** Single main-process path for renderer and MCP ACP starts; both receive the same native consent gate. */
-async function performDz23AcpMission(request: unknown, missionId: string, signal?:AbortSignal) {
+async function performDz23AcpMission(request: unknown, missionId: string, signal?:AbortSignal, original?:{binding:string;keyHash?:string}) {
   signal?.throwIfAborted()
   const input = request as Record<string, unknown> | null
   if (typeof input?.project_id !== 'string') throw new TypeError('A registered project is required')
   const validated = validateDz23AcpMissionStartRequest(request, missionId)
   const project = await dz23ProjectRegistry.resolve(validated.mission.project_id)
+  if (original) {
+    const store=new Dz23MissionIntentStore(dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),project.project_id)
+    const owner=original.keyHash ? await store.getByOriginalKey(original.keyHash) : null
+    if (owner && owner.mission_id!==missionId) throw new Error('Original ACP idempotency key conflict')
+    const prior=await store.get(missionId)
+    if (prior) {
+      if (prior.idempotency_key_sha256!==missionStartIntentHash(validated.mission,original.binding) ||
+          prior.original_key_sha256!==original.keyHash) throw new Error('Original ACP mission identity conflict')
+      if (prior.phase!=='admitted'||!prior.job_id||!prior.job_status||prior.resume_pending) throw new Error('Original ACP start is unresolved; reconcile before retry')
+      return {status:'started' as const,project_id:project.project_id,mission_id:missionId,job_id:prior.job_id,job_status:prior.job_status}
+    }
+  }
   const profiles = await dz23AcpProfileCatalog.list()
   const persistedBinding = await dz23AcpMissionBindings.get(project.project_id,missionId)
   let executorId = validated.profileIds?.executor
@@ -463,7 +475,7 @@ async function performDz23AcpMission(request: unknown, missionId: string, signal
   }
   try {
     signal?.throwIfAborted()
-    const started = await session.startMission(validated.mission, () => true)
+    const started = await session.startMission(validated.mission, () => true,original?.binding,original?.keyHash)
     dz23AcpMissions.set(missionId,{projectId:project.project_id,session,jobId:started.job_id})
     return {status:'started' as const,project_id:started.project_id,mission_id:started.mission_id,job_id:started.job_id,job_status:started.status}
   } catch (error) {
@@ -689,12 +701,14 @@ async function startOriginalMissionFromMcp(input: unknown, policy: unknown, sign
     if (typeof projectId!=='string') throw new TypeError('Registered project ID required')
     return runOriginalAcpMission(input,{projectId,...(selected.kind==='acp'
       ? {executorProfileId:selected.executorProfileId,reviewerProfileId:selected.reviewerProfileId}
-      : {candidateProfileIds:selected.candidateProfileIds})},async (request,missionId)=>{
+      : {candidateProfileIds:selected.candidateProfileIds})},async (request,missionId,originalKey)=>{
       signal?.throwIfAborted()
       if (dz23AcpMissionStarts.has(missionId) || dz23AcpMissions.has(missionId)) {
         throw new Error('ACP mission is already active; inspect its status before retrying')
       }
-      const operation=performDz23AcpMission(request,missionId,signal).finally(()=>dz23AcpMissionStarts.delete(missionId))
+      const binding=createHash('sha256').update(stableJson([input,selected])).digest('hex')
+      const keyHash=originalKey ? createHash('sha256').update(originalKey).digest('hex') : undefined
+      const operation=performDz23AcpMission(request,missionId,signal,{binding,keyHash}).finally(()=>dz23AcpMissionStarts.delete(missionId))
       dz23AcpMissionStarts.set(missionId,operation)
       return operation
     })

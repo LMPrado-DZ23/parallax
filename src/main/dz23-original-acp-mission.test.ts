@@ -31,7 +31,7 @@ describe('original ACP mission mapping',()=>{
     expect(start).toHaveBeenCalledExactlyOnceWith(native,'mission-1')
     expect(adaptOriginalAcpMission(original,policy).request).toEqual(native)
   })
-  it.each(['cli','prompt','dependency','schema','retry','role','profile','project','resume','lease','key','routing','iterations','missing'] as const)(
+  it.each(['cli','prompt','dependency','schema','retry','role','profile','project','resume','lease','routing','iterations','missing'] as const)(
     'rejects incompatible %s before dispatch',async(kind)=>{
       const {original}=fixture()
       const changed:Record<string,unknown> = structuredClone(original)
@@ -48,7 +48,6 @@ describe('original ACP mission mapping',()=>{
         case 'project': selected.projectId=`parallax-${'4'.repeat(32)}`; break
         case 'resume': changed.resume_plan=true; break
         case 'lease': changed.lease_token='lease'; break
-        case 'key': changed.idempotency_key='key-12345'; break
         case 'routing': changed.routing_strategy='round_robin'; break
         case 'iterations': changed.max_iterations=3; break
         case 'missing': delete changed.plan; break
@@ -57,6 +56,12 @@ describe('original ACP mission mapping',()=>{
       await expect(runOriginalAcpMission(changed,selected,start)).rejects.toThrow()
       expect(start).not.toHaveBeenCalled()
     })
+  it('forwards the original idempotency key to the durable native route',async()=>{
+    const {original}=fixture()
+    const start=vi.fn(async (_request:unknown,_missionId:string,_key?:string)=>({status:'started'}))
+    await runOriginalAcpMission({...original,idempotency_key:'original-key-1'},policy,start)
+    expect(start).toHaveBeenCalledExactlyOnceWith(expect.any(Object),'mission-1','original-key-1')
+  })
   it('preserves the authorized adaptive candidate pool for native routing',async()=>{
     const {original}=fixture()
     const ids=[policy.executorProfileId,policy.reviewerProfileId,`parallax-acp-${'4'.repeat(32)}`]

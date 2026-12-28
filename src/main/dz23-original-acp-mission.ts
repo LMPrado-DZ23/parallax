@@ -17,8 +17,8 @@ export function adaptOriginalAcpMission(input: unknown, policy: OriginalAcpPolic
   if (!request.project_id || request.project_id !== policy.projectId || !request.mission_id) {
     throw new Error('Original ACP requires an authorized project and mission ID')
   }
-  if (request.resume_plan || request.lease_token !== undefined || request.idempotency_key !== undefined) {
-    throw new Error('Original ACP resume, lease and idempotency keys require a separate durable recovery contract')
+  if (request.resume_plan || request.lease_token !== undefined) {
+    throw new Error('Original ACP resume and external leases require a separate durable recovery contract')
   }
   if (!request.plan || !analyzeOriginalMissionStart(request).contract_valid) {
     throw new Error('Original ACP requires a valid explicit DAG')
@@ -54,12 +54,12 @@ export function adaptOriginalAcpMission(input: unknown, policy: OriginalAcpPolic
       throw new Error('Original ACP node differs from the native staged execution and read-only review contract')
     }
   }
-  return { missionId: request.mission_id, request: native }
+  return { missionId: request.mission_id, request: native, originalKey:request.idempotency_key }
 }
 
 /** The supplied dispatcher must be the trusted native ACP consent and execution route. */
 export async function runOriginalAcpMission<T>(input: unknown, policy: OriginalAcpPolicy,
-  nativeStart: (request: Dz23AcpMissionStartRequest, missionId: string) => Promise<T>): Promise<T> {
+  nativeStart: (request: Dz23AcpMissionStartRequest, missionId: string, originalKey?:string) => Promise<T>): Promise<T> {
   const adapted = adaptOriginalAcpMission(input, policy)
-  return nativeStart(adapted.request, adapted.missionId)
+  return adapted.originalKey ? nativeStart(adapted.request,adapted.missionId,adapted.originalKey) : nativeStart(adapted.request,adapted.missionId)
 }
