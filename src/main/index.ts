@@ -12,7 +12,7 @@ import { deriveDz23McpProviderMissionId, runDz23ProviderMissionAfterConsent, val
 import { SharedAbortableFlights, BoundAbortableFlights } from './shared-abortable-flight'
 import { runProviderBridgeOAuthModeIpc, runProviderBridgeCliWritebackIpc, type ProviderBridgeOAuthCredentialMode } from './provider-bridge-oauth-consent'
 import { Dz23MissionRuntimeSession, missionStartIntentHash, stableJson } from './dz23-mission-runtime-session'
-import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
+import { Dz23MissionIntentStore, assertResumableMissionIntent } from './dz23-mission-intent-store'
 import { createOriginalMissionStart } from './dz23-original-mission-route'
 import { nativeSwarmConsent, type ValidatedNativeSwarm } from './dz23-native-swarm-consent'
 import { runOriginalAcpMission } from './dz23-original-acp-mission'
@@ -810,12 +810,12 @@ async function resumeDz23Mission(projectId: string, missionId: string, window: B
   if (consent.response !== 1) return {status:'cancelled' as const}
   signal?.throwIfAborted()
   if ((window && window.isDestroyed()) || active.jobId !== jobId) throw new Error('A sessão de retomada mudou durante a autorização')
-  // Direct desktop resumes must advance the same durable receipt used by original missions.
-  const store = isProvider && !expectedProviderJobId
+  // Desktop and MCP resumes must advance the same durable receipt.
+  const store = !isProvider || !expectedProviderJobId
     ? new Dz23MissionIntentStore(dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),project.project_id)
     : undefined
   const intent = store ? await store.get(missionId) : null
-  if (store && (!intent || intent.phase !== 'admitted' || intent.job_id !== jobId)) throw new Error('O recibo persistido da missão mudou')
+  if (store) assertResumableMissionIntent(intent,jobId)
   if (store && intent) await store.beginResume(missionId,intent.idempotency_key_sha256,jobId)
   const resumed = await active.session.resume(jobId)
   active.jobId = resumed.job_id

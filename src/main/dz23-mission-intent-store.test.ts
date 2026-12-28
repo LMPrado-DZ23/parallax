@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdir, mkdtemp, readFile, rmdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
-import { Dz23MissionIntentStore } from './dz23-mission-intent-store'
+import { Dz23MissionIntentStore, assertResumableMissionIntent } from './dz23-mission-intent-store'
 
 const roots: string[] = []
 async function setup() {
@@ -142,5 +142,21 @@ describe('Dz23MissionIntentStore', () => {
     await expect(store.admit('mission-one', 'c'.repeat(64), `job-${'b'.repeat(36)}`, 'invented')).rejects.toThrow(/receipt/)
     await expect(store.admit('mission-one', 'c'.repeat(64), `job-${'b'.repeat(36)}`, 'running')).rejects.toThrow(/conflicting/)
     await expect(store.admit('mission-one', 'c'.repeat(64), `job-${'a'.repeat(36)}`, 'running')).resolves.toMatchObject({phase:'admitted'})
+  })
+})
+
+describe('durable resume authorization',()=>{
+  it('requires the admitted job and rejects pending or changed receipts',async()=>{
+    const {store}=await setup()
+    const hash='a'.repeat(64)
+    const job='job-abcdef01-2345-4678-9abc-def012345678'
+    await store.prepare('resume-test',hash)
+    expect(()=>assertResumableMissionIntent(null,job)).toThrow()
+    expect(()=>assertResumableMissionIntent({phase:'pending'} as never,job)).toThrow()
+    const admitted=await store.admit('resume-test',hash,job,'paused')
+    expect(()=>assertResumableMissionIntent(admitted,job)).not.toThrow()
+    expect(()=>assertResumableMissionIntent(admitted,'job-other')).toThrow()
+    await store.beginResume('resume-test',hash,job)
+    expect(()=>assertResumableMissionIntent({...admitted,resume_pending:true},job)).toThrow()
   })
 })

@@ -13,6 +13,13 @@ const MAX_FILE_BYTES = 2 * 1024 * 1024
 // Sessions in the desktop main process may share the same project ledger.
 const fileQueues = new Map<string, Promise<void>>()
 
+/** Validate the durable receipt before authorizing any native resume. */
+export function assertResumableMissionIntent(intent:Dz23MissionIntent|null,jobId:string):asserts intent is Dz23MissionIntent {
+  if (!intent || intent.phase!=='admitted' || intent.job_id!==jobId || intent.resume_pending) {
+    throw new Error('Mission resume receipt is missing, changed or unresolved; reconciliation required')
+  }
+}
+
 export interface Dz23MissionIntent {
   project_id: string
   mission_id: string
