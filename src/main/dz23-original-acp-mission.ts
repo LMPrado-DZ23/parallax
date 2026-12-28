@@ -4,8 +4,9 @@ import { validateDz23AcpMissionStartRequest, type Dz23AcpMissionStartRequest } f
 /** Trusted application policy. Profile IDs are resolved and consented by the native ACP route. */
 export type OriginalAcpPolicy = {
   projectId: string
-  executorProfileId: string
-  reviewerProfileId: string
+  executorProfileId?: string
+  reviewerProfileId?: string
+  candidateProfileIds?: string[]
 }
 
 /** Prepare only the exact native two-seat ACP plan. Never translate arbitrary CLI commands,
@@ -38,8 +39,9 @@ export function adaptOriginalAcpMission(input: unknown, policy: OriginalAcpPolic
   const native: Dz23AcpMissionStartRequest = {
     project_id: request.project_id, goal: request.goal, task_type: taskType,
     acceptance_criteria: request.acceptance_criteria,
-    routing_mode: 'manual', executor_profile_id: policy.executorProfileId,
-    reviewer_profile_id: policy.reviewerProfileId,
+    ...(policy.candidateProfileIds
+      ? {routing_mode:'adaptive' as const,candidate_profile_ids:policy.candidateProfileIds}
+      : {routing_mode:'manual' as const,executor_profile_id:policy.executorProfileId,reviewer_profile_id:policy.reviewerProfileId}),
   }
   const validated = validateDz23AcpMissionStartRequest(native, request.mission_id)
   if (nodes.length !== 2) throw new Error('Original ACP requires the native two-node plan')

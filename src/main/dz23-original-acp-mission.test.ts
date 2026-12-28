@@ -57,6 +57,19 @@ describe('original ACP mission mapping',()=>{
       await expect(runOriginalAcpMission(changed,selected,start)).rejects.toThrow()
       expect(start).not.toHaveBeenCalled()
     })
+  it('preserves the authorized adaptive candidate pool for native routing',async()=>{
+    const {original}=fixture()
+    const ids=[policy.executorProfileId,policy.reviewerProfileId,`parallax-acp-${'4'.repeat(32)}`]
+    const adaptive={kind:'acp_adaptive',candidateProfileIds:ids}
+    expect(originalMissionDispatchPolicySchema.safeParse(adaptive).success).toBe(true)
+    expect(originalMissionDispatchPolicySchema.safeParse({...adaptive,candidateProfileIds:[ids[0],ids[0]]}).success).toBe(false)
+    const start=vi.fn(async()=>({status:'started'}))
+    await runOriginalAcpMission(original,{projectId:project,candidateProfileIds:ids},start)
+    expect(start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      routing_mode:'adaptive',candidate_profile_ids:ids
+    }),'mission-1')
+    expect(start).not.toHaveBeenCalledWith(expect.objectContaining({executor_profile_id:expect.anything()}),'mission-1')
+  })
   it('keeps ACP and provider policies separate',()=>{
     expect(originalMissionDispatchPolicySchema.safeParse({kind:'acp',executorProfileId:policy.executorProfileId,
       reviewerProfileId:policy.reviewerProfileId}).success).toBe(true)

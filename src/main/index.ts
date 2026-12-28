@@ -17,7 +17,7 @@ import { createOriginalMissionStart } from './dz23-original-mission-route'
 import { nativeSwarmConsent, type ValidatedNativeSwarm } from './dz23-native-swarm-consent'
 import { runOriginalAcpMission } from './dz23-original-acp-mission'
 import { runRegisteredOriginalCliMission } from './dz23-original-cli-mission'
-import { originalAcpPolicySchema, originalCliPolicySchema } from '../shared/original-mission-policy'
+import { originalMissionDispatchPolicySchema, originalCliPolicySchema } from '../shared/original-mission-policy'
 import { selectDistinctAcpProfiles } from './acp-profile-readiness'
 import { findSelectedMissionJobOwner } from './dz23-mission-job-routing'
 import { controlOwnedMissionJob } from './dz23-owned-mission-job-control'
@@ -681,13 +681,15 @@ async function startOriginalMissionFromMcp(input: unknown, policy: unknown, sign
       return await runRegisteredOriginalCliMission(input,selectedPolicy,options)
     } finally { agentRuntimeBusy=false }
   }
-  if (policy && typeof policy==='object' && 'kind' in policy && policy.kind==='acp') {
+  if (policy && typeof policy==='object' && 'kind' in policy && (policy.kind==='acp'||policy.kind==='acp_adaptive')) {
     signal?.throwIfAborted()
-    const selected=originalAcpPolicySchema.parse(policy)
+    const selected=originalMissionDispatchPolicySchema.parse(policy)
+    if (!('kind' in selected) || (selected.kind!=='acp' && selected.kind!=='acp_adaptive')) throw new Error('Invalid ACP policy')
     const projectId=(input as {project_id?:unknown} | null)?.project_id
     if (typeof projectId!=='string') throw new TypeError('Registered project ID required')
-    return runOriginalAcpMission(input,{projectId,executorProfileId:selected.executorProfileId,
-      reviewerProfileId:selected.reviewerProfileId},async (request,missionId)=>{
+    return runOriginalAcpMission(input,{projectId,...(selected.kind==='acp'
+      ? {executorProfileId:selected.executorProfileId,reviewerProfileId:selected.reviewerProfileId}
+      : {candidateProfileIds:selected.candidateProfileIds})},async (request,missionId)=>{
       signal?.throwIfAborted()
       if (dz23AcpMissionStarts.has(missionId) || dz23AcpMissions.has(missionId)) {
         throw new Error('ACP mission is already active; inspect its status before retrying')
