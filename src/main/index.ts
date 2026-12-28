@@ -775,7 +775,16 @@ async function pauseDz23Mission(projectId: string, missionId: string): Promise<R
   return {...result,project_id:project.project_id,mission_id:missionId}
 }
 
-async function resumeDz23Mission(projectId: string, missionId: string, window: BrowserWindow | null, signal?:AbortSignal, expectedProviderJobId?:string) {
+const missionResumeFlights = new BoundAbortableFlights<Awaited<ReturnType<typeof performResumeDz23Mission>>>()
+
+function resumeDz23Mission(projectId:string,missionId:string,window:BrowserWindow|null,signal?:AbortSignal,expectedProviderJobId?:string) {
+  const key=stableJson([projectId,missionId])
+  const binding=stableJson([expectedProviderJobId ?? null])
+  return missionResumeFlights.run(key,binding,flightSignal=>
+    performResumeDz23Mission(projectId,missionId,window,flightSignal,expectedProviderJobId),signal)
+}
+
+async function performResumeDz23Mission(projectId: string, missionId: string, window: BrowserWindow | null, signal?:AbortSignal, expectedProviderJobId?:string) {
   signal?.throwIfAborted()
   const project = await dz23ProjectRegistry.resolve(projectId)
   const provider = dz23ProviderMissions.get(missionId)
