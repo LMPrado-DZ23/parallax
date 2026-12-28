@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, parse, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
-import { Dz23MissionRuntimeSession } from './dz23-mission-runtime-session'
+import { Dz23MissionRuntimeSession, selectRecoveredMissionReceipt } from './dz23-mission-runtime-session'
 import type { Dz23MissionRuntimeSessionOptions } from './dz23-mission-runtime-session'
 import { validateDz23AcpMissionStartRequest } from './dz23-acp-mission-request'
 
@@ -533,4 +533,14 @@ describe('Dz23MissionRuntimeSession', () => {
     const result = await s.close()
     expect(result.cleanupConfirmed).toBe(true)
   }, 240_000)
+})
+
+describe('recovered mission receipt identity',()=>{
+  it('requires one active receipt matching the durable job',()=>{
+    const paused={job_id:'job-a',status:'paused'}
+    expect(selectRecoveredMissionReceipt([paused],'JOB-A')).toEqual(paused)
+    expect(()=>selectRecoveredMissionReceipt([paused],'job-b')).toThrow(/durable receipt/)
+    expect(()=>selectRecoveredMissionReceipt([paused,{job_id:'job-b',status:'running'}])).toThrow(/unambiguous/)
+    expect(()=>selectRecoveredMissionReceipt([{job_id:'job-a',status:'completed'}])).toThrow(/unambiguous/)
+  })
 })

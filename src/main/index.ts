@@ -783,8 +783,12 @@ async function resumeDz23Mission(projectId: string, missionId: string, window: B
   if (!provider && (!acp || acp.projectId !== project.project_id)) {
     const binding = await dz23AcpMissionBindings.get(project.project_id,missionId)
     if (binding) {
+      const store=new Dz23MissionIntentStore(dz23ProjectStateDir(join(app.getPath('userData'),'dz23-runtime'),project.project_id),project.project_id)
+      const intent=await store.get(missionId)
+      if (!intent?.job_id) throw new Error('Persisted ACP resume receipt is missing')
+      assertResumableMissionIntent(intent,intent.job_id)
       const session = await getDz23AcpRecoverySession(project.project_id,project.path,missionId)
-      const recovered = await session.attachRecoveredMissionJob(missionId)
+      const recovered = await session.attachRecoveredMissionJob(missionId,intent.job_id)
       if (recovered.status !== 'paused') throw new Error('Only an exactly identified persisted paused ACP job can be resumed')
       acp = {projectId:project.project_id,session,jobId:recovered.job_id}
       dz23AcpMissions.set(missionId,acp)

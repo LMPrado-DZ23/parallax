@@ -14,6 +14,16 @@ const ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,118}[A-Za-z0-9_-])?$/
 const TERMINAL = new Set(['completed', 'awaiting_acceptance', 'failed', 'failed_safe', 'cancelled', 'deadline_exceeded', 'resumed', 'superseded'])
 const JOB_STATUSES = new Set(['queued', 'running', 'iteration_completed', 'retry_wait', 'awaiting_acceptance', 'completed', 'failed', 'failed_safe', 'cancelled', 'deadline_exceeded', 'resumed', 'paused', 'cancelling', 'superseded'])
 type MissionArgs = { project_id: string; mission_id?: string; goal: string; max_iterations?: number; plan?: { nodes: Array<Record<string, unknown>> }; [key: string]: unknown }
+/** Select one active receipt, optionally requiring the durable job identity. */
+export function selectRecoveredMissionReceipt<T extends {job_id:string;status:string}>(receipts:readonly T[],expectedJobId?:string):T {
+  const active=receipts.filter(receipt=>['queued','running','retry_wait','paused'].includes(receipt.status))
+  if (active.length!==1) throw new Error('Persisted mission does not have exactly one unambiguous cancellable job')
+  if (expectedJobId!==undefined && active[0].job_id.toLowerCase()!==expectedJobId.toLowerCase()) {
+    throw new Error('Recovered mission job differs from the durable receipt')
+  }
+  return active[0]
+}
+
 type Job = { project_id: string; mission_id: string; lease_token: string; status: string; ownedBySession: boolean; recoveredLocally?: boolean }
 type CloseResult = {cleanupConfirmed: boolean; unresolvedMissionIds: string[]}
 export type MissionStartReconciliation = {missionId: string; outcome: 'admitted' | 'unknown'; evidence: 'exact_idempotency_receipt' | 'persisted_job_records' | 'persisted_job_records_history_truncated' | 'mission_not_found' | 'mission_found_without_job_receipts' | 'history_truncated' | 'read_failed' | 'duplicate_idempotency_receipts'; jobs: Array<{job_id: string; status: Dz23PersistedJobStatus}>}
@@ -342,14 +352,12 @@ export class Dz23MissionRuntimeSession {
   }
 
   /** Attach one unambiguous persisted nonterminal receipt before an explicit owner cancellation. */
-  async attachRecoveredMissionJob(missionId: string): Promise<{job_id:string;status:Dz23PersistedJobStatus}> {
+  async attachRecoveredMissionJob(missionId: string, expectedJobId?:string): Promise<{job_id:string;status:Dz23PersistedJobStatus}> {
     if (!ID.test(missionId) || this.localMissionControlMissionId !== missionId) throw new TypeError('recovered mission is outside the local-control binding')
     const result = await readParallaxMissionJobReceipts({projectId:this.options.projectId,missionId,stateDir:this.options.stateDir,
       env:this.env,runtimeRoot:this.runtimeRoot,timeoutMs:this.timeoutMs})
     if (!result.missionFound || result.historyTruncated) throw new Error('Persisted mission history is absent or truncated; local cancellation is refused')
-    const active = result.jobReceipts.filter(receipt => ['queued','running','retry_wait','paused'].includes(receipt.status))
-    if (active.length !== 1) throw new Error('Persisted mission does not have exactly one unambiguous cancellable job')
-    const receipt = active[0]
+    const receipt=selectRecoveredMissionReceipt(result.jobReceipts,expectedJobId)
     this.jobs.set(receipt.job_id,{project_id:this.options.projectId,mission_id:missionId,lease_token:'',status:receipt.status,ownedBySession:false,recoveredLocally:true})
     return {job_id:receipt.job_id,status:receipt.status}
   }
