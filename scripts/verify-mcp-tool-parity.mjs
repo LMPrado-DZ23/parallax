@@ -94,7 +94,10 @@ export async function inspectParity(sourceRoot, includePublic = true) {
   const destRoot = path.join(root, 'integrations', 'agents-runtime')
   // The committed inventory is a snapshot of the pinned source commit.
   // An explicit source checkout additionally permits live comparison.
-  const snapshot = JSON.parse(await readFile(path.join(root, 'docs/migration/sources/dz23-mcp-contract-57233db.json'), 'utf8'))
+  const snapshotBytes = await readFile(path.join(root, 'docs/migration/sources/dz23-mcp-contract-57233db.json'))
+  const normalizedSnapshot = Buffer.from(snapshotBytes.toString('utf8').replace(/\r\n/g, '\n'), 'utf8')
+  if (sha(normalizedSnapshot) !== 'a56dc5348461f18be60fcc245f3ec6bef793c3d5b157b0d72f131d7fda49823c') throw new Error('Frozen source inventory hash mismatch')
+  const snapshot = JSON.parse(normalizedSnapshot.toString('utf8'))
   if (snapshot.schema !== 'parallax.source-mcp-inventory/v1' || snapshot.commit !== '57233db61b4317b9678e217c326d8f7db9fbdb5f') throw new Error('Invalid frozen source inventory')
   const [dest, destConstants, destPolicy] = await Promise.all([
     loadModule(path.join(destRoot, 'src/mcp.js')), loadModule(path.join(destRoot, 'src/constants.js')), loadModule(path.join(destRoot, 'src/tools.js')),
