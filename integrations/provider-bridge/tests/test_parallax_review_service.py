@@ -21,3 +21,14 @@ def test_review_synthesis_rejects_invalid_and_duplicate_input():
             {'reviewer': 'same', 'verdict': 'approve'},
             {'reviewer': 'same', 'verdict': 'approve'},
         ]])
+
+
+def test_review_analysis_deduplicates_without_claiming_workspace_verification():
+    finding = {'severity': 'high', 'file': 'src/example.ts', 'line': 3, 'evidence': 'Observed issue'}
+    result = dispatch('review_analyze', [[finding, finding]])['result']
+    assert result['total'] == 1
+    assert result['findings'][0]['line_status'] == 'unchecked'
+    with pytest.raises(ValueError):
+        dispatch('review_analyze', [])
+    with pytest.raises(ValueError):
+        dispatch('review_analyze', [[{**finding, 'file': '../outside'}]])

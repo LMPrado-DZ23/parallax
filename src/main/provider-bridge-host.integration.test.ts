@@ -24,6 +24,14 @@ function pythonWithBridgeDeps(): string | null {
 
 describe('Provider Bridge sidecar integration', () => {
   const python = pythonWithBridgeDeps()
+  it.skipIf(!python)('analyzes supplied findings in the actual local sidecar', async () => {
+    const userData = await mkdtemp(path.join(os.tmpdir(), 'parallax-findings-'))
+    const host = createProviderBridgeHost({userData, integrationDir:path.resolve('integrations/provider-bridge'), pythonExecutable:python!, requestTimeoutMs:90_000})
+    try {
+      const finding = {severity:'high',file:'src/example.ts',line:3,evidence:'Observed issue'}
+      expect(await host.call('review_analyze',[finding,finding])).toMatchObject({ok:true,result:{total:1,findings:[{line_status:'unchecked'}]}})
+    } finally { await host.shutdown(); await rm(userData,{recursive:true,force:true}) }
+  }, 120_000)
   it.skipIf(!python)('synthesizes conflicting reviews in the actual local sidecar without inference', async () => {
     const userData = await mkdtemp(path.join(os.tmpdir(), 'parallax-review-integration-'))
     const host = createProviderBridgeHost({userData, integrationDir:path.resolve('integrations/provider-bridge'), pythonExecutable:python!, requestTimeoutMs:90_000})

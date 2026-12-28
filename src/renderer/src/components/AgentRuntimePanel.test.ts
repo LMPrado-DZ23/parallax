@@ -39,6 +39,7 @@ describe('AgentRuntimePanel', () => {
     expect(html).toContain('não executa revisores')
     expect(html).toContain('linhas dos arquivos ficam sem verificação')
     expect(html).toContain('Sintetizar pareceres')
+    expect(html).toContain('Analisar achados')
   })
 
   it('discloses the project memory and workspace access scope', () => {

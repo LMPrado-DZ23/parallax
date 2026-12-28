@@ -97,6 +97,11 @@ def _provider_origin(url: str) -> tuple[str, str, int] | None:
 
 def dispatch(method: str, args: list[Any]) -> Any:
     """Allow only local read/configuration methods; never dynamic getattr dispatch."""
+    if method == 'review_analyze':
+        from . import review
+        if len(args) != 1 or not isinstance(args[0], list):
+            raise ValueError('review_analyze requires a list of findings')
+        return {'ok': True, 'result': review.analyze(args[0])}
     if method == 'review_synthesize':
         from . import consensus
         if len(args) != 1 or not isinstance(args[0], list):

@@ -173,7 +173,7 @@ export type AgentRuntimeCallResult =
   | { ok: true; value: unknown }
   | { ok: false; error: { code?: string; message: string } }
 
-export type ProviderBridgeMethod = 'review_synthesize' | 'refresh_provider_catalog' | 'routing_status' | 'routing_set' | 'state' | 'catalog' | 'get_settings' | 'set_setting' | 'dsh_providers' | 'import_dsh_providers' | 'presets' | 'provider_detail' | 'update_provider' | 'add_provider' | 'add_oauth_provider' | 'remove_provider' | 'set_active_model' | 'oauth_status' | 'oauth_set_credential_mode' | 'oauth_set_cli_refresh_writeback' | 'oauth_refresh' | 'get_logs' | 'get_metrics' | 'fetch_models' | 'test_provider' | 'proxy_auth_status' | 'proxy_auth_create' | 'proxy_auth_revoke' | 'results_status' | 'results_set_enabled' | 'results_read' | 'results_export' | 'results_delete' | 'results_save'
+export type ProviderBridgeMethod = 'review_analyze' | 'review_synthesize' | 'refresh_provider_catalog' | 'routing_status' | 'routing_set' | 'state' | 'catalog' | 'get_settings' | 'set_setting' | 'dsh_providers' | 'import_dsh_providers' | 'presets' | 'provider_detail' | 'update_provider' | 'add_provider' | 'add_oauth_provider' | 'remove_provider' | 'set_active_model' | 'oauth_status' | 'oauth_set_credential_mode' | 'oauth_set_cli_refresh_writeback' | 'oauth_refresh' | 'get_logs' | 'get_metrics' | 'fetch_models' | 'test_provider' | 'proxy_auth_status' | 'proxy_auth_create' | 'proxy_auth_revoke' | 'results_status' | 'results_set_enabled' | 'results_read' | 'results_export' | 'results_delete' | 'results_save'
 export type DesktopTargetActivationResult =
   | { ok: true; message?: string }
   | { ok: false; canceled?: boolean; error?: string }

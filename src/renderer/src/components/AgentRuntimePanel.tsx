@@ -69,6 +69,24 @@ export function AgentRuntimePanel({
   connected, workspace, tools, operation, result, missions, selectedMissionId, missionStatus, missionReadiness, cliReviewers = [], cliPatchArtifact, error,
   onSelectWorkspace, onCallTool, onRefreshMissions, onSelectMission, onResumeMission, onPauseMission, onCancelMission, onCheckMissionReadiness, onStartCliReview, onReadCliPatch, onAuditCliPatch, onRefreshCliReviewers, onCancel, onSaveResult,
 }: AgentRuntimePanelProps) {
+  const [findingsText, setFindingsText] = useState('')
+  const [findingsResult, setFindingsResult] = useState<unknown>(null)
+  const [findingsError, setFindingsError] = useState('')
+  const [findingsBusy, setFindingsBusy] = useState(false)
+  async function analyzeFindings() {
+    setFindingsError(''); setFindingsResult(null)
+    let findings: unknown
+    try { findings = JSON.parse(findingsText) } catch { setFindingsError('JSON inválido.'); return }
+    if (!Array.isArray(findings)) { setFindingsError('Informe uma lista JSON de achados.'); return }
+    if (!bridge?.providerBridge) { setFindingsError('Serviço local indisponível.'); return }
+    setFindingsBusy(true)
+    try {
+      const response = await bridge.providerBridge.call('review_analyze', findings) as {ok?:boolean; error?:string; result?:unknown}
+      if (!response.ok || !response.result) throw new Error(response.error || 'Falha ao analisar achados.')
+      setFindingsResult(response.result)
+    } catch (error) { setFindingsError(error instanceof Error ? error.message : 'Falha ao analisar achados.') }
+    finally { setFindingsBusy(false) }
+  }
   const [opinionsText, setOpinionsText] = useState('')
   const [consensusResult, setConsensusResult] = useState<unknown>(null)
   const [consensusError, setConsensusError] = useState('')
@@ -217,6 +235,16 @@ export function AgentRuntimePanel({
         </>}
       </section>
 
+      <section className="runtime-missions" aria-labelledby="runtime-findings-title">
+        <div className="runtime-section-heading"><div><h2 id="runtime-findings-title">Análise de achados</h2>
+          <p className="runtime-empty">Normaliza e deduplica achados fornecidos em JSON. As linhas dos arquivos ficam sem verificação.</p></div></div>
+        <label>Achados JSON<textarea rows={5} maxLength={32000} spellCheck={false} value={findingsText} disabled={findingsBusy}
+          onChange={event => {setFindingsText(event.target.value); setFindingsResult(null); setFindingsError('')}}
+          placeholder={'[{"severity":"low","file":"src/example.ts","line":1,"evidence":"Descrição"}]'} /></label>
+        <button type="button" className="runtime-button" disabled={findingsBusy || !findingsText.trim()} onClick={() => void analyzeFindings()}>Analisar achados</button>
+        {findingsError && <p role="alert">{findingsError}</p>}
+        {findingsResult != null && <pre className="runtime-schema" role="status">{JSON.stringify(findingsResult, null, 2)}</pre>}
+      </section>
       <section className="runtime-missions" aria-labelledby="runtime-consensus-title">
         <div className="runtime-section-heading"><div><h2 id="runtime-consensus-title">Síntese de pareceres</h2>
           <p className="runtime-empty">Agregue pareceres existentes em JSON. A síntese não executa revisores e não autoriza alterações. As linhas dos arquivos ficam sem verificação neste painel.</p></div></div>
